@@ -40,31 +40,75 @@ _VALID_INPUTS = ("base_growth", "margin_y5", "terminal_growth", "exit_multiple",
 # Inferring the mapping keeps them priceable. It is a heuristic, so it is
 # labelled: `maps_to_source` says "agent" when the analyst declared it and
 # "inferred" when this table did, and a reader can tell the difference.
-_MAPPING_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("margin_y5", ("margin", "pricing", "cost", "opex", "efficiency", "mix shift",
-                   "operating leverage", "gross profit", "monetiz", "monetis",
-                   "attach rate", "arpu")),
-    ("base_growth", ("growth", "demand", "adoption", "revenue", "volume", "share gain",
-                     "penetration", "expansion", "capacity", "backlog", "bookings",
-                     "competitive intensity", "displacement", "churn")),
-    ("exit_multiple", ("multiple", "re-rating", "rerating", "valuation", "sentiment",
-                       "peer", "comparable")),
-    ("wacc", ("rate", "discount", "cost of capital", "risk premium", "leverage",
-              "credit", "regulat", "litigation")),
-    ("terminal_growth", ("terminal", "long-run", "long run", "steady state",
-                         "perpetu", "maturity")),
-)
+_MAPPING_HINTS: dict[str, tuple[str, ...]] = {
+    "base_growth": (
+        "growth", "demand", "adoption", "revenue", "volume", "share gain",
+        "penetration", "expansion", "capacity", "backlog", "bookings",
+        "competitive intensity", "competition", "displacement", "churn",
+        "monetiz", "monetis", "cross-sell", "upsell", "funnel", "engagement",
+        "attach", "arpu", "seats", "usage", "workload",
+    ),
+    "margin_y5": (
+        "margin", "pricing", "price cut", "discount", "cost structure",
+        "opex", "efficiency", "mix shift", "operating leverage",
+        "gross profit", "unit economics", "cogs",
+    ),
+    "exit_multiple": (
+        "multiple", "re-rating", "rerating", "valuation", "sentiment",
+        "peer", "comparable", "moat", "premium",
+    ),
+    "wacc": (
+        "interest rate", "discount rate", "cost of capital", "risk premium",
+        "leverage", "credit", "regulat", "litigation", "antitrust",
+    ),
+    "terminal_growth": (
+        "terminal", "long-run", "long run", "steady state", "perpetu",
+        "maturity", "long-term",
+    ),
+}
+
+# The name identifies the driver; the mechanism is filing prose that mentions
+# many things in passing. Weighting them equally let one incidental word decide.
+_NAME_WEIGHT = 3
+_MECH_WEIGHT = 1
+# How far ahead the winner must be before we trust it. Below this the driver
+# stays unmapped and shows as unmeasured, which is the honest outcome — better
+# than pricing it against an input it does not actually move.
+_MIN_MARGIN = 2
 
 
 def infer_maps_to(name: str | None, mechanism: str | None) -> str | None:
-    """Best-effort model input for a driver that did not declare one."""
-    hay = f"{name or ''} {mechanism or ''}".lower()
-    if not hay.strip():
+    """Best-effort model input for a driver that did not declare one.
+
+    Scores every candidate input by keyword hits, weighting the driver's name
+    above its mechanism, and returns a winner only when it leads the runner-up
+    by `_MIN_MARGIN`. First-match-wins over an ordered list was tried first and
+    collapsed 5 of 6 real MSFT drivers onto `margin_y5`, because these
+    mechanisms are long filing extracts where words like "costs" and
+    "productivity" appear incidentally.
+    """
+    nm = (name or "").lower()
+    mech = (mechanism or "").lower()
+    if not nm.strip() and not mech.strip():
         return None
-    for target, keys in _MAPPING_HINTS:
-        if any(k in hay for k in keys):
-            return target
-    return None
+
+    scores: dict[str, int] = {}
+    for target, keys in _MAPPING_HINTS.items():
+        score = 0
+        for k in keys:
+            if k in nm:
+                score += _NAME_WEIGHT
+            if k in mech:
+                score += _MECH_WEIGHT
+        if score:
+            scores[target] = score
+    if not scores:
+        return None
+
+    ranked = sorted(scores.items(), key=lambda kv: (-kv[1], kv[0]))
+    if len(ranked) == 1:
+        return ranked[0][0]
+    return ranked[0][0] if ranked[0][1] - ranked[1][1] >= _MIN_MARGIN else None
 
 
 def _tornado_rows(checklist: dict | None) -> dict[str, dict]:
@@ -148,7 +192,43 @@ def attach_measured_impact(checklist: dict | None, drivers: list | None,
                 "note": "needs the on-demand business-sensitivity pass to be priced",
             }
         out.append(entry)
+
+    _mark_shared_inputs(out)
     return out or None
+
+
+def _mark_shared_inputs(entries: list[dict]) -> None:
+    """Flag drivers that resolve to the same model input.
+
+    A tornado span belongs to an INPUT, not to a driver. When several drivers
+    map to one input they all inherit the identical span, and a list of eight
+    distinct-sounding names carrying one repeated number reads as eight
+    independent findings when it is one. That exact pattern was called out
+    before: five of eight drivers shared a magnitude across two runs.
+
+    It happens for real. All eight MSFT filing seeds are restatements of one
+    AI-demand driver and every one resolves to `base_growth`. So say it in the
+    data: `shared_input_with` names the others and `independent` is False, and
+    a consumer can group them instead of double-counting.
+    """
+    by_input: dict[str, list[dict]] = {}
+    for e in entries:
+        mt = e.get("maps_to")
+        if mt and (e.get("impact") or {}).get("source") == "tornado_measured":
+            by_input.setdefault(mt, []).append(e)
+    for mt, group in by_input.items():
+        if len(group) < 2:
+            continue
+        names = [g.get("name") for g in group]
+        for e in group:
+            others = [n for n in names if n != e.get("name")]
+            e["independent"] = False
+            e["shared_input_with"] = others
+            e["impact"]["note"] = (
+                f"span is the measured sensitivity of {mt}, shared with "
+                f"{len(others)} other driver(s) mapped to the same input — "
+                "these are not additive"
+            )
 
 
 def rank_by_measured_impact(entries: list[dict] | None) -> list[dict] | None:

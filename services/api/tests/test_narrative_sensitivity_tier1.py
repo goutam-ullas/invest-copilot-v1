@@ -136,6 +136,53 @@ def test_the_summariser_carries_the_consensus_check_through():
 
 # --- filing-seeded drivers: the agent never authored any -------------------
 
+def test_inference_weights_the_name_over_filing_prose():
+    """First-match-wins over an ordered keyword list collapsed 5 of 6 real
+    MSFT drivers onto margin_y5: their mechanisms are long filing extracts
+    where "costs" and "productivity" appear incidentally. The name carries the
+    driver's identity, so it outweighs the mechanism."""
+    from app.engines.narrative_sensitivity import infer_maps_to
+    # The name is unambiguously about demand; the mechanism mentions just as
+    # many margin terms in passing. Only the name weighting breaks the tie.
+    assert infer_maps_to(
+        "Enterprise AI adoption drives demand expansion",
+        "Serving it carries opex and pricing consequences that touch margin.",
+    ) == "base_growth"
+
+
+def test_an_ambiguous_driver_stays_unmapped_rather_than_guessing():
+    """Below the margin threshold the honest answer is no mapping: an
+    unmeasured driver is better than one priced against an input it does not
+    move."""
+    from app.engines.narrative_sensitivity import infer_maps_to
+    # one growth keyword, one margin keyword, both only in the mechanism
+    assert infer_maps_to("Mixed effects", "revenue and margin both shift") is None
+
+
+def test_drivers_sharing_an_input_are_not_presented_as_independent():
+    """A tornado span belongs to the INPUT. Eight distinct-sounding names all
+    resolving to base_growth would otherwise render eight identical magnitudes
+    and read as eight independent findings."""
+    seeds = [
+        {"name": "Enterprise AI adoption", "mechanism": "adoption broadens demand",
+         "direction": "up"},
+        {"name": "Open-source model displacement",
+         "mechanism": "free models displace paid revenue", "direction": "down"},
+        {"name": "Pricing pressure on core",
+         "mechanism": "discounting compresses gross margin", "direction": "down"},
+    ]
+    out = attach_measured_impact(CHECKLIST, seeds, spot=496.37)
+    shared = [e for e in out if e["maps_to"] == "base_growth"]
+    assert len(shared) == 2
+    for e in shared:
+        assert e["independent"] is False
+        assert len(e["shared_input_with"]) == 1
+        assert "not additive" in e["impact"]["note"]
+    solo = [e for e in out if e["maps_to"] == "margin_y5"][0]
+    assert solo.get("independent") is not False
+    assert "shared_input_with" not in solo
+
+
 def test_seeded_drivers_get_an_inferred_mapping():
     """On all four audited MSFT runs the agent submitted no valid driver list
     and the engine substituted filing seed candidates —
@@ -144,7 +191,7 @@ def test_seeded_drivers_get_an_inferred_mapping():
     drivers; they simply carried no model mapping, so nothing could price them."""
     from app.engines.narrative_sensitivity import infer_maps_to
     assert infer_maps_to("Microsoft 365 Copilot and Agentic AI Monetization",
-                         "seat monetization scales") == "margin_y5"
+                         "seat monetization scales") == "base_growth"
     assert infer_maps_to("AI competitive intensity and execution risk",
                          "rivals displace workloads") == "base_growth"
 
@@ -152,12 +199,14 @@ def test_seeded_drivers_get_an_inferred_mapping():
 def test_an_inferred_mapping_is_labelled_as_inferred():
     """A heuristic must be legible as one — a reader has to be able to tell a
     mapping the analyst declared from one a keyword table guessed."""
-    seeded = [{"name": "Copilot monetization", "mechanism": "seat mix lifts margin",
+    seeded = [{"name": "Gross margin mix shift", "mechanism": "pricing and cost mix",
                "direction": "up"}]                      # no maps_to, as seeds arrive
     out = attach_measured_impact(CHECKLIST, seeded, spot=496.37)
     assert out[0]["maps_to"] == "margin_y5"
     assert out[0]["maps_to_source"] == "inferred"
+    # the span is the one the tornado measured for that input, not invented
     assert out[0]["impact"]["span_pct"] == 22.24
+    assert out[0]["impact"]["source"] == "tornado_measured"
 
 
 def test_an_agent_declared_mapping_is_not_overwritten():
