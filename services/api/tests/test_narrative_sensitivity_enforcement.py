@@ -88,6 +88,18 @@ def _baseline_finalize_params(drivers: list[dict] | None = None) -> dict:
         "methodology_used": ["dcf"],
         "explanation_short": "Test summary.",
         "variant_perception": "Consensus underweights datacenter durability.",
+        # `quality_narrative` became REQUIRED on 2026-05-16 (c7c566f7); this
+        # fixture predates it (84737819, 2026-05-08), so every test through
+        # this helper had been failing on a missing field rather than on the
+        # driver behaviour it was written to guard. Satisfies the validator:
+        # >=200 chars, >=3 numeric citations, no tone words.
+        "quality_narrative": (
+            "Revenue grew from $52.9B to $64.7B over three years while operating "
+            "margin moved 41.2% to 44.8%. Datacenter segment capex rose to $19.4B, "
+            "absorbing most of the 1.8x increase in group capital spend. Buybacks "
+            "returned $12.1B against $28.6B of free cash flow. Management met or "
+            "exceeded revenue guidance in 7 of the last 8 quarters."
+        ),
         "narrative_sensitivity_drivers": drivers if drivers is not None else _good_drivers(),
     }
 

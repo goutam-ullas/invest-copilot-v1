@@ -63,6 +63,47 @@ def test_derive_view_defaults_neutral_on_bad_input():
 # ---------------------------------------------------------------------------
 
 
+def _finalize_extras() -> dict:
+    """Fields `_handle_finalize_report` requires that are not the subject here.
+
+    These tests are about view derivation and canonical thesis. They predate
+    driver enforcement and the required `quality_narrative`, so they were
+    failing on missing fields rather than on the behaviour they assert.
+    `_valid_params` is left alone — the `_reconcile_verdict` tests that use it
+    do not go through the handler and do not need these.
+    """
+    return {
+        "narrative_sensitivity_drivers": [
+            {"name": "Datacenter revenue growth", "direction": "up",
+             "maps_to": "base_growth", "magnitude_dollar": 12.0,
+             "source": "scenario_delta",
+             "mechanism": "Bull models 45% CAGR vs base 32%; +13pp lifts FY27 revenue."},
+            {"name": "Pricing pressure on core", "direction": "down",
+             "maps_to": "margin_y5", "magnitude_dollar": -8.5,
+             "source": "risk_factor",
+             "mechanism": "Competitive discounting compresses gross margin ~3pp by FY27."},
+            {"name": "Terminal multiple re-rating", "direction": "down",
+             "maps_to": "exit_multiple", "magnitude_dollar": -6.0,
+             "source": "scenario_delta",
+             "mechanism": "Exit multiple reverts from 22x toward the 18x peer median."},
+            {"name": "Operating leverage on opex", "direction": "up",
+             "maps_to": "margin_y5", "magnitude_dollar": 5.5,
+             "source": "scenario_delta",
+             "mechanism": "Opex grows 4% against 9% revenue growth, adding 200bps to margin."},
+        ],
+        "quality_narrative": (
+            "Revenue grew from $52.9B to $64.7B over three years while operating "
+            "margin moved 41.2% to 44.8%. Capex rose to $19.4B, absorbing most of "
+            "the 1.8x increase in group capital spend. Buybacks returned $12.1B "
+            "against $28.6B of free cash flow. Management met or exceeded revenue "
+            "guidance in 7 of the last 8 quarters."
+        ),
+        "methodology_used": ["dcf"],
+        "explanation_short": "Test summary.",
+        "variant_perception": "Consensus underweights datacenter durability.",
+    }
+
+
 def _valid_params(**overrides):
     """Helper: a submission that passes all reconciler rules."""
     base = {
@@ -197,7 +238,8 @@ def test_reconcile_numeric_coercion_from_strings():
 def test_handle_finalize_legacy_mode_passes_through(monkeypatch):
     """With flag off, handler returns params verbatim; legacy behavior."""
     monkeypatch.delenv("LA_RECONCILE_VERDICT", raising=False)
-    params = {"view": "NEGATIVE", "target_base": 105.0, "conviction_score": 43}
+    params = {"view": "NEGATIVE", "target_base": 105.0, "conviction_score": 43,
+              **_finalize_extras()}
     result = _handle_finalize_report(params, symbol="UBER", current_price=70.0)
     assert result["reconciliation_ok"] is True
     assert result["verdict"]["view"] == "NEGATIVE"  # NOT derived; verbatim
@@ -214,6 +256,7 @@ def test_handle_finalize_flag_on_derives_view_and_overrides_agent(monkeypatch):
         },
         "conviction_score": 43,
         "thesis": "…",
+        **_finalize_extras(),
     }
     result = _handle_finalize_report(params, symbol="UBER", current_price=70.0)
     assert result["reconciliation_ok"] is True
@@ -227,7 +270,8 @@ def test_handle_finalize_flag_on_derives_view_and_overrides_agent(monkeypatch):
 def test_handle_finalize_flag_on_rejects_bad_submission(monkeypatch):
     """With flag on, missing fields produce a reconciliation failure."""
     monkeypatch.setenv("LA_RECONCILE_VERDICT", "1")
-    params = {"view": "NEGATIVE", "target_base": 105.0, "conviction_score": 43}
+    params = {"view": "NEGATIVE", "target_base": 105.0, "conviction_score": 43,
+              **_finalize_extras()}
     result = _handle_finalize_report(params, symbol="UBER", current_price=70.0)
     assert result["reconciliation_ok"] is False
     assert result["errors"], "expected at least one error"
@@ -648,6 +692,7 @@ def test_finalize_report_flags_view_override_and_attaches_canonical(monkeypatch)
         "view": "POSITIVE",  # agent's (wrong) assertion
         "thesis": agent_draft_thesis,
         "conviction_score": 55,
+        **_finalize_extras(),
     }
 
     result = analyst_tools._handle_finalize_report(
@@ -684,6 +729,7 @@ def test_finalize_report_canonical_thesis_attached_even_without_override(monkeyp
         "view": "NEGATIVE",
         "thesis": "Overvalued due to compressed margins.",
         "conviction_score": 55,
+        **_finalize_extras(),
     }
     result = analyst_tools._handle_finalize_report(
         params, current_price=100.0, symbol="XYZ",
@@ -787,6 +833,7 @@ def test_f8_merges_stage2_bundle_when_agent_strips_multiples(monkeypatch):
         "target_low": 769.0, "target_base": 1019.0, "target_high": 1175.0,
         "scenario_probabilities": {"bull": 0.3, "base": 0.5, "bear": 0.2, "rationale": "balanced"},
         "conviction_score": 55,
+        "quality_narrative": _finalize_extras()["quality_narrative"],
         "thesis": "COST trades at a structural premium with steady comps.",
         "per_scenario_assumptions": stripped_psa,
         "narrative_sensitivity_drivers": [
@@ -822,10 +869,21 @@ def test_f8_merges_stage2_bundle_when_agent_strips_multiples(monkeypatch):
     assert persisted_psa["bull"]["forward_pe"]["multiple"] == 52.0
 
 
-def test_f8_agent_echo_overrides_stage2_field(monkeypatch):
-    """If the agent does echo a forward_pe value in finalize, that should
-    still win over the Stage 2 bundle (the agent retains authority to
-    refine the multiple between Stage 2 and Stage 6)."""
+def test_f8_recorded_bundle_wins_over_a_divergent_agent_echo(monkeypatch):
+    """The recorded Stage 2 bundle wins; a divergent finalize echo is dropped
+    and flagged as drift.
+
+    This reverses the original F8 contract, which let a finalize echo override
+    the Stage 2 multiple on the theory that the agent was refining it. At
+    finalize there is no way to tell a refinement from a mistyped number, and
+    a multiple that never went through `run_scenario_valuation` yields a price
+    that corresponds to no computed valuation — the incoherence the numerics
+    backfill exists to remove. An agent that genuinely wants a different
+    multiple has to re-run the valuation tool with it.
+
+    The divergence is not silently discarded: it lands in `_agent_echo_drift`,
+    which measures how well the agent tracked its own tool output.
+    """
     monkeypatch.setenv("LA_RECONCILE_VERDICT", "1")
     run_overrides = {
         "scenario_bear": {
@@ -849,6 +907,7 @@ def test_f8_agent_echo_overrides_stage2_field(monkeypatch):
         "target_low": 100.0, "target_base": 200.0, "target_high": 300.0,
         "scenario_probabilities": {"bull": 0.3, "base": 0.5, "bear": 0.2, "rationale": "x"},
         "conviction_score": 55,
+        "quality_narrative": _finalize_extras()["quality_narrative"],
         "thesis": "x" * 50,
         "per_scenario_assumptions": {
             "base": {
@@ -869,8 +928,10 @@ def test_f8_agent_echo_overrides_stage2_field(monkeypatch):
     )
     assert result["reconciliation_ok"] is True, result.get("errors")
     persisted = result["verdict"]["per_scenario_assumptions"]
-    # base: agent's refined 42.0 wins over stage2's 40.0
-    assert persisted["base"]["forward_pe"]["multiple"] == 42.0
+    # base: the recorded 40.0 wins over the agent's retyped 42.0
+    assert persisted["base"]["forward_pe"]["multiple"] == 40.0
+    # and the disagreement is recorded rather than lost
+    assert "per_scenario_assumptions" in (result["verdict"].get("_agent_echo_drift") or {})
     # bear/bull: stage2's values survive (agent didn't echo them)
     assert persisted["bear"]["forward_pe"]["multiple"] == 30.0
     assert persisted["bull"]["forward_pe"]["multiple"] == 50.0

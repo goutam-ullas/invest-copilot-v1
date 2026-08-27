@@ -837,6 +837,19 @@ def _extract_dollar_figures(text: str) -> list[float]:
 # Pattern: percent immediately followed by upside-language OR preceded
 # by "implies"/"to"/"of"-style upside framing. Cap at 60 chars context
 # window — any further out and the binding is too loose to enforce.
+# Business metrics that legitimately follow the same verbs as a return claim.
+# "guidance implying 15% revenue growth" is a fact about the company, not a
+# price target, and validating it against price anchors rejected four
+# consecutive narratives on figures that were never wrong.
+_BUSINESS_PCT_SUFFIX = (
+    r"(?!\s*(?:"
+    r"revenue|sales|growth|cagr|margin(?:s)?|yield|roe|roic|roa|"
+    r"share|attach|churn|conversion|penetration|utilis|utiliz|"
+    r"of\s+(?:revenue|sales|total|the\s+market|group)|"
+    r"tax|payout|capex|opex|fcf|ebitda|ebit|eps\s+growth"
+    r")\b)"
+)
+
 _UPSIDE_PCT_PATTERN = re.compile(
     r"(?:"
     r"(?:imply(?:ing|ies)?|implies|implying|reach(?:ing|es)?|"
@@ -844,7 +857,7 @@ _UPSIDE_PCT_PATTERN = re.compile(
     r"(?:bull|bear|base)\s+case\s+(?:of|at|to)?|"
     r"return(?:ing)?\s+(?:of)?|"
     r"to\s+target)\s*[^.;%]{0,40}\b"
-    r"([+−-]?\d+(?:\.\d+)?)\s*%"
+    r"([+−-]?\d+(?:\.\d+)?)\s*%" + _BUSINESS_PCT_SUFFIX +
     r"|"
     r"([+−-]?\d+(?:\.\d+)?)\s*%\s+"
     r"(?:upside|downside|return|gain|loss|delta|premium|discount)\b"

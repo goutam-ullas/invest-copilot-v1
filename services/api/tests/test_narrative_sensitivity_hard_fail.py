@@ -20,6 +20,26 @@ from types import SimpleNamespace
 import pytest
 
 
+class _StubSettings:
+    """Overrides named here; everything else falls through to real settings.
+
+    A hand-built SimpleNamespace has to be extended every time the code under
+    test reads a new setting, and it fails as an AttributeError deep inside the
+    loop rather than as a clear "your stub is stale". That already happened
+    twice — `LA_FINALIZE_REPAIR_MODEL` (added 2026-05-21) broke both tests in
+    this file. Delegating keeps the stub honest as config grows.
+    """
+
+    def __init__(self, **overrides):
+        self._overrides = overrides
+
+    def __getattr__(self, name):
+        if name in self._overrides:
+            return self._overrides[name]
+        from app.core.config import settings as _real
+        return getattr(_real, name)
+
+
 # ---------------------------------------------------------------------------
 # Layer 1 — agentic loop hard-fails when retries exceeded with NSD missing
 # ---------------------------------------------------------------------------
@@ -73,15 +93,26 @@ def _fake_finalize_input(drivers=None):
 def test_agentic_loop_hard_fails_when_nsd_empty_after_retries(monkeypatch):
     """Agent submits empty drivers 3 times. Loop's narrative-sensitivity
     detection must mark the verdict `_finalize_failed=True` rather than
-    force-accept the broken verdict."""
+    force-accept the broken verdict.
+
+    The hard-fail is now opt-in: it was retired as a default alongside the
+    required `narrative_sensitivity_drivers` field. `_NSD_HARD_FAIL` is a
+    local read of `LA_NSD_HARD_FAIL` (default "0") inside
+    `call_claude_agentic`, evaluated per call, so setting the env var here
+    takes effect. The default force-accept behaviour is covered by
+    `test_agentic_loop_force_accepts_other_reconciliation_failures`.
+    """
     import app.integrations.openai_llm as openai_llm
+
+    monkeypatch.setenv("LA_NSD_HARD_FAIL", "1")
 
     # Stub settings (frozen dataclass) by replacing the module reference
     # with a permissive SimpleNamespace.
     monkeypatch.setattr(
         openai_llm,
         "settings",
-        SimpleNamespace(ANTHROPIC_API_KEY="fake-key", ADVISOR_MODEL="claude-fake"),
+        _StubSettings(ANTHROPIC_API_KEY="fake-key", ADVISOR_MODEL="claude-fake",
+                      LA_FINALIZE_REPAIR_MODEL=None),
     )
 
     call_count = {"n": 0}
@@ -154,7 +185,8 @@ def test_agentic_loop_force_accepts_other_reconciliation_failures(monkeypatch):
     monkeypatch.setattr(
         openai_llm,
         "settings",
-        SimpleNamespace(ANTHROPIC_API_KEY="fake-key", ADVISOR_MODEL="claude-fake"),
+        _StubSettings(ANTHROPIC_API_KEY="fake-key", ADVISOR_MODEL="claude-fake",
+                      LA_FINALIZE_REPAIR_MODEL=None),
     )
 
     call_count = {"n": 0}

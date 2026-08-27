@@ -132,3 +132,63 @@ def test_the_summariser_carries_the_consensus_check_through():
     src = inspect.getsource(openai_llm)
     i = src.find('summary["reverse_dcf"]')
     assert 'consensus_check' in src[i:i + 700]
+
+
+# --- filing-seeded drivers: the agent never authored any -------------------
+
+def test_seeded_drivers_get_an_inferred_mapping():
+    """On all four audited MSFT runs the agent submitted no valid driver list
+    and the engine substituted filing seed candidates —
+    `authorship.narrative_drivers` reads 'machine:filing_seed', which is why the
+    same four names recur verbatim. Those names are real filing-derived business
+    drivers; they simply carried no model mapping, so nothing could price them."""
+    from app.engines.narrative_sensitivity import infer_maps_to
+    assert infer_maps_to("Microsoft 365 Copilot and Agentic AI Monetization",
+                         "seat monetization scales") == "margin_y5"
+    assert infer_maps_to("AI competitive intensity and execution risk",
+                         "rivals displace workloads") == "base_growth"
+
+
+def test_an_inferred_mapping_is_labelled_as_inferred():
+    """A heuristic must be legible as one — a reader has to be able to tell a
+    mapping the analyst declared from one a keyword table guessed."""
+    seeded = [{"name": "Copilot monetization", "mechanism": "seat mix lifts margin",
+               "direction": "up"}]                      # no maps_to, as seeds arrive
+    out = attach_measured_impact(CHECKLIST, seeded, spot=496.37)
+    assert out[0]["maps_to"] == "margin_y5"
+    assert out[0]["maps_to_source"] == "inferred"
+    assert out[0]["impact"]["span_pct"] == 22.24
+
+
+def test_an_agent_declared_mapping_is_not_overwritten():
+    out = attach_measured_impact(CHECKLIST, DRIVERS, spot=496.37)
+    assert all(d["maps_to_source"] == "agent" for d in out)
+
+
+def test_an_unmappable_driver_still_refuses_to_invent():
+    out = attach_measured_impact(
+        CHECKLIST, [{"name": "Board composition change", "mechanism": "governance",
+                     "direction": "down"}], spot=496.37)
+    assert out[0]["maps_to"] is None
+    assert out[0]["impact"]["source"] == "unmeasured"
+
+
+# --- the narrative validator was rejecting business facts ------------------
+
+def test_business_percentages_are_not_validated_as_returns():
+    """Four consecutive narratives fell back to the canonical template. The
+    upside classifier treated any percentage within 40 chars of 'implying' /
+    'reaching' as a price-return claim, so 'guidance implying 15% revenue
+    growth' was checked against price anchors and rejected."""
+    from app.engines.narrative_composer import _extract_upside_percent_figures as f
+    assert f("guidance implying 15% revenue growth") == []
+    assert f("management implying 12.5% margin expansion") == []
+    assert f("Azure reaching 40% of revenue") == []
+
+
+def test_real_return_claims_are_still_caught():
+    """Narrowing the classifier must not blind it to actual drift."""
+    from app.engines.narrative_composer import _extract_upside_percent_figures as f
+    assert f("implies a bull case of 28% upside") == [28.0]
+    assert f("-10.9% downside to the bear case") == [-10.9]
+    assert f("implying 24.6% to target") == [24.6]

@@ -28,6 +28,45 @@ log = logging.getLogger(__name__)
 _VALID_INPUTS = ("base_growth", "margin_y5", "terminal_growth", "exit_multiple", "wacc")
 
 
+# Keyword -> model input. Used only when a driver arrives with no `maps_to`.
+#
+# On every audited MSFT run the agent submitted no valid driver list at all and
+# the engine substituted filing seed candidates (`authorship.narrative_drivers`
+# reads "machine:filing_seed"), which is why the same four names recur verbatim
+# across runs. Those names ARE real business drivers — they come from the
+# filing's own risk factors and opportunities — they simply carry no model
+# mapping, so nothing could price them.
+#
+# Inferring the mapping keeps them priceable. It is a heuristic, so it is
+# labelled: `maps_to_source` says "agent" when the analyst declared it and
+# "inferred" when this table did, and a reader can tell the difference.
+_MAPPING_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("margin_y5", ("margin", "pricing", "cost", "opex", "efficiency", "mix shift",
+                   "operating leverage", "gross profit", "monetiz", "monetis",
+                   "attach rate", "arpu")),
+    ("base_growth", ("growth", "demand", "adoption", "revenue", "volume", "share gain",
+                     "penetration", "expansion", "capacity", "backlog", "bookings",
+                     "competitive intensity", "displacement", "churn")),
+    ("exit_multiple", ("multiple", "re-rating", "rerating", "valuation", "sentiment",
+                       "peer", "comparable")),
+    ("wacc", ("rate", "discount", "cost of capital", "risk premium", "leverage",
+              "credit", "regulat", "litigation")),
+    ("terminal_growth", ("terminal", "long-run", "long run", "steady state",
+                         "perpetu", "maturity")),
+)
+
+
+def infer_maps_to(name: str | None, mechanism: str | None) -> str | None:
+    """Best-effort model input for a driver that did not declare one."""
+    hay = f"{name or ''} {mechanism or ''}".lower()
+    if not hay.strip():
+        return None
+    for target, keys in _MAPPING_HINTS:
+        if any(k in hay for k in keys):
+            return target
+    return None
+
+
 def _tornado_rows(checklist: dict | None) -> dict[str, dict]:
     """Measured per-input sensitivity, keyed by assumption name."""
     sa = (checklist or {}).get("sensitivity_analysis")
@@ -63,11 +102,16 @@ def attach_measured_impact(checklist: dict | None, drivers: list | None,
         if not isinstance(d, dict) or not d.get("name"):
             continue
         maps_to = str(d.get("maps_to") or "").strip()
+        maps_to_source = "agent" if maps_to in _VALID_INPUTS else None
+        if maps_to_source is None:
+            maps_to = infer_maps_to(d.get("name"), d.get("mechanism")) or ""
+            maps_to_source = "inferred" if maps_to else None
         row = tornado.get(maps_to) if maps_to in _VALID_INPUTS else None
         entry: dict[str, Any] = {
             "name": d.get("name"),
             "mechanism": d.get("mechanism"),
             "maps_to": maps_to or None,
+            "maps_to_source": maps_to_source,
             "direction": d.get("direction"),
             "evidence": d.get("evidence"),
         }
