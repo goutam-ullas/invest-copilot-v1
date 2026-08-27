@@ -3526,6 +3526,21 @@ def persist_verdict(
     # persist path is used (bypassing blend_analyst_verdict).
     _td = verdict.get("_tool_derived") or {}
     _canonical_targets = _td.get("canonical_targets") if isinstance(_td, dict) else None
+    # `canonical_targets` is produced by the DCF tool and still carries the
+    # blended-triad note ("target_base anchored to the probability-weighted
+    # blend of DCF + Forward P/E + consensus + peer"). Once the finalize
+    # backfill re-anchors the triad to one method that note describes
+    # something that no longer happened, so restate it rather than persist a
+    # description of a retired mechanism.
+    if verdict.get("primary_method") and isinstance(_canonical_targets, dict):
+        _canonical_targets = dict(_canonical_targets)
+        _pm = verdict["primary_method"]
+        _canonical_targets["source"] = f"single_method:{_pm}"
+        _canonical_targets["note"] = (
+            f"Base case from a single method ({_pm}); bull/bear are that same "
+            "method's own scenarios. Methods are reported separately rather "
+            "than averaged — see valuation_range for the spread between them."
+        )
     _triad_source = _td.get("triad_source") if isinstance(_td, dict) else None
     # The finalize backfill re-anchors the triad to one method; its label wins
     # over the tool-derived one, which still reports "blended_multi_method".
