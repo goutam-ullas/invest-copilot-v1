@@ -285,6 +285,8 @@ items beyond their freshness_score.
 
 {view_derivation_section}
 
+{outside_view_section}
+
 Three levers to express a bearish call (and symmetrically for bullish):
   1. Lower growth / margin in run_custom_dcf → moves target_base down
   2. Raise WACC via wacc_risk_premium_bps or wacc_risk_premium_curve → also moves targets down
@@ -1077,6 +1079,7 @@ def _build_system_prompt(
         calibration_section=cal_section,
         tool_sequence_section=tool_sequence_section,
         view_derivation_section=_view_derivation_section(),
+        outside_view_section=_OUTSIDE_VIEW_SECTION,
     )
 
 
@@ -1092,6 +1095,32 @@ def _build_system_prompt(
 # live flag, so prompt and behaviour cannot diverge again whichever way the flag
 # goes. Editing the text alone would have closed today's gap and left the trap.
 # ---------------------------------------------------------------------------
+
+_OUTSIDE_VIEW_SECTION = """## Setting growth and margin — use the outside view
+
+The briefing carries an "Outside view" block: what this company's reference
+class actually went on to deliver, with `r` — how much the trailing rate
+predicted the forward one IN THAT COHORT.
+
+That number decides how much weight the company's own history deserves.
+
+  r near zero or negative  the trailing rate is NOT evidence. Your assumption
+                           belongs near the cohort mean unless you can name a
+                           specific, durable mechanism for why this company
+                           escapes its reference class.
+  r clearly positive       trailing carries signal and a departure is easier
+                           to justify, but still say what carries it.
+
+If your growth assumption sits far from the cohort mean, say so in the
+scenario `rationale` and name the mechanism. "It is a great company" is not a
+mechanism; a widening moat with pricing power, a contracted backlog, or a
+structural mix shift is. Where the reference class is thin the block says so —
+treat a widened cohort as weaker evidence, not as licence.
+
+Margin change is far more persistent than growth in every cohort measured, so a
+margin call is the better-evidenced one and deserves the more careful work.
+"""
+
 
 _VIEW_DERIVED_SECTION = """## Assessment Decision Rules — view is derived, not chosen
 
@@ -3976,6 +4005,22 @@ def persist_verdict(
                 checklist["assumptions_vs_cohort"] = _brc
     except Exception as _brc_e:
         log.warning("persist_verdict(%s): cohort scoring failed: %s", symbol, _brc_e)
+
+    # Tier 1 narrative sensitivity: the agent named the business meaning, the
+    # tornado measured the impact. Previously the agent supplied both and did
+    # the second by formula — five of eight drivers shared one magnitude
+    # because all came from the same LARGE x HIGH bucket, price x 0.10 x 0.7.
+    try:
+        from .narrative_sensitivity import attach_measured_impact, rank_by_measured_impact
+        _raw_drivers = checklist.get("narrative_sensitivity")
+        if isinstance(_raw_drivers, dict):
+            _raw_drivers = _raw_drivers.get("drivers")
+        _priced = attach_measured_impact(checklist, _raw_drivers, spot=price)
+        if _priced:
+            checklist["narrative_sensitivity_priced"] = rank_by_measured_impact(_priced)
+    except Exception as _ns_e:
+        log.warning("persist_verdict(%s): narrative sensitivity pricing failed: %s",
+                    symbol, _ns_e)
 
     # Build target range. Canonical keys `target_base / target_low / target_high`
     # match the rest of the pipeline (demo_seeder, shared_valuation_analyst,

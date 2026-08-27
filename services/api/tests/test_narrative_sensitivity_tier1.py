@@ -1,0 +1,134 @@
+"""Named drivers get the impact the MODEL measured, not one the model's author typed.
+
+The prior design asked the agent for both the business name and the dollar
+impact. It did the second by formula: five of eight drivers on both audited MSFT
+runs carried the identical magnitude because all came from one LARGE x HIGH
+bucket — price x 0.10 x 0.7, giving $34.75 at a price of 496.37 and $34.42 at
+491.71. The figures tracked the share price, not the business.
+
+Now the agent names and maps; the tornado prices.
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from app.engines.narrative_sensitivity import attach_measured_impact, rank_by_measured_impact
+
+# The audited run's real tornado output.
+CHECKLIST = {"sensitivity_analysis": {"ranked": [
+    {"assumption": "margin_y5", "span_pct": 22.24, "delta_up_pct": 10.38,
+     "delta_down_pct": -11.85, "price_up": 545.0, "price_down": 430.0, "shock_pct": 0.1},
+    {"assumption": "exit_multiple", "span_pct": 10.40, "delta_up_pct": 5.2,
+     "delta_down_pct": -5.2, "price_up": 520.0, "price_down": 468.0, "shock_pct": 0.1},
+    {"assumption": "base_growth", "span_pct": 9.43, "delta_up_pct": 6.27,
+     "delta_down_pct": -3.16, "price_up": 512.0, "price_down": 470.0, "shock_pct": 0.1},
+]}}
+
+DRIVERS = [
+    {"name": "Azure AI capacity constraints", "mechanism": "Capacity limits cap seat growth",
+     "maps_to": "base_growth", "direction": "down", "evidence": "E012"},
+    {"name": "Copilot mix shift", "mechanism": "Higher-margin seats lift blended margin",
+     "maps_to": "margin_y5", "direction": "up"},
+]
+
+
+def test_impact_comes_from_the_tornado_not_the_driver():
+    out = attach_measured_impact(CHECKLIST, DRIVERS, spot=496.37)
+    by = {d["name"]: d for d in out}
+    assert by["Copilot mix shift"]["impact"]["span_pct"] == 22.24
+    assert by["Copilot mix shift"]["impact"]["source"] == "tornado_measured"
+
+
+def test_a_typed_magnitude_is_discarded():
+    """The exact failure mode: a driver arriving with its own dollar figure."""
+    d = [{**DRIVERS[0], "magnitude_dollar": -34.75, "probability": 0.8}]
+    out = attach_measured_impact(CHECKLIST, d, spot=496.37)
+    assert "magnitude_dollar" not in out[0]
+    assert "probability" not in out[0]
+    assert out[0]["impact"]["source"] == "tornado_measured"
+
+
+def test_two_drivers_on_different_inputs_get_different_numbers():
+    """The tell that the old figures were a formula: five drivers, one number."""
+    out = attach_measured_impact(CHECKLIST, DRIVERS, spot=496.37)
+    spans = {d["impact"]["span_pct"] for d in out}
+    assert len(spans) == len(out), "distinct inputs produced identical magnitudes"
+
+
+def test_direction_selects_the_matching_leg():
+    out = attach_measured_impact(CHECKLIST, DRIVERS, spot=496.37)
+    by = {d["name"]: d for d in out}
+    assert by["Azure AI capacity constraints"]["impact"]["move_pct"] == -3.16   # down leg
+    assert by["Copilot mix shift"]["impact"]["move_pct"] == 10.38               # up leg
+
+
+def test_an_unmeasured_driver_says_so_instead_of_guessing():
+    d = [{"name": "FTC remedy on bundling", "mechanism": "Forced unbundling",
+          "maps_to": "", "direction": "down"}]
+    out = attach_measured_impact(CHECKLIST, d, spot=496.37)
+    imp = out[0]["impact"]
+    assert imp["source"] == "unmeasured"
+    assert "span_pct" not in imp and "dollar_span" not in imp
+    assert "on-demand" in imp["note"], "should point at the pass that CAN price it"
+
+
+def test_an_input_the_tornado_never_scored_is_not_invented():
+    d = [{"name": "Rate sensitivity", "mechanism": "Discount rate", "maps_to": "wacc",
+          "direction": "down"}]
+    out = attach_measured_impact(CHECKLIST, d, spot=496.37)   # wacc absent from fixture
+    assert out[0]["impact"]["source"] == "unmeasured"
+
+
+def test_ranking_is_by_measured_impact():
+    out = rank_by_measured_impact(attach_measured_impact(CHECKLIST, DRIVERS, spot=496.37))
+    assert out[0]["maps_to"] == "margin_y5", "should lead with what the model says matters"
+
+
+def test_no_drivers_yields_nothing_rather_than_an_empty_chart():
+    assert attach_measured_impact(CHECKLIST, [], spot=1.0) is None
+    assert attach_measured_impact(CHECKLIST, None, spot=1.0) is None
+
+
+# --- schema + wiring -------------------------------------------------------
+
+def test_the_schema_no_longer_asks_for_a_dollar_figure():
+    from app.engines.analyst_tools import get_analyst_tool_definitions
+    sch = next(t for t in get_analyst_tool_definitions()
+               if t["name"] == "finalize_report")["input_schema"]
+    nsd = sch["properties"]["narrative_sensitivity_drivers"]
+    assert "magnitude_dollar" not in nsd["items"]["properties"]
+    assert "maps_to" in nsd["items"]["properties"]
+    assert "narrative_sensitivity_drivers" not in sch["required"], \
+        "a chart input must not be able to fail a whole verdict"
+
+
+def test_persist_prices_the_drivers():
+    import inspect
+    from app.engines import lead_analyst
+    src = inspect.getsource(lead_analyst)
+    assert "attach_measured_impact" in src
+    assert 'checklist["narrative_sensitivity_priced"]' in src
+
+
+def test_the_system_prompt_now_instructs_on_the_outside_view():
+    """The diagnosis: 17,272 chars of system prompt with zero mentions of
+    cohort, base rate or reference class, while the data sat in the user
+    message. Context without instruction was ignored."""
+    from app.engines.lead_analyst import _build_system_prompt
+    p = _build_system_prompt(sector="Technology", price=491.71, market_cap=3.6e12,
+                             calibration_context=None, max_iterations=24,
+                             framework_hint=None)
+    for kw in ("outside view", "cohort", "reference class", "mechanism"):
+        assert kw.lower() in p.lower(), f"system prompt never mentions {kw!r}"
+
+
+def test_the_summariser_carries_the_consensus_check_through():
+    """It copies a FIXED key list, so a tool can return a field and have it
+    vanish — which is what happened to the consensus cross-check."""
+    import inspect
+    from app.integrations import openai_llm
+    src = inspect.getsource(openai_llm)
+    i = src.find('summary["reverse_dcf"]')
+    assert 'consensus_check' in src[i:i + 700]

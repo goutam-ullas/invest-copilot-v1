@@ -10292,21 +10292,23 @@ _register(
             # ------------------------------------------------------------------
             "narrative_sensitivity_drivers": {
                 "type": "array",
-                "minItems": 4,
+                "minItems": 0,
                 "maxItems": 8,
                 "description": (
-                    "REQUIRED: 4-8 BUSINESS-SPECIFIC drivers with signed dollar "
-                    "price impacts for the Narrative Sensitivity chart. Each "
-                    "driver name must read like a sell-side note "
-                    "('Datacenter rev growth FY27', 'Blackwell ASP discount', "
-                    "'AI capex deceleration risk', 'Software attach rate', "
-                    "'Gross margin (75% vs 72%)') — NOT generic single words "
-                    "like 'Growth' or 'Margin'. Required: at least one upside "
-                    "AND one downside driver. Pull from optionality.evidence "
-                    "(value_per_share is $-direct), filing_risk_factors / "
-                    "filing_opportunities (LARGE=10% × HIGH=0.7 of price), and "
-                    "per_scenario_assumptions deltas (use run_tornado_analysis "
-                    "when uncertain on $ impact)."
+                    "OPTIONAL. Name the business meaning behind the model's "
+                    "sensitivity — do NOT supply dollar impacts. The tornado "
+                    "already measures how much each input moves the valuation; "
+                    "what it cannot say is what that input IS for this company. "
+                    "Give each driver a business-specific `name` (>=2 words, "
+                    "reading like a sell-side note: 'Azure AI capacity "
+                    "constraints', not 'Growth'), a `mechanism` saying what "
+                    "changes and why it moves value, and `maps_to` naming the "
+                    "model input it acts through, so the engine can attach the "
+                    "measured impact. Magnitudes are COMPUTED, never typed — a "
+                    "figure written here is discarded. Drivers that do not act "
+                    "through a model input (a regulatory outcome, a launch, "
+                    "litigation) belong in the on-demand business-sensitivity "
+                    "pass, which reprices them through the same DCF."
                 ),
                 "items": {
                     "type": "object",
@@ -10314,70 +10316,57 @@ _register(
                         "name": {
                             "type": "string",
                             "description": (
-                                "Business-specific driver name (>=2 words). "
-                                "Examples: 'Datacenter rev growth FY27', "
-                                "'Gross margin (75% vs 72%)', 'Blackwell ASP "
-                                "discount', 'AI capex deceleration risk', "
-                                "'Software attach rate'."
+                                "Business-specific, >=2 words. 'Azure AI capacity "
+                                "constraints', 'Copilot seat attach rate'."
                             ),
                         },
                         "mechanism": {
                             "type": "string",
                             "description": (
-                                "1-2 sentences explaining WHAT changes if this "
-                                "driver moves and WHY that drives the dollar "
-                                "impact. >=20 chars."
+                                "1-2 sentences: WHAT changes if this moves and WHY "
+                                "that drives value. >=20 chars."
                             ),
                         },
-                        "magnitude_dollar": {
-                            "type": "number",
+                        "maps_to": {
+                            "type": "string",
+                            "enum": ["base_growth", "margin_y5", "terminal_growth",
+                                     "exit_multiple", "wacc"],
                             "description": (
-                                "Signed dollar price impact. Positive for "
-                                "upside, negative for downside. |value| > 0.50. "
-                                "Must match `direction`."
+                                "The model input this driver acts through. The engine "
+                                "attaches the tornado's measured impact for it, so the "
+                                "number a reader sees is one the model produced."
                             ),
                         },
-                        "direction": {
-                            "type": "string",
-                            "enum": ["up", "down"],
-                        },
-                        "source": {
-                            "type": "string",
-                            "enum": ["optionality", "risk_factor",
-                                     "opportunity", "scenario_delta", "macro"],
-                        },
-                        "probability": {
-                            "type": "number",
-                            "description": (
-                                "Likelihood this driver plays out, 0-1. The base "
-                                "case implicitly assumes this; users can re-set it "
-                                "to reprice the delta x magnitude. Falls back to "
-                                "the band if omitted (low~0.2/med~0.5/high~0.8)."
-                            ),
-                        },
-                        "probability_band": {
-                            "type": "string",
-                            "enum": ["low", "medium", "high"],
-                            "description": "Optional. From filing_* arrays.",
-                        },
+                        "direction": {"type": "string", "enum": ["up", "down"]},
                         "evidence": {
                             "type": "string",
                             "description": (
-                                "Optional. Peer analog, filing citation, or "
-                                "scenario assumption reference."
+                                "Where this comes from — a filing risk factor or "
+                                "opportunity, a transcript line, a segment figure. "
+                                "Cite the ledger id where one exists."
                             ),
                         },
                     },
-                    "required": ["name", "mechanism", "magnitude_dollar",
-                                 "direction", "source"],
+                    "required": ["name", "mechanism", "maps_to", "direction"],
                 },
             },
         },
+        # `narrative_sensitivity_drivers` was REQUIRED and the largest property
+        # in this schema. Two reasons it comes out.
+        #
+        # The terminal payload was too large to survive: both audited runs
+        # logged a JSON parse failure at 8-9KB, and `quality_narrative` — a
+        # long prose field with a >=200-char, 3-citation rule — was what got
+        # dropped, forcing a reconciliation accept with unresolved errors.
+        #
+        # And its numbers were not analysis. Five of eight drivers carried the
+        # SAME magnitude in both runs because all came from one LARGE x HIGH
+        # bucket: price x 0.10 x 0.7 — $34.75 at 496.37, $34.42 at 491.71. The
+        # figures tracked price, not the business.
         "required": ["conviction_score", "target_base", "thesis",
                       "methodology_used", "explanation_short",
                       "variant_perception",
-                      "quality_narrative",
-                      "narrative_sensitivity_drivers"],
+                      "quality_narrative"],
     },
     handler=_handle_finalize_report,
 )

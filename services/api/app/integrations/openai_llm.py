@@ -423,6 +423,9 @@ def call_claude_agentic(
     # a stuck agent doesn't burn the full max_iterations budget; beyond the cap
     # we accept the last attempt and log `reconciliation_forced`.
     _FINALIZE_RECONCILE_RETRY_CAP = 2
+    # Retired with the required field (see the hard-fail block below). Set to 1
+    # to restore refusing a whole verdict when the drivers chart has no input.
+    _NSD_HARD_FAIL = os.getenv("LA_NSD_HARD_FAIL", "0").lower() in ("1", "true", "yes")
     finalize_retries = 0
     last_finalize_attempt: dict[str, Any] | None = None
 
@@ -594,7 +597,13 @@ def call_claude_agentic(
                     # to fail loud — return ok=False so callers fall back to
                     # the prior persisted row instead of overwriting with
                     # broken data.
-                    nsd_failure = any(
+                    # Bug 6's hard-fail is retired with the required field.
+                    # Refusing to persist an otherwise complete verdict because
+                    # a chart input was missing traded a whole analysis for one
+                    # panel — and that panel's magnitudes were price x 0.07
+                    # regardless. Kept behind a flag so the behaviour can be
+                    # restored if a caller still depends on it.
+                    nsd_failure = _NSD_HARD_FAIL and any(
                         "narrative_sensitivity_drivers" in (e or "")
                         for e in errors
                     )
@@ -1137,6 +1146,12 @@ def _summarize_tool_results(tool_results: dict[str, Any]) -> dict[str, Any]:
             "implied_minus_consensus_bps": rdcf.get("implied_minus_consensus_bps"),
             "current_price": rdcf.get("current_price"),
             "interpretation": rdcf.get("interpretation"),
+            # This summariser copies a FIXED key list, so a tool can return a
+            # field and have it vanish here. That is what happened to the
+            # consensus cross-check: the tool says why it could not run, and
+            # the artifact showed two nulls that read as a check which passed.
+            "consensus_check": rdcf.get("consensus_check"),
+            "consensus_check_reason": rdcf.get("consensus_check_reason"),
         }
 
     # Phase 7.24/Bug 8 follow-up — capture bull_champion + adversarial_challenge
