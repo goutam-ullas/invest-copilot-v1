@@ -11827,3 +11827,61 @@ def get_theme_detail(slug: str, user_id: str = Depends(get_request_user_id)):
     else:
         result["gated"] = False
     return result
+
+
+# ---------------------------------------------------------------------------
+#  Per-method valuation (no blended headline)
+# ---------------------------------------------------------------------------
+
+@router.get("/research/valuation-methods/{symbol}")
+async def get_valuation_by_method(
+    symbol: str,
+    region: str = "us",
+    user_id: str = Depends(get_request_user_id),
+):
+    """Each valuation method's own number, assumptions, horizon and track record.
+
+    Deliberately returns no blended headline. A weighted average of these
+    measured roughly three times the error of its own components
+    (methodology_accuracy: blend MAPE 1.260 vs 0.464-0.544), and it hid the
+    spread between methods, which is the part a reader cannot get elsewhere.
+    The street's price target is in `comparison`, beside our work rather than
+    summed into it.
+
+    Falls back to rebuilding from the stored checklist when a row predates the
+    matrix, so older verdicts still answer.
+    """
+    import json as _json
+    from ..engines.valuation_matrix import build_valuation_matrix
+
+    sym = symbol.upper()
+    eng = get_engine()
+    with eng.connect() as conn:
+        row = conn.execute(text("""
+            SELECT checklist_json, price_snapshot, run_ts, model_version
+            FROM analyst_research
+            WHERE symbol = :s AND region = :r
+            ORDER BY run_ts DESC
+            LIMIT 1
+        """), {"s": sym, "r": region}).fetchone()
+
+        if row is None:
+            raise HTTPException(status_code=404, detail=f"No research for {sym}")
+
+        checklist = row[0] if isinstance(row[0], dict) else _json.loads(row[0] or "{}")
+        snap = row[1] if isinstance(row[1], dict) else _json.loads(row[1] or "{}")
+        spot = snap.get("price")
+
+        matrix = checklist.get("valuation_by_method")
+        if not matrix:
+            matrix = build_valuation_matrix(checklist, spot, conn=conn)
+
+    if not matrix:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No per-method valuation available for {sym}",
+        )
+    matrix["symbol"] = sym
+    matrix["as_of"] = str(row[2])
+    matrix["model_version"] = row[3]
+    return matrix

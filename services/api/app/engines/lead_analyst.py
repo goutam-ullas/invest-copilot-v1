@@ -3907,6 +3907,35 @@ def persist_verdict(
         log.warning("persist_verdict(%s): price_distribution compute failed: %s",
                     symbol, _pd_e)
 
+    # Each method's valuation, stated separately. The blend of these measured
+    # roughly three times the error of its own components (MAPE 1.260 vs
+    # 0.464-0.544) and hid the disagreement, which is the part a user cannot
+    # get elsewhere. Additive: the existing keys are untouched, so nothing
+    # downstream moves until a surface chooses to read this instead.
+    try:
+        from .valuation_matrix import build_valuation_matrix
+        _conn_for_record = None
+        try:
+            # Local import: this module has no module-scope get_engine (only
+            # per-function imports), so a bare reference here would NameError
+            # at runtime while parsing cleanly.
+            from ..db import get_engine as _get_engine
+            _conn_for_record = _get_engine().connect()
+        except Exception:
+            pass
+        try:
+            _vm = build_valuation_matrix(checklist, price, conn=_conn_for_record)
+            if _vm:
+                checklist["valuation_by_method"] = _vm
+        finally:
+            if _conn_for_record is not None:
+                try:
+                    _conn_for_record.close()
+                except Exception:
+                    pass
+    except Exception as _vm_e:
+        log.warning("persist_verdict(%s): valuation matrix failed: %s", symbol, _vm_e)
+
     # Build target range. Canonical keys `target_base / target_low / target_high`
     # match the rest of the pipeline (demo_seeder, shared_valuation_analyst,
     # analyst_modules/pipeline.py) and the frontend's `tr.target_base` reader.
