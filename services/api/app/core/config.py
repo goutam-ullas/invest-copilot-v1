@@ -85,9 +85,17 @@ class Settings:
     # Expectations Engine Phase 1 — base-rate library (ship-dark).
     # XE_BASE_RATES_ENABLED: nightly cohort recompute from deep company_facts.
     # XE_IMPLIED_BRIEF: render the implied-expectations block into the LA quant
-    #   briefing as read-only context (free product value; default off).
+    #   briefing as read-only context. DEFAULT ON as of 2026-08-27.
+    #
+    #   The engine that answers "what is the price already assuming, and has
+    #   that ever happened?" was built, deployed and never handed to the
+    #   analyst — so the analyst valued each company from scratch and only met
+    #   the price at the end. Turning it on is what makes the expectations read
+    #   part of the analysis rather than a shelved capability. Pure Python, no
+    #   LLM cost, read-only: it cannot change a number the LA produces, only
+    #   what the LA knows while producing it.
     XE_BASE_RATES_ENABLED: bool = os.getenv("XE_BASE_RATES_ENABLED", "0").lower() in {"1", "true", "yes"}
-    XE_IMPLIED_BRIEF: bool = os.getenv("XE_IMPLIED_BRIEF", "0").lower() in {"1", "true", "yes"}
+    XE_IMPLIED_BRIEF: bool = os.getenv("XE_IMPLIED_BRIEF", "1").lower() in {"1", "true", "yes"}
     # Expectations Engine Phase 2 — deterministic (prior-only, zero-LLM)
     # valuation spine (ship-dark).
     # XE_PRIOR_SPINE_ENABLED: gates the prior-assembler → Monte-Carlo DCF

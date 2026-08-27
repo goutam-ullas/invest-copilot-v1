@@ -32,9 +32,10 @@ def _narrative_cashflow_enabled() -> bool:
 
 
 def _implied_brief_enabled() -> bool:
-    # Expectations Engine Phase 1 quick win — read-only implied-expectations
-    # block in the briefing. Default off (ship-dark).
-    return os.getenv("XE_IMPLIED_BRIEF", "0").lower() in ("1", "true", "yes")
+    # Read-only implied-expectations block in the briefing. DEFAULT ON as of
+    # 2026-08-27 — see the note on Settings.XE_IMPLIED_BRIEF. Set the env var
+    # to "0" to ship-dark it again.
+    return os.getenv("XE_IMPLIED_BRIEF", "1").lower() in ("1", "true", "yes")
 
 
 def _render_implied_expectations(imp: dict | None) -> str | None:

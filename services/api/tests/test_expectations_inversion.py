@@ -534,13 +534,22 @@ def test_dual_diagnostic_and_persist(db_engine):
     assert row is not None and row[0] == 1
 
 
-def test_implied_brief_render_and_flag_default_off():
-    """Quick win — the read-only briefing block renders for invertible /
-    not-invertible cases; the XE_IMPLIED_BRIEF flag defaults OFF."""
+def test_implied_brief_render_and_flag_default_on():
+    """The read-only briefing block renders for invertible / not-invertible
+    cases; the XE_IMPLIED_BRIEF flag now defaults ON.
+
+    It shipped dark and stayed dark, so the Lead Analyst never saw what the
+    price was already assuming — it valued each company from scratch and only
+    met the price at the end. The block is pure Python and read-only: it
+    cannot change a number the analyst produces, only what it knows while
+    producing one.
+    """
+    import os
     from app.engines.quant_briefing import (
         _render_implied_expectations, _implied_brief_enabled,
     )
-    assert _implied_brief_enabled() is False           # ship-dark default
+    os.environ.pop("XE_IMPLIED_BRIEF", None)
+    assert _implied_brief_enabled() is True
     assert _render_implied_expectations(None) is None
     assert _render_implied_expectations({"ok": False}) is None
 
