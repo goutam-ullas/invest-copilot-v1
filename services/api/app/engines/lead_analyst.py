@@ -748,10 +748,17 @@ Step 1: `run_custom_dcf` with **`return_triad=true`** → Get canonical bull/bas
         finalize_report.**
 
         The `canonical_targets.source` tells you which method produced the target:
-          - `"blended_multi_method"` (PREFERRED): DCF + Forward P/E + consensus + peer.
-          - `"segment_weighted"` (fallback): per-segment sum-of-parts DCF.
-          - `"aggregate_dcf"` (final fallback): consolidated-company DCF.
+          - `"segment_weighted"`: per-segment sum-of-parts DCF.
+          - `"aggregate_dcf"`: consolidated-company DCF.
           - `"forward_pe_only"`: sector_bypass (banks, REITs, insurance).
+          - `"blended_multi_method"`: RETIRED. A weighted average of DCF +
+            Forward P/E + consensus + peer on constants with no stated basis;
+            it measured roughly three times the error of the components it
+            averaged and hid the disagreement between them. If you see this
+            source on a legacy row, do not treat it as the preferred one.
+
+        A base case rests on ONE consistent method. Where methods disagree,
+        say which assumption separates them — do not average them.
 
 Step 2: `cross_signal_analysis` → Multi-signal patterns (momentum + quality + insider)
 Step 3: `run_scenario_stress` OR `deep_comps` → Stress test or peer comparison.
