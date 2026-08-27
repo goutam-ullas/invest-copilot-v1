@@ -81,3 +81,15 @@ describe("the tier-3 scrub", () => {
     }
   });
 });
+
+describe("Dawo vs the Street", () => {
+  const cmp = readFileSync(
+    join(process.cwd(), "src", "components/symbol/compare/ThreeWayCompare.tsx"), "utf8");
+
+  it("anchors on the same base case the hero shows", () => {
+    // It read `expectedPrice ?? targetBase` while the hero now reads the
+    // reverse, so the card and this ladder could show two different upsides
+    // for one name.
+    expect(cmp).toContain("const dawoBase: number | null = targetBase ?? expectedPrice");
+  });
+});

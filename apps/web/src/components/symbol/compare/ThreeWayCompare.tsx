@@ -208,7 +208,13 @@ export function ThreeWayCompare({
   const hasYou = Boolean(
     (xeYouP50 != null) || (yourView?.hasEdits && yourView?.expected != null),
   );
-  const dawoBase: number | null = expectedPrice ?? targetBase;
+  // Our base case is the single-method one, same as the hero. This read
+  // `expectedPrice ?? targetBase`, so the card and this ladder could anchor on
+  // different numbers and show two different upsides for the same name — and
+  // the one it preferred was a probability-weighted average of a weighted
+  // blend of methods. `expectedPrice` remains the fallback for legacy rows,
+  // which carry no single-method triad.
+  const dawoBase: number | null = targetBase ?? expectedPrice;
 
   // ─── Street band shape ──────────────────────────────────────────────────
   // Approximate the analyst sample as a normal centred on the consensus mean.
