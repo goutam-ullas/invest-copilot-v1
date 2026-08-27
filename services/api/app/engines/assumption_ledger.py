@@ -308,12 +308,26 @@ def resolve_forecast_assumptions(region: str = "us", limit: int = 500) -> dict:
         return {"ok": False, "error": str(e)}
 
 
-def forecast_accuracy(region: str = "us", min_sample: int = 5) -> dict:
-    """Per-scenario forecast accuracy: how close the calls were, on n names.
+# Which forecasts are checkable at which elapsed horizon.
+#
+# `growth_cagr` is a RATE — "compounds at x% a year" — so realised compounding
+# over any elapsed span is a fair mark on it, including one year.
+#
+# `margin_y5` is a LEVEL AT YEAR FIVE. Differencing it against a year-one actual
+# is a horizon mismatch, and it produced a spurious -11.85pp "margin bias" in the
+# first read of this ledger: CMCSA was forecast to reach a 31% margin BY year
+# five and marked against the 18.8% it posted after one. That is not a miss, and
+# reporting it as one would be the same category error this ledger exists to
+# remove from price scoring.
+_FIELD_CHECKABLE_AT_YEARS = {"growth_cagr": (1, 2, 3, 5), "margin_y5": (5,)}
 
-    Deliberately reports the sample beside every figure and refuses to publish
-    a mean below `min_sample`. A conviction number a method has not earned is
-    the thing this ledger exists to replace.
+
+def forecast_accuracy(region: str = "us", min_sample: int = 5) -> dict:
+    """Per-scenario forecast accuracy, each field at a horizon it can be marked at.
+
+    Reports the sample beside every figure and refuses to publish a mean below
+    `min_sample`. A number a forecast has not earned is the thing this ledger
+    exists to replace.
     """
     try:
         eng = get_engine()
@@ -322,21 +336,33 @@ def forecast_accuracy(region: str = "us", min_sample: int = 5) -> dict:
                 SELECT scenario,
                        count(*) AS n,
                        avg(abs(realised_growth_1y - growth_cagr)) AS mae_growth_1y,
-                       avg(abs(realised_margin_1y - margin_y5)) AS mae_margin_1y
+                       avg(realised_growth_1y - growth_cagr) AS bias_growth_1y
                 FROM forecast_assumptions
                 WHERE region = :reg AND realised_growth_1y IS NOT NULL
                 GROUP BY scenario
             """), {"reg": region}).fetchall()
         out = {}
-        for scen, n, mg, mm in rows:
+        for scen, n, mg, bg in rows:
+            if n < min_sample:
+                out[scen] = {"n": int(n), "sufficient_sample": False,
+                             "note": "not yet measured"}
+                continue
             out[scen] = {
                 "n": int(n),
-                "sufficient_sample": bool(n >= min_sample),
+                "sufficient_sample": True,
+                # Absolute error says how close; SIGNED bias says which way we
+                # lean, which is the one that tells us what to fix.
                 "mae_growth_1y": round(float(mg), 4) if mg is not None else None,
-                "mae_margin_1y": round(float(mm), 4) if mm is not None else None,
-            } if n >= min_sample else {"n": int(n), "sufficient_sample": False,
-                                       "note": "not yet measured"}
-        return {"ok": True, "by_scenario": out}
+                "bias_growth_1y": round(float(bg), 4) if bg is not None else None,
+                "margin": {
+                    "checkable": False,
+                    "note": "margin_y5 is a year-5 level; it cannot be marked "
+                            "against a year-1 actual",
+                    "checkable_from_year": 5,
+                },
+            }
+        return {"ok": True, "by_scenario": out,
+                "fields_checkable_at": _FIELD_CHECKABLE_AT_YEARS}
     except Exception as e:
         log.warning("forecast_accuracy failed: %s", e)
         return {"ok": False, "error": str(e)}

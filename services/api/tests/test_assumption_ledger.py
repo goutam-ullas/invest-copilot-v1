@@ -138,9 +138,41 @@ def test_accuracy_reports_once_the_sample_is_there(db_engine, monkeypatch):
     out = al.forecast_accuracy(min_sample=5)["by_scenario"]["base"]
     assert out["sufficient_sample"] is True
     assert out["n"] == 6
-    # forecast 14.0% vs realised 13.0% -> 1.0pp mean absolute error
+    # forecast 14.0% vs realised 13.0% -> 1.0pp absolute error, -1.0pp signed
     assert out["mae_growth_1y"] == pytest.approx(0.010, abs=1e-4)
-    assert out["mae_margin_1y"] == pytest.approx(0.010, abs=1e-4)
+    assert out["bias_growth_1y"] == pytest.approx(-0.010, abs=1e-4)
+
+
+def test_margin_is_not_marked_against_a_year_one_actual(db_engine, monkeypatch):
+    """`margin_y5` is a LEVEL AT YEAR FIVE. Differencing it against a year-one
+    actual is a horizon mismatch, and it produced a spurious -11.85pp "margin
+    bias" the first time this ledger reported: CMCSA was forecast to reach 31%
+    BY year five and marked against the 18.8% it posted after one. That is the
+    same category error this ledger exists to remove from price scoring."""
+    import app.engines.assumption_ledger as al
+    monkeypatch.setattr(al, "get_engine", lambda: db_engine)
+    with db_engine.connect() as c:
+        for i in range(6):
+            c.execute(text(
+                "INSERT INTO forecast_assumptions "
+                "(symbol, region, run_ts, scenario, growth_cagr, margin_y5, "
+                " base_revenue, base_period_end, realised_growth_1y, realised_margin_1y) "
+                "VALUES (:s,'us',:t,'base',0.140,0.310,1e9,'2024-12-31',0.130,0.188)"
+            ), {"s": f"MSYM{i}", "t": f"2026-0{i+1}-01T00:00:00+00:00"})
+        c.commit()
+    base = al.forecast_accuracy(min_sample=5)["by_scenario"]["base"]
+    assert "mae_margin_1y" not in base, "margin marked at a horizon it does not claim"
+    assert base["margin"]["checkable"] is False
+    assert base["margin"]["checkable_from_year"] == 5
+
+
+def test_growth_is_a_rate_so_it_stays_checkable_early(db_engine, monkeypatch):
+    """The distinction that makes the above correct rather than merely cautious:
+    `growth_cagr` claims a RATE, so realised compounding over any elapsed span
+    is a fair mark on it."""
+    from app.engines.assumption_ledger import _FIELD_CHECKABLE_AT_YEARS
+    assert 1 in _FIELD_CHECKABLE_AT_YEARS["growth_cagr"]
+    assert _FIELD_CHECKABLE_AT_YEARS["margin_y5"] == (5,)
 
 
 def test_resolver_skips_forecasts_whose_year_has_not_closed(db_engine, monkeypatch):
