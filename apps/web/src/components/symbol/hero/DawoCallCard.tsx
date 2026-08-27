@@ -16,6 +16,19 @@
 import React from "react";
 import { HeroCard } from "./HeroCard";
 
+// Plain-English names for the model's methods. The card previously said
+// "Blended fair value" for every name, which described an average nobody
+// could point at; naming the method makes the number checkable.
+const METHOD_LABELS: Record<string, string> = {
+  dcf: "DCF",
+  forward_pe: "Forward P/E",
+  peer: "Peer multiples",
+  peg: "Growth-adjusted P/E",
+  reverse_dcf: "Reverse DCF",
+  consensus_pt: "Street target",
+};
+
+
 export type DawoCallCardProps = {
   symbol: string;
   view?: string | null;
@@ -28,6 +41,12 @@ export type DawoCallCardProps = {
   /** When true, the headline target is the probability-weighted blend (not a
    *  single scenario), so it's labeled "Blended target" instead of "12-mo target". */
   isBlended?: boolean;
+  /** Which single method the base case rests on, e.g. "dcf". */
+  primaryMethod?: string | null;
+  /** The spread across our methods — the honest headline, shown beside the point. */
+  valuationRange?: {
+    low?: number; high?: number; low_method?: string; high_method?: string;
+  } | null;
   bearPrice?: number | null;
   bullPrice?: number | null;
   upsidePct?: number | null;
@@ -210,7 +229,7 @@ function DawoScenarioRail({
 }
 
 export function DawoCallCard(props: DawoCallCardProps) {
-  const { symbol, view, conviction, currentPrice, baseTargetPrice, baseScenarioPrice, isBlended, bearPrice, bullPrice, upsidePct, viewLabel, viewLinkHref, accentColor, dense, fairValueLabel, headerNote } = props;
+  const { symbol, view, conviction, currentPrice, baseTargetPrice, baseScenarioPrice, isBlended, primaryMethod, valuationRange, bearPrice, bullPrice, upsidePct, viewLabel, viewLinkHref, accentColor, dense, fairValueLabel, headerNote } = props;
 
   const tone = viewTone(view);
   const hasUpside = typeof upsidePct === "number" && Number.isFinite(upsidePct);
@@ -317,7 +336,12 @@ export function DawoCallCard(props: DawoCallCardProps) {
                   minWidth: 0,
                 }}
               >
-                {fairValueLabel ?? (isBlended ? "Blended fair value" : "Base case")}
+                {fairValueLabel ??
+                  (isBlended
+                    ? "Blended fair value"
+                    : primaryMethod
+                    ? `Base case · ${METHOD_LABELS[primaryMethod] ?? primaryMethod}`
+                    : "Base case")}
               </span>
             )}
             <span
@@ -340,6 +364,36 @@ export function DawoCallCard(props: DawoCallCardProps) {
             )}
           </span>
         </div>
+
+        {/* The spread across methods. A single number implies the methods
+            agreed; where they do not, that gap is the finding — so it is shown
+            rather than averaged away. */}
+        {!dense && valuationRange
+          && typeof valuationRange.low === "number"
+          && typeof valuationRange.high === "number" && (
+          <div
+            style={{
+              fontSize: "0.66rem",
+              color: "var(--muted)",
+              marginTop: 2,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+          >
+            Our methods:{" "}
+            <span className="rd-num" style={{ fontVariantNumeric: "tabular-nums", color: "var(--text-2)" }}>
+              ${valuationRange.low.toFixed(2)}–${valuationRange.high.toFixed(2)}
+            </span>
+            {valuationRange.low_method && valuationRange.high_method && (
+              <>
+                {" "}({METHOD_LABELS[valuationRange.low_method] ?? valuationRange.low_method}
+                {" vs "}
+                {METHOD_LABELS[valuationRange.high_method] ?? valuationRange.high_method})
+              </>
+            )}
+          </div>
+        )}
 
         {/* Row 2 — scenario rail. "Base" uses the true base scenario (not the
             blended headline) so it matches the verdict prose's "base case". */}

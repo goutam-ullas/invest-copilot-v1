@@ -1,0 +1,68 @@
+/**
+ * The headline stops being a blend.
+ *
+ * `expected_price` was the probability-weighted average across bull/base/bear
+ * of a number that was itself a weighted blend of DCF + Forward P/E +
+ * consensus + peer. Neither weighting had a stated basis, and the blend
+ * measured roughly three times the error of the components it averaged. The
+ * card called it "Blended fair value"; the football field showed it as one
+ * aggregate bar, which hid the disagreement that chart exists to show.
+ */
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "fs";
+import { join } from "path";
+
+const src = (p: string) => readFileSync(join(process.cwd(), "src", p), "utf8");
+
+describe("the hero headline", () => {
+  const hero = src("components/symbol/hero/SymbolHero.tsx");
+
+  it("prefers the single-method base case over the probability-weighted point", () => {
+    expect(hero).toContain("const headlineTarget: number | null = targetBase ?? expectedPrice");
+    expect(hero).not.toContain("const headlineTarget: number | null = expectedPrice ?? targetBase");
+  });
+
+  it("only calls the headline blended when it fell back to a legacy row", () => {
+    expect(hero).toContain(
+      "const headlineIsProbWeighted: boolean = targetBase == null && expectedPrice != null"
+    );
+  });
+
+  it("passes the method and the cross-method range to the card", () => {
+    expect(hero).toContain("primaryMethod={primaryMethod}");
+    expect(hero).toContain("valuationRange={valuationRange}");
+    expect(hero).toContain("ck?.primary_method");
+    expect(hero).toContain("ck?.valuation_range");
+  });
+});
+
+describe("the call card", () => {
+  const card = src("components/symbol/hero/DawoCallCard.tsx");
+
+  it("names the method behind the base case instead of saying 'Blended'", () => {
+    expect(card).toContain("Base case · ${METHOD_LABELS[primaryMethod]");
+    expect(card).toContain("METHOD_LABELS");
+  });
+
+  it("shows the spread across methods beside the point", () => {
+    expect(card).toContain("Our methods:");
+    expect(card).toContain("valuationRange.low_method");
+    expect(card).toContain("valuationRange.high_method");
+  });
+});
+
+describe("the football field", () => {
+  const tab = src("components/symbol/tabs/ValuationTab.tsx");
+
+  it("draws one bar per method rather than a single aggregate span", () => {
+    expect(tab).toContain("ck?.valuation_by_method?.methods");
+    expect(tab).toContain('m.family === "consensus_pt"');
+  });
+
+  it("keeps the aggregate span only as a legacy fallback", () => {
+    const i = tab.indexOf("Legacy rows carry no per-method breakdown");
+    const j = tab.indexOf('name: "Dawo range (bull–bear)"');
+    expect(i).toBeGreaterThan(-1);
+    expect(j).toBeGreaterThan(i);
+  });
+});

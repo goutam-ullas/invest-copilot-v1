@@ -495,10 +495,27 @@ export function SymbolHero({
   const targetHigh: number | null =
     scenariosRaw?.bull?.price ?? tr?.target_high ?? ck?.target_high ?? null;
 
-  // Headline target = expected_price when available, else DCF base case.
-  // The label in ViewPanel reflects which one we're showing.
-  const headlineTarget: number | null = expectedPrice ?? targetBase;
-  const headlineIsProbWeighted: boolean = expectedPrice != null;
+  // Which single method the published triad rests on, and the spread across
+  // methods. Both are written by the Lead Analyst; legacy rows lack them.
+  const primaryMethod: string | null = ck?.primary_method ?? null;
+  const valuationRange: {
+    low?: number; high?: number; low_method?: string; high_method?: string;
+  } | null = ck?.valuation_range ?? null;
+
+  // Headline target = the base case from ONE consistent method.
+  //
+  // It used to be `expected_price` — the probability-weighted average across
+  // bull/base/bear of a number that was itself a weighted blend of DCF +
+  // Forward P/E + consensus + peer. Neither weighting had a stated basis, and
+  // the blend measured roughly three times the error of the components it
+  // averaged. A base case has to rest on a consistent method to mean
+  // anything; the disagreement between methods is shown separately rather
+  // than averaged into one believable-looking figure.
+  //
+  // `expectedPrice` is still read for legacy rows, which have no
+  // per-method triad to fall back to.
+  const headlineTarget: number | null = targetBase ?? expectedPrice;
+  const headlineIsProbWeighted: boolean = targetBase == null && expectedPrice != null;
 
   // Upside — Phase 7.24/Bug 2: always recompute against LIVE `price` so the
   // displayed upside stays consistent with the displayed price. Server
@@ -1189,6 +1206,8 @@ export function SymbolHero({
           conviction={conviction}
           currentPrice={price}
           baseTargetPrice={headlineTarget}
+          primaryMethod={primaryMethod}
+          valuationRange={valuationRange}
           baseScenarioPrice={targetBase}
           isBlended={headlineIsProbWeighted}
           bearPrice={bearPrice}

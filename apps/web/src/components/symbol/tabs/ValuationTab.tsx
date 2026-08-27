@@ -965,12 +965,40 @@ export function ValuationTab(props: ValuationTabProps) {
   // range IS the Dawo target; showing both misled users into thinking
   // they were independent methods.
   const methods: FootballFieldMethod[] = [];
-  if (typeof bullPrice === "number" && typeof bearPrice === "number") {
+
+  // Each method as its own bar. This chart exists to show where methods
+  // disagree, and it was being handed a single aggregate span — the bear-to-bull
+  // range of a number that was itself a weighted blend of DCF + Forward P/E +
+  // consensus + peer. That hid exactly what the chart is for: on the audited
+  // MSFT run the DCF and the forward multiple sat 44% apart, and one bar could
+  // not say so.
+  const byMethod: any[] = ck?.valuation_by_method?.methods ?? [];
+  const METHOD_NAMES: Record<string, string> = {
+    dcf: "DCF",
+    forward_pe: "Forward P/E",
+    peer: "Peer multiples",
+    peg: "Growth-adjusted P/E",
+    reverse_dcf: "Reverse DCF",
+  };
+  for (const m of byMethod) {
+    // `consensus_pt` is the Street, already drawn as its own bar below.
+    if (!m || m.family === "consensus_pt") continue;
+    const bs = m.by_scenario || {};
+    const pts = [bs.bear, bs.base, bs.bull].filter(
+      (v: any) => typeof v === "number" && Number.isFinite(v) && v > 0
+    ) as number[];
+    if (!pts.length) continue;
     methods.push({
-      // The cross-method comparison anchor: Dawo's bear→bull span shown
-      // alongside the Street's range + SOTP. Named as a RANGE (not "Blended")
-      // so it doesn't read as a competing point vs the headline blended stat,
-      // and "Dawo range" distinguishes it from the sell-side range below.
+      name: m.label || METHOD_NAMES[m.family] || m.family,
+      low: Math.min(...pts),
+      high: Math.max(...pts),
+      confidence: m.track_record?.measured ? "high" : "medium",
+    });
+  }
+
+  // Legacy rows carry no per-method breakdown; fall back to the single span.
+  if (!methods.length && typeof bullPrice === "number" && typeof bearPrice === "number") {
+    methods.push({
       name: "Dawo range (bull–bear)",
       low: bearPrice,
       high: bullPrice,
