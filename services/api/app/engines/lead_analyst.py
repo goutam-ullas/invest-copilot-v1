@@ -2942,6 +2942,10 @@ def map_verdict_to_debate_format(verdict: dict) -> dict:
         "per_scenario_assumptions": verdict.get("per_scenario_assumptions"),
         "per_scenario_method_prices": verdict.get("per_scenario_method_prices"),
         "per_scenario_blended_prices": verdict.get("per_scenario_blended_prices"),
+        # Kept for comparison and for the Idea Lab's live re-weighting, but
+        # no longer what `target_base` reports. See `_pick_primary_method`.
+        "primary_method": verdict.get("primary_method"),
+        "valuation_range": verdict.get("valuation_range"),
         "run_overrides": verdict.get("run_overrides"),
         "reconciliation_insights": verdict.get("reconciliation_insights"),
         # Phase 7.10 — canonical thesis + reverse_dcf + sensitivity fallbacks.
@@ -3523,6 +3527,10 @@ def persist_verdict(
     _td = verdict.get("_tool_derived") or {}
     _canonical_targets = _td.get("canonical_targets") if isinstance(_td, dict) else None
     _triad_source = _td.get("triad_source") if isinstance(_td, dict) else None
+    # The finalize backfill re-anchors the triad to one method; its label wins
+    # over the tool-derived one, which still reports "blended_multi_method".
+    if verdict.get("triad_source"):
+        _triad_source = verdict.get("triad_source")
 
     # Phase 7.5 — pipeline artifacts. The run_overrides dict is surfaced
     # as verdict["run_overrides"] per run_lead_analyst line 481. Extract
@@ -3782,6 +3790,10 @@ def persist_verdict(
         "per_scenario_assumptions": verdict.get("per_scenario_assumptions"),
         "per_scenario_method_prices": verdict.get("per_scenario_method_prices"),
         "per_scenario_blended_prices": verdict.get("per_scenario_blended_prices"),
+        # Kept for comparison and for the Idea Lab's live re-weighting, but
+        # no longer what `target_base` reports. See `_pick_primary_method`.
+        "primary_method": verdict.get("primary_method"),
+        "valuation_range": verdict.get("valuation_range"),
         "reconciliation_insights": (
             verdict.get("reconciliation_insights") or _reconciliation_insights
         ),

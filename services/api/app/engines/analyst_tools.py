@@ -9566,6 +9566,63 @@ def _variant_commodity_spot_errors(params, current_price):
     return errs
 
 
+# Order of preference when nothing is declared. DCF first: it is the only
+# method with a measured forecast record behind it, and it states a present
+# value rather than a dated price. `consensus_pt` is deliberately absent — the
+# street's target is a comparison, never our valuation.
+_PRIMARY_METHOD_PREFERENCE = ("dcf", "forward_pe", "peer")
+
+
+def _pick_primary_method(recorded_methods: dict, declared: str | None = None) -> str | None:
+    """Which single method the published triad is anchored to.
+
+    The triad used to be a weighted average of DCF + Forward P/E + consensus +
+    peer. Nothing justified the weights: they were constants (0.35/0.25/0.25/
+    0.15) with no stated basis, and `methodology_accuracy` measured the blend
+    at MAPE 1.260 against 0.464-0.544 for the very components it averaged, so
+    combining them roughly tripled the error. It also buried the disagreement
+    between methods, which is the part a reader cannot get anywhere else.
+
+    A base case has to come from one consistent method to mean anything. The
+    spread across methods is published separately as the range — the headline
+    is the range, not this number.
+    """
+    have = set()
+    for scen in ("bear", "base", "bull"):
+        for fam in (recorded_methods.get(scen) or {}):
+            have.add(str(fam).lower())
+    if declared and str(declared).lower() in have:
+        return str(declared).lower()
+    for fam in _PRIMARY_METHOD_PREFERENCE:
+        if fam in have:
+            return fam
+    return None
+
+
+def _valuation_range(recorded_methods: dict) -> dict | None:
+    """The spread across methods on the base case — the honest headline.
+
+    Two methods that disagree by 43% are not one number with error bars; they
+    are two readings that rest on different assumptions, and which one is right
+    is the question worth putting in front of a reader.
+    """
+    base = {str(k).lower(): v for k, v in (recorded_methods.get("base") or {}).items()
+            if isinstance(v, (int, float)) and v > 0}
+    ours = {k: v for k, v in base.items() if k != "consensus_pt"}
+    if len(ours) < 2:
+        return None
+    lo_f, lo = min(ours.items(), key=lambda kv: kv[1])
+    hi_f, hi = max(ours.items(), key=lambda kv: kv[1])
+    return {
+        "low": round(float(lo), 2),
+        "low_method": lo_f,
+        "high": round(float(hi), 2),
+        "high_method": hi_f,
+        "spread_pct": round(float(hi) / float(lo) - 1.0, 4),
+        "note": "the range our methods actually produced; not averaged",
+    }
+
+
 def _backfill_numerics_from_run(params: dict, run_overrides: dict) -> dict:
     """Take the numbers from what the TOOLS recorded, not from the agent's echo.
 
@@ -9633,12 +9690,29 @@ def _backfill_numerics_from_run(params: dict, run_overrides: dict) -> dict:
             except (TypeError, ValueError):
                 pass
         out["per_scenario_blended_prices"] = recorded_blended
-        # Targets follow the recorded prices, so they cannot disagree with them.
-        out["target_low"] = recorded_blended.get("bear", out.get("target_low"))
-        out["target_base"] = recorded_blended.get("base", out.get("target_base"))
-        out["target_high"] = recorded_blended.get("bull", out.get("target_high"))
     if recorded_methods:
         out["per_scenario_method_prices"] = recorded_methods
+
+    # The published triad comes from ONE method, not the weighted average of
+    # several. See `_pick_primary_method` for why the average was worse than
+    # its own components and hid the thing worth reading.
+    if recorded_methods:
+        primary = _pick_primary_method(recorded_methods, params.get("primary_method"))
+        if primary:
+            picked = {scen: (recorded_methods.get(scen) or {}).get(primary)
+                      for scen in ("bear", "base", "bull")}
+            if isinstance(picked.get("base"), (int, float)):
+                # Targets follow recorded prices, so they cannot disagree with them.
+                for key, scen in (("target_low", "bear"), ("target_base", "base"),
+                                  ("target_high", "bull")):
+                    v = picked.get(scen)
+                    if isinstance(v, (int, float)) and v > 0:
+                        out[key] = round(float(v), 2)
+                out["primary_method"] = primary
+                out["triad_source"] = f"single_method:{primary}"
+        rng = _valuation_range(recorded_methods)
+        if rng:
+            out["valuation_range"] = rng
 
     if drift:
         out["_agent_echo_drift"] = drift

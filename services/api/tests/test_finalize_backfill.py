@@ -52,12 +52,21 @@ def test_a_drifted_echo_is_replaced_by_the_recording():
 
 
 def test_targets_follow_the_recorded_prices():
-    """target_* can no longer disagree with per_scenario_blended_prices, because
-    both come from the same recording."""
+    """target_* can no longer disagree with what the tools recorded, because
+    both come from the same recording.
+
+    They now follow the PRIMARY METHOD's prices rather than the blend. The
+    blend averaged DCF + Forward P/E + consensus + peer on constants with no
+    stated basis, and measured roughly three times the error of the components
+    it averaged. See `_pick_primary_method`.
+    """
     out = _backfill_numerics_from_run({"target_base": 999.0}, RUN)
-    assert out["target_low"] == 328.96
-    assert out["target_base"] == 452.23
-    assert out["target_high"] == 613.69
+    assert out["target_low"] == 300.0        # the DCF's bear, not the blend's
+    assert out["target_base"] == 410.0
+    assert out["target_high"] == 580.0
+    assert out["triad_source"] == "single_method:dcf"
+    # and the blend is still recorded, just not reported as the valuation
+    assert out["per_scenario_blended_prices"]["base"] == 452.23
 
 
 def test_per_method_prices_come_from_the_recording_too():
