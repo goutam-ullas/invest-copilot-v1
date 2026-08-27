@@ -2143,12 +2143,34 @@ def run_lead_analyst(
         scenario_prior_section = ""
         _resolved_scenario_prior = None
 
+    # The outside view, placed BEFORE the agent picks any number. 26,194 cohort
+    # cells measure what this company's reference class actually went on to do,
+    # and nothing on this path consulted them: growth was chosen from model
+    # judgement anchored on trailing CAGR, a variable whose predictive power is
+    # cohort-dependent and often near zero.
+    #
+    # Informational, not binding. The agent may sit anywhere in the
+    # distribution; `assumptions_vs_cohort` records where it landed, so a
+    # departure becomes a claim that can later be marked rather than an
+    # unexamined default.
+    base_rate_section = ""
+    try:
+        from .base_rate_context import briefing_block as _br_block
+        from ..db import get_engine as _get_eng_br
+        with _get_eng_br().connect() as _br_conn:
+            _br_text = _br_block(symbol, _br_conn)
+        if _br_text:
+            base_rate_section = f"{_br_text}\n\n"
+    except Exception as _br_e:
+        log.debug("run_lead_analyst(%s): base-rate section skipped: %s", symbol, _br_e)
+
     # Build initial message
     initial_message = (
         f"## QUANT BRIEFING\n{quant_briefing_text}\n\n"
         f"{top_down_section}"
         f"{macro_context_section}"
         f"{engine_anchor_section}"
+        f"{base_rate_section}"
         f"{scenario_prior_section}"
         f"## EVIDENCE (SEC Filings & Other Sources)\n"
         f"{evidence_context or 'No filing evidence available.'}\n"
@@ -3935,6 +3957,25 @@ def persist_verdict(
                     pass
     except Exception as _vm_e:
         log.warning("persist_verdict(%s): valuation matrix failed: %s", symbol, _vm_e)
+
+    # Where the chosen assumptions sit in the reference class. Recorded rather
+    # than enforced: a top-decile growth assumption may be right, it should
+    # simply be visible that it IS top-decile against what comparable companies
+    # went on to deliver. Persisting the signed departure is what later makes
+    # "did moving away from the base rate pay?" a measurable question.
+    try:
+        from .base_rate_context import score_assumptions as _score_vs_cohort
+        _psa_for_score = (verdict.get("_tool_derived") or {}).get("per_scenario_assumptions") \
+            or verdict.get("per_scenario_assumptions") \
+            or checklist.get("per_scenario_assumptions")
+        if _psa_for_score:
+            from ..db import get_engine as _get_eng
+            with _get_eng().connect() as _brc_conn:
+                _brc = _score_vs_cohort(symbol, _psa_for_score, _brc_conn)
+            if _brc:
+                checklist["assumptions_vs_cohort"] = _brc
+    except Exception as _brc_e:
+        log.warning("persist_verdict(%s): cohort scoring failed: %s", symbol, _brc_e)
 
     # Build target range. Canonical keys `target_base / target_low / target_high`
     # match the rest of the pipeline (demo_seeder, shared_valuation_analyst,
