@@ -66,3 +66,18 @@ describe("the football field", () => {
     expect(j).toBeGreaterThan(i);
   });
 });
+
+describe("the tier-3 scrub", () => {
+  const hook = readFileSync(
+    join(process.cwd(), "src", "components/symbol/useSymbolData.ts"), "utf8");
+
+  it("nulls the per-method prices too, not just the legacy ones", () => {
+    // A split or restatement makes every stored price incomparable. The scrub
+    // list predates the per-method matrix, so without these a scrubbed row
+    // would null target_base and expected_price while the method breakdown
+    // carried on showing pre-split figures.
+    for (const key of ["valuation_by_method", "valuation_range", "primary_method"]) {
+      expect(hook).toContain(`"${key}"`);
+    }
+  });
+});

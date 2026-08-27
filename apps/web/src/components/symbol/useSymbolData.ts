@@ -442,6 +442,11 @@ export function useSymbolData(symbol: string, held: boolean): SymbolData {
                 "per_scenario_blended_prices", "per_scenario_method_prices",
                 "sell_side_pt", "sell_side_pt_low", "sell_side_pt_high",
                 "canonical_targets",
+                // The per-method valuation and its spread are prices too. They
+                // arrived after this list was written, and without them a
+                // scrubbed row would null every other figure while the method
+                // breakdown kept rendering pre-split ones.
+                "valuation_by_method", "valuation_range", "primary_method",
                 "scenarios", "scenario_detail", "stress_summary",
               ]) {
                 if (key in out) out[key] = null;
