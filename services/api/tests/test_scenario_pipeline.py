@@ -2403,13 +2403,21 @@ def test_fix1_synthesize_drivers_from_frame_yields_valid_mixed_set():
     assert d is not None and len(d) >= 4
     assert {x["direction"] for x in d} == {"up", "down"}
     # must pass the same validator finalize uses
-    cleaned, err = at._validate_narrative_drivers(d)
+    # Machine-built drivers cannot state a `maps_to` — the synthesizer is
+    # assembling frame text, not judging which lever moves. It infers what
+    # it can and keeps the rest unmapped to publish as unmeasured, so the
+    # machine-path contract is what applies here. Only the agent is held
+    # to supplying the mapping itself.
+    cleaned, err = at._validate_narrative_drivers(d, allow_unmapped=True)
     assert err is None and cleaned
     # returns None gracefully when there's no frame to work from
     assert at._synthesize_drivers_from_frame({}, 259.0) is None
     # low-priced names still clear the |magnitude_dollar| >= 0.5 floor
     d2 = at._synthesize_drivers_from_frame(_FRAME_FIXTURE, 6.0)
-    assert d2 and all(abs(x["magnitude_dollar"]) >= 0.5 for x in d2)
+    # No self-asserted magnitudes survive: the synthesizer used to derive one
+    # from price x a categorical band, and that figure tracked the share price
+    # rather than the business. The tornado supplies it now.
+    assert d2 and not any("magnitude_dollar" in x for x in d2)
 
 
 def test_synth_drivers_uses_scenario_bundles_when_no_opportunities():
@@ -2440,7 +2448,12 @@ def test_synth_drivers_uses_scenario_bundles_when_no_opportunities():
     d = at._synthesize_drivers_from_frame(ro, 7.98)
     assert d is not None and len(d) >= 4
     assert {x["direction"] for x in d} == {"up", "down"}
-    cleaned, err = at._validate_narrative_drivers(d)
+    # Machine-built drivers cannot state a `maps_to` — the synthesizer is
+    # assembling frame text, not judging which lever moves. It infers what
+    # it can and keeps the rest unmapped to publish as unmeasured, so the
+    # machine-path contract is what applies here. Only the agent is held
+    # to supplying the mapping itself.
+    cleaned, err = at._validate_narrative_drivers(d, allow_unmapped=True)
     assert err is None and cleaned
 
 

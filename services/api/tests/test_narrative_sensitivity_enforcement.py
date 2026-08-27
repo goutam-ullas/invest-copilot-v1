@@ -22,10 +22,17 @@ from app.engines.analyst_tools import (
 
 
 def _good_drivers() -> list[dict]:
-    """5 valid mixed-direction drivers — passes every validation rule."""
+    """5 valid mixed-direction drivers — passes every validation rule.
+
+    `maps_to` became required when driver magnitudes stopped being asserted
+    and started being measured. The `magnitude_dollar` values below are kept
+    deliberately: they exercise the path where an agent still sends one, and
+    it must be set aside as `magnitude_dollar_asserted` rather than published.
+    """
     return [
         {
             "name": "Datacenter rev growth FY27",
+            "maps_to": "base_growth",
             "mechanism": (
                 "Bull case models 45% datacenter CAGR vs base 32%; "
                 "+13pp lifts FY27 rev meaningfully."
@@ -36,6 +43,7 @@ def _good_drivers() -> list[dict]:
         },
         {
             "name": "Blackwell ASP discount risk",
+            "maps_to": "margin_y5",
             "mechanism": (
                 "Custom-silicon competition forces 8-12% Blackwell ASP "
                 "cuts; compresses gross profit ~3pp."
@@ -46,6 +54,7 @@ def _good_drivers() -> list[dict]:
         },
         {
             "name": "Gross margin (75% vs 72%)",
+            "maps_to": "margin_y5",
             "mechanism": (
                 "Software/services mix lifts blended GM 300bps over plan; "
                 "FCF expansion compounds in terminal."
@@ -56,6 +65,7 @@ def _good_drivers() -> list[dict]:
         },
         {
             "name": "AI capex deceleration FY27",
+            "maps_to": "base_growth",
             "mechanism": (
                 "Hyperscaler digestion phase cuts industry capex 15% YoY; "
                 "revenue growth steps down to 18%."
@@ -66,6 +76,7 @@ def _good_drivers() -> list[dict]:
         },
         {
             "name": "Software attach rate",
+            "maps_to": "margin_y5",
             "mechanism": (
                 "CUDA + DGX Cloud attach climbs 8pp; recurring software "
                 "adds 200bps to terminal margin."
@@ -182,10 +193,10 @@ def test_finalize_report_accepts_valid_drivers():
     persisted = run_overrides.get("narrative_sensitivity")
     assert isinstance(persisted, list)
     assert len(persisted) == 5
-    # Sorted by |magnitude| desc — top driver is the largest abs value.
-    assert abs(persisted[0]["magnitude_dollar"]) >= abs(
-        persisted[-1]["magnitude_dollar"]
-    )
+    # Every driver names the model input it acts through — that is what makes
+    # it measurable. No published magnitude yet: the tornado supplies it.
+    assert all(d["maps_to"] for d in persisted)
+    assert not any("magnitude_dollar" in d for d in persisted)
 
 
 # ---------------------------------------------------------------------------
@@ -247,13 +258,16 @@ def test_validate_narrative_drivers_rejects_short_mechanism():
     assert err is not None and "mechanism" in err.lower()
 
 
-def test_validate_narrative_drivers_rejects_tiny_magnitude():
+def test_a_tiny_asserted_magnitude_no_longer_rejects_the_driver():
+    """A |magnitude| < $0.50 used to drop the driver. The figure is no longer
+    the agent's to give, so its size says nothing about whether the driver
+    matters — the measured move decides that."""
     drivers = _good_drivers()
     drivers[0] = dict(drivers[0])
     drivers[0]["magnitude_dollar"] = 0.10
     cleaned, err = _validate_narrative_drivers(drivers)
-    assert cleaned is None
-    assert err is not None and "magnitude" in err.lower()
+    assert err is None
+    assert cleaned[0]["magnitude_dollar_asserted"] == 0.10
 
 
 def test_validate_narrative_drivers_rejects_sign_mismatch():
@@ -287,11 +301,14 @@ def test_validate_narrative_drivers_unknown_source_defaults_to_scenario_delta():
     assert matched["source"] == "scenario_delta"
 
 
-def test_validate_narrative_drivers_sorts_by_abs_magnitude_desc():
-    cleaned, err = _validate_narrative_drivers(_good_drivers())
+def test_validation_does_not_reorder_drivers():
+    """Ordering moved to `rank_by_measured_impact`. Sorting here would have to
+    use the agent's asserted figure — the number this change exists to stop
+    trusting — and at validation time nothing has been measured yet."""
+    submitted = _good_drivers()
+    cleaned, err = _validate_narrative_drivers(submitted)
     assert err is None
-    mags = [abs(d["magnitude_dollar"]) for d in cleaned]
-    assert mags == sorted(mags, reverse=True)
+    assert [d["name"] for d in cleaned] == [d["name"] for d in submitted]
 
 
 def test_validate_narrative_drivers_happy_path():
@@ -404,11 +421,10 @@ def test_persist_verdict_salvages_drivers_from_verdict_when_run_overrides_missin
     persisted_drivers = persisted_checklist.get("narrative_sensitivity")
     assert isinstance(persisted_drivers, list)
     assert len(persisted_drivers) == 5
-    # Validation is the same helper used everywhere else — output is
-    # sorted by |magnitude| descending.
-    assert abs(persisted_drivers[0]["magnitude_dollar"]) >= abs(
-        persisted_drivers[-1]["magnitude_dollar"]
-    )
+    # Validation is the same helper used everywhere else, so the salvaged
+    # drivers carry a model input and no self-asserted magnitude.
+    assert all(d["maps_to"] for d in persisted_drivers)
+    assert not any("magnitude_dollar" in d for d in persisted_drivers)
 
 
 def test_persist_verdict_prefers_run_overrides_when_both_present(monkeypatch):
@@ -692,8 +708,9 @@ def test_finalize_retry_error_omits_seed_candidates_when_absent():
 
     assert result["ok"] is False
     assert "seed_candidates" not in result
-    # Original instruction still present, no VERBATIM language.
-    assert "narrative_sensitivity_drivers" in result["instruction"]
+    # Points the agent at the tool that records drivers, not at a finalize param.
+    assert "submit_narrative_sensitivity" in result["instruction"]
+    assert "maps_to" in result["instruction"]
 
 
 # ---------------------------------------------------------------------------
@@ -778,3 +795,143 @@ def test_finalize_auto_fallback_does_not_fire_when_seed_one_direction():
     result = _handle_finalize_report(params, run_overrides=run_overrides)
     assert result.get("ok") is False
     assert run_overrides.get("_narrative_seed_used_as_fallback") is None
+
+
+# ---------------------------------------------------------------------------
+# (E) The agent authors drivers; the engine measures them
+#
+# On every audited run `authorship.narrative_drivers` read "machine:filing_seed"
+# — the agent never authored a driver list on any of eleven symbols. It was not
+# refusing: the prompt taught a shape the schema no longer accepted (an invented
+# `magnitude_dollar`, no `maps_to`), so an authored list could not validate.
+# ---------------------------------------------------------------------------
+
+from app.engines.analyst_tools import (          # noqa: E402
+    _validate_narrative_drivers, _attach_inferred_maps_to,
+    _handle_submit_narrative_sensitivity,
+)
+
+
+def _authored(**over) -> list[dict]:
+    base = [
+        {"name": "Datacenter rev growth FY27", "maps_to": "base_growth",
+         "direction": "up", "source": "scenario_delta",
+         "mechanism": "Bull models 45% datacenter CAGR vs base 32%; lifts FY27 revenue."},
+        {"name": "Blackwell ASP discount risk", "maps_to": "margin_y5",
+         "direction": "down", "source": "risk_factor",
+         "mechanism": "Competitive discounting forces ASP cuts; compresses gross profit."},
+        {"name": "Multiple re-rating to peer median", "maps_to": "exit_multiple",
+         "direction": "down", "source": "scenario_delta",
+         "mechanism": "Exit multiple reverts from 34x toward the 26x peer median."},
+        {"name": "Cost of capital relief FY27", "maps_to": "wacc",
+         "direction": "up", "source": "macro",
+         "mechanism": "Rate path eases 75bps; long-dated cash flows re-rate upward."},
+    ]
+    for d in base:
+        d.update(over)
+    return base
+
+
+def test_a_driver_without_a_model_input_is_rejected():
+    """`maps_to` is the load-bearing field — it is what makes a driver
+    measurable instead of asserted."""
+    drivers = _authored()
+    drivers[0].pop("maps_to")
+    cleaned, err = _validate_narrative_drivers(drivers)
+    assert cleaned is None
+    assert "maps_to" in err
+
+
+def test_a_typed_dollar_impact_is_kept_aside_not_published():
+    """It used to be REQUIRED and the agent computed it as price x a
+    categorical band, which is why five of eight drivers arrived with the
+    same figure. It is now optional and never authoritative."""
+    drivers = _authored()
+    drivers[0]["magnitude_dollar"] = 28.5
+    cleaned, err = _validate_narrative_drivers(drivers)
+    assert err is None
+    assert cleaned[0]["magnitude_dollar_asserted"] == 28.5
+    assert "magnitude_dollar" not in cleaned[0], "the engine fills this, measured"
+
+
+def test_a_sign_that_contradicts_direction_is_still_caught():
+    drivers = _authored()
+    drivers[0]["magnitude_dollar"] = -28.5      # direction is "up"
+    cleaned, err = _validate_narrative_drivers(drivers)
+    assert cleaned is None
+    assert "contradicts" in err
+
+
+def test_machine_built_drivers_get_inferred_inputs_and_keep_the_unmappable():
+    """Seeds are extracted from filings and frame synthesis is deterministic,
+    so neither can state a `maps_to`. What cannot be mapped is KEPT without
+    one and publishes as unmeasured — the name is real, it came out of the
+    filing, and deleting it would hide a driver rather than decline to price
+    it. On the real NVDA seed list exactly one of eight ("CUDA Ecosystem
+    Moat") maps to nothing; the other seven measure fine."""
+    seed = [
+        {"name": "Enterprise AI adoption wave", "direction": "up", "source": "opportunity",
+         "mechanism": "Adoption broadens demand across the installed base."},
+        {"name": "Discount rate pressure", "direction": "down", "source": "macro",
+         "mechanism": "Cost of capital rises with the rate path over the period."},
+        # Verbatim from the NVDA run. "moat" points at exit_multiple and
+        # "long-term" at terminal_growth; neither wins by enough, so the
+        # inference abstains rather than guessing.
+        {"name": "CUDA Ecosystem Moat \u2013 6,000 Applications and Developer Lock-In (long-term)",
+         "direction": "up", "source": "opportunity",
+         "mechanism": "Filing explicitly states CUDA development platform runs on all "
+                      "NVIDIA GPUs with hundreds of domain-specific software libraries, "
+                      "frameworks, SDKs, and APIs and supports 6,000 applications."},
+    ]
+    out = _attach_inferred_maps_to(seed)
+    names = [d["name"] for d in out]
+    assert any(n.startswith("CUDA Ecosystem Moat") for n in names), \
+        "unmappable driver is kept, not deleted"
+    cuda = next(d for d in out if d["name"].startswith("CUDA"))
+    assert "maps_to" not in cuda, "kept, but not given an invented mapping"
+    assert {d.get("maps_to") for d in out} == {"base_growth", "wacc", None}
+    # and one unmappable entry must not reject the batch on the machine path
+    padded = out + [
+        {"name": "Membership fee increase", "direction": "up", "source": "opportunity",
+         "maps_to": "base_growth",
+         "mechanism": "Annual fee rises, lifting subscription revenue per member."}]
+    cleaned, err = _validate_narrative_drivers(padded, allow_unmapped=True)
+    assert err is None and len(cleaned) == 4
+    assert sum(1 for d in cleaned if d["maps_to"] is None) == 1
+
+
+def test_an_agents_own_mapping_is_never_overwritten_by_inference():
+    drivers = _authored()
+    drivers[0]["maps_to"] = "wacc"          # deliberately unlike the name
+    out = _attach_inferred_maps_to(drivers)
+    assert out[0]["maps_to"] == "wacc"
+
+
+def test_finalize_reads_the_recorded_drivers_instead_of_the_payload():
+    """The agent authors drivers in its own tool call. Re-typing them onto the
+    terminal payload is what pushed it past the size the API could parse — and
+    the field that got dropped was `quality_narrative`."""
+    run_overrides: dict = {}
+    rec = _handle_submit_narrative_sensitivity(
+        {"drivers": _authored()}, run_overrides=run_overrides)
+    assert rec["ok"] is True
+    assert len(run_overrides["narrative_sensitivity"]) == 4
+
+    params = _baseline_finalize_params()
+    params.pop("narrative_sensitivity_drivers")      # NOT resent, as instructed
+    result = _handle_finalize_report(params, run_overrides=run_overrides)
+    assert result["ok"] is True, result
+    assert result["verdict"]["_driver_source"] == "agent_tool"
+
+
+def test_the_tool_reports_which_inputs_were_claimed():
+    """Four names on one input is one finding written four ways."""
+    drivers = _authored()
+    for d in drivers:
+        d["maps_to"] = "base_growth"
+        d["direction"] = "up"
+    drivers[1]["direction"] = "down"
+    out = _handle_submit_narrative_sensitivity({"drivers": drivers}, run_overrides={})
+    assert out["inputs_claimed"] == {"base_growth": 4}
+    assert out["shared_inputs"] == {"base_growth": 4}
+    assert "non-additive" in out["instruction"]

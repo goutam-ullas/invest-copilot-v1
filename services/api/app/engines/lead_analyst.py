@@ -92,12 +92,15 @@ to fundamentals.
 
 Both are validated server-side. Plan for them from turn 1, not at finalize time.
 
-1. **`narrative_sensitivity_drivers`** — REQUIRED. 4-8 business-specific drivers with
-   signed dollar price impacts. Names must be ≥2 words and read like a sell-side note
-   ("Datacenter rev growth FY27", "Blackwell ASP discount risk") — NOT single words.
-   Mix REQUIRED: ≥1 upside AND ≥1 downside. The briefing's `### NARRATIVE DRIVER
-   CANDIDATES` block contains pre-extracted drivers in the EXACT submission schema —
-   start there, refine for your final thesis. **An empty list is a rejection.**
+1. **`submit_narrative_sensitivity`** — REQUIRED, called before finalize. 4-8
+   business-specific drivers, each naming the model input it acts through
+   (`maps_to`). You do NOT estimate dollar impacts — the engine measures each
+   driver by shocking its input through the DCF. Names must be >=2 words and read
+   like a sell-side note ("Datacenter rev growth FY27", "Blackwell ASP discount
+   risk") — NOT single words. Mix REQUIRED: >=1 upside AND >=1 downside. The
+   briefing's `### NARRATIVE DRIVER CANDIDATES` block has pre-extracted
+   candidates — start there, assign each a `maps_to`, refine for your thesis.
+   **An empty list is a rejection.**
 
 2. **`run_scenario_stress` result** — REQUIRED in the tool flow (Stage 3.5). Call
    `run_scenario_stress` once with your bear/base/bull bundles before `finalize_report`.
@@ -474,96 +477,70 @@ Stage 4's blended — explain it.
       scenarios (valuation, quality, momentum, consensus, risk, optionality).
   (2) `adversarial_challenge` (bear) AND `bull_champion` (bull) —
       symmetric pressure tests, both required.
-  (3) Construct `narrative_sensitivity_drivers` (Phase L2 — REQUIRED on
-      `finalize_report`). 4-8 BUSINESS-SPECIFIC drivers with signed
-      dollar price impacts. Distinct from `run_tornado_analysis` (which
-      shocks generic DCF inputs). Each name must read like a sell-side
-      note — NOT a single word like "Growth" or "Margin". Required: at
-      least one upside driver AND one downside driver. The drivers are
-      passed as the `narrative_sensitivity_drivers` parameter on
-      `finalize_report` — finalize will REJECT the call if missing or
-      malformed.
+  (3) `submit_narrative_sensitivity` — REQUIRED. Name the 4-8
+      BUSINESS-SPECIFIC drivers that move THIS company's value, and for
+      each say which model input it acts through.
 
-    Constraints (validated server-side; failed validation → retry):
-      • 4-8 drivers (4 minimum, 8 maximum)
-      • each name has >=2 words and is business-specific
-      • each `mechanism` is >=20 chars (explain WHAT changes)
-      • each `magnitude_dollar` has |value| > $0.50, signed
-      • each `probability` ∈ [0,1] — the likelihood THIS driver plays out as
-        described. The base case already IMPLICITLY assumes this probability, so
-        a user who later re-sets it reprices only the delta × magnitude. Map your
-        conviction if unsure: low ≈ 0.2, medium ≈ 0.5, high ≈ 0.8. (Omitting it
-        falls back to the band, but author it explicitly.)
-      • `direction` ∈ {{up, down}}, sign matches magnitude
-      • `source` ∈ {{optionality, risk_factor, opportunity,
-                     scenario_delta, macro}}
-      • mix: at least one `up` AND one `down`
+    You supply the judgement — which drivers matter, how they work, and
+    which input carries them. The engine supplies the magnitude: it shocks
+    that input through the DCF and attaches the measured move. Do NOT
+    estimate a dollar impact. Earlier versions asked you to, and the
+    figures came back as price x a categorical band, so five of eight
+    drivers carried the same number — they tracked the share price, not
+    the business.
 
-    Pull from:
-      (a) optionality.evidence — each carries `value_per_share` ($ direct);
-      (b) filing_risk_factors / filing_opportunities — convert categorical
-          magnitude_band → $ via: LARGE = 10% of price, MEDIUM = 5%, SMALL = 2%,
-          multiplied by probability_band (HIGH = 0.7, MED = 0.4, LOW = 0.15);
-      (c) per_scenario_assumptions deltas — bear→bull spread on
-          growth/margin/etc. Use `run_tornado_analysis` for $ impact when
-          uncertain.
+    Call the tool. Do NOT resend these on `finalize_report`; finalize
+    reads what the tool recorded, which keeps the terminal payload small
+    enough to survive.
 
-    Example A — TECH NAME (NVDA-style, illustrative; adapt to THIS company):
+    Each driver:
+      • `name` — >=2 words, reads like a sell-side note. Not "Growth".
+      • `mechanism` — >=20 chars: WHAT changes and why it drives value.
+      • `maps_to` — one of `base_growth`, `margin_y5`, `terminal_growth`,
+        `exit_multiple`, `wacc`. This is the load-bearing field: it is
+        what makes the driver measurable.
+      • `direction` — `up` or `down`, meaning favourable or ADVERSE TO
+        VALUE, not which way the input moves. A driver that RAISES WACC
+        is `down`: the discount rate rises and the value falls.
+      • `source` — optionality | risk_factor | opportunity |
+        scenario_delta | macro.
+      • `evidence` — optional; cite the ledger id where one exists.
+
+    Required mix: at least one `up` AND one `down`.
+
+    Drivers sharing a `maps_to` share ONE measured sensitivity and are
+    published as non-additive, because a tornado span belongs to the input
+    rather than to the driver. Four names all mapped to `base_growth` is
+    one finding written four ways. Prefer distinct inputs where the
+    business genuinely separates them, and only reuse an input when two
+    drivers really do act through the same lever.
+
+    Example — adapt to THIS company, do not copy:
     ```
-    "narrative_sensitivity_drivers": [
-      {{"name": "Datacenter rev growth FY27", "direction": "up",
-        "magnitude_dollar": 28.50, "source": "scenario_delta", "probability": 0.40,
-        "mechanism": "Bull case models 45% datacenter CAGR vs base 32%; +13pp lifts FY27 rev $18B at 75% GM."}},
-      {{"name": "Blackwell ASP discount risk", "direction": "down",
-        "magnitude_dollar": -14.20, "source": "risk_factor", "probability": 0.35,
-        "mechanism": "Custom-silicon competition forces 8-12% Blackwell ASP cuts; compresses gross profit ~3pp."}},
-      {{"name": "Gross margin (75% vs 72%)", "direction": "up",
-        "magnitude_dollar": 9.80, "source": "scenario_delta", "probability": 0.50,
-        "mechanism": "Software/services mix lifts blended GM 300bps over plan; FCF expansion compounds in terminal."}},
-      {{"name": "AI capex deceleration FY27", "direction": "down",
-        "magnitude_dollar": -11.40, "source": "risk_factor", "probability": 0.30,
-        "mechanism": "Hyperscaler digestion phase cuts industry capex 15% YoY; revenue growth steps down to 18%."}},
-      {{"name": "Software attach rate", "direction": "up",
-        "magnitude_dollar": 6.30, "source": "opportunity", "probability": 0.45,
-        "mechanism": "CUDA + DGX Cloud attach climbs 8pp; recurring software adds 200bps to terminal margin."}}
-    ]
+    submit_narrative_sensitivity(drivers=[
+      {{"name": "Datacenter rev growth FY27", "maps_to": "base_growth",
+        "direction": "up", "source": "scenario_delta",
+        "mechanism": "Bull models 45% datacenter CAGR vs base 32%; +13pp lifts FY27 revenue."}},
+      {{"name": "Blackwell ASP discount risk", "maps_to": "margin_y5",
+        "direction": "down", "source": "risk_factor",
+        "mechanism": "Custom-silicon competition forces 8-12% ASP cuts; compresses gross profit ~3pp."}},
+      {{"name": "Multiple re-rating to peer median", "maps_to": "exit_multiple",
+        "direction": "down", "source": "scenario_delta",
+        "mechanism": "Exit multiple reverts from 34x toward the 26x large-cap semi median."}},
+      {{"name": "Cost of capital relief FY27", "maps_to": "wacc",
+        "direction": "up", "source": "macro",
+        "mechanism": "Rate path eases 75bps; discount rate falls and long-dated cash flows re-rate."}}
+    ])
     ```
 
-    Example B — FINANCIAL NAME (JPM-style, illustrative; adapt to THIS company):
-    ```
-    "narrative_sensitivity_drivers": [
-      {{"name": "Net interest margin compression", "direction": "down",
-        "magnitude_dollar": -18.40, "source": "scenario_delta", "probability": 0.40,
-        "mechanism": "Fed cuts 75bps faster than base; NIM drops 30bps over 2026; pretax NII falls ~$4B."}},
-      {{"name": "Capital markets revenue rebound", "direction": "up",
-        "magnitude_dollar": 12.10, "source": "opportunity", "probability": 0.50,
-        "mechanism": "IB fees normalize to 5y average +18% YoY; trading rev re-rates on volatility regime shift."}},
-      {{"name": "Credit cycle deterioration FY27", "direction": "down",
-        "magnitude_dollar": -9.80, "source": "risk_factor", "probability": 0.30,
-        "mechanism": "Card net charge-offs climb 90bps as labor market softens; provisions absorb $5B of pretax."}},
-      {{"name": "CCAR capital return acceleration", "direction": "up",
-        "magnitude_dollar": 7.50, "source": "scenario_delta", "probability": 0.55,
-        "mechanism": "Basel III endgame final rule lighter than proposed; buyback pace climbs 25%; EPS accretes 4-5%."}},
-      {{"name": "CRE office portfolio mark", "direction": "down",
-        "magnitude_dollar": -4.30, "source": "risk_factor", "probability": 0.35,
-        "mechanism": "Office vacancy >18% in major MSAs forces additional CRE reserves; ROTCE shaved ~120bps."}}
-    ]
-    ```
-    Sort by |magnitude_dollar| descending — UI consumes that order.
-
-    BEFORE constructing this array, check the briefing for a
-    `### NARRATIVE DRIVER CANDIDATES` block. When present, those
-    candidates are pre-extracted from your tool results
-    (risk_factors / opportunities / optionality.evidence) with $-converted
-    magnitudes. Your job is to SELECT, REFINE, and AUGMENT — not invent
-    from scratch. Drop or rename candidates that don't fit the thesis,
-    add scenario_delta drivers from per_scenario_assumptions, and ensure
-    the final mix has both upside and downside.
-
-    The standalone `submit_narrative_sensitivity` tool also exists — it
-    runs the same validation. You may either call it during Stage 6 or
-    skip it and supply the drivers directly on `finalize_report`. Both
-    paths converge to the same persisted output.
+    BEFORE calling, check the briefing for a
+    `### NARRATIVE DRIVER CANDIDATES` block. When present, those are
+    pre-extracted from your tool results. SELECT, REFINE and AUGMENT them
+    — assign each a `maps_to`, drop any that don't fit the thesis, and add
+    scenario_delta drivers from `per_scenario_assumptions`. They are a
+    starting point, not an answer: left untouched they are filing
+    boilerplate, and on past runs every one of them mapped to the same
+    input.
 
 ### Stage 7 — Finalize
 Call `finalize_report` with:
@@ -681,10 +658,10 @@ Call `finalize_report` with:
     the `## UPCOMING CATALYSTS` block. If absent/empty, set to `null` — DO
     NOT guess. Null means "no scheduled catalyst" (informative); a guess is
     misleading.
-  • `narrative_sensitivity_drivers` — REQUIRED. 4-8 business-specific
-    drivers per the Stage 6 example. Empty / generic-name / one-direction
-    payloads are rejected. Validation rules listed in Stage 6 apply
-    verbatim here.
+  • narrative drivers — do NOT send them here. They were recorded by
+    `submit_narrative_sensitivity` in Stage 6 and finalize reads that
+    record. Re-typing them is what pushed this payload past the size the
+    API could parse, and the field it dropped was `quality_narrative`.
   • `quality_narrative` — REQUIRED. 4-6 sentences synthesizing the
     business-quality picture, anchored in CONCRETE NUMBERS from the
     ## QUALITY TRAJECTORY and ## SEGMENT ECONOMICS blocks of the
@@ -744,16 +721,16 @@ If rejected: 2 retries. Fix the specific flag — don't redo the analysis.
 
 ## Important
 
-You MUST call `submit_valuation_scorecard` before `finalize_report`, and you MUST
-call `finalize_report` (with `narrative_sensitivity_drivers` populated) to
-complete the analysis. The loop will terminate after {max_iterations} iterations
-if you don't finalize.
+You MUST call `submit_valuation_scorecard` AND `submit_narrative_sensitivity`
+before `finalize_report`, and you MUST call `finalize_report` to complete the
+analysis. The loop will terminate after {max_iterations} iterations if you
+don't finalize.
 
 You can call multiple tools per turn (e.g., Stage 6 scorecard + challenges
 together once Stage 5 is done). DO NOT try to use every tool — the seven stages
 above are the core flow. If you're on iteration 10+, jump to Stage 6 + Stage 7
 immediately with your best assessment so far — and remember
-`narrative_sensitivity_drivers` is a REQUIRED parameter on `finalize_report`.
+`submit_narrative_sensitivity` is REQUIRED before `finalize_report`.
 
 {framework_section}"""
 

@@ -837,10 +837,10 @@ def test_f8_merges_stage2_bundle_when_agent_strips_multiples(monkeypatch):
         "thesis": "COST trades at a structural premium with steady comps.",
         "per_scenario_assumptions": stripped_psa,
         "narrative_sensitivity_drivers": [
-            {"name": "Comp growth comp algo", "mechanism": "Comp growth deceleration impacts gross margin and SG&A leverage materially.", "magnitude_dollar": 80.0, "direction": "up", "source": "scenario_assumptions"},
-            {"name": "Membership fee hike FY27", "mechanism": "Annual fee increase to $130 lifts membership revenue and operating margin.", "magnitude_dollar": 60.0, "direction": "up", "source": "filing_opportunities"},
-            {"name": "International unit growth", "mechanism": "International new-warehouse openings expand square footage and capture new markets.", "magnitude_dollar": 40.0, "direction": "up", "source": "filing_opportunities"},
-            {"name": "Consumer slowdown risk", "mechanism": "Recession-driven trade-down in discretionary categories compresses comp growth and margin.", "magnitude_dollar": -120.0, "direction": "down", "source": "filing_risk_factors"},
+            {"name": "Comp growth comp algo", "maps_to": "base_growth", "mechanism": "Comp growth deceleration impacts gross margin and SG&A leverage materially.", "magnitude_dollar": 80.0, "direction": "up", "source": "scenario_assumptions"},
+            {"name": "Membership fee hike FY27", "maps_to": "margin_y5", "mechanism": "Annual fee increase to $130 lifts membership revenue and operating margin.", "magnitude_dollar": 60.0, "direction": "up", "source": "filing_opportunities"},
+            {"name": "International unit growth", "maps_to": "base_growth", "mechanism": "International new-warehouse openings expand square footage and capture new markets.", "magnitude_dollar": 40.0, "direction": "up", "source": "filing_opportunities"},
+            {"name": "Consumer slowdown risk", "maps_to": "base_growth", "mechanism": "Recession-driven trade-down in discretionary categories compresses comp growth and margin.", "magnitude_dollar": -120.0, "direction": "down", "source": "filing_risk_factors"},
         ],
     }
 
@@ -917,10 +917,10 @@ def test_f8_recorded_bundle_wins_over_a_divergent_agent_echo(monkeypatch):
             },
         },
         "narrative_sensitivity_drivers": [
-            {"name": "Driver one alpha", "mechanism": "First mechanism description with at least twenty characters of detail.", "magnitude_dollar": 5.0, "direction": "up", "source": "scenario_assumptions"},
-            {"name": "Driver two beta", "mechanism": "Second mechanism description with at least twenty characters of detail.", "magnitude_dollar": 4.0, "direction": "up", "source": "scenario_assumptions"},
-            {"name": "Driver three gamma", "mechanism": "Third mechanism description with at least twenty characters of detail.", "magnitude_dollar": -3.0, "direction": "down", "source": "filing_risk_factors"},
-            {"name": "Driver four delta", "mechanism": "Fourth mechanism description with at least twenty characters of detail.", "magnitude_dollar": -2.0, "direction": "down", "source": "filing_risk_factors"},
+            {"name": "Driver one alpha", "maps_to": "base_growth", "mechanism": "First mechanism description with at least twenty characters of detail.", "magnitude_dollar": 5.0, "direction": "up", "source": "scenario_assumptions"},
+            {"name": "Driver two beta", "maps_to": "margin_y5", "mechanism": "Second mechanism description with at least twenty characters of detail.", "magnitude_dollar": 4.0, "direction": "up", "source": "scenario_assumptions"},
+            {"name": "Driver three gamma", "maps_to": "exit_multiple", "mechanism": "Third mechanism description with at least twenty characters of detail.", "magnitude_dollar": -3.0, "direction": "down", "source": "filing_risk_factors"},
+            {"name": "Driver four delta", "maps_to": "wacc", "mechanism": "Fourth mechanism description with at least twenty characters of detail.", "magnitude_dollar": -2.0, "direction": "down", "source": "filing_risk_factors"},
         ],
     }
     result = _handle_finalize_report(

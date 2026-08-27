@@ -49,7 +49,10 @@ _MAPPING_HINTS: dict[str, tuple[str, ...]] = {
         "attach", "arpu", "seats", "usage", "workload",
     ),
     "margin_y5": (
-        "margin", "pricing", "price cut", "discount", "cost structure",
+        # "discount" alone collided with "discount rate", a WACC concept —
+        # the two tied and every rate driver abstained.
+        "margin", "pricing", "price cut", "discounting", "price discount",
+        "cost structure",
         "opex", "efficiency", "mix shift", "operating leverage",
         "gross profit", "unit economics", "cogs",
     ),
@@ -111,6 +114,27 @@ def infer_maps_to(name: str | None, mechanism: str | None) -> str | None:
     return ranked[0][0] if ranked[0][1] - ranked[1][1] >= _MIN_MARGIN else None
 
 
+def _f(v: Any) -> float | None:
+    try:
+        f = float(v)
+        return f if f == f else None       # reject NaN
+    except (TypeError, ValueError):
+        return None
+
+
+def _baseline_price(checklist: dict | None) -> float | None:
+    """The valuation the tornado shocked around — not spot.
+
+    The measured move is a percentage OF that baseline, so applying it to
+    spot would misstate the dollar magnitude whenever the model's value and
+    the market price differ, which is exactly the interesting case.
+    """
+    sa = (checklist or {}).get("sensitivity_analysis")
+    if isinstance(sa, dict):
+        return _f(sa.get("baseline_price"))
+    return None
+
+
 def _tornado_rows(checklist: dict | None) -> dict[str, dict]:
     """Measured per-input sensitivity, keyed by assumption name."""
     sa = (checklist or {}).get("sensitivity_analysis")
@@ -161,10 +185,16 @@ def attach_measured_impact(checklist: dict | None, drivers: list | None,
         }
         if row:
             span = row.get("span_pct")
-            up, down = row.get("delta_up_pct"), row.get("delta_down_pct")
-            # The signed move in the driver's OWN direction, so "capacity
-            # constraints (down)" reports the downside leg rather than the span.
-            signed = down if str(d.get("direction")).lower() == "down" else up
+            up, down = _f(row.get("delta_up_pct")), _f(row.get("delta_down_pct"))
+            # A driver's `direction` means favourable or adverse TO VALUE, not
+            # which way the input was shocked. Those are opposite for WACC:
+            # shocking it up takes the price down. Reading the leg that matches
+            # the shock would report a rate rise as upside.
+            legs = [v for v in (up, down) if v is not None]
+            signed = None
+            if legs:
+                signed = (min(legs) if str(d.get("direction")).lower() == "down"
+                          else max(legs))
             entry["impact"] = {
                 "span_pct": span,
                 "move_pct": signed,
@@ -177,9 +207,22 @@ def attach_measured_impact(checklist: dict | None, drivers: list | None,
                     "through the DCF"
                 ),
             }
-            if spot and isinstance(row.get("price_up"), (int, float)):
+            if isinstance(row.get("price_up"), (int, float)):
                 entry["impact"]["dollar_span"] = round(
                     abs(float(row.get("price_up") or 0) - float(row.get("price_down") or 0)), 2)
+
+            # The per-share figure the chart renders. It used to be whatever
+            # the agent typed — usually price x a categorical band, which is
+            # why distinct drivers kept arriving with identical magnitudes.
+            # Now it is the measured move in the driver's own direction,
+            # against the valuation the tornado was run from.
+            base_price = _baseline_price(checklist) or _f(spot)
+            if signed is not None and base_price:
+                entry["magnitude_dollar"] = round(base_price * signed / 100.0, 2)
+                entry["magnitude_source"] = "tornado_measured"
+            asserted = d.get("magnitude_dollar_asserted")
+            if asserted is not None:
+                entry["magnitude_dollar_asserted"] = asserted
         else:
             # Named but unmeasured. Said out loud: the alternative is a number
             # nobody computed, which is what this replaces.

@@ -7214,8 +7214,61 @@ def _validate_quality_narrative(text) -> str | None:
     return None
 
 
+# The model inputs a narrative driver can act through. Mirrors
+# `narrative_sensitivity._VALID_INPUTS` and the `maps_to` enum on
+# finalize_report — the three must agree or an agent-authored driver
+# validates in one surface and fails in another.
+_NARRATIVE_MODEL_INPUTS = ("base_growth", "margin_y5", "terminal_growth",
+                           "exit_multiple", "wacc")
+
+
+def _attach_inferred_maps_to(drivers: list | None) -> list:
+    """Give machine-built drivers a model input so they can be measured.
+
+    Only for the seed and frame-synthesis paths. The agent is held to
+    supplying `maps_to` itself — that judgement is the point of asking it.
+    But seed candidates are extracted from filings and frame synthesis is
+    deterministic, so neither can state one, and without it the validator
+    would reject the fallback and drop a verdict that was already paid for.
+
+    The inference is labelled `maps_to_source: "inferred"` downstream, so a
+    reader can tell it from an analyst's own mapping.
+
+    A machine driver that cannot be mapped is KEPT, without one. It publishes
+    as "unmeasured", which is what it is — the name is still real, it came out
+    of the filing, and deleting it would hide a driver rather than decline to
+    price it. On the real NVDA seed list one of eight ("CUDA Ecosystem Moat")
+    maps to nothing; the other seven measure fine. Callers on the machine
+    paths pass `allow_unmapped=True` to the validator so one such entry cannot
+    reject a batch and cost a verdict that has already been paid for.
+    """
+    out, unmapped = [], []
+    for d in (drivers or []):
+        if not isinstance(d, dict):
+            continue
+        d = dict(d)
+        if (d.get("maps_to") or "").strip().lower() not in _NARRATIVE_MODEL_INPUTS:
+            try:
+                from .narrative_sensitivity import infer_maps_to
+                guess = infer_maps_to(d.get("name"), d.get("mechanism"))
+            except Exception:
+                guess = None
+            if guess:
+                d["maps_to"] = guess
+            else:
+                d.pop("maps_to", None)
+                unmapped.append(d.get("name"))
+        out.append(d)
+    if unmapped:
+        log.info("narrative drivers: %d machine-built driver(s) map to no "
+                 "model input and will publish unmeasured: %s",
+                 len(unmapped), unmapped)
+    return out
+
+
 def _validate_narrative_drivers(
     drivers: list,
+    allow_unmapped: bool = False,
 ) -> tuple[list | None, str | None]:
     """Shared validation for narrative_sensitivity drivers.
 
@@ -7225,10 +7278,23 @@ def _validate_narrative_drivers(
     implementation guarantees the two surfaces stay in sync.
 
     Returns (cleaned_drivers, None) on success, (None, error_msg) on
-    failure. Rules: 4-8 drivers, ≥2-word business-specific names,
-    mechanism ≥20 chars, |magnitude_dollar| > $0.50, both upside AND
-    downside, source enum, dedupe by lowercased name. Output is sorted
-    by |magnitude_dollar| descending so the UI can render directly.
+    failure. Rules: 4-8 drivers, >=2-word business-specific names,
+    mechanism >=20 chars, `maps_to` in the model's input set, both upside
+    AND downside, source enum, dedupe by lowercased name.
+
+    `magnitude_dollar` used to be REQUIRED here and the agent invented it —
+    typically by multiplying price by a categorical band (LARGE = 10% x
+    HIGH = 0.7), which is why five of eight drivers came back carrying the
+    same figure: it tracked the share price, not the business. It is now
+    OPTIONAL and never authoritative. The agent's job is judgement — which
+    driver matters and which model input it acts through — and the engine
+    measures the magnitude by shocking that input through the DCF. Anything
+    the agent does send is kept as `magnitude_dollar_asserted` so the two
+    can be compared, and `attach_measured_impact` fills the real
+    `magnitude_dollar` from the tornado.
+
+    Ordering moves downstream to `rank_by_measured_impact` for the same
+    reason: at validation time no magnitude has been measured yet.
     """
     if not isinstance(drivers, list):
         return None, "drivers must be a list of objects"
@@ -7236,10 +7302,11 @@ def _validate_narrative_drivers(
     if len(drivers) < 4 or len(drivers) > 8:
         return None, (
             f"Need 4-8 narrative drivers; got {len(drivers)}. Pull from "
-            f"optionality.evidence (each has value_per_share), "
-            f"filing_risk_factors / filing_opportunities (use band → $ "
-            f"conversion: LARGE=10% × HIGH=0.7), and per_scenario_assumptions "
-            f"deltas (run_tornado_analysis when uncertain)."
+            f"optionality.evidence, filing_risk_factors / "
+            f"filing_opportunities, and per_scenario_assumptions deltas. "
+            f"For each one give `maps_to` — the model input it acts "
+            f"through — and the engine measures the magnitude. Do not "
+            f"estimate a dollar impact yourself."
         )
 
     cleaned: list[dict] = []
@@ -7277,24 +7344,35 @@ def _validate_narrative_drivers(
                 f"drivers[{i}].mechanism too short (need >=20 chars). "
                 f"Explain WHAT changes if this driver moves."
             )
-        try:
-            mag = float(d.get("magnitude_dollar"))
-        except (TypeError, ValueError):
-            return None, f"drivers[{i}].magnitude_dollar must be numeric (signed)"
-        if abs(mag) < 0.5:
+        maps_to = (d.get("maps_to") or "").strip().lower()
+        if maps_to not in _NARRATIVE_MODEL_INPUTS and allow_unmapped:
+            # Machine-built path: keep the driver, publish it unmeasured.
+            maps_to = None
+        elif maps_to not in _NARRATIVE_MODEL_INPUTS:
             return None, (
-                f"drivers[{i}].magnitude_dollar={mag} too small. "
-                f"Drop drivers with |magnitude_dollar| < $0.50."
+                f"drivers[{i}].maps_to={d.get('maps_to')!r} is not a model "
+                f"input. Use one of {', '.join(_NARRATIVE_MODEL_INPUTS)} — "
+                f"this is what lets the engine measure the driver instead of "
+                f"you estimating a dollar figure."
             )
         direction = (d.get("direction") or "").lower()
         if direction not in ("up", "down"):
             return None, f"drivers[{i}].direction must be 'up' or 'down'"
-        # Sign sanity: direction matches sign of magnitude
-        if (direction == "up" and mag < 0) or (direction == "down" and mag > 0):
+
+        # Optional and never authoritative — see the docstring.
+        mag_asserted = None
+        try:
+            mag_asserted = round(float(d.get("magnitude_dollar")), 2)
+        except (TypeError, ValueError):
+            pass
+        if mag_asserted is not None and (
+            (direction == "up" and mag_asserted < 0)
+            or (direction == "down" and mag_asserted > 0)
+        ):
             return None, (
                 f"drivers[{i}] direction='{direction}' contradicts "
-                f"magnitude_dollar={mag}. Use direction='up' for positive $, "
-                f"'down' for negative $."
+                f"magnitude_dollar={mag_asserted}. Drop the figure or fix "
+                f"the sign — the engine measures the magnitude either way."
             )
         source = (d.get("source") or "").lower()
         # Phase 6 — extended source enum to cover top-down drivers.
@@ -7312,16 +7390,19 @@ def _validate_narrative_drivers(
         if prob is None:
             prob = band_to_prob(band)
 
-        cleaned.append({
+        entry = {
             "name": name,
             "mechanism": mech,
-            "magnitude_dollar": round(mag, 2),
+            "maps_to": maps_to or None,
             "direction": direction,
             "source": source,
             "probability_band": band,
             "probability": round(prob, 3),
             "evidence": (d.get("evidence") or "").strip() or None,
-        })
+        }
+        if mag_asserted is not None:
+            entry["magnitude_dollar_asserted"] = mag_asserted
+        cleaned.append(entry)
 
     # Mix check: at least one upside + one downside
     n_up = sum(1 for d in cleaned if d["direction"] == "up")
@@ -7337,8 +7418,8 @@ def _validate_narrative_drivers(
             "(risk_factor, downside scenario delta, or macro headwind)."
         )
 
-    # Sort by |magnitude_dollar| desc — UI consumes this order directly.
-    cleaned.sort(key=lambda d: -abs(d["magnitude_dollar"]))
+    # No sort here: nothing has been measured yet. `rank_by_measured_impact`
+    # orders these once the tornado spans are attached.
     return cleaned, None
 
 
@@ -7373,18 +7454,31 @@ def _handle_submit_narrative_sensitivity(params: dict, **kwargs) -> dict:
 
     n_up = sum(1 for d in cleaned if d["direction"] == "up")
     n_down = sum(1 for d in cleaned if d["direction"] == "down")
-    top = cleaned[0] if cleaned else None
+    # Report which inputs were claimed rather than a "top driver" by dollar:
+    # no magnitude has been measured at this point, and ranking them here is
+    # what produced the old invented ordering.
+    inputs: dict[str, int] = {}
+    for d in cleaned:
+        inputs[d["maps_to"]] = inputs.get(d["maps_to"], 0) + 1
+    shared = {k: v for k, v in inputs.items() if v > 1}
     return {
         "ok": True,
         "drivers_recorded": len(cleaned),
         "n_upside": n_up,
         "n_downside": n_down,
-        "top_driver": (
-            f"{top['name']} ({'+' if top['magnitude_dollar'] > 0 else ''}${top['magnitude_dollar']:.0f})"
-            if top else None
-        ),
+        "inputs_claimed": inputs,
+        "shared_inputs": shared or None,
         "instruction": (
-            "Narrative sensitivity recorded. Proceed to finalize_report."
+            "Narrative sensitivity recorded; the engine will measure each "
+            "driver through its model input. Do NOT resend these on "
+            "finalize_report — finalize reads this record."
+            + (
+                f" Note: {sorted(shared)} each carry more than one driver, so "
+                "those drivers will share one measured sensitivity and be "
+                "reported as non-additive. Re-submit with distinct inputs if "
+                "the business genuinely separates them."
+                if shared else ""
+            )
         ),
     }
 
@@ -7393,19 +7487,23 @@ _register(
     name="submit_narrative_sensitivity",
     description=(
         "REQUIRED before finalize_report (after submit_valuation_scorecard). "
-        "Emit 4-8 BUSINESS-SPECIFIC drivers with signed dollar price impacts "
-        "for the Narrative Sensitivity chart. Distinct from run_tornado_analysis "
-        "(which shocks generic DCF inputs). "
+        "Name the 4-8 BUSINESS-SPECIFIC drivers that actually move this "
+        "company's value, and for each say which model input it acts "
+        "through (`maps_to`). You supply the judgement; the engine measures "
+        "the magnitude by shocking that input through the DCF, so do NOT "
+        "estimate a dollar figure. "
         "Each driver name must read like a sell-side analyst note — "
         "'Datacenter rev growth FY27', 'Blackwell ASP discount', "
         "'AI capex deceleration risk', 'Software attach rate' — NOT generic "
         "single words like 'Growth' or 'Margin'. "
         "Sources to pull from: "
-        "(a) optionality.evidence — each carries value_per_share; "
-        "(b) filing_risk_factors / filing_opportunities — convert magnitude_band "
-        "(LARGE=10% × HIGH=0.7 of price) to $; "
-        "(c) per_scenario_assumptions deltas — bear→bull spread on growth, "
-        "margin, etc. Required: at least one upside AND one downside driver."
+        "(a) optionality.evidence; "
+        "(b) filing_risk_factors / filing_opportunities; "
+        "(c) per_scenario_assumptions deltas — bear-to-bull spread on growth, "
+        "margin, etc. Required: at least one upside AND one downside driver. "
+        "Drivers that share a `maps_to` share one measured sensitivity and "
+        "are reported as non-additive, so prefer distinct inputs where the "
+        "business genuinely differs."
     ),
     input_schema={
         "type": "object",
@@ -7433,11 +7531,15 @@ _register(
                                 "moves and WHY that drives the dollar impact. >=20 chars."
                             ),
                         },
-                        "magnitude_dollar": {
-                            "type": "number",
+                        "maps_to": {
+                            "type": "string",
+                            "enum": ["base_growth", "margin_y5", "terminal_growth",
+                                     "exit_multiple", "wacc"],
                             "description": (
-                                "Signed dollar price impact. Positive for upside, "
-                                "negative for downside. Must match `direction`."
+                                "The model input this driver acts through. The "
+                                "engine attaches the tornado's measured impact "
+                                "for it, so the number a reader sees is one the "
+                                "model produced rather than one you estimated."
                             ),
                         },
                         "direction": {
@@ -7471,7 +7573,7 @@ _register(
                             ),
                         },
                     },
-                    "required": ["name", "mechanism", "magnitude_dollar",
+                    "required": ["name", "mechanism", "maps_to",
                                  "direction", "source"],
                 },
             },
@@ -9335,7 +9437,12 @@ def _synthesize_drivers_from_frame(run_overrides, current_price):
         _push(_bear, "down", "scenario_delta")
 
     drivers = drivers[:8]
-    cleaned, err = _validate_narrative_drivers(drivers)
+    # Deterministic synthesis cannot state a `maps_to` — it is assembling text
+    # from the modeling frame, not forming a judgement about which lever moves.
+    # Infer one so these stay measurable; without it this last-resort fallback
+    # fails validation and a paid-for verdict gets dropped.
+    cleaned, err = _validate_narrative_drivers(
+        _attach_inferred_maps_to(drivers), allow_unmapped=True)
     if cleaned and not err and len(cleaned) >= 4:
         return cleaned
     return None
@@ -9564,8 +9671,23 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
     # third persisted with no assumptions at all. See _backfill_numerics_from_run.
     params = _backfill_numerics_from_run(params, run_overrides or {})
 
-    nsd_raw = params.get("narrative_sensitivity_drivers")
-    nsd_cleaned, nsd_err = _validate_narrative_drivers(nsd_raw or [])
+    # Prefer what `submit_narrative_sensitivity` recorded. The agent is asked
+    # to author drivers in their own tool call rather than re-type them onto
+    # this payload: the terminal object was already large enough to fail JSON
+    # parsing at 8-9KB, and the field that got dropped was `quality_narrative`.
+    # Same principle as the numerics backfill — the engine reads its own record.
+    _recorded_nsd = (
+        run_overrides.get("narrative_sensitivity")
+        if isinstance(run_overrides, dict) else None
+    )
+    if isinstance(_recorded_nsd, list) and len(_recorded_nsd) >= 4:
+        nsd_cleaned, nsd_err = _recorded_nsd, None
+        params = dict(params)
+        params["narrative_sensitivity_drivers"] = _recorded_nsd
+        params.setdefault("_driver_source", "agent_tool")
+    else:
+        nsd_raw = params.get("narrative_sensitivity_drivers")
+        nsd_cleaned, nsd_err = _validate_narrative_drivers(nsd_raw or [])
 
     # Phase GG4 — agent-stubbornness auto-fallback. Some symbols (MSFT,
     # AMD historically) hit a recurring pattern where the agent submits
@@ -9594,10 +9716,12 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
             if isinstance(run_overrides, dict) else None
         )
         if isinstance(seed, list) and len(seed) >= 4:
-            seed_cleaned, seed_err = _validate_narrative_drivers(seed)
+            seed_cleaned, seed_err = _validate_narrative_drivers(
+                _attach_inferred_maps_to(seed), allow_unmapped=True)
             if seed_cleaned and not seed_err:
                 _adopted, _adopted_src = seed_cleaned, "filing_seed"
         if _adopted is None:
+            # Already validated (and mapped) inside the synthesizer.
             _adopted = _synthesize_drivers_from_frame(
                 run_overrides if isinstance(run_overrides, dict) else None,
                 kwargs.get("current_price"),
@@ -9634,13 +9758,16 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
             if isinstance(run_overrides, dict) else None
         )
         instruction = (
-            "finalize_report rejected: narrative_sensitivity_drivers is REQUIRED. "
-            "Supply 4-8 BUSINESS-SPECIFIC drivers (>=2-word names like "
-            "'Datacenter rev growth FY27', NOT 'Growth'), each with mechanism "
-            "(>=20 chars), signed magnitude_dollar (>$0.50), direction "
-            "('up' or 'down'), and source. Required: at least one upside "
-            "AND one downside driver. Fix the listed error and call "
-            "finalize_report again."
+            "finalize_report rejected: narrative drivers are REQUIRED and "
+            "none were recorded. Call `submit_narrative_sensitivity` with "
+            "4-8 BUSINESS-SPECIFIC drivers (>=2-word names like 'Datacenter "
+            "rev growth FY27', NOT 'Growth'), each with mechanism (>=20 "
+            "chars), `maps_to` (base_growth | margin_y5 | terminal_growth | "
+            "exit_multiple | wacc), direction ('up' or 'down' meaning "
+            "favourable or adverse TO VALUE), and source. Do NOT estimate a "
+            "dollar impact — the engine measures each driver through its "
+            "input. Required: at least one upside AND one downside driver. "
+            "Then call finalize_report again."
         )
         response: dict = {
             "ok": False,
@@ -9658,8 +9785,9 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
                 instruction
                 + " Use the `seed_candidates` field below as your starting "
                 "submission — they are already pre-validated against THIS "
-                "symbol's risk/opportunity/optionality data and conform to "
-                "the schema. Submit them VERBATIM, then optionally refine."
+                "symbol's risk/opportunity/optionality data. Assign each a "
+                "`maps_to` and submit them via submit_narrative_sensitivity, "
+                "then refine."
             )
         return response
     # Persist for downstream — same path the standalone tool uses.

@@ -228,12 +228,16 @@ def test_narrative_sensitivity_accepts_industry_outlook_source():
     from app.engines.analyst_tools import _validate_narrative_drivers as _validate_narrative_sensitivity_drivers
     drivers = [
         {"name": "Industry demand_growth_3y delta", "mechanism": "Phase 2 anchor lifts terminal growth +50bps.",
+         "maps_to": "terminal_growth",
          "magnitude_dollar": 5.0, "direction": "up", "source": "industry_outlook"},
         {"name": "Theme cascade — AI capex hop1", "mechanism": "Direct AI capex exposure adds revenue tailwind.",
+         "maps_to": "base_growth",
          "magnitude_dollar": 8.0, "direction": "up", "source": "theme_cascade"},
         {"name": "Macro recession scenario", "mechanism": "YC-implied recession compresses multiples.",
+         "maps_to": "exit_multiple",
          "magnitude_dollar": -6.0, "direction": "down", "source": "macro"},
         {"name": "Risk factor: China export controls", "mechanism": "Listed in 10-K Item 1A — TAM hit.",
+         "maps_to": "base_growth",
          "magnitude_dollar": -4.0, "direction": "down", "source": "risk_factor"},
     ]
     cleaned, err = _validate_narrative_sensitivity_drivers(drivers)

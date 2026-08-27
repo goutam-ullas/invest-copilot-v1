@@ -24,7 +24,10 @@ CHECKLIST = {"sensitivity_analysis": {"ranked": [
      "delta_down_pct": -5.2, "price_up": 520.0, "price_down": 468.0, "shock_pct": 0.1},
     {"assumption": "base_growth", "span_pct": 9.43, "delta_up_pct": 6.27,
      "delta_down_pct": -3.16, "price_up": 512.0, "price_down": 470.0, "shock_pct": 0.1},
-]}}
+    # WACC inverts: shocking the rate UP moves price DOWN.
+    {"assumption": "wacc", "span_pct": 23.43, "delta_up_pct": -10.64,
+     "delta_down_pct": 12.79, "price_up": 442.45, "price_down": 558.47, "shock_pct": 0.1},
+], "baseline_price": 495.12}}
 
 DRIVERS = [
     {"name": "Azure AI capacity constraints", "mechanism": "Capacity limits cap seat growth",
@@ -41,13 +44,45 @@ def test_impact_comes_from_the_tornado_not_the_driver():
     assert by["Copilot mix shift"]["impact"]["source"] == "tornado_measured"
 
 
-def test_a_typed_magnitude_is_discarded():
-    """The exact failure mode: a driver arriving with its own dollar figure."""
-    d = [{**DRIVERS[0], "magnitude_dollar": -34.75, "probability": 0.8}]
+def test_a_typed_magnitude_never_becomes_the_published_one():
+    """The exact failure mode: a driver arriving with its own dollar figure.
+
+    The field still exists — the chart, driver_ev and price_distribution all
+    read it — but it is now filled from the measured move, so a figure the
+    agent typed cannot reach a reader as if the model had produced it.
+    """
+    d = [{**DRIVERS[0], "magnitude_dollar_asserted": -34.75, "probability": 0.8}]
     out = attach_measured_impact(CHECKLIST, d, spot=496.37)
-    assert "magnitude_dollar" not in out[0]
+    assert out[0]["magnitude_dollar"] != -34.75
+    assert out[0]["magnitude_source"] == "tornado_measured"
+    # kept for comparison, clearly labelled, never authoritative
+    assert out[0]["magnitude_dollar_asserted"] == -34.75
     assert "probability" not in out[0]
     assert out[0]["impact"]["source"] == "tornado_measured"
+
+
+def test_the_measured_magnitude_is_a_share_of_the_valuation_not_of_spot():
+    """The move is a percentage of the price the tornado shocked around.
+    Applying it to spot would misstate it exactly when model and market
+    disagree — the case worth reading."""
+    out = attach_measured_impact(CHECKLIST, [DRIVERS[0]], spot=1000.0)
+    base = CHECKLIST["sensitivity_analysis"]["baseline_price"]
+    move = out[0]["impact"]["move_pct"]
+    assert out[0]["magnitude_dollar"] == round(base * move / 100.0, 2)
+
+
+def test_a_wacc_driver_reads_the_favourable_leg_not_the_shocked_leg():
+    """`direction` means favourable or adverse to VALUE. For WACC those are
+    opposite: shocking the rate up takes the price down, so reading the leg
+    that matches the shock would report a rate rise as upside."""
+    out = attach_measured_impact(
+        CHECKLIST,
+        [{"name": "Discount rate relief", "mechanism": "Cost of capital falls as rates ease",
+          "maps_to": "wacc", "direction": "up"}],
+        spot=496.37,
+    )
+    assert out[0]["impact"]["move_pct"] > 0
+    assert out[0]["magnitude_dollar"] > 0
 
 
 def test_two_drivers_on_different_inputs_get_different_numbers():
@@ -75,10 +110,11 @@ def test_an_unmeasured_driver_says_so_instead_of_guessing():
 
 
 def test_an_input_the_tornado_never_scored_is_not_invented():
-    d = [{"name": "Rate sensitivity", "mechanism": "Discount rate", "maps_to": "wacc",
-          "direction": "down"}]
-    out = attach_measured_impact(CHECKLIST, d, spot=496.37)   # wacc absent from fixture
+    d = [{"name": "Long-run steady state", "mechanism": "Terminal growth assumption",
+          "maps_to": "terminal_growth", "direction": "down"}]
+    out = attach_measured_impact(CHECKLIST, d, spot=496.37)   # not in the fixture's rows
     assert out[0]["impact"]["source"] == "unmeasured"
+    assert "magnitude_dollar" not in out[0], "an unmeasured driver gets no figure"
 
 
 def test_ranking_is_by_measured_impact():

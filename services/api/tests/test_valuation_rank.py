@@ -193,10 +193,10 @@ def test_scorecard_stashes_rank_range_into_run_overrides():
 # A valid 4-driver set (passes _validate_narrative_drivers): >=2-word names,
 # mechanism >=20 chars, signed magnitude, both directions present.
 _VALID_DRIVERS = [
-    {"name": "Datacenter rev growth", "mechanism": "Datacenter revenue acceleration lifts blended gross margin and operating leverage.", "magnitude_dollar": 12.0, "direction": "up", "source": "filing_opportunities"},
-    {"name": "Margin expansion FY27", "mechanism": "Operating margin expansion from mix shift toward higher-margin software.", "magnitude_dollar": 8.0, "direction": "up", "source": "scenario_assumptions"},
-    {"name": "Competitive pricing risk", "mechanism": "Aggressive competitor pricing compresses ASPs and erodes gross margin materially.", "magnitude_dollar": -10.0, "direction": "down", "source": "filing_risk_factors"},
-    {"name": "Demand cyclicality risk", "mechanism": "End-market demand softening reduces unit volumes and fixed-cost absorption.", "magnitude_dollar": -6.0, "direction": "down", "source": "filing_risk_factors"},
+    {"name": "Datacenter rev growth", "maps_to": "base_growth", "mechanism": "Datacenter revenue acceleration lifts blended gross margin and operating leverage.", "magnitude_dollar": 12.0, "direction": "up", "source": "filing_opportunities"},
+    {"name": "Margin expansion FY27", "maps_to": "margin_y5", "mechanism": "Operating margin expansion from mix shift toward higher-margin software.", "magnitude_dollar": 8.0, "direction": "up", "source": "scenario_assumptions"},
+    {"name": "Competitive pricing risk", "maps_to": "margin_y5", "mechanism": "Aggressive competitor pricing compresses ASPs and erodes gross margin materially.", "magnitude_dollar": -10.0, "direction": "down", "source": "filing_risk_factors"},
+    {"name": "Demand cyclicality risk", "maps_to": "base_growth", "mechanism": "End-market demand softening reduces unit volumes and fixed-cost absorption.", "magnitude_dollar": -6.0, "direction": "down", "source": "filing_risk_factors"},
 ]
 
 # Factual synthesis: >=200 chars, >=3 numeric citations, no tone words.
