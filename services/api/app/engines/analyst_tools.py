@@ -7913,6 +7913,15 @@ _MIN_TRIAD_SPREAD = float(os.getenv("LA_MIN_TRIAD_SPREAD", "0.08"))
 _RECONCILE_ECHO_VS_RECORDED = os.getenv(
     "LA_RECONCILE_ECHO_VS_RECORDED", "1"
 ).lower() in ("1", "true", "yes", "on")
+
+# When the numbers are BACKFILLED from the recording (the default), there is no
+# echo left to reconcile — F12's job is done by construction rather than by
+# detection, which is the stronger version of the same guarantee: an internally
+# consistent fabrication cannot pass a gate it never reaches. Turn the backfill
+# off and F12 re-arms exactly as before.
+LA_BACKFILL_NUMERICS = os.getenv(
+    "LA_BACKFILL_NUMERICS", "1"
+).lower() in ("1", "true", "yes", "on")
 _ECHO_DRIFT_TOL = float(os.getenv("LA_ECHO_DRIFT_TOL", "0.02"))  # 2%
 
 _ECHO_METHOD_KEYS = {
@@ -7932,7 +7941,10 @@ def _echo_vs_recorded_errors(params: dict, run_overrides: dict) -> list[str]:
     only fires when both sides exist and disagree, which is the case the other
     gates structurally cannot see.
     """
-    if not _RECONCILE_ECHO_VS_RECORDED:
+    if not _RECONCILE_ECHO_VS_RECORDED or LA_BACKFILL_NUMERICS:
+        # Backfilled params ARE the recording; comparing them to it would be
+        # comparing a value to itself. The agent's original echo, where it gave
+        # one, is preserved as `_agent_echo_drift` telemetry instead.
         return []
     errors: list[str] = []
     psmp = params.get("per_scenario_method_prices") or {}
@@ -8235,11 +8247,14 @@ def _reconcile_scenario_pipeline_checks(
         )
 
     # Per-scenario assumptions should match what the agent submitted in params.
+    # Assumptions are backfilled from the recorded bundles, so an absence here
+    # now means the bundles themselves were never produced — a genuine pipeline
+    # gap rather than a transcription slip the agent should retype its way out of.
     psa = params.get("per_scenario_assumptions") or {}
-    if not psa and run_overrides.get("scenario_bear"):
+    if not psa and not run_overrides.get("scenario_bear"):
         errors.append(
-            "per_scenario_assumptions missing from finalize_report. Echo back "
-            "your bear/base/bull bundles so they persist for audit."
+            "No scenario bundles recorded: call `propose_scenarios` before "
+            "finalize_report."
         )
 
     # per_scenario_blended_prices should match target_low/base/high (tolerance 1%)
@@ -9444,6 +9459,85 @@ def _variant_commodity_spot_errors(params, current_price):
     return errs
 
 
+def _backfill_numerics_from_run(params: dict, run_overrides: dict) -> dict:
+    """Take the numbers from what the TOOLS recorded, not from the agent's echo.
+
+    finalize_report was asking the agent to re-type figures the pipeline had
+    already computed and stored — the scenario bundles from `propose_scenarios`
+    and every method price from `run_scenario_valuation`. Transcription is the
+    one thing a language model is worst at, and three consecutive MSFT runs
+    failed reconciliation on it:
+
+        run 1  quality_narrative missing, 3.9% price drift
+        run 2  quality_narrative missing x2, 5.3% / 2.0% drift
+        run 3  16.4% / 16.0% / 10.8% drift, then per_scenario_assumptions
+               missing entirely — the run persisted with no assumptions at all,
+               so the forecast ledger got nothing
+
+    Removing one required field only moved the failure to the next one, because
+    the constraint is the size of the object being transcribed, not any field
+    in it. So stop asking. The engine reads its own record; the agent supplies
+    only what the engine cannot — the prose and the judgement.
+
+    Where the agent DID echo a value we keep its version aside as
+    `_agent_echo_drift` telemetry: a large drift says something about how well
+    the agent tracked its own tool output, which is worth measuring even though
+    it no longer decides anything.
+    """
+    if not LA_BACKFILL_NUMERICS or not isinstance(run_overrides, dict):
+        return params
+    out = dict(params)
+    drift: dict[str, Any] = {}
+
+    # Scenario assumption bundles.
+    recorded_psa = {}
+    for scen in ("bear", "base", "bull"):
+        b = run_overrides.get(f"scenario_{scen}")
+        if isinstance(b, dict) and b:
+            recorded_psa[scen] = b
+    if recorded_psa:
+        echoed = out.get("per_scenario_assumptions") or {}
+        if echoed and echoed != recorded_psa:
+            drift["per_scenario_assumptions"] = "agent echo differed from recorded bundles"
+        out["per_scenario_assumptions"] = recorded_psa
+
+    # Per-scenario prices, per method and blended.
+    recorded_blended, recorded_methods = {}, {}
+    for scen in ("bear", "base", "bull"):
+        sv = run_overrides.get(f"scenario_valuation_{scen}")
+        if not isinstance(sv, dict):
+            continue
+        if sv.get("blended_price") is not None:
+            recorded_blended[scen] = sv["blended_price"]
+        per = {k: sv.get(v) for k, v in (
+            ("dcf", "dcf_price"), ("forward_pe", "forward_pe_price"),
+            ("peer", "peer_price"), ("consensus_pt", "consensus_pt_price"),
+        ) if sv.get(v) is not None}
+        if per:
+            recorded_methods[scen] = per
+
+    if recorded_blended:
+        echoed = out.get("per_scenario_blended_prices") or {}
+        for scen, rec in recorded_blended.items():
+            try:
+                e = float(echoed.get(scen))
+                if abs(e - float(rec)) / max(abs(float(rec)), 1e-6) > 0.01:
+                    drift[f"blended_{scen}"] = round(e / float(rec) - 1.0, 4)
+            except (TypeError, ValueError):
+                pass
+        out["per_scenario_blended_prices"] = recorded_blended
+        # Targets follow the recorded prices, so they cannot disagree with them.
+        out["target_low"] = recorded_blended.get("bear", out.get("target_low"))
+        out["target_base"] = recorded_blended.get("base", out.get("target_base"))
+        out["target_high"] = recorded_blended.get("bull", out.get("target_high"))
+    if recorded_methods:
+        out["per_scenario_method_prices"] = recorded_methods
+
+    if drift:
+        out["_agent_echo_drift"] = drift
+    return out
+
+
 def _handle_finalize_report(params: dict, **kwargs) -> dict:
     """Terminal tool — captures the Lead's final verdict.
 
@@ -9464,6 +9558,12 @@ def _handle_finalize_report(params: dict, **kwargs) -> dict:
     # Persisted into run_overrides["narrative_sensitivity"] for the
     # downstream lead_analyst.persist_verdict path (lead_analyst.py:1124).
     run_overrides = kwargs.get("run_overrides")
+
+    # Numbers come from what the tools recorded, not from the agent's echo.
+    # Three consecutive runs failed reconciliation on transcription — and the
+    # third persisted with no assumptions at all. See _backfill_numerics_from_run.
+    params = _backfill_numerics_from_run(params, run_overrides or {})
+
     nsd_raw = params.get("narrative_sensitivity_drivers")
     nsd_cleaned, nsd_err = _validate_narrative_drivers(nsd_raw or [])
 
