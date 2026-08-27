@@ -861,7 +861,13 @@ def main():
                 print(f"  warn: price ensure_fresh failed: {_pf_e}")
             try:
                 from app.data import market_data as _md
-                _ps = _md.fetch_price_snapshot(sym, region="us", max_stored_age_hours=4)
+                _ps = _md.fetch_price_snapshot(
+                    sym, region="us", max_stored_age_hours=4,
+                    # Without this the call returns None whenever no provider
+                    # answers, and we silently valued against the WEEKLY
+                    # screener price instead: MSFT $418.57 vs a $505.43 close.
+                    allow_stale_store_fallback=True,
+                )
                 if _ps and getattr(_ps, "price", None):
                     _live = float(_ps.price)
                     if abs(_live - price) / max(price, 1e-6) > 0.02:
@@ -870,6 +876,13 @@ def main():
                             f"({(_live - price) / price * 100:+.1f}%)"
                         )
                     price = _live
+                else:
+                    # Previously silent. A stale anchor skews every target and
+                    # every upside on the row, so it has to be visible.
+                    print(
+                        f"  WARN: no price snapshot for {sym}; valuing against "
+                        f"the screener price ${price:.2f}, which may be days old"
+                    )
             except Exception as _pf_e:
                 print(f"  warn: price snapshot refresh failed: {_pf_e}")
 

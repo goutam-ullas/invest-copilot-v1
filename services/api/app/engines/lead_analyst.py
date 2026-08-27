@@ -4104,6 +4104,7 @@ def persist_verdict(
         from ..data import market_data as _md
         ps_obj = _md.fetch_price_snapshot(
             symbol, region=region, max_stored_age_hours=4,
+            allow_stale_store_fallback=True,
         )
         if ps_obj and getattr(ps_obj, "price", None):
             refreshed_price = float(ps_obj.price)

@@ -1094,6 +1094,7 @@ def fetch_price_snapshot(
     currency: str | None = None,
     region: str | None = None,
     max_stored_age_hours: int | None = None,
+    allow_stale_store_fallback: bool = False,
 ) -> PriceSnapshot | None:
     """Fetch a price snapshot for a US / international symbol.
 
@@ -1106,6 +1107,19 @@ def fetch_price_snapshot(
          a tight value like 1 or 2 so the function falls through to a
          live provider instead of serving a stale EOD close.
       3. live providers (Finnhub → Polygon → AlphaVantage → Stooq).
+
+    `allow_stale_store_fallback` (opt-in, default off): when every provider
+    fails, return the stored row anyway rather than None. A tight
+    `max_stored_age_hours` means "prefer a live quote", not "rather nothing
+    than the close we already have" — but that is what returning None
+    produced, because callers then substitute their OWN fallback, which is
+    invariably older. The Lead Analyst batch fell back to
+    `screen_results.price`, a weekly snapshot: for MSFT that was $418.57
+    against a stored close of $505.43 and a live quote of $505.06. The guard
+    meant to prevent stale pricing was guaranteeing a far staler one.
+
+    Callers that genuinely must have a live quote (the price-snapshot
+    endpoint) leave this off and keep getting None.
     """
     sym = (symbol or "").strip().upper()
     if not sym:
@@ -1166,6 +1180,7 @@ def fetch_price_snapshot(
         )
 
     stored = _snapshot_from_store(sym, region_key, currency)
+    stored_but_stale = stored if stored else None
     if stored and not price_is_stale(stored.asof_ts, stale_hours=store_age_cap):
         _quote_cache_set(
             cache_key,
@@ -1210,6 +1225,15 @@ def fetch_price_snapshot(
                 },
             )
             return snapshot
+
+    if allow_stale_store_fallback and stored_but_stale is not None:
+        logger.warning(
+            "market_data: every provider failed for symbol=%s; using the "
+            "stored close from %s rather than returning None (caller's own "
+            "fallback is older still)",
+            sym, stored_but_stale.asof_ts,
+        )
+        return stored_but_stale
     return None
 
 

@@ -1825,7 +1825,13 @@ def _compute_price_bundle(
             currency=currency,
             region=region,
             max_stored_age_hours=4,
+            allow_stale_store_fallback=True,
         )
+        if snapshot_obj is None:
+            # A raised error was recorded here; a None return was not, so a
+            # missing price left no trace and the caller's older fallback took
+            # over silently.
+            fetch_errors.append("price_snapshot:none_returned")
     except Exception as e:
         snapshot_obj = None
         fetch_errors.append(f"price_snapshot:{e}")
