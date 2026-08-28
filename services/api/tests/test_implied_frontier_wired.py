@@ -118,3 +118,48 @@ def test_a_frontier_failure_never_breaks_the_inversion(monkeypatch):
     monkeypatch.setattr(ifr, "implied_frontier", _boom)
     monkeypatch.setattr(xi, "XE_IMPLIED_FRONTIER_ENABLED", True)
     assert xi._frontier_from_solve("CTX", 505.43, {"g0": 0.27}, 0.5343, 0.1928) is None
+
+
+def test_the_published_range_always_contains_its_own_point():
+    """The one incoherence this module exists to prevent.
+
+    The grid runs a fixed offset band around today's margin, but the point
+    solution is free to land outside it: AAPL solves to a terminal margin of
+    29.5% against a 34.8% start — below the -5pp floor — so its 15.2% CAGR sat
+    just above the frontier's 14.9% maximum. A point presented as lying on a
+    range it is not on is worse than publishing the point alone.
+    """
+    from app.engines.expectations.implied_frontier import implied_frontier
+
+    class _Ctx:
+        pass
+
+    calls = {}
+
+    def _solve(ctx, spot, base, m):
+        # Faithful to the real discrepancy: even at the point's own margin the
+        # grid's solve lands a fraction BELOW the point solution (AAPL: 15.07%
+        # against 15.22%). If the grid agreed exactly there would be nothing to
+        # guard. Everything else on the grid is lower still.
+        calls.setdefault("margins", []).append(round(m, 6))
+        if abs(m - 0.2954) < 1e-6:
+            return 0.1507
+        return 0.1214 - (m - 0.3478) * 0.5
+
+    import app.engines.expectations.implied_frontier as ifr
+    orig = ifr._solve_cagr_for_margin
+    ifr._solve_cagr_for_margin = _solve
+    try:
+        out = implied_frontier(
+            {"ctx": _Ctx(), "spot": 100.0, "margin_start": 0.3478,
+             "market_drivers": {"g0": 0.2, "mstar": 0.2954}},
+            point_cagr=0.1522)
+    finally:
+        ifr._solve_cagr_for_margin = orig
+
+    assert out and out["ok"]
+    lo, hi = out["cagr_range"]
+    assert lo <= 0.1522 <= hi, "the range excluded the point it carries"
+    # the solved margin is on the grid, not merely absorbed into the range
+    assert any(abs(m - 0.2954) < 1e-6 for m in calls["margins"]), \
+        "the point's own margin was never solved"

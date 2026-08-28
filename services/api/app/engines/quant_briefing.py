@@ -117,6 +117,27 @@ def _render_implied_expectations(imp: dict | None) -> str | None:
                 f"identifies it."
             )
 
+    # Per-segment requirement. The group figure is not a claim anyone can hold
+    # a view on; "iPhone has to go from 8.8% to 11%" is.
+    dec = imp.get("decomposition") if isinstance(imp.get("decomposition"), dict) else None
+    if dec and dec.get("ok") and dec.get("segments"):
+        lines.append(f"  For that group rate, holding every other segment at its own history:")
+        for seg in dec["segments"][:4]:
+            req, own = seg.get("required_cagr"), seg.get("own_trailing_cagr")
+            if req is None:
+                lines.append(f"    - {seg['name'][:38]}: not the constraint "
+                             f"(the rest already exceeds the implied total)")
+                continue
+            own_s = f"{own * 100:.1f}%" if own is not None else "n/a"
+            gap = seg.get("gap_vs_own_history_pp")
+            gap_s = f", {gap:+.1f}pp vs its own history" if gap is not None else ""
+            lines.append(f"    - {seg['name'][:38]} ({seg['share_of_revenue'] * 100:.0f}% of "
+                         f"revenue): needs {req * 100:.1f}% vs {own_s}{gap_s}")
+    elif dec and dec.get("reason") == "segments_do_not_reconcile":
+        lines.append(f"  No segment decomposition: the filer's segment rows sum to "
+                     f"{dec.get('ratio')}x company revenue, so their shares are not "
+                     f"a partition of the business.")
+
     lines.append("  (Read-only expectations context — not a target. Ask: is each "
                  "implied driver too high or too low vs base rates + evidence?)")
     return "\n".join(lines)
@@ -1626,6 +1647,18 @@ def build_quant_briefing(
                 # forward-ledger seat + eval callers byte-identical). WHICH
                 # channels fire is still governed by the XE_INVERSION_* env flags.
                 implied_expectations = invert_expectations(symbol, persist=True, apply_fix=True)
+            # What each segment must do for that implied growth to happen.
+            # Refused, with the ratio stated, when the filer's segment rows do
+            # not reconcile to company revenue — only 46 of 122 names in ru:v2
+            # do, because `company_segments` mixes operating segments with
+            # product lines and normalises the shares to 1.000 regardless.
+            try:
+                if isinstance(implied_expectations, dict) and implied_expectations.get("invertible"):
+                    from .expectations.implied_decomposition import decompose_implied_growth
+                    _g = (implied_expectations.get("implied") or {}).get("implied_5y_cagr")
+                    implied_expectations["decomposition"] = decompose_implied_growth(symbol, _g)
+            except Exception as _de:
+                log.debug("quant_briefing: decomposition failed for %s: %s", symbol, _de)
         except Exception as e:
             log.debug("quant_briefing: implied_expectations failed for %s: %s", symbol, e)
 

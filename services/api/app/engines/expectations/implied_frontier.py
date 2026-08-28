@@ -158,8 +158,24 @@ def implied_frontier(kernel: dict, *, point_cagr: float | None = None) -> dict |
             return None
         margin_now = float(margin_now)
 
+        # The grid runs from a fixed offset band around today's margin, but the
+        # point solution is free to land outside it — AAPL solves to a terminal
+        # margin of 29.5% against a 34.8% start, below the -5pp floor, so its
+        # 15.2% CAGR sat just above the frontier's 14.9% maximum. Publishing a
+        # point that is not on its own curve is the one incoherence this module
+        # exists to prevent, so the solved margin is always a grid point.
+        offsets = list(_MARGIN_OFFSETS_PP)
+        try:
+            m_point = float(base.get("mstar"))
+            off_point = round((m_point - margin_now) * 100.0, 4)
+            if all(abs(off_point - o) > 0.05 for o in offsets):
+                offsets.append(off_point)
+                offsets.sort()
+        except (TypeError, ValueError):
+            pass
+
         points = []
-        for off in _MARGIN_OFFSETS_PP:
+        for off in offsets:
             m = margin_now + off / 100.0
             if not (_MSTAR_LO <= m <= _MSTAR_HI):
                 continue
@@ -183,8 +199,17 @@ def implied_frontier(kernel: dict, *, point_cagr: float | None = None) -> dict |
             # replacement nobody can reconcile.
             "point_solution_cagr": point_cagr,
             "at_flat_margin_cagr": (flat or {}).get("implied_5y_cagr"),
-            "cagr_range": [min(p["implied_5y_cagr"] for p in points),
-                           max(p["implied_5y_cagr"] for p in points)],
+            # The point solution is a member of this family by construction —
+            # it reproduces the same spot — so it belongs in the range even
+            # when the grid's own solve lands a fraction of a point away from
+            # it. Without this the published range could exclude the very
+            # figure it is presented as containing.
+            "cagr_range": [
+                min([p["implied_5y_cagr"] for p in points]
+                    + ([point_cagr] if isinstance(point_cagr, (int, float)) else [])),
+                max([p["implied_5y_cagr"] for p in points]
+                    + ([point_cagr] if isinstance(point_cagr, (int, float)) else [])),
+            ],
             "interpretation": _describe(points, flat),
         }
     except Exception as e:
