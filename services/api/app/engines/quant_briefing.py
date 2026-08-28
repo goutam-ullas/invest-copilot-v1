@@ -84,6 +84,26 @@ def _render_implied_expectations(imp: dict | None) -> str | None:
         lines.append(f"  Implied 5y revenue CAGR {c5*100:.1f}% (year-1 {g0*100:.1f}%).")
     if mstar is not None and multi:
         lines.append(f"  Implied steady-state EBITDA margin: {mstar*100:.1f}%.")
+    # The path, not just the rate. A rate cannot be checked against a printed
+    # quarter and cannot be decomposed onto a segment; a path can do both, and
+    # it is what makes the falsifier proportionate -- one miss updates the rate
+    # still required over the REMAINING horizon rather than refuting the whole
+    # five-year claim.
+    path = imp.get("required_path") or []
+    if path:
+        lines.append("  For that price to be right, revenue and margin have to reach:")
+        for r in path[:5]:
+            rev = r.get("revenue")
+            m = r.get("ebitda_margin")
+            g = r.get("revenue_growth")
+            if rev is None or m is None:
+                continue
+            rev_s = (f"${rev/1e9:,.1f}bn" if abs(rev) >= 1e9 else f"${rev/1e6:,.0f}mn")
+            lines.append(
+                f"    FY+{r.get('year')}   {rev_s:>12s}  "
+                f"({g*100:+.1f}% growth)   {m*100:.1f}% EBITDA margin"
+            )
+        lines.append("    (explicit horizon continues past FY+5; first five shown)")
     dual = imp.get("dual") or {}
     if dual.get("implied_erp") is not None:
         lines.append(

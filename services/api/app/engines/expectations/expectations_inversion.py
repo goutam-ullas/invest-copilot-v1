@@ -379,6 +379,29 @@ def implied_price(drivers: dict[str, float], ctx: _Ctx) -> float:
     """Implied per-share price for a driver vector. Growth fades exponentially
     from g0 toward the terminal growth at rate λ; EBITDA margin glides linearly
     from the current margin to m* over T years then holds."""
+    return _project(drivers, ctx, collect=False)[0]
+
+
+def required_path(drivers: dict[str, float], ctx: _Ctx) -> list[dict]:
+    """The year-by-year revenue and margin the driver vector requires.
+
+    The path is the whole point of the inversion and the kernel already walks it
+    -- it was computed and thrown away, leaving the briefing able to say "the
+    price implies 15.2% growth" but not "revenue has to reach $520bn at a 31.4%
+    margin by FY30", and leaving no way to ask how far a printed quarter has
+    moved the remaining requirement.
+
+    Shares `_project` with `implied_price` rather than re-walking the recurrence,
+    so the published path cannot drift from the priced one.
+    """
+    return _project(drivers, ctx, collect=True)[1]
+
+
+def _project(drivers: dict[str, float], ctx: _Ctx, *,
+             collect: bool = False) -> tuple[float, list[dict]]:
+    """Shared projection. Returns (price, path). `collect=False` allocates no
+    list -- this is the Newton solve's inner loop and runs thousands of times
+    per symbol."""
     g0 = drivers["g0"]
     lam = max(1e-4, drivers["lam"])
     mstar = drivers["mstar"]
@@ -386,6 +409,7 @@ def implied_price(drivers: dict[str, float], ctx: _Ctx) -> float:
     rev = ctx.rev0
     pv = 0.0
     last_fcf = 0.0
+    rows: list[dict] = []
     for t in range(1, _N_EXPLICIT + 1):
         g_t = ctx.g_term + (g0 - ctx.g_term) * math.exp(-lam * (t - 1))
         rev_prev = rev
@@ -414,6 +438,16 @@ def implied_price(drivers: dict[str, float], ctx: _Ctx) -> float:
         fcf = nopat_proxy - reinvest - rev * ctx.nwc
         pv += fcf / ((1.0 + ctx.wacc) ** _disc_exp(t, ctx.midyear))
         last_fcf = fcf
+        if collect:
+            rows.append({
+                "year": t,
+                "revenue": rev,
+                "revenue_growth": g_t,
+                "ebitda_margin": margin,
+                "ebitda": ebitda,
+                "reinvestment": reinvest,
+                "fcf": fcf,
+            })
     tg = min(ctx.g_term, ctx.wacc - 0.01)
     # TERMINAL FCF must carry the TERMINAL growth charge, not year 5's.
     #
@@ -452,7 +486,8 @@ def implied_price(drivers: dict[str, float], ctx: _Ctx) -> float:
     eff_shares = ctx.shares
     if ctx.share_growth:
         eff_shares = ctx.shares * ((1.0 + ctx.share_growth) ** _SHARE_DRIFT_HORIZON)
-    return equity / eff_shares if eff_shares > 0 else 0.0
+    price = equity / eff_shares if eff_shares > 0 else 0.0
+    return price, rows
 
 
 def _implied_5y_cagr(drivers: dict[str, float], ctx: _Ctx) -> float:
@@ -1121,6 +1156,18 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
             "margin_start": margin_now,
         },
         "frontier": _frontier_from_solve(ctx, spot, drivers, margin_now, implied_5y),
+        # The year-by-year requirement the price carries. A rate ("15.2% for five
+        # years") cannot be checked against a printed quarter; a path can, which
+        # is what makes the falsifier proportionate — one miss updates the rate
+        # still required over the REMAINING horizon rather than refuting a
+        # five-year claim outright.
+        "required_path": [
+            {"year": r["year"],
+             "revenue": round(r["revenue"], 2),
+             "revenue_growth": round(r["revenue_growth"], 6),
+             "ebitda_margin": round(r["ebitda_margin"], 6)}
+            for r in required_path(drivers, ctx)
+        ],
         "growth_durability_pct": gd_pct,
         "per_driver_percentiles": per_driver,
         "solve": {
