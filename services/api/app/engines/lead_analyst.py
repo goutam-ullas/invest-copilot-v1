@@ -3818,6 +3818,12 @@ def persist_verdict(
         # Phase 7.2b / 7.2c — deterministic triad + source label
         "canonical_targets": _canonical_targets,
         "triad_source": _triad_source,
+        # True when the verdict was manufactured rather than analysed — the
+        # loop hit its iteration cap or the API errored. Read paths that serve
+        # the product refuse these; evals deliberately still see them, because
+        # how often this happens is itself a measurement.
+        "analysis_degraded": bool(verdict.get("_analysis_degraded")),
+        "degraded_reason": verdict.get("_degraded_reason"),
         # Phase 7.5 — scenario pipeline audit fields
         "modeling_frame": _modeling_frame,
         "per_scenario_assumptions": verdict.get("per_scenario_assumptions"),

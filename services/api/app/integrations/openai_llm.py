@@ -1207,6 +1207,13 @@ def _fallback_verdict_from_tools(tool_results: dict[str, Any]) -> dict[str, Any]
     methodology = framework.get("recommended_frameworks", ["timeout_fallback"])
 
     return {
+        # This verdict is manufactured, not analysed: NEUTRAL is a default and
+        # the triad is the DCF scaled by 0.85/1.15 because the loop ran out of
+        # iterations. It reads exactly like a real verdict, so it has to say
+        # that it is not one — otherwise a failed run silently replaces a good
+        # analysis on every read path.
+        "_analysis_degraded": True,
+        "_degraded_reason": "max_iterations",
         "view": "NEUTRAL",
         "conviction_score": 40,
         "target_base": target,

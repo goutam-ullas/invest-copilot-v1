@@ -6058,6 +6058,32 @@ def _refresh_price_snapshot_live(row: dict[str, Any], region: str = "us") -> dic
         return row
 
 
+def is_degraded_verdict(checklist: Any) -> bool:
+    """True when a row's verdict was manufactured rather than analysed.
+
+    A run that hits the iteration cap or errors still writes a row — NEUTRAL,
+    conviction 40, and a triad that is the DCF scaled by 0.85/1.15. Nothing
+    about it looks manufactured to a query that orders by `run_ts` and takes
+    the newest, and on 2026-08-28 four symbols were served exactly that.
+
+    Module-level so the read path and its tests share ONE predicate. A test
+    that re-implements this would be free to drift from it, which is how a
+    guard ends up asserting something the code no longer does.
+    """
+    ck = checklist
+    if isinstance(ck, str):
+        try:
+            ck = json.loads(ck or "{}")
+        except Exception:
+            return False
+    if not isinstance(ck, dict):
+        return False
+    if ck.get("analysis_degraded") is True:
+        return True
+    # Rows written before the flag existed carry the same tell.
+    return ck.get("methodology_used") in (["timeout_fallback"], ["error_fallback"])
+
+
 def get_research(
     symbol: str,
     run_ts: str | None = None,
@@ -6281,8 +6307,26 @@ def get_research(
                 sql += f" AND ({read_pref.mv_filter()} OR model_version IN ('etf_verdict_v1', 'etf_verdict_rule_v1'))"
                 sql += " AND run_ts >= :cutoff"
                 params["cutoff"] = cutoff
-            sql += f" ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 1"
-            row = conn.execute(text(sql), params).mappings().first()
+            # Take a small window rather than LIMIT 1 so a manufactured
+            # verdict cannot outrank a real one purely by being newer.
+            #
+            # A run that hits the iteration cap or errors still writes a row:
+            # NEUTRAL, conviction 40, and a triad that is the DCF scaled by
+            # 0.85/1.15. It is indistinguishable from analysis on the read
+            # path, and on 2026-08-28 four symbols were served exactly that.
+            # An older real verdict, clearly dated, beats a fresh fabricated
+            # one. Filtered in Python because `checklist_json` is JSONB in
+            # Postgres and TEXT in SQLite.
+            sql += f" ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 6"
+            _rows = conn.execute(text(sql), params).mappings().all()
+
+            row = next(
+                (r for r in _rows if not is_degraded_verdict(r.get("checklist_json"))),
+                None)
+            if row is None and _rows:
+                # Every row in the window is degraded — serve the freshest so
+                # the page is not blank, and let the flag travel with it.
+                row = _rows[0]
 
         # Legacy fallback for the explicit-run_ts path (which intentionally
         # filters strictly by user_id). When no row is found and we're not
