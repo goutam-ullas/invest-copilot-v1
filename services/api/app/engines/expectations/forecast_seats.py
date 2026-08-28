@@ -119,6 +119,11 @@ def _empty_seat_output(seat_id: str, seat_kind: str, model_id: str | None = None
         "falsifiers": [],       # [{metric, threshold, deadline}]
         "clipped_count": 0,
         "dropped_count": 0,
+        # Where the seat stands against the price-consistent set. DECLARED,
+        # never inferred -- a failed declaration is not evidence of agreement,
+        # so an invalid off_frontier drops to None rather than to on_frontier.
+        "position": None,       # "on_frontier" | "off_frontier" | None
+        "disagreement": None,   # required when position == "off_frontier"
     }
 
 
@@ -138,7 +143,27 @@ _PRICE_KEY_RE = re.compile(
 _ALLOWED_TOP_KEYS = frozenset({
     "notches", "p_exceed", "fundamental_path", "falsifiers",
     "abstained", "abstain_reason", "rationale",
+    # Phase 2.3. Neither name matches _PRICE_KEY_RE, but the allowlist is the
+    # gate -- an un-admitted key is stripped, which is why this addition is
+    # explicit rather than incidental.
+    "position", "disagreement",
 })
+
+# An off-frontier disagreement can only be about a driver the inversion solves
+# for. Anything else is not a statement about the trajectory.
+_DISAGREEMENT_DRIVERS = frozenset({"g0", "mstar"})
+
+# Sanity bands on the value the seat says the business will actually do. These
+# are a BACKSTOP, not the protection: the real protection is that the pack the
+# seat reads is price-blind, so there is no spot for it to echo. The band only
+# catches a gross category error (a per-share number arriving where a rate
+# belongs), because a plausible-looking rate is indistinguishable from a real
+# one by range alone.
+_DISAGREEMENT_BANDS = {
+    "g0": (-0.90, 2.00),     # revenue growth: -90% .. +200%
+    "mstar": (0.0, 1.00),    # terminal margin: a fraction
+}
+_POSITIONS = frozenset({"on_frontier", "off_frontier"})
 
 
 def _reject_price_fields(raw: dict) -> tuple[dict, list[str]]:
@@ -340,6 +365,83 @@ def _normalize_falsifiers(raw: Any) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
+def normalize_position(raw: Any, claims_by_id: dict[str, dict]) -> tuple[Any, Any]:
+    """Validate a declared position and its disagreement block.
+
+    Returns (position, disagreement). Deterministic: an invalid declaration is
+    DROPPED, never repaired and never re-prompted -- the same contract the notch
+    validator follows.
+
+    The asymmetry is deliberate. `on_frontier` is a claim that the trajectory is
+    reachable, and needs nothing beyond the notches that place the point.
+    `off_frontier` is a claim that it is NOT, which is the more consequential
+    statement and the one the product publishes as a headline, so it carries the
+    burden: a driver the inversion solves for, a value in the right units, a
+    reason citing the base rate, and at least one licensed claim behind it.
+
+    An off_frontier that fails any of those returns (None, None) -- NOT
+    ("on_frontier", None). A declaration that failed to justify itself is not
+    evidence that the seat agreed with the price.
+    """
+    if not isinstance(raw, dict):
+        return None, None
+    pos = raw.get("position")
+    pos = pos.strip().lower() if isinstance(pos, str) else None
+    if pos not in _POSITIONS:
+        return None, None
+    if pos == "on_frontier":
+        return pos, None
+
+    d = raw.get("disagreement")
+    if not isinstance(d, dict):
+        log.info("seat declared off_frontier with no disagreement block — dropped")
+        return None, None
+
+    driver = d.get("driver")
+    if driver not in _DISAGREEMENT_DRIVERS:
+        log.info("off_frontier driver %r not solvable — dropped", driver)
+        return None, None
+
+    try:
+        val = float(d.get("our_value"))
+    except (TypeError, ValueError):
+        return None, None
+    lo, hi = _DISAGREEMENT_BANDS[driver]
+    if not (lo <= val <= hi):
+        log.warning("off_frontier our_value %r outside the %s band %s — dropped "
+                    "(a per-share number in a rate field is the usual cause)",
+                    val, driver, (lo, hi))
+        return None, None
+
+    raw_why = d.get("why_unreachable")
+    why = _sanitize_free_text(raw_why, field="why_unreachable")
+    if not why or not str(why).strip():
+        return None, None
+    # Redaction is not a justification. `_sanitize_free_text` returns a
+    # placeholder rather than dropping, which is right for an audit column like
+    # abstain_reason but wrong here: this text IS the reason the trajectory is
+    # unreachable, and if it carried a price the seat was reasoning about a
+    # number the price-blind pack never gave it. Publishing an off-frontier
+    # headline backed by "[reason redacted]" would be worse than publishing
+    # nothing, so the position goes.
+    if why != raw_why:
+        log.warning("off_frontier reason was redacted (contained a price) — "
+                    "position dropped rather than published unjustified")
+        return None, None
+
+    cited = [c for c in (d.get("cited_claim_ids") or []) if c in claims_by_id]
+    if not cited:
+        log.info("off_frontier cited no licensed claim — dropped")
+        return None, None
+
+    return pos, {
+        "driver": driver,
+        "our_value": val,
+        "why_unreachable": why,
+        "cited_claim_ids": cited[:8],
+    }
+
+
 # THE DETERMINISTIC VALIDATOR — clip over-cap, drop uncited (not a retry)
 # ---------------------------------------------------------------------------
 
