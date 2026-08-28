@@ -40,7 +40,13 @@ LEAD_ANALYST_MODEL = os.getenv("LEAD_ANALYST_MODEL", "claude-opus-5")
 # prose sooner — the briefing's stored consensus is in fresher attention,
 # reducing training-prior leak (MSFT $584 case). Existing 2-retry budget on
 # finalize_report is preserved (separate counter).
-LEAD_ANALYST_MAX_ITERATIONS = int(os.getenv("LEAD_ANALYST_MAX_ITERATIONS", "12"))
+# Raised 12 -> 14 on 2026-08-28. Driver authoring moved out of finalize_report
+# into its own mandatory `submit_narrative_sensitivity` call, which added an
+# iteration to the required sequence and consumed the headroom: runs that used
+# to finalize at 9-10 now need 11-12, and five of eight symbols hit the cap and
+# fell back to `timeout_fallback` — a wasted run that still costs a full spend.
+# The completed runs used 10, 11 and 11, so 14 leaves two to three spare.
+LEAD_ANALYST_MAX_ITERATIONS = int(os.getenv("LEAD_ANALYST_MAX_ITERATIONS", "14"))
 
 # Canonical model_version stamp for all analyst_research rows produced by
 # this engine. Both write paths (persist_verdict here, run_analyst_latest in
@@ -726,8 +732,11 @@ before `finalize_report`, and you MUST call `finalize_report` to complete the
 analysis. The loop will terminate after {max_iterations} iterations if you
 don't finalize.
 
-You can call multiple tools per turn (e.g., Stage 6 scorecard + challenges
-together once Stage 5 is done). DO NOT try to use every tool — the seven stages
+You can call multiple tools per turn, and you SHOULD: issue
+`submit_valuation_scorecard`, `adversarial_challenge`, `bull_champion` and
+`submit_narrative_sensitivity` together in one turn once Stage 5 is done.
+Four separate turns for Stage 6 is what pushes a run into the iteration cap,
+and a run that hits the cap is discarded and re-priced as NEUTRAL. DO NOT try to use every tool — the seven stages
 above are the core flow. If you're on iteration 10+, jump to Stage 6 + Stage 7
 immediately with your best assessment so far — and remember
 `submit_narrative_sensitivity` is REQUIRED before `finalize_report`.
