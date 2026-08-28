@@ -99,6 +99,24 @@ def _render_implied_expectations(imp: dict | None) -> str | None:
         )
     if imp.get("interpretation"):
         lines.append(f"  → {imp['interpretation']}")
+    # The frontier, when the solve produced one. Without it this block states a
+    # single implied growth rate as though the model knew it, when the price is
+    # equally consistent with lower growth and expanding margins. Measured
+    # across ru:v2 on the production kernel: median span 17.1pp, 97% of names
+    # above 5pp, none below 2pp.
+    fr = imp.get("frontier") if isinstance(imp.get("frontier"), dict) else None
+    if fr and fr.get("ok"):
+        if fr.get("interpretation"):
+            lines.append(f"  {fr['interpretation']}")
+        rng = fr.get("cagr_range") or []
+        if len(rng) == 2:
+            lines.append(
+                f"  The growth figure above is ONE point on that range "
+                f"({rng[0] * 100:.1f}%-{rng[1] * 100:.1f}%), picked because it is "
+                f"the least unusual against base rates — not because the price "
+                f"identifies it."
+            )
+
     lines.append("  (Read-only expectations context — not a target. Ask: is each "
                  "implied driver too high or too low vs base rates + evidence?)")
     return "\n".join(lines)

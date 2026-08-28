@@ -113,6 +113,16 @@ _TV_GORDON_WEIGHT_MATURE = float(os.getenv("XE_INVERSION_TV_GORDON_W_MATURE", "0
 # residual is an FCF-conversion issue, not a terminal-multiple one. Composes on top
 # of fix #2 (requires the exit-multiple channel on). Default OFF → premium 1.0 →
 # byte-identical.
+# The (growth, margin) frontier, computed from the SAME solve as the point so
+# the two cannot disagree. Measured 2026-08-28 across ru:v2 under the
+# production kernel: 77 of 122 names produce one, median CAGR span 17.1pp,
+# 97% above 5pp and none below 2pp. UPS publishes a point of 4.3% out of a
+# -7.1%..28.2% range — the tie-break between growth and margin is decided by
+# which prior happens to be tighter, and publishing one side of it as a fact
+# is a misrepresentation rather than a simplification.
+XE_IMPLIED_FRONTIER_ENABLED = os.getenv(
+    "XE_IMPLIED_FRONTIER_ENABLED", "1").lower() in ("1", "true", "yes")
+
 XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED = os.getenv(
     "XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED", "0").lower() in ("1", "true", "yes")
 
@@ -780,6 +790,27 @@ def _sector_not_invertible(sector: str | None) -> tuple[bool, list[str]]:
     return False, []
 
 
+def _frontier_from_solve(ctx, spot, drivers: dict, margin_now, point_cagr):
+    """The (growth, margin) pairs consistent with this price.
+
+    Built from the solved ctx and drivers rather than by re-deriving a kernel,
+    so the frontier and the point solution are guaranteed to describe the same
+    model. Costs about six bisections on top of the solve. Never raises: a
+    missing frontier leaves the point solution exactly as it was.
+    """
+    if not XE_IMPLIED_FRONTIER_ENABLED:
+        return None
+    try:
+        from .implied_frontier import implied_frontier
+        return implied_frontier(
+            {"ctx": ctx, "spot": spot, "market_drivers": dict(drivers),
+             "margin_start": margin_now},
+            point_cagr=point_cagr)
+    except Exception as e:
+        log.warning("implied_frontier unavailable: %s", e)
+        return None
+
+
 def _exit_scale_for(sector: str | None) -> float | None:
     """The per-sector terminal-multiple scale actually in force, for the
     self-describing `kernel_config`. These live only as a Fly env var — see the
@@ -1093,6 +1124,7 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
             "implied_5y_cagr": implied_5y,
             "margin_start": margin_now,
         },
+        "frontier": _frontier_from_solve(ctx, spot, drivers, margin_now, implied_5y),
         "growth_durability_pct": gd_pct,
         "per_driver_percentiles": per_driver,
         "solve": {
