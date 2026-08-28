@@ -428,6 +428,56 @@ def get_prior(cohort: dict | None, metric: str, horizon: int,
                 pass
 
 
+def value_at_percentile(p: float, quantiles: dict | None) -> float | None:
+    """The inverse of `percentile_of`: what value sits at percentile `p`.
+
+    `percentile_of` answers "how unusual is this path"; the falsifier needs the
+    other direction -- "what is the most a cohort has plausibly done", so a
+    printed quarter can be turned into the rate still required over the
+    REMAINING horizon and compared against something the cohort has actually
+    produced. Piecewise-linear on the same stored quantile points, clamped at
+    the ends rather than extrapolated (a p99 request on a p5..p95 grid returns
+    p95, never an invented tail).
+    """
+    if not isinstance(quantiles, dict):
+        return None
+    pts: list[tuple[float, float]] = []
+    for k, v in quantiles.items():
+        ks = str(k).strip().lower()
+        if not ks.startswith("p"):
+            continue
+        try:
+            lvl = float(ks[1:]) / 100.0
+            val = float(v)
+        except (TypeError, ValueError):
+            continue
+        if 0.0 <= lvl <= 1.0:
+            pts.append((lvl, val))
+    if not pts:
+        return None
+    pts.sort()
+    if p <= pts[0][0]:
+        return pts[0][1]
+    if p >= pts[-1][0]:
+        return pts[-1][1]
+    for (l0, v0), (l1, v1) in zip(pts, pts[1:]):
+        if l0 <= p <= l1:
+            if l1 == l0:
+                return v1
+            f = (p - l0) / (l1 - l0)
+            return v0 + f * (v1 - v0)
+    return pts[-1][1]
+
+
+def driver_at_percentile(cohort: dict | None, metric: str, horizon: int,
+                         p: float, conn=None) -> float | None:
+    """`value_at_percentile` against a cohort's stored forward distribution."""
+    prior = get_prior(cohort, metric, horizon, conn=conn)
+    if prior is None:
+        return None
+    return value_at_percentile(p, prior.get("quantiles"))
+
+
 def score_driver(value: float, cohort: dict | None, metric: str, horizon: int,
                  conn=None) -> dict | None:
     """Locate `value` within its cohort's forward distribution.

@@ -1200,6 +1200,11 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
         ],
         "growth_durability_pct": gd_pct,
         "per_driver_percentiles": per_driver,
+        # The assign_cohort() dict this result was scored against. Exposed so a
+        # caller can ask the INVERSE question -- "what is the most this cohort
+        # has done" -- without re-deriving the cohort and risking a different
+        # assignment than the published percentiles used.
+        "cohort": cohort,
         "solve": {
             "method": method,
             "residual": residual,

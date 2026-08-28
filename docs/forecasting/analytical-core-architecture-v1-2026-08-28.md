@@ -417,6 +417,32 @@ at this run-rate, clearing the implied path needs 24.1% for the remaining 4.5 ye
 against a cohort p95 of 21% — that is where the price stops being consistent with any
 path the cohort has produced."*
 
+**Built 2026-08-28, and the measurement reframed the object.** Implemented as
+`scenario_cluster._path_falsifier`, the p95 test turns out to be *bimodal*: MSFT
+fires only below −25.5% year-1 growth (its required 19.3% sits far under the cohort's
+p95 of 34.2%, so almost any print leaves the remainder reachable), while AVGO fires
+below +43% (its required path already sits AT the cohort ceiling, so an ordinary print
+puts the remainder out of reach). Those are not two broken thresholds — they are one
+true statement about **fragility**, and the threshold alone says it badly.
+
+So the published object is the **headroom**: how large a year-1 shortfall the path can
+absorb before the remainder leaves the reference class. Measured across eight names:
+
+| | y1 required | headroom | |
+|---|---|---|---|
+| AVGO | 45.7% | **2.7pp** | fragile to one print |
+| GOOGL | 19.1% | 25.6pp | resilient |
+| META | 16.1% | 32.9pp | resilient |
+| AMZN | 18.2% | 38.4pp | resilient |
+| NVDA | 33.4% | 43.2pp | resilient |
+| MSFT | 27.5% | 53.1pp | resilient |
+| AAPL | 22.2% | 58.7pp | resilient |
+| KO | 22.9% | 61.9pp | resilient |
+
+*"This price is fragile to one print — year-1 growth has 2.7pp of room before the
+remaining four years need more than the cohort has produced"* is a sharper claim than
+any threshold, and it separates the eight names cleanly.
+
 **The two position kinds resolve differently, and off-frontier resolves faster.**
 
 - `on_frontier` — falsified when the *required forward* rate leaves the base-rate

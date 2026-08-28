@@ -117,6 +117,119 @@ def _deadline(conn, symbol, region, run_ts, metric: str) -> str:
         return None
 
 
+# The percentile at which the REMAINING requirement stops being something the
+# cohort has produced. Not a tuning knob: it is the point past which "the price
+# needs this" becomes "nothing in the reference class has done this".
+_PATH_FALSIFIER_PCTILE = float(os.getenv("XE_PATH_FALSIFIER_PCTILE", "0.95"))
+
+
+def _path_falsifier(conn, symbol: str, region: str, run_ts, kind: str) -> dict | None:
+    """A falsifier proportionate to the claim being tested.
+
+    A five-year path is not refuted by one quarterly miss, but the level-based
+    trigger treats it as if it were: "revenue growth below 11.8% confirms the
+    bear case" fires on a single print against a claim about five years. The
+    proportionate question is what a print does to the rate still required over
+    the REMAINING horizon, and whether that rate leaves the base-rate
+    distribution:
+
+        required_forward(t) = (R_target_5y / R_realised(t)) ** (1/(5-t)) - 1
+        falsified when percentile(required_forward | cohort) > _PATH_FALSIFIER_PCTILE
+
+    So the threshold published here is the year-1 revenue growth BELOW which
+    clearing the implied path would need more than the cohort's pXX -- not the
+    growth the path happens to assume. A 2% miss does not fire; a miss that
+    makes the remainder unreachable does.
+
+    Returns None when the name does not invert, has no cohort prior, or the
+    inversion carries no path. Never raises.
+    """
+    try:
+        from .expectations_inversion import invert_expectations
+        from . import base_rate_engine as bre
+
+        inv = invert_expectations(symbol.upper(), region=region, conn=conn,
+                                  apply_fix=True)
+        if not inv.get("ok") or not inv.get("invertible"):
+            return None
+        path = inv.get("required_path") or []
+        if len(path) < 5:
+            return None
+        g1 = path[0].get("revenue_growth")
+        rev1 = path[0].get("revenue")
+        rev5 = path[4].get("revenue")
+        if not g1 or not rev1 or not rev5 or g1 <= -1.0:
+            return None
+        rev0 = rev1 / (1.0 + g1)
+        if rev0 <= 0:
+            return None
+
+        # The SAME cohort the published percentiles were scored against --
+        # re-deriving it here could assign differently and the falsifier would
+        # then be measured against a reference class the brief never mentioned.
+        cohort = inv.get("cohort")
+        # The remaining horizon is 4 years, but cohort priors are stored at
+        # 1/3/5-year horizons; 5 is the nearest and the one the published
+        # percentile already uses, so the bound is read from it. Stated because
+        # it is an approximation, not an identity.
+        g_cap = bre.driver_at_percentile(cohort, "rev_cagr", 5,
+                                         _PATH_FALSIFIER_PCTILE, conn=conn)
+        if g_cap is None or g_cap <= -1.0:
+            return None
+
+        rev1_crit = rev5 / ((1.0 + g_cap) ** 4)
+        g1_crit = rev1_crit / rev0 - 1.0
+        thr = round(g1_crit * 100.0, 1)
+        pct = int(round(_PATH_FALSIFIER_PCTILE * 100))
+
+        # HEADROOM is the part worth reading. The threshold alone is bimodal --
+        # measured: MSFT fires only below -25.5% year-1 growth (its required
+        # 19.3% sits far under the cohort's p95 of 34.2%, so almost any print
+        # leaves the remainder reachable), while AVGO fires below +43% (its
+        # required path already sits AT the cohort's ceiling, so a normal print
+        # puts the remainder out of reach). Those are not two broken thresholds;
+        # they are the same true statement about fragility, and the gap between
+        # what the path asks for in year 1 and what it can absorb is the honest
+        # way to say it.
+        headroom = (g1 - g1_crit) * 100.0
+
+        if headroom <= 10.0:
+            rationale = (
+                f"This price is fragile to one print. It requires revenue at "
+                f"{_usd_scale(rev5)} by year 5, and year-1 growth has only "
+                f"{headroom:.1f}pp of room below the {_pct(round(g1 * 100, 1))} "
+                f"it assumes before the remaining four years need more than the "
+                f"cohort's p{pct} of {_pct(round(g_cap * 100, 1))} — i.e. more "
+                f"than the reference class has produced.")
+        else:
+            rationale = (
+                f"The price requires revenue to reach {_usd_scale(rev5)} by year 5, "
+                f"and the path is resilient to a single miss: year-1 growth "
+                f"could come in as low as {_pct(thr)} — {headroom:.0f}pp below "
+                f"the {_pct(round(g1 * 100, 1))} assumed — before the remaining "
+                f"four years would need more than the cohort's p{pct}. One "
+                f"quarter does not refute this claim; a sustained shortfall "
+                f"would.")
+
+        return {
+            "metric": "revenue_growth_yoy",
+            "comparator": "below",
+            "threshold": thr,
+            "unit": "pct",
+            "deadline": _deadline(conn, symbol, region, run_ts, "revenue_growth_yoy"),
+            "dominant_driver": "required_path",
+            "rationale": rationale,
+            "basis": "required_path_vs_cohort",
+            "required_revenue_y5": rev5,
+            "required_growth_y1": g1,
+            "cohort_growth_cap": g_cap,
+            "headroom_pp": round(headroom, 1),
+        }
+    except Exception as e:
+        log.debug("_path_falsifier(%s) skipped: %s", symbol, e)
+        return None
+
+
 def _build_trigger(conn, symbol, region, run_ts, *, kind: str, dominant: str,
                    slice_means: dict, spot: float, fair_value: float) -> dict:
     """Derive a falsifiable {metric, comparator, threshold, unit, deadline,
@@ -163,6 +276,24 @@ def _usd(x) -> str:
         return f"${float(x):,.0f}"
     except (TypeError, ValueError):
         return "n/a"
+
+
+def _usd_scale(x) -> str:
+    """Revenue, at the magnitude a reader can hold. `_usd` is for per-share
+    prices; using it on a revenue line prints "$296,196,063,117", which nobody
+    reads as $296bn."""
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return "n/a"
+    a = abs(v)
+    if a >= 1e12:
+        return f"${v/1e12:,.2f}tn"
+    if a >= 1e9:
+        return f"${v/1e9:,.0f}bn"
+    if a >= 1e6:
+        return f"${v/1e6:,.0f}mn"
+    return f"${v:,.0f}"
 
 
 def _pct(x) -> str:
