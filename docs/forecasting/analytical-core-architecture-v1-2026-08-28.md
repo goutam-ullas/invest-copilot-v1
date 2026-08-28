@@ -1,9 +1,34 @@
 # Dawo analytical core — target architecture and migration
 
-**Version:** v1
+**Version:** v1.1
 **Date:** 2026-08-28
-**Status:** design, not adopted. Two gates (§7 Phase 1.1, Phase 2.1) must return
-before anything in Phases 2–3 is built.
+**Status:** design. Phase 2.1 has returned (§7). Build proceeds; the measurements
+that need calendar time are pre-registered and sealed forward, not waited on.
+
+## Revision note — v1 → v1.1
+
+Two corrections, both from the Phase 2.1 result rather than from argument.
+
+**1. An off-frontier position is the product, not an error.** v1 had the arclength
+cap *reject* an authored point that could not sit on the frontier. That discards the
+single most decision-relevant statement the analyst makes. Phase 2.1 measured a 37%
+off-frontier rate and found it structured — ADBE, EOG and CTSH authored positive
+growth against frontiers lying entirely below zero; AMD authored 20% against a price
+requiring 33.9–46.9%. Those are not authoring failures. They are disagreements with
+the price, currently dressed as scenarios and silently converted into a DCF number.
+§2.4 now carries **two typed position kinds** — `on_frontier` (selection within the
+price-consistent set) and `off_frontier` (an explicit statement that the price is
+not reachable) — and §2.5 re-founds the valuation as a *consequence* of a stated
+disagreement rather than as a free-standing forecast.
+
+**2. Build complete, then validate forward.** v1 gated Phase 2–3 on an
+earnings-season measurement. That is backwards for this repo: the forward ledger,
+the theme ledger and the Arm C track all seal a pre-registered claim and let it
+accrue while the build continues. §7 is re-sequenced accordingly — the
+earnings-resolved measurements become a pre-registration written **before** the
+build, with the bar stated in advance, and the build does not wait on them. The
+K-replicate variance eval (§3.3) stays a pre-ship gate because it costs a day and
+some LLM spend, not a quarter.
 
 ---
 
@@ -148,13 +173,22 @@ ExpectationsCard {
 
 ```
 ExpectationsResponse {
-  notches: [ {
+  position: "on_frontier" | "off_frontier"   # ← declared, not inferred
+
+  notches: [ {                         # on_frontier: selection WITHIN the set
     driver: g0|mstar|lam|T
     delta_sigma: int ∈ [-4, +4]        # capped by cited claim's tier (A±4/B±2/C±1)
     widen_sigma: int ∈ [0, +2]         # may only WIDEN a prior, never tighten it
     kind: "conditioning" | "mechanism" # ← the epistemic fork, typed
     cited_claim_ids: [str]             # ≥1, else DROPPED (existing validator)
   } ]
+
+  disagreement: {                      # off_frontier ONLY; required when declared
+    driver: g0|mstar                   # which requirement we reject
+    our_value: float                   # the path we believe, in the same unit
+    why_unreachable: str               # must cite the base rate, not an opinion
+    cited_claim_ids: [str]
+  } | null
 
   mechanisms: [ {
     statement                          # "for this to hold, capex must sustain $X"
@@ -178,13 +212,16 @@ Every field is an **input to a recomputation**. Nothing here is publishable as-i
    consistency and sd floors.
 2. **Re-solve the same inversion against the same spot.** New drivers, new point — *on
    the same frontier*, by construction.
-3. Reject if displacement exceeds the cap (§3.2).
+3. **On-frontier:** clip to the cap (§3.2) and report the displacement.
+   **Off-frontier:** do not clip and do not reject — price the authored path (§2.5)
+   and report the gap.
 4. Publish: required path at the authored point, its displacement from the prior-only
    point, the re-derived segment requirement, and the notch ledger.
 
-Nothing the LLM says can move the frontier. The frontier is price ⊕ kernel. Only the
-point moves. **The published set is deterministic; the selected member is judgment; the
-ledger states the distance.**
+Nothing the LLM says can move the frontier. The frontier is price ⊕ kernel. Either the
+point moves within it, or the analyst says the set is unreachable — and says so
+explicitly. **The published set is deterministic; the position taken against it is
+judgment; the ledger states the distance.**
 
 ### 2.4 What scenarios become
 
@@ -201,11 +238,72 @@ Three answers to *"which way could this price be right"*, not three targets. The
 object — the only one carrying a different price — is the falsified case: what the price
 becomes when the required path leaves the base-rate distribution.
 
+### 2.4a The two position kinds
+
+Phase 2.1 measured that 37% of authored base cases already lie off the frontier, and
+that the misses are structured rather than random. They are not errors to be clipped
+away — they are the analyst disagreeing with the price without saying so. So the
+disagreement is typed and published:
+
+**`on_frontier` — "this price could be right, and here is which way."** The authored
+point is a member of the price-consistent set. Bounded by §3.2. The published claim is
+a *selection*: within a 17.1pp range of price-consistent paths, we think it is this
+one, and here is the mechanism.
+
+**`off_frontier` — "we do not believe this price is reachable, by this much."** The
+authored path is not a member and is not made one. The published claim is a *gap*:
+
+> The price requires AMD to compound revenue at 33.9–46.9% for five years — the p97
+> of its cohort's realised forward outcomes. We think it does 20%. The gap is 13.9pp,
+> or 1.08× the entire width of the price-consistent range.
+
+That statement is more useful than any target price, and it is what the analyst was
+already saying in 17 of 46 replayed runs — silently, inside a scenario bundle, where
+it came out the other end as a DCF number that reads like a valuation.
+
+**The burden of proof flips with the base rate.** This is what keeps an off-frontier
+call from being an opinion. If the price requires something ordinary — p40, p55 — the
+disagreement carries the burden and needs a mechanism claim with a falsifier. If the
+price requires p95+, the *reachability* carries the burden, and an off-frontier
+position is close to the default reading. The percentile is already computed; it
+licenses the disagreement rather than merely decorating it.
+
+This is also the better ACC capture prompt. "Dawo says the price needs 34% and thinks
+20% — where do you land?" asks the user for a belief about the business. A verdict
+asks them to agree with us.
+
 This is what `scenario_cluster.py` should be, and it is a re-point rather than a rewrite:
 it already produces `{kind, dominant_driver, driver_readout, trigger{metric, comparator,
 threshold, unit, deadline}}`. Today those are quantile slices of an MC fair-value
 distribution — three prices. Re-point the source from
 `run_dcf_distribution(return_draws=True)` to the frontier points and the shape survives.
+
+### 2.5 Where the valuation comes back
+
+An off-frontier position raises the obvious next question — *so what is it worth?* —
+and that is where a price legitimately re-enters, but as a **consequence of a stated
+disagreement rather than as a free-standing forecast**:
+
+```
+value_under_our_view = implied_price(ctx, drivers_at_our_authored_path)
+```
+
+Same kernel, same WACC, same spot-reproducing machinery — only the driver vector
+differs. The output is a conditional, and it should be published as one: *"if AMD
+compounds at 20% rather than the 33.9% the price needs, the same model that
+reproduces today's price returns $X."*
+
+That is the one construction under which a number like $X is honest here. It is not a
+target, not a forecast and not probability-weighted. It is the arithmetic consequence
+of a disagreement the user can see, evaluate, and reject — and if they reject the
+20%, they can watch the number move, which is what `whatif_valuation` and
+`valuation_blend.compute_blend` already do.
+
+An `on_frontier` position has no such number by construction, because it does not
+disagree with the price. Its output is the required path and its percentile. **A run
+that produces a price and a run that does not are saying different things, and the
+absence is informative** — today every run produces a price whether or not it has
+anything to disagree about.
 
 ---
 
@@ -239,13 +337,28 @@ Bound it twice:
 
 1. **Tier cap** (existing) — `claim_typer._TIER_NOTCH_CAP` A±4 / B±2 / C±1, clipped by
    the deterministic validator.
-2. **Frontier arclength cap** (new) — the re-solved point must satisfy
-   `|cagr_authored − cagr_prior_only| ≤ κ · frontier_span`, with κ published.
+2. **Frontier arclength scale** (new) — `|cagr_authored − cagr_prior_only|` reported
+   as a fraction of `frontier_span`, always, on every run.
 
 The second is self-scaling and states itself honestly in copy: *"our judgment moved the
-required growth rate by 4.1pp inside a 17.1pp price-consistent range."* κ = 0.5
-initially; a published constant, not a tuned one — and it should ultimately be set from
-the Phase 2.4 dispersion measurement.
+required growth rate by 4.1pp inside a 17.1pp price-consistent range."*
+
+**It binds only on `on_frontier` positions.** There it is a clip at κ = 0.5: a
+selection claiming to describe the price may not wander most of the way across the set
+it claims to describe. On an `off_frontier` position it binds on nothing — the
+displacement is the *content* of the claim, and clipping it would delete exactly the
+statement the position exists to make. AMD at 1.08× span and ADBE at 8.3× span are
+published as 1.08× and 8.3×, not clipped to 0.5×.
+
+So the same denominator carries two different sentences:
+
+| Position | Reading |
+|---|---|
+| `on_frontier`, 0.24× span | "within the price-consistent range, we think it lands here" |
+| `off_frontier`, 1.08× span | "we are a full range below anything this price allows" |
+
+κ = 0.5 is a published constant for the clip, not a tuned one, and should be set from
+the §3.3 dispersion measurement rather than chosen in advance.
 
 This replaces `_SCENARIO_GROWTH_DEVIATION_CAP` (±15pp) and
 `_SCENARIO_MARGIN_DEVIATION_CAP` (±500bps) at `analyst_tools.py:5515`, which are
@@ -253,8 +366,13 @@ deviations from a *calibrator base* that has no relationship to the price.
 
 ### 3.3 Making variance visible and scored
 
-**Visible:** every published run carries `judgment_displacement_pp` and
-`displacement_frac_of_span`. A run where the LLM moved nothing says so.
+**Visible:** every published run carries `position`, `judgment_displacement_pp` and
+`displacement_frac_of_span`. A run where the LLM moved nothing says so; a run that
+disagrees with the price says that instead, with the size of the disagreement attached.
+The universe-level **off-frontier rate is itself a published diagnostic** — Phase 2.1
+measured 37% under the current architecture. An analyst that never disagrees with the
+price is useless and one that always does is noise, so the rate belongs on a dashboard,
+not in a footnote.
 
 **Scored:** `assumption_ledger.py` already does the hard part — it records growth/margin
 per scenario and resolves against realised fundamentals anchored on
@@ -298,6 +416,17 @@ Legible and proportionate: *"a 2% revenue miss does not falsify this. After two 
 at this run-rate, clearing the implied path needs 24.1% for the remaining 4.5 years,
 against a cohort p95 of 21% — that is where the price stops being consistent with any
 path the cohort has produced."*
+
+**The two position kinds resolve differently, and off-frontier resolves faster.**
+
+- `on_frontier` — falsified when the *required forward* rate leaves the base-rate
+  distribution. Slow by construction: it is a claim about the whole horizon.
+- `off_frontier` — resolved when realised growth lands on one side or the other of a
+  gap that is already stated. AMD at 20% against a required 33.9% does not need five
+  years; a few prints put the run-rate decisively inside or outside. This is a genuine
+  point forecast with a stated counterparty (the price), and it is **the cleanest thing
+  in the system to score** — which makes the off-frontier population the natural first
+  cohort for the forward ledger.
 
 ### 4.2 Wiring into existing Phase 4 machinery
 
@@ -359,7 +488,7 @@ prompt declares mandatory, and the difference lowers the blast radius:
 | `reconcile_scenario_methods` | Not enforced. Its entire job is re-blending, and the blend is retired. Only surviving output is `reconciliation_insights` prose. |
 | `run_scenario_valuation` ×3 | Three method-blends per scenario. Replaced by one `resolve_expectations` re-solve. |
 | `run_scenario_stress` | Produces `{min, max, mean, expected_price, risk_reward_ratio, upside_pct}` — every field is the retired shape. **Has a live UI consumer** (`checklist_json.stress_summary` → Valuation tab "Scenario Stress"). Surface change, not a clean deletion. |
-| `_SCENARIO_GROWTH_DEVIATION_CAP` / `_SCENARIO_MARGIN_DEVIATION_CAP` | Replaced by tier ⊕ arclength bounds. |
+| `_SCENARIO_GROWTH_DEVIATION_CAP` / `_SCENARIO_MARGIN_DEVIATION_CAP` | Replaced by the tier cap ⊕ the arclength scale. Note these are *deviation-from-calibrator* caps with no relationship to the price, so today they clip precisely the disagreements §2.4a exists to publish. |
 | `expectations_inversion._flag_brief_enabled` | Dead and divergent (§0). **Done — `cf0b5dc0`.** |
 | `understand_symbol.valuation_method_weights` | Feeds `_blend_scenario_valuations`. Verify no surviving consumer, then cut. `method_limits` stays — it legitimately zeroes methods on the `methods_vs_price` panel. |
 
@@ -381,11 +510,13 @@ inversion drivers. Also `segment_model`, `understand_symbol.business_model` /
 
 ### New
 
-1. **`resolve_expectations()`** — the re-solve. Takes nothing; reads recorded notches.
-   Returns the new point, displacement in pp and as a fraction of span, the new
-   percentile (labelled), the re-derived segment requirement, or a rejection when the
-   arclength cap binds. The enforcement point for "everything you produce is an input to
-   a recomputation".
+1. **`resolve_expectations()`** — the re-solve. Takes nothing; reads the declared
+   position and the recorded notches. On `on_frontier`: the new point, displacement in
+   pp and as a fraction of span, the new percentile (labelled), the re-derived segment
+   requirement, clipped at κ. On `off_frontier`: the gap in pp and in spans, the
+   reachability percentile that licenses it, and the conditional value under our path
+   (§2.5). Never a rejection — the enforcement point for "everything you produce is an
+   input to a recomputation", not a gatekeeper on what may be said.
 2. **`contest_reference_class(dimension, argument, cited_claim_ids)`** — write-only,
    **no read path into the solve**. Captures the genuinely useful signal (the model often
    knows a GICS assignment is wrong) while making per-run cohort override *structurally
@@ -454,15 +585,28 @@ product, not a gap in it.
   *"Percentages describing the BUSINESS ... are exempt"*, which is the hole the lifts came
   through.
 
+**Two kinds of measurement, and only one of them blocks.** A measurement that costs a
+day (Phase 2.1, the K-replicate eval) runs before the thing it gates. A measurement
+that costs an earnings season does **not** hold up the build — it gets a
+pre-registration written before the build, with the bar stated in advance, and it
+accrues while the work continues. That is how the forward ledger, the theme ledger and
+the Arm C track already operate in this repo; the failure mode those exist to prevent
+is a bar moved after the data arrives, and a pre-registration prevents it just as well
+as waiting does.
+
 ### Phase 1 — wiring that already exists
 
-- **1.1 GATE (shadow, one earnings season).** Turn on `XE_SCENARIO_TRIGGERS_ENABLED` with
-  the ACC bridge and reanalysis firing suppressed. **Measure: what fraction of fired
-  triggers have `metric == "price_return"`?** `_DRIVER_META` maps `wacc` and `g_term` to
-  `price_return`, so any name whose dominant tail driver is the discount rate produces a
-  *price* falsifier — not a claim about the business. **State the bar before looking.** If
-  price triggers dominate, this is a likely null and the driver→observable map needs
-  rebuilding before anything ships on top of it.
+- **1.1 Turn `XE_SCENARIO_TRIGGERS_ENABLED` on and seal the pre-registration.** Not a
+  shadow, and not a blocker. Fire with the ACC bridge live; the triggers are the north
+  star's mechanism and every quarter they stay at zero rows is a quarter of calibration
+  that does not compound. The **registered forward measurement** is: *what fraction of
+  fired triggers carry `metric == "price_return"` rather than a business observable?*
+  `_DRIVER_META` maps `wacc` and `g_term` to `price_return`, so any name whose dominant
+  tail driver is the discount rate produces a *price* falsifier — not a claim about the
+  business. **Bar stated in the prereg, before the first trigger fires.** If price
+  triggers dominate at resolution, the driver→observable map is rebuilt then; nothing
+  downstream depends on the answer arriving first, because a trigger that fires on the
+  wrong observable is still a sealed, scoreable row.
 - **1.2** Publish `required_path[]` from the solve. Pure extraction from `implied_price`
   internals; prerequisite for everything in §4.
 - **1.3** Re-point `scenario_cluster` from MC quantile slices to frontier positions. Gated
@@ -470,21 +614,24 @@ product, not a gap in it.
 
 ### Phase 2 — the handoff, ship-dark
 
-- **2.1 GATE — run this first, before building anything.** Replay historical Lead Analyst
-  runs. Map each authored `growth_cagr` onto the frontier for that symbol and date.
-  **Measure: what fraction of historically authored growth rates fall inside
-  `cagr_range`?** No LLM, no new engine code. If most authored assumptions lie *off* the
-  price-consistent manifold, Track B has been authoring assumptions inconsistent with the
-  price it values against — which changes this from a migration into a replacement, and
-  changes the sequencing of everything after it. **The measurement that most changes the
-  plan, and the cheapest on the list.**
+- **2.1 ✅ RETURNED — see `phase21-authored-vs-frontier-result-2026-08-28.md`.**
+  29/46 authored base rates (63%) are price-consistent; per-symbol 15/25. The migration
+  stands — Track B is not systematically detached. But the 37% that miss are structured:
+  they concentrate where the frontier is narrow (median span 5.0pp for misses vs 11.2pp
+  for hits) and split directionally by cohort. That result is what produced §2.4a: the
+  misses are unsurfaced disagreements with the price, and the design now publishes them
+  rather than clipping them.
 - **2.2** Build the `ExpectationsCard` serializer (read-only, flag-gated, zero surface
   change).
 - **2.3** Build `resolve_expectations` + the arclength cap.
-- **2.4 GATE.** K-replicate variance eval on one frozen `card_id`, with bull/bear framing
-  permuted across replicates. **Bar: judgment dispersion materially below frontier span,
-  asymmetry measured and published.** If dispersion ≈ span, do not ship the LLM layer.
-  Ship Track A alone — it is already the more defensible product.
+- **2.4 GATE (pre-ship, costs a day and some LLM spend — not a quarter).** K-replicate
+  variance eval on one frozen `card_id`, with bull/bear framing permuted across
+  replicates. **Bar: judgment dispersion materially below frontier span, asymmetry
+  measured and published.** If dispersion ≈ span, do not ship the LLM layer. Ship Track A
+  alone — it is already the more defensible product. Measure `position` stability too: a
+  layer that flips between `on_frontier` and `off_frontier` across replicates on the same
+  card is not making a judgement, and that flip rate is a sharper test than displacement
+  dispersion because the two positions are categorically different claims.
 
 ### Phase 3 — surface change (**this moves published numbers**)
 
@@ -506,6 +653,22 @@ product, not a gap in it.
 - **4.1** The residual-income / NAV inversion for financials. Own measurement, own gate,
   own frontier.
 - **4.2** Segment taxonomy repair, gated on the recoverable-partition count (§6c).
+
+### Phase 6 — the forward ledger (pre-registered now, resolves later)
+
+Written **before** the build, sealed, and left to accrue. None of it holds up Phases
+1–5.
+
+| Registered claim | Resolves | Bar |
+|---|---|---|
+| Trigger quality — fraction of fired triggers carrying a business observable rather than `price_return` | first earnings season after 1.1 | stated in the prereg |
+| Judgment beats prior — authored point vs prior-only point, scored on realised fundamentals | `base_period_end + N + filing lag` (`assumption_ledger`) | authored must beat the naive seat on its `(sector, horizon)` cell |
+| Off-frontier calibration — when we said the price was unreachable, was it | a few prints per name | the off-frontier population is the cleanest scoreable cohort (§4.1) |
+| Reachability licensing — do disagreements against high-percentile requirements resolve better than those against ordinary ones | same | directional; establishes whether the §2.4a burden-flip is real |
+
+Two rows per run (§3.3) is what makes the second and third of these free: the
+prior-only point **is** the naive seat, and `forecast_aggregator._fetch_cell_skill` /
+`_seat_weight` already score against it.
 
 ### Phase 5 — causal priors, deliberately last
 
@@ -574,3 +737,7 @@ the assumption ledger, the falsifier watcher, the ACC bridge. The frontier is al
 correct and already conservative. What is missing is not analysis: it is that **Track B
 never adopted the pattern Track A already proved**, and that **one flag has kept
 `scenario_triggers` at zero rows since July**.
+
+And the sharpest thing the product can say, it is already saying 37% of the time
+without noticing: *we do not believe this price is reachable, by this much.* Today that
+comes out as a DCF number. The whole of §2.4a is just letting it come out as itself.
