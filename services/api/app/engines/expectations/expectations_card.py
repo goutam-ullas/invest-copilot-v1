@@ -32,6 +32,24 @@ is a ONE-DIMENSIONAL slice of a three-dimensional solution set. The measured
 17.1pp median span is therefore a LOWER bound on the underdetermination, and the
 card says so rather than presenting a slice as the whole.
 
+THE JUDGMENT LAYER NEVER SEES THE PRICE. The question is not "is this price
+reachable" -- it is "is this growth and margin trajectory reachable". The price
+GENERATED the trajectory; it is not an input to judging it. Everything needed to
+answer -- revenue at $359bn/$440bn/$522bn/$603bn/$680bn, margin sliding 52.4% ->
+48.1%, the cohort percentile that path sits at -- is in business units.
+
+So `build_card` returns the full deterministic record (spot, WACC, the dual, the
+solve residual: the audit trail and the digest source), and `judgment_pack`
+returns the price-blind projection of it that the model is actually handed. That
+keeps the protection `forecast_seats` already proves in production, where a seat
+cannot anchor on a price because it never receives one -- and an off-frontier
+position loses nothing, because "we do not think this business compounds at
+33.9%, we think it does 20%" is a claim about the business either way.
+
+The projection is an explicit ALLOWLIST, not a denylist. A field added to the
+card later must be consciously admitted to the pack; the default is that it
+stays out. A denylist would leak every future field until someone noticed.
+
 Engine contract: `build_card` returns {"ok": bool, ...} and never raises.
 """
 from __future__ import annotations
@@ -201,3 +219,39 @@ def build_card(symbol: str, region: str = "us", *, conn: Any = None,
                 conn.close()
             except Exception:
                 pass
+
+
+# The ONLY keys the judgment layer receives. Business quantities and the
+# reference class -- no spot, no WACC, no implied ERP, no solve residual (which
+# carries a price_check). Allowlist, so a new card field is out until admitted.
+_PACK_KEYS = (
+    "symbol", "region", "card_id", "kernel_id", "cohort_snapshot_id",
+    "invertible", "not_invertible_reason", "sector_methods", "sector",
+    "required_path", "frontier", "prior_point", "prior", "cohort_key",
+    "decomposition", "claims",
+)
+
+# Keys inside nested blocks that carry a price even though the block is
+# otherwise about the business.
+_PACK_NESTED_DROP = {
+    "prior_point": (),
+    "frontier": (),
+}
+
+
+def judgment_pack(card: dict) -> dict:
+    """The price-blind projection of a card: what the model is handed.
+
+    Strips spot, spot_source, wacc, the dual (implied WACC/ERP are price-derived
+    diagnostics) and the solve block (whose `price_check` is a price). What
+    remains states the trajectory and the reference class, which is the whole of
+    the question being asked.
+    """
+    if not isinstance(card, dict):
+        return {}
+    pack = {k: card[k] for k in _PACK_KEYS if k in card}
+    for block, drop in _PACK_NESTED_DROP.items():
+        b = pack.get(block)
+        if isinstance(b, dict) and drop:
+            pack[block] = {k: v for k, v in b.items() if k not in drop}
+    return pack
