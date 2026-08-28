@@ -1,0 +1,9 @@
+universe            : 122
+segments present    : 71
+reconcile +/-5%     : 46  (37.7% of universe)
+double-counted >1.5x: 6
+incomplete <0.95x   : 17
+ratio median 1.00  p10 0.78  p90 1.06
+
+worst double-counts: [('LI', 6.99), ('BABA', 6.9), ('MSFT', 2.0), ('AMZN', 1.99), ('RUN', 1.96), ('LEU', 1.54)]
+worst shortfalls   : [('MET', 0.03), ('ALNY', 0.13), ('KR', 0.37), ('VEEV', 0.45), ('DIS', 0.6), ('CVX', 0.62)]
