@@ -498,6 +498,11 @@ export function SymbolHero({
   // Which single method the published triad rests on, and the spread across
   // methods. Both are written by the Lead Analyst; legacy rows lack them.
   const primaryMethod: string | null = ck?.primary_method ?? null;
+  // Replaces the verdict chip on the surface. Absent on legacy rows, which
+  // then fall back to the old POSITIVE/NEUTRAL/NEGATIVE label.
+  const methodsVsPrice = ck?.methods_vs_price
+    ?? ck?.valuation_by_method?.methods_vs_price
+    ?? null;
   const valuationRange: {
     low?: number; high?: number; low_method?: string; high_method?: string;
   } | null = ck?.valuation_range ?? null;
@@ -1207,6 +1212,7 @@ export function SymbolHero({
           currentPrice={price}
           baseTargetPrice={headlineTarget}
           primaryMethod={primaryMethod}
+          methodsVsPrice={methodsVsPrice}
           valuationRange={valuationRange}
           baseScenarioPrice={targetBase}
           isBlended={headlineIsProbWeighted}

@@ -230,12 +230,57 @@ def build_valuation_matrix(checklist: dict | None, spot: float | None, conn: Any
         "methods": methods,
         "comparison": comparison,
         "disagreement": _disagreement(methods, spot),
+        # The informative replacement for the verdict label.
+        "methods_vs_price": _methods_vs_price(methods, spot),
         "note": (
             "Each method is shown on its own terms. They are deliberately not "
             "averaged: a weighted blend of these measured roughly three times "
             "the error of its own components, and it hid the disagreement, "
             "which is the part worth reading."
         ),
+    }
+
+
+def _methods_vs_price(methods: list[dict], spot: float | None) -> dict | None:
+    """Do our own methods reach today's price?
+
+    This is the replacement for POSITIVE / NEUTRAL / NEGATIVE. That label
+    carried no information: on the eight demo symbols every one came back
+    NEUTRAL while their expected upside ran from -15.8% to +42.8%.
+
+    The question it replaces it with is one our work can actually answer.
+    The price implies a set of forward assumptions; each method, at its OWN
+    assumptions, either reaches that price or does not. Three honest states —
+    all below, all above, or split — and "split" is a real finding rather than
+    a hedge: it says the methods disagree about direction, not degree.
+
+    Deliberately excludes the street's target, which is not our work.
+    """
+    bases = [(m["family"], m["by_scenario"]["base"]) for m in methods
+             if isinstance((m.get("by_scenario") or {}).get("base"), (int, float))
+             and m.get("family") != "consensus_pt"]
+    if not bases or not (isinstance(spot, (int, float)) and spot > 0):
+        return None
+
+    below = [f for f, p in bases if p < spot]
+    above = [f for f, p in bases if p >= spot]
+    if below and above:
+        stance, label = "split", "Our methods disagree on whether the price is reachable"
+    elif below:
+        stance, label = "not_supported", "Our methods do not reach today's price"
+    else:
+        stance, label = "supported", "Our methods reach or exceed today's price"
+
+    lo = min(p for _, p in bases)
+    hi = max(p for _, p in bases)
+    return {
+        "stance": stance,
+        "label": label,
+        "n_below": len(below), "n_above": len(above),
+        "methods_below": below, "methods_above": above,
+        "low": round(lo, 2), "high": round(hi, 2), "spot": round(float(spot), 2),
+        "basis": ("each method at its own assumptions, against the current price; "
+                  "the street's target is excluded because it is not our work"),
     }
 
 

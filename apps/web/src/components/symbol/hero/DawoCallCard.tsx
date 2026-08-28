@@ -42,6 +42,15 @@ export type DawoCallCardProps = {
   /** When true, the headline target is the probability-weighted blend (not a
    *  single scenario), so it's labeled "Blended target" instead of "12-mo target". */
   isBlended?: boolean;
+  /** Replaces the POSITIVE/NEUTRAL/NEGATIVE chip on the surface.
+   *  `view` is still computed and persisted — the sealed-verdict ledger, the
+   *  conviction backtest and portfolio_strategy all key off it — it simply
+   *  stops being what a reader sees. */
+  methodsVsPrice?: {
+    stance?: "supported" | "not_supported" | "split";
+    label?: string;
+    n_below?: number; n_above?: number;
+  } | null;
   /** Which single method the base case rests on, e.g. "dcf". */
   primaryMethod?: string | null;
   /** The spread across our methods — the honest headline, shown beside the point. */
@@ -230,9 +239,19 @@ function DawoScenarioRail({
 }
 
 export function DawoCallCard(props: DawoCallCardProps) {
-  const { symbol, view, conviction, currentPrice, baseTargetPrice, baseScenarioPrice, isBlended, primaryMethod, valuationRange, bearPrice, bullPrice, upsidePct, viewLabel, viewLinkHref, accentColor, dense, fairValueLabel, headerNote } = props;
+  const { symbol, view, conviction, currentPrice, baseTargetPrice, baseScenarioPrice, isBlended, methodsVsPrice, primaryMethod, valuationRange, bearPrice, bullPrice, upsidePct, viewLabel, viewLinkHref, accentColor, dense, fairValueLabel, headerNote } = props;
 
-  const tone = viewTone(view);
+  // The verdict label carried no information: across the eight demo symbols
+  // every one read NEUTRAL while expected upside ran from -15.8% to +42.8%.
+  // Where the per-method read exists, show what our methods actually say
+  // about today's price; fall back to the old chip only on legacy rows.
+  const stanceTone: Record<string, { label: string; color: string }> = {
+    not_supported: { label: "BELOW PRICE", color: "var(--tone-bad)" },
+    supported:     { label: "ABOVE PRICE", color: "var(--tone-good)" },
+    split:         { label: "METHODS SPLIT", color: "var(--tone-warn)" },
+  };
+  const stance = methodsVsPrice?.stance;
+  const tone = (stance && stanceTone[stance]) || viewTone(view);
   const hasUpside = typeof upsidePct === "number" && Number.isFinite(upsidePct);
   const upsideColor = !hasUpside
     ? "var(--muted)"
@@ -365,6 +384,21 @@ export function DawoCallCard(props: DawoCallCardProps) {
             )}
           </span>
         </div>
+
+        {/* What our methods say about today's price — the informative half of
+            what the verdict chip used to occupy. */}
+        {!dense && methodsVsPrice?.label && (
+          <div style={{ fontSize: "0.7rem", color: "var(--text-2)", marginTop: 1 }}>
+            {methodsVsPrice.label}
+            {typeof methodsVsPrice.n_below === "number" &&
+             typeof methodsVsPrice.n_above === "number" &&
+             methodsVsPrice.stance === "split" && (
+              <span style={{ color: "var(--muted)" }}>
+                {" "}({methodsVsPrice.n_below} below, {methodsVsPrice.n_above} above)
+              </span>
+            )}
+          </div>
+        )}
 
         {/* The spread across methods. A single number implies the methods
             agreed; where they do not, that gap is the finding — so it is shown

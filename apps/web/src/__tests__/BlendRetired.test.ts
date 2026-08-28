@@ -93,3 +93,29 @@ describe("Dawo vs the Street", () => {
     expect(cmp).toContain("const dawoBase: number | null = targetBase ?? expectedPrice");
   });
 });
+
+describe("the verdict label", () => {
+  const card = readFileSync(
+    join(process.cwd(), "src", "components/symbol/hero/DawoCallCard.tsx"), "utf8");
+  const hero = readFileSync(
+    join(process.cwd(), "src", "components/symbol/hero/SymbolHero.tsx"), "utf8");
+
+  it("is replaced on the surface by what our methods say about the price", () => {
+    // Every one of the eight demo symbols read NEUTRAL while expected upside
+    // ran from -15.8% to +42.8%. The chip now reports something with content.
+    expect(card).toContain("stanceTone");
+    expect(card).toContain("BELOW PRICE");
+    expect(card).toContain("METHODS SPLIT");
+    expect(hero).toContain("methodsVsPrice={methodsVsPrice}");
+  });
+
+  it("still falls back to the old label on legacy rows", () => {
+    // Rows written before the per-method matrix have no stance to show.
+    expect(card).toContain("|| viewTone(view)");
+  });
+
+  it("reads the field from either the top level or inside the matrix", () => {
+    expect(hero).toContain("ck?.methods_vs_price");
+    expect(hero).toContain("ck?.valuation_by_method?.methods_vs_price");
+  });
+});

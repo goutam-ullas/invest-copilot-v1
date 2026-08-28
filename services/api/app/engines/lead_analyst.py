@@ -3991,6 +3991,13 @@ def persist_verdict(
             _vm = build_valuation_matrix(checklist, price, conn=_conn_for_record)
             if _vm:
                 checklist["valuation_by_method"] = _vm
+                # Lifted to the top level so a reader does not have to walk
+                # into the matrix for it. This is what replaces the verdict
+                # label on the surface; `view` stays computed and persisted
+                # untouched, because the sealed-verdict ledger, the conviction
+                # backtest and portfolio_strategy all key off it.
+                if _vm.get("methods_vs_price"):
+                    checklist["methods_vs_price"] = _vm["methods_vs_price"]
         finally:
             if _conn_for_record is not None:
                 try:
