@@ -91,6 +91,165 @@ def _baseline(conn, symbol: str, anchor_date: str | None = None) -> dict:
     return out
 
 
+def _frontier_context(conn, symbol: str, region: str = "us",
+                      anchor_date: str | None = None) -> dict:
+    """The price-consistent range for one symbol, computed ONCE per run.
+
+    Also carries the reachability percentile -- how unusual the path the price
+    requires is against the cohort's realised outcomes. That percentile is what
+    licenses an off-frontier call (design v1.1 section 2.4a: if the price needs
+    p95+, disagreement is close to the default reading; if it needs p50, the
+    disagreement carries the burden), and R4 scores whether the licensing holds.
+    It comes from the inversion, not from the kernel, so it is fetched here
+    rather than left NULL -- a column that is always empty is worse than absent,
+    because it reads as measured-and-nothing-there.
+
+    Returns {} when the name does not invert or has no frontier at the anchor
+    (~28 of 94 replayed runs). Never raises.
+    """
+    try:
+        from ..evals.assumption_formation import build_pit_kernel
+        from .expectations.implied_frontier import implied_frontier
+        from .expectations.expectations_inversion import invert_expectations, kernel_id
+
+        sym = symbol.upper()
+        k = build_pit_kernel(sym, conn, anchor_date or _today(),
+                             region=region, apply_fix=True)
+        if not k:
+            return {}
+        fr = implied_frontier(k, point_cagr=k.get("implied_5y_cagr"))
+        if not fr:
+            return {}
+        rng = fr.get("cagr_range") or []
+        if len(rng) != 2 or rng[0] is None or rng[1] is None:
+            return {}
+
+        pctile = sector = None
+        try:
+            inv = invert_expectations(sym, region=region, conn=conn,
+                                      anchor_date=anchor_date, apply_fix=True)
+            if inv.get("ok") and inv.get("invertible"):
+                pctile = inv.get("growth_durability_pct")
+                sector = inv.get("sector")
+        except Exception:
+            pass
+
+        return {"lo": float(rng[0]), "hi": float(rng[1]),
+                "kernel_id": kernel_id(sector),
+                "required_growth_pctile": pctile}
+    except Exception as e:
+        log.debug("_frontier_context(%s) skipped: %s", symbol, e)
+        return {}
+
+
+def _position_in(ctx: dict, growth: float | None) -> dict:
+    """Where one growth rate sits in a range already computed by
+    `_frontier_context`. An off-frontier rate is not an error -- it is the
+    analyst disagreeing with the price -- but it only becomes scoreable if the
+    position is recorded AT publication: the frontier moves with spot and, far
+    more, with kernel configuration, so recomputing it at resolution would
+    answer a different question."""
+    if not ctx or growth is None:
+        return {}
+    lo, hi = ctx["lo"], ctx["hi"]
+    span = hi - lo
+    inside = lo <= growth <= hi
+    dist = 0.0 if inside else (lo - growth if growth < lo else growth - hi)
+    return {
+        "frontier_position": "on_frontier" if inside else "off_frontier",
+        "frontier_cagr_lo": lo,
+        "frontier_cagr_hi": hi,
+        "distance_outside_pp": round(dist * 100.0, 4),
+        "distance_frac_of_span": round(dist / span, 6) if span > 0 else None,
+        "kernel_id": ctx.get("kernel_id"),
+        "required_growth_pctile": ctx.get("required_growth_pctile"),
+    }
+
+
+def _today() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def record_prior_only_baseline(
+    symbol: str,
+    run_ts: str,
+    model_version: str = "lead_analyst:v1",
+    region: str = "us",
+    conn: Any = None,
+    anchor_date: str | None = None,
+) -> dict:
+    """Write the price's own base-rate answer as a fourth ledger row.
+
+    This is the naive seat R2 scores the authored point against. It is NOT a
+    pure cohort forecast -- it is the least-unusual path that still reproduces
+    today's price, which is precisely what we would publish with no judgment
+    applied, and therefore the right thing for judgment to have to beat.
+
+    Written as `scenario='prior_only'`; the resolver groups by scenario without
+    filtering, so it resolves and scores with no further wiring.
+    """
+    if not ASSUMPTION_LEDGER_ENABLED:
+        return {"ok": True, "skipped": True, "reason": "feature_disabled"}
+    owns = False
+    try:
+        if conn is None:
+            conn = get_engine().connect()
+            owns = True
+        from .expectations.expectations_inversion import invert_expectations
+        inv = invert_expectations(symbol.upper(), region=region, conn=conn,
+                                  anchor_date=anchor_date, apply_fix=True)
+        if not inv.get("ok") or not inv.get("invertible"):
+            return {"ok": True, "written": 0,
+                    "reason": inv.get("reason") or "not_invertible"}
+        imp = inv.get("implied") or {}
+        growth = _f(imp.get("implied_5y_cagr"))
+        margin = _f(imp.get("terminal_margin"))
+        if growth is None and margin is None:
+            return {"ok": True, "written": 0, "reason": "no_drivers"}
+
+        h = _baseline(conn, symbol, anchor_date=anchor_date)
+        pos = _position_in(_frontier_context(conn, symbol, region, anchor_date), growth)
+        try:
+            conn.execute(text("""
+                INSERT INTO forecast_assumptions
+                    (symbol, region, run_ts, model_version, scenario,
+                     growth_cagr, margin_y5, base_revenue, base_margin,
+                     base_period_end, frontier_position, frontier_cagr_lo,
+                     frontier_cagr_hi, distance_outside_pp, distance_frac_of_span,
+                     kernel_id, required_growth_pctile)
+                VALUES
+                    (:sym, :reg, :ts, :mv, 'prior_only',
+                     :g, :m, :brev, :bmar, :bpe, :fp, :flo, :fhi, :dpp, :dfs,
+                     :kid, :pct)
+            """), {
+                "sym": symbol.upper(), "reg": region, "ts": run_ts,
+                "mv": model_version, "g": growth, "m": margin,
+                "brev": _f(h.get("latest_revenue")),
+                "bmar": _f(h.get("ebitda_margin_latest")) or _f(h.get("ebitda_margin_avg")),
+                "bpe": str(h.get("latest_period_end")) if h.get("latest_period_end") else None,
+                "fp": pos.get("frontier_position"),
+                "flo": pos.get("frontier_cagr_lo"), "fhi": pos.get("frontier_cagr_hi"),
+                "dpp": pos.get("distance_outside_pp"),
+                "dfs": pos.get("distance_frac_of_span"),
+                "kid": pos.get("kernel_id"), "pct": pos.get("required_growth_pctile"),
+            })
+            conn.commit()
+        except Exception as e:
+            log.debug("record_prior_only_baseline(%s): %s", symbol, e)
+            return {"ok": True, "written": 0, "reason": "duplicate_or_conflict"}
+        return {"ok": True, "written": 1, "growth_cagr": growth,
+                "position": pos.get("frontier_position")}
+    except Exception as e:
+        log.warning("record_prior_only_baseline(%s) failed: %s", symbol, e)
+        return {"ok": False, "error": str(e)}
+    finally:
+        if owns and conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 def record_forecast_assumptions(
     symbol: str,
     run_ts: str,
@@ -128,6 +287,10 @@ def record_forecast_assumptions(
         base_margin = _f(h.get("ebitda_margin_latest")) or _f(h.get("ebitda_margin_avg"))
         base_period_end = h.get("latest_period_end")
 
+        # One frontier per run, not one per scenario: all three are judged
+        # against the same price.
+        fctx = _frontier_context(conn, symbol, region, anchor_date)
+
         written = 0
         for scenario in _SCENARIOS:
             a = per_scenario_assumptions.get(scenario)
@@ -140,14 +303,23 @@ def record_forecast_assumptions(
                 # be scored, it would only dilute the denominator.
                 continue
             try:
+                # Where this rate sits against the price-consistent range, at
+                # publication. Phase 2.1: 63% inside, 37% outside and structured.
+                # Recomputing at resolution would use a different price and a
+                # different kernel, so it has to be stamped here or not at all.
+                pos = _position_in(fctx, growth)
                 conn.execute(text("""
                     INSERT INTO forecast_assumptions
                         (symbol, region, run_ts, model_version, scenario,
                          growth_cagr, margin_y5, terminal_growth, wacc_premium_bps,
-                         base_revenue, base_margin, base_period_end)
+                         base_revenue, base_margin, base_period_end,
+                         frontier_position, frontier_cagr_lo, frontier_cagr_hi,
+                         distance_outside_pp, distance_frac_of_span, kernel_id,
+                         required_growth_pctile)
                     VALUES
                         (:sym, :reg, :ts, :mv, :scen,
-                         :g, :m, :tg, :wp, :brev, :bmar, :bpe)
+                         :g, :m, :tg, :wp, :brev, :bmar, :bpe,
+                         :fp, :flo, :fhi, :dpp, :dfs, :kid, :pct)
                 """), {
                     "sym": symbol.upper(), "reg": region, "ts": run_ts,
                     "mv": model_version, "scen": scenario,
@@ -156,6 +328,13 @@ def record_forecast_assumptions(
                     "wp": _i(a.get("wacc_risk_premium_bps")),
                     "brev": base_revenue, "bmar": base_margin,
                     "bpe": str(base_period_end) if base_period_end else None,
+                    "fp": pos.get("frontier_position"),
+                    "flo": pos.get("frontier_cagr_lo"),
+                    "fhi": pos.get("frontier_cagr_hi"),
+                    "dpp": pos.get("distance_outside_pp"),
+                    "dfs": pos.get("distance_frac_of_span"),
+                    "kid": pos.get("kernel_id"),
+                    "pct": pos.get("required_growth_pctile"),
                 })
                 written += 1
             except Exception as e:

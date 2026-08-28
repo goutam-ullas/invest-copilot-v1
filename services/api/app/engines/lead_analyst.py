@@ -2642,11 +2642,21 @@ def run_lead_analyst(
             _psa = (verdict.get("_tool_derived") or {}).get("per_scenario_assumptions")
             if not _psa:
                 _psa = verdict.get("per_scenario_assumptions")
+            _fa_ts = datetime.now(timezone.utc).isoformat()
             record_forecast_assumptions(
                 symbol=symbol,
-                run_ts=datetime.now(timezone.utc).isoformat(),
+                run_ts=_fa_ts,
                 per_scenario_assumptions=_psa,
                 model_version="lead_analyst:v1",
+            )
+            # The price's own base-rate answer, written alongside. This is the
+            # naive seat the authored point has to beat (R2 in
+            # prereg-expectations-forward-ledger-v1) -- and without it there is
+            # nothing to compare against, so a year of runs would resolve into
+            # an accuracy number with no counterfactual attached.
+            from .assumption_ledger import record_prior_only_baseline
+            record_prior_only_baseline(
+                symbol=symbol, run_ts=_fa_ts, model_version="lead_analyst:v1",
             )
         except Exception as _fa_e:
             log.warning("run_lead_analyst(%s): assumption ledger failed: %s", symbol, _fa_e)

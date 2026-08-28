@@ -225,10 +225,42 @@ def test_the_hook_passes_a_real_timestamp_and_scenarios():
     from app.engines import lead_analyst
     src = inspect.getsource(lead_analyst)
     i = src.find("record_forecast_assumptions(")
-    call = src[i:i + 400]
-    assert "per_scenario_assumptions=" in call
-    assert "datetime.now(timezone.utc).isoformat()" in call, \
+    block = src[max(0, i - 400):i + 900]
+    assert "per_scenario_assumptions=" in block
+    assert "datetime.now(timezone.utc).isoformat()" in block, \
         "run_ts must be a real timestamp — a forecast without one cannot be resolved"
+
+
+def test_both_ledger_rows_share_one_timestamp():
+    """The authored point and the prior-only point are joined on
+    (symbol, run_ts) to answer R2 — does judgment beat the prior. Two
+    `datetime.now()` calls a few milliseconds apart write rows that can never be
+    paired, and the failure is silent: both rows exist, the join returns nothing,
+    and the measurement quietly reports no data rather than an error.
+    """
+    import ast
+    import inspect
+    from app.engines import lead_analyst
+
+    tree = ast.parse(inspect.getsource(lead_analyst))
+    ts_args = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        fn = node.func
+        name = getattr(fn, "id", None) or getattr(fn, "attr", None)
+        if name not in ("record_forecast_assumptions", "record_prior_only_baseline"):
+            continue
+        for kw in node.keywords:
+            if kw.arg == "run_ts":
+                ts_args[name] = ast.dump(kw.value)
+
+    assert set(ts_args) == {"record_forecast_assumptions",
+                            "record_prior_only_baseline"}, \
+        f"both ledger writes must be wired; found {sorted(ts_args)}"
+    assert len(set(ts_args.values())) == 1, \
+        ("the two ledger writes pass different run_ts expressions — the rows "
+         "cannot be paired and R2 will silently measure nothing")
 
 
 def test_reads_the_concept_that_carries_the_newest_data(db_engine, monkeypatch):

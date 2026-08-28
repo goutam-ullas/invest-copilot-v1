@@ -501,6 +501,36 @@ def _implied_5y_cagr(drivers: dict[str, float], ctx: _Ctx) -> float:
     return (rev / ctx.rev0) ** (1.0 / 5.0) - 1.0 if ctx.rev0 > 0 else 0.0
 
 
+def kernel_config(sector: str | None = None, *, apply_fix: bool = True) -> dict:
+    """The live kernel configuration, as a plain dict."""
+    return {
+        "apply_fix": apply_fix,
+        "channels": {
+            "buyback": XE_INVERSION_BUYBACK_ENABLED,
+            "exit_multiple": XE_INVERSION_EXIT_MULTIPLE_ENABLED,
+            "quality_exit_premium": XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED,
+            "margin_headroom": XE_INVERSION_MARGIN_HEADROOM_ENABLED,
+        },
+        "exit_mult_scale_global": os.getenv("XE_FV_EXIT_MULT_SCALE", "1.0"),
+        "exit_mult_scale_sector": _exit_scale_for(sector),
+    }
+
+
+def kernel_id(sector: str | None = None, *, apply_fix: bool = True) -> str:
+    """A short stable digest of the kernel that priced a row.
+
+    Measured, the implied 5y CAGR for MSFT is 31.2% with every channel off and
+    19.3% under the production configuration -- roughly 70x the sensitivity to
+    price. A stored result without the kernel that produced it is therefore not
+    interpretable, and two runs can both report `apply_fix=True` and price
+    completely differently. Any persisted expectations artifact carries this.
+    """
+    import hashlib
+    import json as _json
+    blob = _json.dumps(kernel_config(sector, apply_fix=apply_fix), sort_keys=True)
+    return hashlib.sha256(blob.encode()).hexdigest()[:16]
+
+
 def _clampd(name: str, v: float) -> float:
     lo, hi = _BOUNDS[name]
     return max(lo, min(hi, v))
