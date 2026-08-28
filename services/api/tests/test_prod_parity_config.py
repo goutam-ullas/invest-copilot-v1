@@ -48,6 +48,25 @@ def test_it_pins_the_four_flags_that_produced_wrong_conclusions():
     assert int(f.get("LEAD_ANALYST_MAX_ITERATIONS", "0")) >= 14
 
 
+@pytest.fixture(autouse=True)
+def _restore_env():
+    """`apply_prod_parity` mutates os.environ for the whole process, which is
+    the point in a script and a hazard in a test session: every test that ran
+    after this file inherited production flags.
+
+    It cost one real regression. `test_engine_whatif_off_falls_to_legacy`
+    asserts the engine reroute does NOT fire with the flags off, and it passed
+    alone and failed in the suite because parity had switched XE_BRIEF_TOOLS on
+    several files earlier. Snapshot and restore, so the blast radius of this
+    file is this file.
+    """
+    import os
+    before = dict(os.environ)
+    yield
+    os.environ.clear()
+    os.environ.update(before)
+
+
 def test_an_explicit_override_still_wins(monkeypatch):
     """Parity is a floor, not a straitjacket — a deliberate experiment must be
     able to vary one flag without editing the file."""

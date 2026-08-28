@@ -63,11 +63,18 @@ _VALID_QN = (
     "in FY22. Guidance was met or beat in 8 of 8 quarters."
 )
 
+# Scaffolding only — these tests are about falsifier synthesis, but the driver
+# gate runs first. Updated to the CURRENT contract: the agent names the model
+# input each driver acts through (`maps_to`), and the engine measures the
+# magnitude by shocking that input through the DCF. The old fixture asserted a
+# `magnitude_dollar` instead, which is exactly the invented figure the contract
+# was changed to stop — five of eight drivers used to come back carrying the
+# same number because it tracked the share price, not the business.
 _VALID_DRIVERS = [
-    {"name": "Datacenter rev growth FY27", "mechanism": "Higher datacenter revenue lifts the base case target materially.", "magnitude_dollar": 12.0, "direction": "up", "source": "opportunity"},
-    {"name": "Gross margin expansion", "mechanism": "Each point of gross margin flows to operating income and the multiple.", "magnitude_dollar": 6.0, "direction": "up", "source": "opportunity"},
-    {"name": "AI capex deceleration risk", "mechanism": "Slower hyperscaler capex compresses order volume and revenue.", "magnitude_dollar": -9.0, "direction": "down", "source": "risk_factor"},
-    {"name": "Pricing pressure from peers", "mechanism": "Competitive ASP discounts erode gross margin and the base target.", "magnitude_dollar": -5.0, "direction": "down", "source": "risk_factor"},
+    {"name": "Datacenter rev growth FY27", "mechanism": "Higher datacenter revenue lifts the base case target materially.", "maps_to": "base_growth", "direction": "up", "source": "opportunity"},
+    {"name": "Gross margin expansion", "mechanism": "Each point of gross margin flows to operating income and the multiple.", "maps_to": "margin_y5", "direction": "up", "source": "opportunity"},
+    {"name": "AI capex deceleration risk", "mechanism": "Slower hyperscaler capex compresses order volume and revenue.", "maps_to": "base_growth", "direction": "down", "source": "risk_factor"},
+    {"name": "Pricing pressure from peers", "mechanism": "Competitive ASP discounts erode gross margin and the base target.", "maps_to": "margin_y5", "direction": "down", "source": "risk_factor"},
 ]
 
 

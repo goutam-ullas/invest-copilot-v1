@@ -147,11 +147,13 @@ _VALID_QUALITY_NARRATIVE = (
     "3% via buybacks and the dividend payout ratio held at 35%."
 )
 
+# Scaffolding only — see the note in test_falsifier_synthesis. `maps_to` is the
+# judgement the agent is asked for; the magnitude is measured, not asserted.
 _VALID_DRIVERS = [
-    {"name": "Production volume FY27", "mechanism": "Higher mined ounces lift revenue per the guidance range.", "magnitude_dollar": 5.0, "direction": "up", "source": "scenario_assumptions"},
-    {"name": "Realized gold price", "mechanism": "Spot price changes flow through to margin and cash flow.", "magnitude_dollar": 4.0, "direction": "up", "source": "scenario_assumptions"},
-    {"name": "Unit cash cost AISC", "mechanism": "Rising all-in sustaining cost compresses operating margin.", "magnitude_dollar": -3.0, "direction": "down", "source": "filing_risk_factors"},
-    {"name": "Capex on expansion", "mechanism": "Elevated growth capex reduces near-term free cash flow.", "magnitude_dollar": -2.0, "direction": "down", "source": "filing_risk_factors"},
+    {"name": "Production volume FY27", "mechanism": "Higher mined ounces lift revenue per the guidance range.", "maps_to": "base_growth", "direction": "up", "source": "scenario_assumptions"},
+    {"name": "Realized gold price", "mechanism": "Spot price changes flow through to margin and cash flow.", "maps_to": "margin_y5", "direction": "up", "source": "scenario_assumptions"},
+    {"name": "Unit cash cost AISC", "mechanism": "Rising all-in sustaining cost compresses operating margin.", "maps_to": "margin_y5", "direction": "down", "source": "filing_risk_factors"},
+    {"name": "Capex on expansion", "mechanism": "Elevated growth capex reduces near-term free cash flow.", "maps_to": "base_growth", "direction": "down", "source": "filing_risk_factors"},
 ]
 
 

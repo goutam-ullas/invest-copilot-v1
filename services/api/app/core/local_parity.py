@@ -28,7 +28,16 @@ _CONFIG = Path(__file__).resolve().parent.parent.parent / "config" / "prod-parit
 
 
 def apply_prod_parity(verbose: bool = True) -> int:
-    """Apply the committed production flags. Returns how many were set."""
+    """Apply the committed production flags. Returns how many were set.
+    MUTATES os.environ FOR THE WHOLE PROCESS. That is the point in a script and
+    a hazard in a pytest session: everything that runs after it inherits
+    production flags. It cost one regression --
+    `test_engine_whatif_off_falls_to_legacy` asserts a reroute does NOT fire
+    with its flags off, and it passed alone while failing in the suite because
+    parity had switched them on several files earlier. Any test that calls this
+    must snapshot and restore os.environ (see the autouse fixture in
+    tests/test_prod_parity_config.py).
+"""
     if os.getenv("LOCAL_PROD_PARITY", "1").lower() in ("0", "false", "no"):
         if verbose:
             print("  prod parity: SKIPPED (LOCAL_PROD_PARITY=0) — flags may differ from production", file=sys.stderr)
