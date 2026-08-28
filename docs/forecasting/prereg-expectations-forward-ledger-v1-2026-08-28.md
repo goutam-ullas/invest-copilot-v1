@@ -29,7 +29,22 @@ Which measurements block and which do not:
 |---|---|---|
 | Phase 2.1 authored-vs-frontier | ran first — **returned 63%** | costs an afternoon |
 | §3.3 K-replicate variance eval | **yes, pre-ship** | costs a day and some LLM spend, not a quarter |
-| Everything in §3 below | **no** | needs an earnings season; pre-registered instead |
+| Everything in §2 below | **no** | needs an earnings season; pre-registered instead |
+
+### When each clock actually starts
+
+Registering a claim does not start its clock — the row it writes has to exist first.
+
+| Claim | Starts at | Blocked on |
+|---|---|---|
+| **R1** trigger quality | build **Phase 1.1** — one flag | nothing; can start today |
+| **R2** judgment beats prior | build **Phase 2.6** | two rows per run in `assumption_ledger` |
+| **R3** off-frontier calibration | build **Phase 2.6** | typed `position` (2.3) + the ledger |
+| **R4** reachability licensing | after R3 accrues | R3 |
+
+This makes Phase 2.6 — the cheapest item in the whole plan — sit on the forward
+ledger's critical path. Every week it slips is a week of calibration that never
+compounds, and unlike the product work it cannot be caught up later.
 
 ---
 
