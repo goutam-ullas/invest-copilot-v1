@@ -11,38 +11,7 @@ logging.basicConfig(level=logging.WARNING, format="%(name)s: %(message)s")
 logging.getLogger("openai_llm.agentic").setLevel(logging.INFO)
 logging.getLogger("app.engines.lead_analyst").setLevel(logging.INFO)
 
-def _load_prod_parity() -> None:
-    """Make a local run use the same flags production runs on.
-
-    Every flag in `config/prod-parity.env` is set ONLY if absent from the
-    environment, so an explicit override still wins. Skip with
-    LOCAL_PROD_PARITY=0.
-
-    This exists because four conclusions were drawn on 2026-08-28 from local
-    runs production has never run — a different scenario pipeline, different
-    inversion channels, a different terminal-multiple scale and half the
-    iteration budget. The results looked plausible every time.
-    """
-    import os as _os
-    from pathlib import Path as _Path
-    if _os.getenv("LOCAL_PROD_PARITY", "1").lower() in ("0", "false", "no"):
-        print("  prod parity: SKIPPED (LOCAL_PROD_PARITY=0) — flags may differ from production")
-        return
-    f = _Path(__file__).resolve().parent.parent / "config" / "prod-parity.env"
-    if not f.exists():
-        print(f"  prod parity: {f} missing — running on code defaults, which may differ from production")
-        return
-    applied = 0
-    for line in f.read_text().splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        if _os.getenv(k) is None:
-            _os.environ[k] = v
-            applied += 1
-    print(f"  prod parity: applied {applied} flags from config/prod-parity.env")
-
+from app.core.local_parity import apply_prod_parity as _load_prod_parity
 
 _load_prod_parity()
 

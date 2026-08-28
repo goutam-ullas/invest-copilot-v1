@@ -32,6 +32,13 @@ Zero LLM spend. Read-only: `persist=False` throughout, nothing is written.
 """
 from __future__ import annotations
 
+# Without this the measurement runs on code defaults — every repair channel
+# off, exit-multiple scale 1.0 — and reports a frontier production would never
+# produce. The first run of this script did exactly that; the artifact's own
+# `kernel_flags` block is what caught it.
+from app.core.local_parity import apply_prod_parity as _apply_parity
+_apply_parity()
+
 import json
 import sys
 from datetime import date, datetime, timezone

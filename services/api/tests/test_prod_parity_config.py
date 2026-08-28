@@ -49,22 +49,15 @@ def test_it_pins_the_four_flags_that_produced_wrong_conclusions():
 
 
 def test_an_explicit_override_still_wins(monkeypatch):
-    """Parity is a floor, not a straitjacket — an experiment must be able to
-    vary one flag without editing the file. The loader sets a value only when
-    the variable is absent."""
+    """Parity is a floor, not a straitjacket — a deliberate experiment must be
+    able to vary one flag without editing the file."""
     import os
-    from pathlib import Path as P
+    from app.core.local_parity import apply_prod_parity
 
-    src = (P(__file__).resolve().parent.parent / "scripts" / "run_lead_analyst_batch.py").read_text()
-    body = src[src.index("def _load_prod_parity()"):src.index("\n_load_prod_parity()")]
-    script = P(__file__).resolve().parent.parent / "scripts" / "run_lead_analyst_batch.py"
-    ns: dict = {"__file__": str(script)}
-    exec(compile(body, "loader", "exec"), ns)
-
-    monkeypatch.setenv("LA_SCENARIO_PIPELINE", "0")     # deliberate override
+    monkeypatch.setenv("LA_SCENARIO_PIPELINE", "0")          # deliberate override
     monkeypatch.delenv("XE_FV_EXIT_MULT_SCALE", raising=False)
     monkeypatch.setenv("LOCAL_PROD_PARITY", "1")
-    ns["_load_prod_parity"]()
+    apply_prod_parity(verbose=False)
 
     assert os.environ["LA_SCENARIO_PIPELINE"] == "0", "explicit value was overwritten"
     assert os.environ["XE_FV_EXIT_MULT_SCALE"] == "0.7", "absent value was not filled"
@@ -72,13 +65,19 @@ def test_an_explicit_override_still_wins(monkeypatch):
 
 def test_parity_can_be_switched_off_deliberately(monkeypatch):
     import os
-    from pathlib import Path as P
-    src = (P(__file__).resolve().parent.parent / "scripts" / "run_lead_analyst_batch.py").read_text()
-    body = src[src.index("def _load_prod_parity()"):src.index("\n_load_prod_parity()")]
-    script = P(__file__).resolve().parent.parent / "scripts" / "run_lead_analyst_batch.py"
-    ns: dict = {"__file__": str(script)}
-    exec(compile(body, "loader", "exec"), ns)
+    from app.core.local_parity import apply_prod_parity
     monkeypatch.setenv("LOCAL_PROD_PARITY", "0")
     monkeypatch.delenv("XE_FV_EXIT_MULT_SCALE", raising=False)
-    ns["_load_prod_parity"]()
+    assert apply_prod_parity(verbose=False) == 0
     assert os.getenv("XE_FV_EXIT_MULT_SCALE") is None
+
+
+def test_every_standalone_entry_point_applies_parity():
+    """The loader started inside the batch script, so the frontier measurement
+    did not get it and produced a result on a kernel with every repair channel
+    off. Any script that builds a kernel has to apply it."""
+    from pathlib import Path as P
+    root = P(__file__).resolve().parent.parent
+    for name in ("run_lead_analyst_batch.py", "xe_frontier_measure.py"):
+        src = (root / "scripts" / name).read_text()
+        assert "apply_prod_parity" in src, f"{name} does not apply production parity"
