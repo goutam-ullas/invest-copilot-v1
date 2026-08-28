@@ -525,6 +525,83 @@ def _format_source_pool_block(pool: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def _citable_figures(verdict: dict[str, Any], current_price: float | None) -> list[tuple[str, str]]:
+    """Every figure the prose is allowed to cite, already formatted.
+
+    The rules told the model WHERE its numbers could come from and left it to
+    find and combine them across a long payload. It rounded instead: the four
+    narratives that failed validation cited +20.0%, +25.0%, +46.0% and +28.0% —
+    every one a round number, none within 1pp of anything computed. So stop
+    describing the sources and hand over the values.
+    """
+    out: list[tuple[str, str]] = []
+    cp = current_price if isinstance(current_price, (int, float)) and current_price > 0 else None
+
+    def _pct(v):
+        return None if cp is None or not isinstance(v, (int, float)) else (v - cp) / cp * 100.0
+
+    if cp:
+        out.append(("current price", f"${cp:.2f}"))
+    for key, label in (("target_low", "bear case"), ("target_base", "base case"),
+                       ("target_high", "bull case"), ("expected_price", "probability-weighted")):
+        v = verdict.get(key)
+        if isinstance(v, (int, float)) and v > 0:
+            pc = _pct(v)
+            out.append((label, f"${v:.2f}" + (f"  ({pc:+.1f}% vs current)" if pc is not None else "")))
+
+    labels = {"dcf": "DCF", "forward_pe": "forward P/E", "peer": "peer multiples",
+              "segment_sotp": "sum of the parts", "consensus_pt": "street target"}
+    psmp = verdict.get("per_scenario_method_prices")
+    if isinstance(psmp, dict):
+        for fam, v in (psmp.get("base") or {}).items():
+            if isinstance(v, (int, float)) and v > 0:
+                pc = _pct(v)
+                out.append((f"{labels.get(fam, fam)} base",
+                            f"${v:.2f}" + (f"  ({pc:+.1f}% vs current)" if pc is not None else "")))
+
+    probs = verdict.get("scenario_probabilities") or {}
+    for k in ("bull", "base", "bear"):
+        v = probs.get(k)
+        if isinstance(v, (int, float)):
+            out.append((f"probability {k}", f"{v * 100:.0f}%"))
+    return out
+
+
+# Figures the FIRST LINE may lead with. The headline check is deliberately
+# stricter than the general one: bull and bear are legal anywhere else, but a
+# thesis that opens on the bull case reads as a recommendation. Splitting the
+# list is the point — advertising every figure as citable without saying which
+# may headline is what let the prose open on the wrong one.
+_HEADLINE_ELIGIBLE = ("base case", "probability-weighted")
+
+
+def _may_headline(label: str) -> bool:
+    return label in _HEADLINE_ELIGIBLE or label.endswith(" base")
+
+
+def _citable_block(verdict: dict[str, Any], current_price: float | None) -> str:
+    rows = _citable_figures(verdict, current_price)
+    if not rows:
+        return ""
+    head = [r for r in rows if _may_headline(r[0])]
+    rest = [r for r in rows if not _may_headline(r[0])]
+    width = max(len(r[0]) for r in rows)
+    lines = ["", "### CITABLE FIGURES (the complete list — copy verbatim, do NOT round)"]
+    if head:
+        lines.append("  -- may open the thesis --")
+        lines += [f"  {lab.ljust(width)} : {val}" for lab, val in head]
+    if rest:
+        lines.append("  -- citable later, but must NOT open the thesis --")
+        lines += [f"  {lab.ljust(width)} : {val}" for lab, val in rest]
+    lines.append("  Any $ or % not in this list is wrong by definition. Reproduce to one")
+    lines.append("  decimal exactly as written — never round to a whole number or to the")
+    lines.append("  nearest five. Opening on the bull case is rejected even though the")
+    lines.append("  bull figure itself is legal later in the prose. Percentages describing")
+    lines.append("  the BUSINESS (revenue growth, margins, market share) are not price")
+    lines.append("  returns and are exempt.")
+    return "\n".join(lines)
+
+
 def _method_block(verdict: dict[str, Any], current_price: float | None) -> str:
     """Each method's own base valuation, for the narrative to cite by name.
 
@@ -610,6 +687,7 @@ def _build_prompt_payload(
     ttc_days = verdict.get("time_to_catalyst_days")
     agent_draft_thesis = verdict.get("thesis") or verdict.get("_thesis_finalize_draft") or ""
     method_block = _method_block(verdict, current_price)
+    citable_block = _citable_block(verdict, current_price)
 
     # Upside / downside percentages against current price.
     def _pct(x):
@@ -716,6 +794,7 @@ Time to next catalyst: {ttc_days} days
 {methodology_str}
 {rev_dcf_str}{sens_str}
 {method_block}
+{citable_block}
 
 ### AGENT'S ORIGINAL DRAFT (reference only — may contradict reconciled numbers; IGNORE if it does)
 {agent_draft_thesis[:1200]}
