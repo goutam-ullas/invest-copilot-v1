@@ -1,0 +1,2078 @@
+{
+  "records": [
+    {
+      "symbol": "BSX",
+      "anchor": "2026-06-01",
+      "run_price_snapshot": {
+        "price": 48.31,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.0101,
+      "hi": 0.1823,
+      "span": 0.1722,
+      "point_cagr": 0.1337235697862651,
+      "n_points": 7,
+      "spot_used": 48.31,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.05,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -8.372
+        },
+        "base": {
+          "g": 0.1,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -3.372
+        },
+        "bull": {
+          "g": 0.14,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": 0.628
+        }
+      }
+    },
+    {
+      "symbol": "ADBE",
+      "anchor": "2026-06-01",
+      "run_price_snapshot": {
+        "price": 259.21,
+        "_refreshed_at_persist": true
+      },
+      "lo": -0.0816,
+      "hi": -0.0621,
+      "span": 0.019500000000000003,
+      "point_cagr": -0.0718325341717021,
+      "n_points": 3,
+      "spot_used": 259.21,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.04,
+          "inside": false,
+          "dist_pp": 10.21,
+          "dist_frac_of_span": 5.2359,
+          "vs_point_pp": 11.183
+        },
+        "base": {
+          "g": 0.1,
+          "inside": false,
+          "dist_pp": 16.21,
+          "dist_frac_of_span": 8.3128,
+          "vs_point_pp": 17.183
+        },
+        "bull": {
+          "g": 0.14,
+          "inside": false,
+          "dist_pp": 20.21,
+          "dist_frac_of_span": 10.3641,
+          "vs_point_pp": 21.183
+        }
+      }
+    },
+    {
+      "symbol": "AZN",
+      "anchor": "2026-06-01",
+      "run_price_snapshot": {
+        "price": 185.67,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.1106,
+      "hi": 0.3911,
+      "span": 0.28049999999999997,
+      "point_cagr": 0.19490694239637185,
+      "n_points": 7,
+      "spot_used": 185.67,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.04,
+          "inside": false,
+          "dist_pp": 7.06,
+          "dist_frac_of_span": 0.2517,
+          "vs_point_pp": -15.491
+        },
+        "base": {
+          "g": 0.08,
+          "inside": false,
+          "dist_pp": 3.06,
+          "dist_frac_of_span": 0.1091,
+          "vs_point_pp": -11.491
+        },
+        "bull": {
+          "g": 0.13,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -6.491
+        }
+      }
+    },
+    {
+      "symbol": "EOG",
+      "anchor": "2026-06-01",
+      "run_price_snapshot": {
+        "price": 133.38,
+        "_refreshed_at_persist": true
+      },
+      "lo": -0.0821,
+      "hi": -0.0571,
+      "span": 0.02500000000000001,
+      "point_cagr": -0.07809772136539572,
+      "n_points": 3,
+      "spot_used": 133.38,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": -0.04,
+          "inside": false,
+          "dist_pp": 1.71,
+          "dist_frac_of_span": 0.684,
+          "vs_point_pp": 3.81
+        },
+        "base": {
+          "g": 0.03,
+          "inside": false,
+          "dist_pp": 8.71,
+          "dist_frac_of_span": 3.484,
+          "vs_point_pp": 10.81
+        },
+        "bull": {
+          "g": 0.07,
+          "inside": false,
+          "dist_pp": 12.71,
+          "dist_frac_of_span": 5.084,
+          "vs_point_pp": 14.81
+        }
+      }
+    },
+    {
+      "symbol": "LULU",
+      "anchor": "2026-06-01",
+      "authored": {
+        "bear": 0.01,
+        "base": 0.06,
+        "bull": 0.1
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "PYPL",
+      "anchor": "2026-06-01",
+      "authored": {
+        "bear": 0.01,
+        "base": 0.05,
+        "bull": 0.08
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "TOST",
+      "anchor": "2026-06-01",
+      "run_price_snapshot": {
+        "price": 26.03,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.0029,
+      "hi": 0.2787,
+      "span": 0.2758,
+      "point_cagr": 0.17613143316813673,
+      "n_points": 6,
+      "spot_used": 26.03,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.11,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -6.613
+        },
+        "base": {
+          "g": 0.17,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -0.613
+        },
+        "bull": {
+          "g": 0.23,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": 5.387
+        }
+      }
+    },
+    {
+      "symbol": "ENOV",
+      "anchor": "2026-06-01",
+      "run_price_snapshot": {
+        "price": 22.68,
+        "_refreshed_at_persist": true
+      },
+      "lo": -0.0559,
+      "hi": 0.2621,
+      "span": 0.318,
+      "point_cagr": 0.12483484105474751,
+      "n_points": 6,
+      "spot_used": 22.68,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.04,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -8.483
+        },
+        "base": {
+          "g": 0.08,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -4.483
+        },
+        "bull": {
+          "g": 0.12,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -0.483
+        }
+      }
+    },
+    {
+      "symbol": "ENOV",
+      "anchor": "2026-06-01",
+      "run_price_snapshot": {
+        "price": 22.68,
+        "_refreshed_at_persist": true
+      },
+      "lo": -0.0559,
+      "hi": 0.2621,
+      "span": 0.318,
+      "point_cagr": 0.12483484105474751,
+      "n_points": 6,
+      "spot_used": 22.68,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.03,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -9.483
+        },
+        "base": {
+          "g": 0.07,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -5.483
+        },
+        "bull": {
+          "g": 0.11,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -1.483
+        }
+      }
+    },
+    {
+      "symbol": "ENVX",
+      "anchor": "2026-06-01",
+      "authored": {
+        "bear": 0.2,
+        "base": 0.42,
+        "bull": 0.55
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "PRCT",
+      "anchor": "2026-06-01",
+      "authored": {
+        "bear": 0.1,
+        "base": 0.19,
+        "bull": 0.28
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "RDDT",
+      "anchor": "2026-06-01",
+      "authored": {
+        "bear": 0.12,
+        "base": 0.27,
+        "bull": 0.4
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "GE",
+      "anchor": "2026-06-02",
+      "run_price_snapshot": {
+        "price": 324.6,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.0596,
+      "hi": 0.2008,
+      "span": 0.1412,
+      "point_cagr": 0.12635678642918013,
+      "n_points": 7,
+      "spot_used": 324.6,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.06,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -6.636
+        },
+        "base": {
+          "g": 0.1,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -2.636
+        },
+        "bull": {
+          "g": 0.14,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": 1.364
+        }
+      }
+    },
+    {
+      "symbol": "LPLA",
+      "anchor": "2026-06-02",
+      "authored": {
+        "bear": 0.06,
+        "base": 0.12,
+        "bull": 0.18
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "MELI",
+      "anchor": "2026-06-02",
+      "run_price_snapshot": {
+        "price": 1730.98,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.0502,
+      "hi": 0.3515,
+      "span": 0.30129999999999996,
+      "point_cagr": 0.1914554047725998,
+      "n_points": 7,
+      "spot_used": 1730.98,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.15,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -4.146
+        },
+        "base": {
+          "g": 0.2,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": 0.854
+        },
+        "bull": {
+          "g": 0.27,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": 7.854
+        }
+      }
+    },
+    {
+      "symbol": "NOW",
+      "anchor": "2026-06-02",
+      "run_price_snapshot": {
+        "price": 135.86,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.1909,
+      "hi": 0.3967,
+      "span": 0.2058,
+      "point_cagr": 0.2661970249095911,
+      "n_points": 7,
+      "spot_used": 135.86,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.12,
+          "inside": false,
+          "dist_pp": 7.09,
+          "dist_frac_of_span": 0.3445,
+          "vs_point_pp": -14.62
+        },
+        "base": {
+          "g": 0.18,
+          "inside": false,
+          "dist_pp": 1.09,
+          "dist_frac_of_span": 0.053,
+          "vs_point_pp": -8.62
+        },
+        "bull": {
+          "g": 0.23,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -3.62
+        }
+      }
+    },
+    {
+      "symbol": "SE",
+      "anchor": "2026-06-02",
+      "run_price_snapshot": {
+        "price": 95.25,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.1124,
+      "hi": 0.38,
+      "span": 0.2676,
+      "point_cagr": 0.2565537175018573,
+      "n_points": 6,
+      "spot_used": 95.25,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.12,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -13.655
+        },
+        "base": {
+          "g": 0.2,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -5.655
+        },
+        "bull": {
+          "g": 0.27,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": 1.345
+        }
+      }
+    },
+    {
+      "symbol": "CHTR",
+      "anchor": "2026-06-02",
+      "run_price_snapshot": {
+        "price": 142.6,
+        "_refreshed_at_persist": true
+      },
+      "lo": -0.0812,
+      "hi": 0.0305,
+      "span": 0.1117,
+      "point_cagr": -0.0009619910534558462,
+      "n_points": 6,
+      "spot_used": 142.6,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": -0.01,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -0.904
+        },
+        "base": {
+          "g": 0.015,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": 1.596
+        },
+        "bull": {
+          "g": 0.045,
+          "inside": false,
+          "dist_pp": 1.45,
+          "dist_frac_of_span": 0.1298,
+          "vs_point_pp": 4.596
+        }
+      }
+    },
+    {
+      "symbol": "CMCSA",
+      "anchor": "2026-06-02",
+      "authored": {
+        "bear": -0.01,
+        "base": 0.02,
+        "bull": 0.05
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "CTSH",
+      "anchor": "2026-06-02",
+      "run_price_snapshot": {
+        "price": 57.16,
+        "_refreshed_at_persist": true
+      },
+      "lo": -0.0892,
+      "hi": -0.0395,
+      "span": 0.0497,
+      "point_cagr": -0.0826671596426849,
+      "n_points": 3,
+      "spot_used": 57.16,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.01,
+          "inside": false,
+          "dist_pp": 4.95,
+          "dist_frac_of_span": 0.996,
+          "vs_point_pp": 9.267
+        },
+        "base": {
+          "g": 0.045,
+          "inside": false,
+          "dist_pp": 8.45,
+          "dist_frac_of_span": 1.7002,
+          "vs_point_pp": 12.767
+        },
+        "bull": {
+          "g": 0.07,
+          "inside": false,
+          "dist_pp": 10.95,
+          "dist_frac_of_span": 2.2032,
+          "vs_point_pp": 15.267
+        }
+      }
+    },
+    {
+      "symbol": "GM",
+      "anchor": "2026-06-02",
+      "authored": {
+        "bear": 0.0,
+        "base": 0.025,
+        "bull": 0.05
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "KMB",
+      "anchor": "2026-06-02",
+      "run_price_snapshot": {
+        "price": 97.95,
+        "_refreshed_at_persist": true
+      },
+      "lo": -0.073,
+      "hi": 0.023075622033751575,
+      "span": 0.09607562203375157,
+      "point_cagr": 0.023075622033751575,
+      "n_points": 4,
+      "spot_used": 97.49,
+      "spot_basis": "pit",
+      "authored": {
+        "bear": {
+          "g": 0.0,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -2.308
+        },
+        "base": {
+          "g": 0.025,
+          "inside": false,
+          "dist_pp": 0.192,
+          "dist_frac_of_span": 0.02,
+          "vs_point_pp": 0.192
+        },
+        "bull": {
+          "g": 0.05,
+          "inside": false,
+          "dist_pp": 2.692,
+          "dist_frac_of_span": 0.2802,
+          "vs_point_pp": 2.692
+        }
+      }
+    },
+    {
+      "symbol": "RBLX",
+      "anchor": "2026-06-02",
+      "authored": {
+        "bear": 0.13,
+        "base": 0.18,
+        "bull": 0.24
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "TEM",
+      "anchor": "2026-06-02",
+      "authored": {
+        "bear": 0.15,
+        "base": 0.24,
+        "bull": 0.3
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "VEEV",
+      "anchor": "2026-06-02",
+      "run_price_snapshot": {
+        "price": 188.66,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.1894,
+      "hi": 0.357,
+      "span": 0.16759999999999997,
+      "point_cagr": 0.2807943288134478,
+      "n_points": 7,
+      "spot_used": 188.66,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.07,
+          "inside": false,
+          "dist_pp": 11.94,
+          "dist_frac_of_span": 0.7124,
+          "vs_point_pp": -21.079
+        },
+        "base": {
+          "g": 0.125,
+          "inside": false,
+          "dist_pp": 6.44,
+          "dist_frac_of_span": 0.3842,
+          "vs_point_pp": -15.579
+        },
+        "bull": {
+          "g": 0.17,
+          "inside": false,
+          "dist_pp": 1.94,
+          "dist_frac_of_span": 0.1158,
+          "vs_point_pp": -11.079
+        }
+      }
+    },
+    {
+      "symbol": "BSX",
+      "anchor": "2026-06-08",
+      "run_price_snapshot": {
+        "price": 48.55,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.0116,
+      "hi": 0.1838,
+      "span": 0.1722,
+      "point_cagr": 0.13625793054037527,
+      "n_points": 7,
+      "spot_used": 48.7,
+      "spot_basis": "pit",
+      "authored": {
+        "bear": {
+          "g": 0.06,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -7.626
+        },
+        "base": {
+          "g": 0.1,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -3.626
+        },
+        "bull": {
+          "g": 0.14,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": 0.374
+        }
+      }
+    },
+    {
+      "symbol": "CTSH",
+      "anchor": "2026-06-08",
+      "authored": {
+        "bear": 0.005,
+        "base": 0.045,
+        "bull": 0.07
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "TOST",
+      "anchor": "2026-06-08",
+      "run_price_snapshot": {
+        "price": 24.64,
+        "_refreshed_at_persist": true
+      },
+      "lo": -0.0073,
+      "hi": 0.2679,
+      "span": 0.2752,
+      "point_cagr": 0.1562356453762257,
+      "n_points": 6,
+      "spot_used": 24.64,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.12,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -3.624
+        },
+        "base": {
+          "g": 0.18,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": 2.376
+        },
+        "bull": {
+          "g": 0.24,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": 8.376
+        }
+      }
+    },
+    {
+      "symbol": "SPCX",
+      "anchor": "2026-06-09",
+      "authored": {
+        "bear": -0.1,
+        "base": 0.0,
+        "bull": 0.15
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "LLY",
+      "anchor": "2026-06-13",
+      "run_price_snapshot": {
+        "beta": 2.03,
+        "price": 1133.0,
+        "source": "polygon_delayed",
+        "52w_low": 695.33,
+        "asof_ts": "2026-06-12T20:00:00+00:00",
+        "52w_high": 1160.95,
+        "currency": null,
+        "div_yield": 0.5960635686291399,
+        "market_cap": null
+      },
+      "lo": 0.1493,
+      "hi": 0.2146,
+      "span": 0.06530000000000002,
+      "point_cagr": 0.1917335779206919,
+      "n_points": 6,
+      "spot_used": 1133.0,
+      "spot_basis": "pit",
+      "authored": {
+        "bear": {
+          "g": 0.08,
+          "inside": false,
+          "dist_pp": 6.93,
+          "dist_frac_of_span": 1.0613,
+          "vs_point_pp": -11.173
+        },
+        "base": {
+          "g": 0.18,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -1.173
+        },
+        "bull": {
+          "g": 0.27,
+          "inside": false,
+          "dist_pp": 5.54,
+          "dist_frac_of_span": 0.8484,
+          "vs_point_pp": 7.827
+        }
+      }
+    },
+    {
+      "symbol": "LLY",
+      "anchor": "2026-06-13",
+      "run_price_snapshot": {
+        "beta": 0.517,
+        "price": 1065.0,
+        "source": "screen_results_cached",
+        "52w_low": 623.78,
+        "asof_ts": "2026-06-13T05:25:06.270097+00:00",
+        "52w_high": 1182.73,
+        "currency": "USD",
+        "div_yield": null,
+        "market_cap": 932315070464.0
+      },
+      "lo": 0.1407,
+      "hi": 0.2057,
+      "span": 0.065,
+      "point_cagr": 0.1917335779206919,
+      "n_points": 6,
+      "spot_used": 1065.0,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.07,
+          "inside": false,
+          "dist_pp": 7.07,
+          "dist_frac_of_span": 1.0877,
+          "vs_point_pp": -12.173
+        },
+        "base": {
+          "g": 0.18,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -1.173
+        },
+        "bull": {
+          "g": 0.27,
+          "inside": false,
+          "dist_pp": 6.43,
+          "dist_frac_of_span": 0.9892,
+          "vs_point_pp": 7.827
+        }
+      }
+    },
+    {
+      "symbol": "AVGO",
+      "anchor": "2026-06-17",
+      "run_price_snapshot": {
+        "beta": 2.58,
+        "price": 376.71,
+        "source": "polygon_delayed",
+        "52w_low": 293.41,
+        "asof_ts": "2026-06-16T20:00:00+00:00",
+        "52w_high": 481.57,
+        "currency": null,
+        "div_yield": 0.6901860847867061,
+        "market_cap": null
+      },
+      "lo": 0.2849,
+      "hi": 0.3661522835557862,
+      "span": 0.08125228355578623,
+      "point_cagr": 0.3661522835557862,
+      "n_points": 6,
+      "spot_used": 376.71,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.14,
+          "inside": false,
+          "dist_pp": 14.49,
+          "dist_frac_of_span": 1.7833,
+          "vs_point_pp": -22.615
+        },
+        "base": {
+          "g": 0.18,
+          "inside": false,
+          "dist_pp": 10.49,
+          "dist_frac_of_span": 1.291,
+          "vs_point_pp": -18.615
+        },
+        "bull": {
+          "g": 0.25,
+          "inside": false,
+          "dist_pp": 3.49,
+          "dist_frac_of_span": 0.4295,
+          "vs_point_pp": -11.615
+        }
+      }
+    },
+    {
+      "symbol": "TSM",
+      "anchor": "2026-06-18",
+      "authored": {
+        "bear": 0.1,
+        "base": 0.18,
+        "bull": 0.26
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "GOOG",
+      "anchor": "2026-06-27",
+      "run_price_snapshot": {
+        "beta": 1.75,
+        "price": 334.69,
+        "source": "polygon_delayed",
+        "52w_low": 211.99,
+        "asof_ts": "2026-06-26T20:00:00+00:00",
+        "52w_high": 399.04,
+        "currency": null,
+        "div_yield": 0.25602979255767944,
+        "market_cap": null
+      },
+      "lo": 0.0839,
+      "hi": 0.1932,
+      "span": 0.10930000000000001,
+      "point_cagr": 0.13718752155586977,
+      "n_points": 7,
+      "spot_used": 334.69,
+      "spot_basis": "pit",
+      "authored": {
+        "bear": {
+          "g": 0.07,
+          "inside": false,
+          "dist_pp": 1.39,
+          "dist_frac_of_span": 0.1272,
+          "vs_point_pp": -6.719
+        },
+        "base": {
+          "g": 0.12,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -1.719
+        },
+        "bull": {
+          "g": 0.17,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": 3.281
+        }
+      }
+    },
+    {
+      "symbol": "GOOGL",
+      "anchor": "2026-06-27",
+      "run_price_snapshot": {
+        "beta": 1.65,
+        "price": 337.39,
+        "source": "polygon_delayed",
+        "52w_low": 236.57,
+        "asof_ts": "2026-06-26T20:00:00+00:00",
+        "52w_high": 402.62,
+        "currency": null,
+        "div_yield": 0.25602979255767944,
+        "market_cap": null
+      },
+      "lo": 0.0856,
+      "hi": 0.1945,
+      "span": 0.10890000000000001,
+      "point_cagr": 0.13847171825285054,
+      "n_points": 7,
+      "spot_used": 337.39,
+      "spot_basis": "pit",
+      "authored": {
+        "bear": {
+          "g": 0.06,
+          "inside": false,
+          "dist_pp": 2.56,
+          "dist_frac_of_span": 0.2351,
+          "vs_point_pp": -7.847
+        },
+        "base": {
+          "g": 0.11,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -2.847
+        },
+        "bull": {
+          "g": 0.16,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": 2.153
+        }
+      }
+    },
+    {
+      "symbol": "EOG",
+      "anchor": "2026-06-27",
+      "run_price_snapshot": {
+        "price": 132.6,
+        "_refreshed_at_persist": true
+      },
+      "lo": -0.0821,
+      "hi": -0.0581,
+      "span": 0.024000000000000007,
+      "point_cagr": -0.08208264873416149,
+      "n_points": 3,
+      "spot_used": 132.6,
+      "spot_basis": "pit",
+      "authored": {
+        "bear": {
+          "g": -0.04,
+          "inside": false,
+          "dist_pp": 1.81,
+          "dist_frac_of_span": 0.7542,
+          "vs_point_pp": 4.208
+        },
+        "base": {
+          "g": 0.03,
+          "inside": false,
+          "dist_pp": 8.81,
+          "dist_frac_of_span": 3.6708,
+          "vs_point_pp": 11.208
+        },
+        "bull": {
+          "g": 0.08,
+          "inside": false,
+          "dist_pp": 13.81,
+          "dist_frac_of_span": 5.7542,
+          "vs_point_pp": 16.208
+        }
+      }
+    },
+    {
+      "symbol": "NVDA",
+      "anchor": "2026-06-27",
+      "authored": {
+        "bear": 0.31,
+        "base": 0.38,
+        "bull": 0.5
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "EOG",
+      "anchor": "2026-06-27",
+      "run_price_snapshot": {
+        "price": 132.6,
+        "_refreshed_at_persist": true
+      },
+      "lo": -0.0821,
+      "hi": -0.0581,
+      "span": 0.024000000000000007,
+      "point_cagr": -0.08208264873416149,
+      "n_points": 3,
+      "spot_used": 132.6,
+      "spot_basis": "pit",
+      "authored": {
+        "bear": {
+          "g": 0.0,
+          "inside": false,
+          "dist_pp": 5.81,
+          "dist_frac_of_span": 2.4208,
+          "vs_point_pp": 8.208
+        },
+        "base": {
+          "g": 0.04,
+          "inside": false,
+          "dist_pp": 9.81,
+          "dist_frac_of_span": 4.0875,
+          "vs_point_pp": 12.208
+        },
+        "bull": {
+          "g": 0.09,
+          "inside": false,
+          "dist_pp": 14.81,
+          "dist_frac_of_span": 6.1708,
+          "vs_point_pp": 17.208
+        }
+      }
+    },
+    {
+      "symbol": "EOG",
+      "anchor": "2026-06-27",
+      "run_price_snapshot": {
+        "price": 132.6,
+        "_refreshed_at_persist": true
+      },
+      "lo": -0.0821,
+      "hi": -0.0581,
+      "span": 0.024000000000000007,
+      "point_cagr": -0.08208264873416149,
+      "n_points": 3,
+      "spot_used": 132.6,
+      "spot_basis": "pit",
+      "authored": {
+        "bear": {
+          "g": -0.04,
+          "inside": false,
+          "dist_pp": 1.81,
+          "dist_frac_of_span": 0.7542,
+          "vs_point_pp": 4.208
+        },
+        "base": {
+          "g": 0.02,
+          "inside": false,
+          "dist_pp": 7.81,
+          "dist_frac_of_span": 3.2542,
+          "vs_point_pp": 10.208
+        },
+        "bull": {
+          "g": 0.06,
+          "inside": false,
+          "dist_pp": 11.81,
+          "dist_frac_of_span": 4.9208,
+          "vs_point_pp": 14.208
+        }
+      }
+    },
+    {
+      "symbol": "NVDA",
+      "anchor": "2026-06-28",
+      "authored": {
+        "bear": 0.31,
+        "base": 0.36,
+        "bull": 0.48
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "NVDA",
+      "anchor": "2026-06-28",
+      "authored": {
+        "bear": 0.32,
+        "base": 0.38,
+        "bull": 0.52
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "F",
+      "anchor": "2026-06-28",
+      "authored": {
+        "bear": -0.03,
+        "base": 0.02,
+        "bull": 0.06
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "F",
+      "anchor": "2026-06-28",
+      "authored": {
+        "bear": -0.02,
+        "base": 0.025,
+        "bull": 0.05
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "NVDA",
+      "anchor": "2026-06-28",
+      "authored": {
+        "bear": 0.32,
+        "base": 0.4,
+        "bull": 0.5
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "NVDA",
+      "anchor": "2026-06-28",
+      "authored": {
+        "bear": 0.31,
+        "base": 0.37,
+        "bull": 0.48
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "NVDA",
+      "anchor": "2026-06-28",
+      "authored": {
+        "bear": 0.31,
+        "base": 0.38,
+        "bull": 0.45
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "AMD",
+      "anchor": "2026-06-28",
+      "run_price_snapshot": {
+        "price": 521.58,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.3392,
+      "hi": 0.4686,
+      "span": 0.12940000000000002,
+      "point_cagr": 0.46394896897447935,
+      "n_points": 5,
+      "spot_used": 521.58,
+      "spot_basis": "pit",
+      "authored": {
+        "bear": {
+          "g": 0.12,
+          "inside": false,
+          "dist_pp": 21.92,
+          "dist_frac_of_span": 1.694,
+          "vs_point_pp": -34.395
+        },
+        "base": {
+          "g": 0.2,
+          "inside": false,
+          "dist_pp": 13.92,
+          "dist_frac_of_span": 1.0757,
+          "vs_point_pp": -26.395
+        },
+        "bull": {
+          "g": 0.3,
+          "inside": false,
+          "dist_pp": 3.92,
+          "dist_frac_of_span": 0.3029,
+          "vs_point_pp": -16.395
+        }
+      }
+    },
+    {
+      "symbol": "F",
+      "anchor": "2026-06-28",
+      "authored": {
+        "bear": -0.01,
+        "base": 0.025,
+        "bull": 0.05
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "KO",
+      "anchor": "2026-06-28",
+      "run_price_snapshot": {
+        "price": 82.63,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.0531,
+      "hi": 0.1848,
+      "span": 0.13169999999999998,
+      "point_cagr": 0.15089762518986616,
+      "n_points": 7,
+      "spot_used": 82.63,
+      "spot_basis": "pit",
+      "authored": {
+        "bear": {
+          "g": 0.015,
+          "inside": false,
+          "dist_pp": 3.81,
+          "dist_frac_of_span": 0.2893,
+          "vs_point_pp": -13.59
+        },
+        "base": {
+          "g": 0.045,
+          "inside": false,
+          "dist_pp": 0.81,
+          "dist_frac_of_span": 0.0615,
+          "vs_point_pp": -10.59
+        },
+        "bull": {
+          "g": 0.065,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -8.59
+        }
+      }
+    },
+    {
+      "symbol": "META",
+      "anchor": "2026-06-28",
+      "run_price_snapshot": {
+        "price": 550.25,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.1141,
+      "hi": 0.1622,
+      "span": 0.04810000000000002,
+      "point_cagr": 0.1151901393376249,
+      "n_points": 4,
+      "spot_used": 550.25,
+      "spot_basis": "pit",
+      "authored": {
+        "bear": {
+          "g": 0.09,
+          "inside": false,
+          "dist_pp": 2.41,
+          "dist_frac_of_span": 0.501,
+          "vs_point_pp": -2.519
+        },
+        "base": {
+          "g": 0.145,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": 2.981
+        },
+        "bull": {
+          "g": 0.202,
+          "inside": false,
+          "dist_pp": 3.98,
+          "dist_frac_of_span": 0.8274,
+          "vs_point_pp": 8.681
+        }
+      }
+    },
+    {
+      "symbol": "NVDA",
+      "anchor": "2026-06-28",
+      "authored": {
+        "bear": 0.31,
+        "base": 0.37,
+        "bull": 0.45
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "META",
+      "anchor": "2026-06-28",
+      "run_price_snapshot": {
+        "price": 550.25,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.1141,
+      "hi": 0.1622,
+      "span": 0.04810000000000002,
+      "point_cagr": 0.1151901393376249,
+      "n_points": 4,
+      "spot_used": 550.25,
+      "spot_basis": "pit",
+      "authored": {
+        "bear": {
+          "g": 0.08,
+          "inside": false,
+          "dist_pp": 3.41,
+          "dist_frac_of_span": 0.7089,
+          "vs_point_pp": -3.519
+        },
+        "base": {
+          "g": 0.1445,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": 2.931
+        },
+        "bull": {
+          "g": 0.2022,
+          "inside": false,
+          "dist_pp": 4.0,
+          "dist_frac_of_span": 0.8316,
+          "vs_point_pp": 8.701
+        }
+      }
+    },
+    {
+      "symbol": "META",
+      "anchor": "2026-06-28",
+      "run_price_snapshot": {
+        "price": 550.25,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.1141,
+      "hi": 0.1622,
+      "span": 0.04810000000000002,
+      "point_cagr": 0.1151901393376249,
+      "n_points": 4,
+      "spot_used": 550.25,
+      "spot_basis": "pit",
+      "authored": {
+        "bear": {
+          "g": 0.07,
+          "inside": false,
+          "dist_pp": 4.41,
+          "dist_frac_of_span": 0.9168,
+          "vs_point_pp": -4.519
+        },
+        "base": {
+          "g": 0.13,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": 1.481
+        },
+        "bull": {
+          "g": 0.2,
+          "inside": false,
+          "dist_pp": 3.78,
+          "dist_frac_of_span": 0.7859,
+          "vs_point_pp": 8.481
+        }
+      }
+    },
+    {
+      "symbol": "META",
+      "anchor": "2026-06-28",
+      "run_price_snapshot": {
+        "price": 550.25,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.1141,
+      "hi": 0.1622,
+      "span": 0.04810000000000002,
+      "point_cagr": 0.1151901393376249,
+      "n_points": 4,
+      "spot_used": 550.25,
+      "spot_basis": "pit",
+      "authored": {
+        "bear": {
+          "g": 0.09,
+          "inside": false,
+          "dist_pp": 2.41,
+          "dist_frac_of_span": 0.501,
+          "vs_point_pp": -2.519
+        },
+        "base": {
+          "g": 0.1445,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": 2.931
+        },
+        "bull": {
+          "g": 0.2022,
+          "inside": false,
+          "dist_pp": 4.0,
+          "dist_frac_of_span": 0.8316,
+          "vs_point_pp": 8.701
+        }
+      }
+    },
+    {
+      "symbol": "F",
+      "anchor": "2026-06-29",
+      "authored": {
+        "bear": 0.0,
+        "base": 0.025,
+        "bull": 0.05
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "TSM",
+      "anchor": "2026-06-29",
+      "authored": {
+        "bear": 0.1,
+        "base": 0.22,
+        "bull": 0.32
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "HIMS",
+      "anchor": "2026-06-29",
+      "run_price_snapshot": {
+        "price": 33.94,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.1797,
+      "hi": 0.4462,
+      "span": 0.26649999999999996,
+      "point_cagr": 0.20583197718985824,
+      "n_points": 6,
+      "spot_used": 33.94,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.08,
+          "inside": false,
+          "dist_pp": 9.97,
+          "dist_frac_of_span": 0.3741,
+          "vs_point_pp": -12.583
+        },
+        "base": {
+          "g": 0.18,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -2.583
+        },
+        "bull": {
+          "g": 0.28,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": 7.417
+        }
+      }
+    },
+    {
+      "symbol": "HSBA.L",
+      "anchor": "2026-07-01",
+      "authored": {
+        "bear": -0.03,
+        "base": 0.02,
+        "bull": 0.06
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "TSLA",
+      "anchor": "2026-07-01",
+      "authored": {
+        "bear": 0.02,
+        "base": 0.16,
+        "bull": 0.28
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "AAPL",
+      "anchor": "2026-07-01",
+      "run_price_snapshot": {
+        "beta": 1.12,
+        "price": 289.36,
+        "source": "polygon_delayed",
+        "52w_low": 246.63,
+        "asof_ts": "2026-06-30T20:00:00+00:00",
+        "52w_high": 315.2,
+        "currency": null,
+        "div_yield": 0.38333215020941297,
+        "market_cap": null
+      },
+      "lo": 0.0285,
+      "hi": 0.1410641210873831,
+      "span": 0.11256412108738309,
+      "point_cagr": 0.1410641210873831,
+      "n_points": 7,
+      "spot_used": 289.36,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.02,
+          "inside": false,
+          "dist_pp": 0.85,
+          "dist_frac_of_span": 0.0755,
+          "vs_point_pp": -12.106
+        },
+        "base": {
+          "g": 0.077,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -6.406
+        },
+        "bull": {
+          "g": 0.108,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -3.306
+        }
+      }
+    },
+    {
+      "symbol": "TSLA",
+      "anchor": "2026-07-01",
+      "authored": {
+        "bear": 0.02,
+        "base": 0.12,
+        "bull": 0.22
+      },
+      "frontier": null
+    },
+    {
+      "symbol": "MSFT",
+      "anchor": "2026-08-26",
+      "run_price_snapshot": {
+        "price": 491.71,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.1468,
+      "hi": 0.18966207560481063,
+      "span": 0.04286207560481062,
+      "point_cagr": 0.18966207560481063,
+      "n_points": 4,
+      "spot_used": 491.71,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.085,
+          "inside": false,
+          "dist_pp": 6.18,
+          "dist_frac_of_span": 1.4418,
+          "vs_point_pp": -10.466
+        },
+        "base": {
+          "g": 0.138,
+          "inside": false,
+          "dist_pp": 0.88,
+          "dist_frac_of_span": 0.2053,
+          "vs_point_pp": -5.166
+        },
+        "bull": {
+          "g": 0.186,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -0.366
+        }
+      }
+    },
+    {
+      "symbol": "MSFT",
+      "anchor": "2026-08-27",
+      "run_price_snapshot": {
+        "price": 496.37,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.1484,
+      "hi": 0.19276350574028167,
+      "span": 0.04436350574028167,
+      "point_cagr": 0.19276350574028167,
+      "n_points": 4,
+      "spot_used": 496.37,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.09,
+          "inside": false,
+          "dist_pp": 5.84,
+          "dist_frac_of_span": 1.3164,
+          "vs_point_pp": -10.276
+        },
+        "base": {
+          "g": 0.14,
+          "inside": false,
+          "dist_pp": 0.84,
+          "dist_frac_of_span": 0.1893,
+          "vs_point_pp": -5.276
+        },
+        "bull": {
+          "g": 0.185,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -0.776
+        }
+      }
+    },
+    {
+      "symbol": "MSFT",
+      "anchor": "2026-08-27",
+      "run_price_snapshot": {
+        "price": 496.37,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.1484,
+      "hi": 0.19276350574028167,
+      "span": 0.04436350574028167,
+      "point_cagr": 0.19276350574028167,
+      "n_points": 4,
+      "spot_used": 496.37,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.085,
+          "inside": false,
+          "dist_pp": 6.34,
+          "dist_frac_of_span": 1.4291,
+          "vs_point_pp": -10.776
+        },
+        "base": {
+          "g": 0.125,
+          "inside": false,
+          "dist_pp": 2.34,
+          "dist_frac_of_span": 0.5275,
+          "vs_point_pp": -6.776
+        },
+        "bull": {
+          "g": 0.175,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -1.776
+        }
+      }
+    },
+    {
+      "symbol": "MSFT",
+      "anchor": "2026-08-27",
+      "run_price_snapshot": {
+        "price": 418.57,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.1171,
+      "hi": 0.19276350574028167,
+      "span": 0.07566350574028168,
+      "point_cagr": 0.19276350574028167,
+      "n_points": 4,
+      "spot_used": 418.57,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.055,
+          "inside": false,
+          "dist_pp": 6.21,
+          "dist_frac_of_span": 0.8207,
+          "vs_point_pp": -13.776
+        },
+        "base": {
+          "g": 0.125,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -6.776
+        },
+        "bull": {
+          "g": 0.185,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -0.776
+        }
+      }
+    },
+    {
+      "symbol": "MSFT",
+      "anchor": "2026-08-27",
+      "run_price_snapshot": {
+        "price": 418.57,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.1171,
+      "hi": 0.19276350574028167,
+      "span": 0.07566350574028168,
+      "point_cagr": 0.19276350574028167,
+      "n_points": 4,
+      "spot_used": 418.57,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.03,
+          "inside": false,
+          "dist_pp": 8.71,
+          "dist_frac_of_span": 1.1511,
+          "vs_point_pp": -16.276
+        },
+        "base": {
+          "g": 0.14,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -5.276
+        },
+        "bull": {
+          "g": 0.1963,
+          "inside": false,
+          "dist_pp": 0.354,
+          "dist_frac_of_span": 0.0467,
+          "vs_point_pp": 0.354
+        }
+      }
+    },
+    {
+      "symbol": "AAPL",
+      "anchor": "2026-08-28",
+      "run_price_snapshot": {
+        "price": 314.58,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.0429,
+      "hi": 0.1554589321792601,
+      "span": 0.11255893217926011,
+      "point_cagr": 0.1554589321792601,
+      "n_points": 7,
+      "spot_used": 314.58,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.0,
+          "inside": false,
+          "dist_pp": 4.29,
+          "dist_frac_of_span": 0.3811,
+          "vs_point_pp": -15.546
+        },
+        "base": {
+          "g": 0.073,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -8.246
+        },
+        "bull": {
+          "g": 0.108,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -4.746
+        }
+      }
+    },
+    {
+      "symbol": "AMZN",
+      "anchor": "2026-08-28",
+      "run_price_snapshot": {
+        "price": 256.26,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.0332,
+      "hi": 0.2218,
+      "span": 0.1886,
+      "point_cagr": 0.1322132685634183,
+      "n_points": 7,
+      "spot_used": 256.26,
+      "spot_basis": "run",
+      "authored": {
+        "bear": {
+          "g": 0.055,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -7.721
+        },
+        "base": {
+          "g": 0.105,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -2.721
+        },
+        "bull": {
+          "g": 0.14,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": 0.779
+        }
+      }
+    },
+    {
+      "symbol": "META",
+      "anchor": "2026-08-28",
+      "run_price_snapshot": {
+        "price": 570.85,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.1197,
+      "hi": 0.1675,
+      "span": 0.04780000000000001,
+      "point_cagr": 0.12014427502718772,
+      "n_points": 4,
+      "spot_used": 570.85,
+      "spot_basis": "pit",
+      "authored": {
+        "bear": {
+          "g": 0.05,
+          "inside": false,
+          "dist_pp": 6.97,
+          "dist_frac_of_span": 1.4582,
+          "vs_point_pp": -7.014
+        },
+        "base": {
+          "g": 0.14,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": 1.986
+        },
+        "bull": {
+          "g": 0.2,
+          "inside": false,
+          "dist_pp": 3.25,
+          "dist_frac_of_span": 0.6799,
+          "vs_point_pp": 7.986
+        }
+      }
+    },
+    {
+      "symbol": "AAPL",
+      "anchor": "2026-08-28",
+      "run_price_snapshot": {
+        "price": 320.6143,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.0462,
+      "hi": 0.1554589321792601,
+      "span": 0.10925893217926011,
+      "point_cagr": 0.1554589321792601,
+      "n_points": 7,
+      "spot_used": 320.6143,
+      "spot_basis": "pit",
+      "authored": {
+        "bear": {
+          "g": 0.015,
+          "inside": false,
+          "dist_pp": 3.12,
+          "dist_frac_of_span": 0.2856,
+          "vs_point_pp": -14.046
+        },
+        "base": {
+          "g": 0.055,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -10.046
+        },
+        "bull": {
+          "g": 0.095,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -6.046
+        }
+      }
+    },
+    {
+      "symbol": "AMZN",
+      "anchor": "2026-08-28",
+      "run_price_snapshot": {
+        "price": 265.86,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.0396,
+      "hi": 0.2291,
+      "span": 0.1895,
+      "point_cagr": 0.1322132685634183,
+      "n_points": 7,
+      "spot_used": 265.86,
+      "spot_basis": "pit",
+      "authored": {
+        "bear": {
+          "g": 0.055,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -7.721
+        },
+        "base": {
+          "g": 0.085,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -4.721
+        },
+        "bull": {
+          "g": 0.115,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -1.721
+        }
+      }
+    },
+    {
+      "symbol": "AVGO",
+      "anchor": "2026-08-28",
+      "run_price_snapshot": {
+        "price": 372.5,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.2849,
+      "hi": 0.366,
+      "span": 0.0811,
+      "point_cagr": 0.35904349869687446,
+      "n_points": 6,
+      "spot_used": 372.5,
+      "spot_basis": "pit",
+      "authored": {
+        "bear": {
+          "g": 0.14,
+          "inside": false,
+          "dist_pp": 14.49,
+          "dist_frac_of_span": 1.7867,
+          "vs_point_pp": -21.904
+        },
+        "base": {
+          "g": 0.23,
+          "inside": false,
+          "dist_pp": 5.49,
+          "dist_frac_of_span": 0.6769,
+          "vs_point_pp": -12.904
+        },
+        "bull": {
+          "g": 0.32,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -3.904
+        }
+      }
+    },
+    {
+      "symbol": "GOOGL",
+      "anchor": "2026-08-28",
+      "run_price_snapshot": {
+        "price": 347.86,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.0914,
+      "hi": 0.2021,
+      "span": 0.1107,
+      "point_cagr": 0.14667535017989053,
+      "n_points": 7,
+      "spot_used": 347.86,
+      "spot_basis": "pit",
+      "authored": {
+        "bear": {
+          "g": 0.055,
+          "inside": false,
+          "dist_pp": 3.64,
+          "dist_frac_of_span": 0.3288,
+          "vs_point_pp": -9.168
+        },
+        "base": {
+          "g": 0.1424,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": -0.428
+        },
+        "bull": {
+          "g": 0.2163,
+          "inside": false,
+          "dist_pp": 1.42,
+          "dist_frac_of_span": 0.1283,
+          "vs_point_pp": 6.962
+        }
+      }
+    },
+    {
+      "symbol": "META",
+      "anchor": "2026-08-28",
+      "run_price_snapshot": {
+        "price": 570.85,
+        "_refreshed_at_persist": true
+      },
+      "lo": 0.1197,
+      "hi": 0.1675,
+      "span": 0.04780000000000001,
+      "point_cagr": 0.12014427502718772,
+      "n_points": 4,
+      "spot_used": 570.85,
+      "spot_basis": "pit",
+      "authored": {
+        "bear": {
+          "g": 0.075,
+          "inside": false,
+          "dist_pp": 4.47,
+          "dist_frac_of_span": 0.9351,
+          "vs_point_pp": -4.514
+        },
+        "base": {
+          "g": 0.145,
+          "inside": true,
+          "dist_pp": 0.0,
+          "dist_frac_of_span": 0.0,
+          "vs_point_pp": 2.486
+        },
+        "bull": {
+          "g": 0.205,
+          "inside": false,
+          "dist_pp": 3.75,
+          "dist_frac_of_span": 0.7845,
+          "vs_point_pp": 8.486
+        }
+      }
+    }
+  ],
+  "skipped": {
+    "no_authored_base_growth": 20,
+    "no_frontier_at_anchor": 28
+  }
+}
