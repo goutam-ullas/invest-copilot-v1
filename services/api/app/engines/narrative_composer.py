@@ -559,11 +559,16 @@ def _citable_figures(verdict: dict[str, Any], current_price: float | None) -> li
                 out.append((f"{labels.get(fam, fam)} base",
                             f"${v:.2f}" + (f"  ({pc:+.1f}% vs current)" if pc is not None else "")))
 
+    # Scenario odds are deliberately NOT rendered as "46%". Every other figure
+    # in this block is a price or a price return, so a bare percent here reads
+    # as one: AMZN opened a thesis on "+46.0% upside" that was its own base
+    # probability 0.46, and AAPL on "+28.0%" that was its bull probability.
+    # "46 in 100" cannot be lifted into a return, which is the whole point.
     probs = verdict.get("scenario_probabilities") or {}
     for k in ("bull", "base", "bear"):
         v = probs.get(k)
         if isinstance(v, (int, float)):
-            out.append((f"probability {k}", f"{v * 100:.0f}%"))
+            out.append((f"odds of {k} case", f"{v * 100:.0f} in 100 (NOT a percent return)"))
     return out
 
 
@@ -598,7 +603,10 @@ def _citable_block(verdict: dict[str, Any], current_price: float | None) -> str:
     lines.append("  nearest five. Opening on the bull case is rejected even though the")
     lines.append("  bull figure itself is legal later in the prose. Percentages describing")
     lines.append("  the BUSINESS (revenue growth, margins, market share) are not price")
-    lines.append("  returns and are exempt.")
+    lines.append("  returns and are exempt. Scenario odds are counts out of 100, never a")
+    lines.append("  return: writing an odds figure as \"+46% upside\" is the single most")
+    lines.append("  common way this prose has gone wrong. A growth or margin rate is")
+    lines.append("  likewise never a price return — say what it measures next to it.")
     return "\n".join(lines)
 
 

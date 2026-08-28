@@ -334,10 +334,6 @@ _BOUNDS = {
 _DRIVER_ORDER = ("g0", "lam", "mstar", "T")
 
 
-def _flag_brief_enabled() -> bool:
-    return os.getenv("XE_IMPLIED_BRIEF", "0").lower() in ("1", "true", "yes")
-
-
 # ---------------------------------------------------------------------------
 # Forward projection (pure) — mirrors the _reverse_dcf / _project_scenario
 # conventions: mid-year discounting, net-debt bridge, terminal Gordon growth

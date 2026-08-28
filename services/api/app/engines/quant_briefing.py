@@ -1317,7 +1317,7 @@ class QuantBriefing:
 
         # ── Implied expectations (Expectations Engine Phase 1) ──────────
         # Read-only context: what the price is pricing in vs base rates.
-        # Gated by XE_IMPLIED_BRIEF (default off) — populated in
+        # Gated by XE_IMPLIED_BRIEF (default ON since 2026-08-27) — populated in
         # build_quant_briefing only when the flag is on.
         try:
             block = _render_implied_expectations(self.implied_expectations)
@@ -1631,7 +1631,7 @@ def build_quant_briefing(
             log.debug("quant_briefing: forward_model fetch failed for %s: %s", symbol, e)
 
     # ── Implied expectations (Expectations Engine Phase 1, read-only) ─
-    # Gated by XE_IMPLIED_BRIEF (default off). Prefer the persisted row;
+    # Gated by XE_IMPLIED_BRIEF (default ON since 2026-08-27). Prefer the persisted row;
     # compute inline (pure Python, no LLM) only when none exists. Never
     # affects any number the LA produces — it is context, not an input.
     implied_expectations = None
