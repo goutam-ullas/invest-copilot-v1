@@ -780,6 +780,17 @@ def _sector_not_invertible(sector: str | None) -> tuple[bool, list[str]]:
     return False, []
 
 
+def _exit_scale_for(sector: str | None) -> float | None:
+    """The per-sector terminal-multiple scale actually in force, for the
+    self-describing `kernel_config`. These live only as a Fly env var — see the
+    provenance note on `forward_model._exit_mult_scale_for_sector`."""
+    try:
+        from ..forward_model import _exit_mult_scale_for_sector
+        return _exit_mult_scale_for_sector(sector)
+    except Exception:
+        return None
+
+
 def _consensus_ntm_growth(historical: dict, conn=None, region: str = "us",
                           as_of: str | None = None) -> float | None:
     """De-biased consensus NTM revenue growth for the dual WACC diagnostic. When
@@ -1092,6 +1103,24 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
             "multi_driver": multi_driver,
             "capped_at_bound": capped,
             "bound_side": bound_side,
+        },
+        # Which kernel produced this. Every channel is an independent env gate
+        # and the terminal-multiple scales live only as prod env vars, so two
+        # runs can both say "apply_fix=True" and price completely differently.
+        # Reading a result without its configuration is how a local measurement
+        # gets mistaken for production behaviour: measured all-channels-off, the
+        # implied 5y CAGR for MSFT is 31.2%; under the configuration prod
+        # actually runs it is 19.3%. Same symbol, same code, same day.
+        "kernel_config": {
+            "apply_fix": apply_fix,
+            "channels": {
+                "buyback": XE_INVERSION_BUYBACK_ENABLED,
+                "exit_multiple": XE_INVERSION_EXIT_MULTIPLE_ENABLED,
+                "quality_exit_premium": XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED,
+                "margin_headroom": XE_INVERSION_MARGIN_HEADROOM_ENABLED,
+            },
+            "exit_mult_scale_global": os.getenv("XE_FV_EXIT_MULT_SCALE", "1.0"),
+            "exit_mult_scale_sector": _exit_scale_for(sector),
         },
         "dual": {
             "consensus_growth": g_cons,
