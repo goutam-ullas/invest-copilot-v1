@@ -1121,6 +1121,22 @@ def _shape_analyst_row_dual_channel(row: dict[str, Any]) -> dict[str, Any]:
         "reason": target_range.get("reason") if isinstance(target_range, dict) else None,
     }
 
+    # What our methods say about today's price — the replacement for the
+    # verdict label. List surfaces (opportunities, screener, chat cards) read
+    # from this shaper, so without it they can only render POSITIVE / NEUTRAL /
+    # NEGATIVE, which on the eight demo symbols was NEUTRAL for every row.
+    # Absent on rows written before the per-method matrix; the UI falls back.
+    out["methods_vs_price"] = (
+        checklist.get("methods_vs_price")
+        or (_as_dict(checklist.get("valuation_by_method")) or {}).get("methods_vs_price")
+    )
+    # True when the verdict was manufactured rather than analysed (the loop hit
+    # its iteration cap, or the API errored). Surfaced so a list cannot present
+    # a fabricated NEUTRAL as though it were analysis.
+    out["analysis_degraded"] = bool(checklist.get("analysis_degraded")) or (
+        checklist.get("methodology_used") in (["timeout_fallback"], ["error_fallback"])
+    )
+
     out["what_changed"] = None
     out["data_quality_v1"] = _build_data_quality_v1(checklist, out)
 
