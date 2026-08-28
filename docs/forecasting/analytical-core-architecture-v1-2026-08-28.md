@@ -1,0 +1,576 @@
+# Dawo analytical core — target architecture and migration
+
+**Version:** v1
+**Date:** 2026-08-28
+**Status:** design, not adopted. Two gates (§7 Phase 1.1, Phase 2.1) must return
+before anything in Phases 2–3 is built.
+
+---
+
+## 0. What was verified, and what was not
+
+Re-derived directly from code and committed artifacts:
+
+| Claim | Verified |
+|---|---|
+| Frontier: 122 names, 77 with a frontier, median span 17.11pp, 97.4% >5pp, 0 below 2pp | Yes — recomputed from `app/engines/frontier/artifacts/xe-implied-frontier-measurement-2026-08-28.json` |
+| Kernel coverage 95/122; 27 produce no kernel at all | Yes — same artifact |
+| Segments: 71/122 present, 46 reconcile (37.7%), MSFT 2.00x, AMZN 1.99x, LI 6.99x, MET 0.03x | Yes — `segment-reconciliation-2026-08-28.txt` |
+| `scenario_triggers` never ran | Yes, structurally: `XE_SCENARIO_TRIGGERS_ENABLED` absent from `config/prod-parity.env`, defaults `"0"` in both `expectations_pipeline._scenario_triggers_enabled` and `scenario_watcher._enabled` |
+| `ASSUMPTION_OVERRIDE_TOOL_ENABLED` unset in prod | Yes — absent from parity file, `_flag()` default off |
+
+**Not verified by live run.** Runtime claims — 0.17pp implied-growth change per 1%
+price move; MSFT 31.2% all-channels-off vs 19.3% prod; the +2.6pp implied-vs-consensus
+bias — are carried from the session that measured them. Every claim below that depends
+on a live run is flagged as a gate, not an assertion.
+
+### Three findings not previously recorded
+
+1. **`expectations_inversion._flag_brief_enabled` was dead and divergent.** It read
+   `XE_IMPLIED_BRIEF` with default `"0"`; `quant_briefing._implied_brief_enabled` and
+   `config.py` both read the same variable with default `"1"`. Nothing called it. A
+   second reader of one env var with the opposite default is the same bug shape that
+   produced the five config divergences `config/prod-parity.env` was built to close.
+   *Fixed 2026-08-28 (`cf0b5dc0`) — removed, plus two stale "default off" comments.*
+
+2. **`fetch_latest_implied` has no freshness and no kernel guard.**
+   `quant_briefing.py:1643` prefers the newest persisted row regardless of age, of the
+   spot it was solved against, or of the kernel that produced it — then renders it under
+   the heading "what the current price is pricing in". The payload carries
+   `kernel_config`; nothing compares it to today's. Given kernel config dominates price
+   by ~70x, this is the larger staleness risk and it is live now. Note the trap already
+   in `git log`: *"The freshness guard was guaranteeing a staler price than the one it
+   rejected"* — the fix is **recompute-on-mismatch**, not reject-on-mismatch.
+
+3. **The measurement artifact under-describes its own kernel.** `kernel_flags` in the
+   frontier artifact carries 4 keys (`MARGIN_START_LATEST`, `GROWTH_REINVESTMENT`,
+   `BUYBACK_ENABLED`, `EXIT_MULTIPLE_ENABLED`). The engine's `kernel_config` carries 6,
+   including `quality_exit_premium`, `margin_headroom`, and both `exit_mult_scale_global`
+   (0.7) and `exit_mult_scale_sector` — the exact scale whose 1.0-vs-0.7 divergence
+   produced the 31.2%/19.3% split. The artifact built to be self-describing omits the
+   field that caused the incident.
+
+### The frontier is a slice, not the solution set
+
+`implied_frontier._solve_cagr_for_margin` freezes `lam` and `T` at the point solution
+and varies only `(g0 → cagr, mstar)`. The true solution manifold is 3-dimensional. The
+17.1pp median span is a **lower bound** on the underdetermination. This should be stated
+in published copy — it is the more honest and the more defensible claim.
+
+---
+
+## 1. Layer boundaries — derived from the underdetermination
+
+One equation, four unknowns. The price identifies a **manifold**; the prior identifies a
+**point on it**. That is not a modelling inconvenience, it is the epistemic structure of
+the product, and the layer boundary should be drawn along it:
+
+> **Anything that is a function of the price is deterministic and universe-wide.
+> Anything that selects among price-consistent alternatives is judgment.**
+
+**Deterministic, universe-wide, no LLM, byte-reproducible given
+`(spot, kernel_id, cohort_snapshot_id)`:**
+
+- the kernel (`implied_price`), the solve (`_solve_regularized`, `_bisect_g0`), the WACC chain
+- the frontier (`implied_frontier`) — the set of price-consistent `(growth, margin)` pairs
+- the **prior-only point**: the min-Mahalanobis solution — what the base rates alone say
+- cohort priors, percentiles, `cohort_snapshot_id`
+- the required path (year-by-year revenue and margin), currently computed inside
+  `implied_price` and thrown away
+- the segment decomposition (`implied_decomposition`) and its hard reconciliation gate
+- the not-invertible routing and abstention
+
+**LLM, per-run, variable:**
+
+- **which point on the frontier to argue for** — expressed as a bounded notch on the
+  prior, never as a driver value
+- **mechanism assertions** with a mandatory observable, threshold and deadline
+- **reference-class contests** — recorded, never applied per-run
+
+The LLM never emits a price, a growth rate, a margin, a percentile, or a probability. It
+emits displacements and falsifiers.
+
+This is not a new pattern in this codebase. `forecast_seats.py` already does it and is on
+in production (`XE_SEATS_ENABLED=1`): price-blind pack, tier-capped notches in 0.25σ
+units, `cited_claim_ids` licensed by `claim_typer`, and a deterministic validator that
+**clips and drops** rather than re-prompting. Track B is the only place still using the
+pre-seat pattern.
+
+**Why the boundary sits here and not one step out.** Today's
+`propose_scenarios` → `run_scenario_valuation` lets the LLM author `growth_cagr` and has
+the engine price it. But a free-authored growth rate has *no guaranteed relationship to
+the price being valued*. The engine will happily price a growth path lying entirely off
+the frontier — meaning the scenario, as an object, is not a statement about what this
+price requires. It is a separate DCF that happens to run on the same ticker. That is
+precisely why the two tracks do not meet: they are not describing the same constrained
+object.
+
+---
+
+## 2. The handoff — the Expectations Card
+
+### 2.1 Engine → LLM (fixed input, identical across replicates)
+
+```
+ExpectationsCard {
+  as_of, symbol, region
+  card_id                    # sha256 over everything below — the replicate key
+  kernel_id                  # sha256(kernel_config ⊕ module version)
+  kernel_config              # the existing dict, ALL 6 fields
+  cohort_snapshot_id         # the nightly base-rate build this card reads
+
+  spot, spot_ts, wacc, wacc_chain
+
+  frontier {
+    points[]                 # {terminal_margin, margin_delta_pp, implied_5y_cagr}
+    cagr_range, at_flat_margin_cagr
+    frozen: {lam, T}         # STATED: this is a slice, not the manifold
+  }
+
+  prior_point {              # the base-rate answer, before any judgment
+    g0, lam, mstar, T, implied_5y_cagr, terminal_margin
+    chosen_by: "min_mahalanobis_to_cohort_prior"
+    percentiles { growth_5y, g0, margin_delta_5y }   # ← THE headline base-rate fact
+  }
+
+  prior { g0:{mu,sd}, lam:{mu,sd}, mstar:{mu,sd}, T:{mu,sd},
+          cohort_key, cohort_level, n, low_confidence }
+
+  required_path[]            # {fy, revenue, ebitda_margin} — NEW, from implied_price
+  decomposition              # ok+segments, or {ok:false, reason, ratio}
+  dual { consensus_growth, implied_wacc, implied_erp }
+  claims[]                   # claim_typer: {claim_id, tier, notch_cap, driver, source_ref}
+  invertible, not_invertible_reason, sector_methods
+}
+```
+
+### 2.2 LLM → Engine (the only legal return)
+
+```
+ExpectationsResponse {
+  notches: [ {
+    driver: g0|mstar|lam|T
+    delta_sigma: int ∈ [-4, +4]        # capped by cited claim's tier (A±4/B±2/C±1)
+    widen_sigma: int ∈ [0, +2]         # may only WIDEN a prior, never tighten it
+    kind: "conditioning" | "mechanism" # ← the epistemic fork, typed
+    cited_claim_ids: [str]             # ≥1, else DROPPED (existing validator)
+  } ]
+
+  mechanisms: [ {
+    statement                          # "for this to hold, capex must sustain $X"
+    acts_through: g0|mstar|lam|T
+    direction: up|down
+    falsifier { observable, source_table, comparator, threshold, unit, deadline }
+    n_basis: null                      # explicit: n=1, forward-validatable only
+  } ]
+
+  reference_class_contest: [ {dimension, argument, cited_claim_ids} ]  # RECORDED, NOT APPLIED
+  abstain: bool, abstain_reason
+}
+```
+
+Every field is an **input to a recomputation**. Nothing here is publishable as-is.
+
+### 2.3 What the engine does with it
+
+1. Apply notches to `(mu, sigma)` → posterior prior. Reuse
+   `forecast_aggregator._apply_posterior_to_prior` — it already does Gordon caps, glide
+   consistency and sd floors.
+2. **Re-solve the same inversion against the same spot.** New drivers, new point — *on
+   the same frontier*, by construction.
+3. Reject if displacement exceeds the cap (§3.2).
+4. Publish: required path at the authored point, its displacement from the prior-only
+   point, the re-derived segment requirement, and the notch ledger.
+
+Nothing the LLM says can move the frontier. The frontier is price ⊕ kernel. Only the
+point moves. **The published set is deterministic; the selected member is judgment; the
+ledger states the distance.**
+
+### 2.4 What scenarios become
+
+Bear/base/bull stop being three prices and become **three positions on one frontier at
+one price**:
+
+- **bear** — low-margin / high-growth end: "for this price to be right without margin
+  expansion, revenue has to do 25.1%"
+- **base** — the prior-only point (or the authored point, labelled)
+- **bull** — high-margin / low-growth end: "with +10pp of margin, 4.5% revenue growth
+  clears it"
+
+Three answers to *"which way could this price be right"*, not three targets. The fourth
+object — the only one carrying a different price — is the falsified case: what the price
+becomes when the required path leaves the base-rate distribution.
+
+This is what `scenario_cluster.py` should be, and it is a re-point rather than a rewrite:
+it already produces `{kind, dominant_driver, driver_readout, trigger{metric, comparator,
+threshold, unit, deadline}}`. Today those are quantile slices of an MC fair-value
+distribution — three prices. Re-point the source from
+`run_dcf_distribution(return_draws=True)` to the frontier points and the shape survives.
+
+---
+
+## 3. Reproducibility vs judgment
+
+### 3.1 Two artifacts, two warranties, never merged
+
+| | Reproducible claim | Authored position |
+|---|---|---|
+| Content | frontier, range, required path, prior-only point, percentiles, decomposition | authored point, mechanisms, falsifiers |
+| Determinism | byte-reproducible given `(spot, kernel_id, cohort_snapshot_id)` | run-varying |
+| Coverage | universe-wide, nightly | per-surfaced-symbol |
+| Warranty | measurement — "this has happened p61 of the time" | judgment — "we think it lands here, because" |
+| Stamp | `kernel_id`, `cohort_snapshot_id` | + `card_id`, `notch_ledger`, `run_seed` |
+
+**The headline percentile is always the prior-only one.** This is the single most
+important rule in the design. A mechanism notch moves the point, and the percentile moves
+with it — at which point judgment is wearing measurement's clothes, the failure that
+would discredit the product. So: publish the prior-only percentile as the base-rate fact,
+and the authored point as a *displacement from it*, with its own percentile shown
+secondary and explicitly labelled "under our stated assumptions". Two numbers, two
+labels, never averaged.
+
+### 3.2 The bound on overrides
+
+`delta_sigma` alone is the wrong bound. A notch is denominated in prior sigma; a thin,
+`low_confidence` cohort has a *wide* sigma; so the same notch moves the point **furthest
+where we know least**. Exactly backwards.
+
+Bound it twice:
+
+1. **Tier cap** (existing) — `claim_typer._TIER_NOTCH_CAP` A±4 / B±2 / C±1, clipped by
+   the deterministic validator.
+2. **Frontier arclength cap** (new) — the re-solved point must satisfy
+   `|cagr_authored − cagr_prior_only| ≤ κ · frontier_span`, with κ published.
+
+The second is self-scaling and states itself honestly in copy: *"our judgment moved the
+required growth rate by 4.1pp inside a 17.1pp price-consistent range."* κ = 0.5
+initially; a published constant, not a tuned one — and it should ultimately be set from
+the Phase 2.4 dispersion measurement.
+
+This replaces `_SCENARIO_GROWTH_DEVIATION_CAP` (±15pp) and
+`_SCENARIO_MARGIN_DEVIATION_CAP` (±500bps) at `analyst_tools.py:5515`, which are
+deviations from a *calibrator base* that has no relationship to the price.
+
+### 3.3 Making variance visible and scored
+
+**Visible:** every published run carries `judgment_displacement_pp` and
+`displacement_frac_of_span`. A run where the LLM moved nothing says so.
+
+**Scored:** `assumption_ledger.py` already does the hard part — it records growth/margin
+per scenario and resolves against realised fundamentals anchored on
+`base_period_end + N years + _FILING_LAG_DAYS`, with the reasoning (the DCF predicts a
+business, not a price) already in its docstring. Three changes:
+
+1. Re-point `record_forecast_assumptions` from the LLM-authored bundle to the
+   **re-solved** point.
+2. **Write two rows per run**: the authored point and the prior-only point.
+3. Score the difference.
+
+That third line is the most important number in the system: *does the judgment layer beat
+the prior?* It needs no new machinery — the prior-only point **is** the naive seat, and
+`forecast_aggregator._fetch_cell_skill` / `_seat_weight` already down-weight seats that
+fail to beat naive on their `(sector, horizon)` cell.
+
+**Before any of this ships:** the K-replicate eval. Run the LLM layer K times on one
+frozen `card_id` and measure dispersion of `implied_5y_cagr` as a fraction of frontier
+span. Run half the replicates bull-framed and half bear-framed, because the asymmetric
+persuadability is already measured. If dispersion ≈ span, the layer is noise and Track A
+should ship alone. **State the bar before looking.**
+
+---
+
+## 4. Falsifiers
+
+### 4.1 Distance from the required path, not a quarterly miss
+
+A five-year path is not falsified by one print. The correct object: **a quarterly print
+updates the growth rate still required over the remaining horizon; the claim is falsified
+when that required forward rate leaves the base-rate distribution.**
+
+With `required_path[]` published, this is arithmetic:
+
+```
+required_forward_cagr(t) = (R_target_5y / R_realised(t))^(1/(5−t)) − 1
+falsified when  percentile(required_forward_cagr(t) | cohort) > P_max     # e.g. p95
+```
+
+Legible and proportionate: *"a 2% revenue miss does not falsify this. After two quarters
+at this run-rate, clearing the implied path needs 24.1% for the remaining 4.5 years,
+against a cohort p95 of 21% — that is where the price stops being consistent with any
+path the cohort has produced."*
+
+### 4.2 Wiring into existing Phase 4 machinery
+
+All four pieces exist and are correct in shape. Only the object they hang off is wrong,
+and one flag is off.
+
+- `scenario_cluster._build_trigger` — change `threshold` semantics from a driver *level*
+  to `required_forward_cagr_exceeds_cohort_p{N}`. `_DRIVER_META` and the
+  `{metric, comparator, threshold, unit, deadline}` shape survive.
+- `scenario_watcher` — already fires fundamentals at the next earnings print and prices
+  on a cross. No change.
+- `belief_update` — already reacts proportionately, `trigger_fired` in `_MAJOR_EVENTS`.
+  No change.
+- `examined_conviction_bridge.resolve_convictions_for_trigger` — already resolves the
+  user's adopted falsifier. This is the ACC unification and it is already built.
+- `forecast_resolver` + `scoring.pinball_loss` — already score `fundamental_path` per
+  printed quarter. The required path drops straight in.
+
+**The single highest-leverage change in this document is turning
+`XE_SCENARIO_TRIGGERS_ENABLED` on.** Five files exist, the table has zero rows, and the
+north-star metric depends on it.
+
+### 4.3 Conditioning vs mechanism, enforced by type
+
+- `kind: "conditioning"` — requires a reference class with an `n`. Rendered with the n.
+  Validatable historically **before** shipping. May cite a percentile.
+- `kind: "mechanism"` — requires a `falsifier{observable, threshold, deadline}` or it is
+  rejected at the tool boundary. Rendered as `n=1, forward-validatable only`.
+  **May not cite a percentile.**
+
+The epistemic fork made structural rather than editorial. It is also why
+`real_economy_map` and `value_chain_taxonomy` must connect as *falsifier sources* —
+supplying the observable and threshold for a mechanism claim — and **not** as prior
+shifts. Turning "capex is accelerating" into "the growth prior shifts by X" needs an
+estimated mapping with an n. `regime_conditioner`'s own docstring records that its v1
+spec **failed a pre-registered A/B bar** on the PIT grid and had to be rewritten. That is
+the local base rate for this class of estimate, measured. Treat it as a gate.
+
+---
+
+## 5. The tool surface
+
+What the reconciler actually enforces
+(`analyst_tools._reconcile_scenario_pipeline_checks`, line 8308) differs from what the
+prompt declares mandatory, and the difference lowers the blast radius:
+
+**Enforced:** `understand_symbol`, `segment_model` (conditional), `propose_scenarios`
+(3 bundles), `run_scenario_valuation` ×3, `run_scenario_stress`,
+`adversarial_challenge`|`bear_cases`, `bull_champion`|`bull_cases`,
+`submit_narrative_sensitivity` (line 9932), `finalize_report`.
+
+**Prompt-only, NOT enforced:** `submit_valuation_scorecard`, `reconcile_scenario_methods`.
+
+### Delete
+
+| Tool | Why |
+|---|---|
+| `submit_valuation_scorecard` | Scores 6 dimensions across authored scenarios — pure output of the retired verdict goal. Not reconciler-enforced. Check the `checklist` consumer near line 7958 before cutting. |
+| `reconcile_scenario_methods` | Not enforced. Its entire job is re-blending, and the blend is retired. Only surviving output is `reconciliation_insights` prose. |
+| `run_scenario_valuation` ×3 | Three method-blends per scenario. Replaced by one `resolve_expectations` re-solve. |
+| `run_scenario_stress` | Produces `{min, max, mean, expected_price, risk_reward_ratio, upside_pct}` — every field is the retired shape. **Has a live UI consumer** (`checklist_json.stress_summary` → Valuation tab "Scenario Stress"). Surface change, not a clean deletion. |
+| `_SCENARIO_GROWTH_DEVIATION_CAP` / `_SCENARIO_MARGIN_DEVIATION_CAP` | Replaced by tier ⊕ arclength bounds. |
+| `expectations_inversion._flag_brief_enabled` | Dead and divergent (§0). **Done — `cf0b5dc0`.** |
+| `understand_symbol.valuation_method_weights` | Feeds `_blend_scenario_valuations`. Verify no surviving consumer, then cut. `method_limits` stays — it legitimately zeroes methods on the `methods_vs_price` panel. |
+
+### Re-point
+
+| From | To |
+|---|---|
+| `propose_scenarios` (growth_cagr, margin_y5, terminal_growth, wacc_risk_premium_bps, forward_pe, peer_multiples, exit_multiple, optionality) | **`propose_prior_notches`** — notches + mechanisms + falsifiers, citing `claim_id`s. The biggest single change; deletes seven authored numeric fields. |
+| `adversarial_challenge` / `bull_champion` (prose cases) | **dissent-from-a-fixed-input** — given the *same* card and the *same* point, name the one notch you would reverse and its falsifier. Both sides emit the same object, so their magnitudes are comparable. The structural fix for measured asymmetric persuadability: symmetric, bounded, typed dissent instead of free prose. |
+| `finalize_report` | Strip `target_low/base/high`, `per_scenario_blended_prices`, `scenario_probabilities`, `expected_price`, `risk_reward_ratio`. **Keep `view`** — derive it deterministically from `methods_vs_price` ⊕ required-path percentile, never from prose. |
+
+### Keep unchanged
+
+`submit_narrative_sensitivity` — already the target pattern and the proof it works:
+*"You supply the judgement — which drivers matter, how they work, and which input carries
+them. The engine supplies the magnitude."* Only extend the `maps_to` enum to the
+inversion drivers. Also `segment_model`, `understand_symbol.business_model` /
+`method_limits`.
+
+### New
+
+1. **`resolve_expectations()`** — the re-solve. Takes nothing; reads recorded notches.
+   Returns the new point, displacement in pp and as a fraction of span, the new
+   percentile (labelled), the re-derived segment requirement, or a rejection when the
+   arclength cap binds. The enforcement point for "everything you produce is an input to
+   a recomputation".
+2. **`contest_reference_class(dimension, argument, cited_claim_ids)`** — write-only,
+   **no read path into the solve**. Captures the genuinely useful signal (the model often
+   knows a GICS assignment is wrong) while making per-run cohort override *structurally
+   impossible* rather than merely forbidden. Contested assignments applied only if a
+   later batch measurement shows they score better universe-wide.
+3. **`assert_mechanism(...)`** — the (b) branch, typed separately, rejected without a
+   `{observable, threshold, deadline}`.
+4. **`decompose_requirement(segment)`** — expose
+   `implied_decomposition.decompose_implied_growth` as a tool so the model can ask "what
+   does Azure have to do" *at the re-solved point*, rather than reading a static briefing
+   block computed at the prior-only point (`quant_briefing.py:1659`).
+
+Net: 11 calls, roughly flat in count. The change is not the count — it is that every call
+is now an input to a recomputation.
+
+---
+
+## 6. Coverage — honest absence, with one genuine second engine
+
+Three buckets, three answers. Only one deserves a second headline shape.
+
+**(a) Structurally not FCF-invertible (banks, REITs, insurers).** A real second engine,
+not a fallback. The same output shape holds on a sector-appropriate identity — for a
+bank, `P/TBV = (ROTE − g)/(CoE − g)`, which inverts cleanly, is one equation in three
+unknowns, has the *same* underdetermination and therefore takes the *same* frontier
+treatment. `_sector_not_invertible` already names the substitute methods via
+`_get_sector_methods`. A Phase 4 item with its own measurement and gate.
+
+**(b) Thin history, non-convergence, or a frontier with <3 points (18 of the 95 that do
+produce a kernel).** Honest absence. `abstention.py` already exists, already treats
+abstention as a first-class publishable outcome, and already records the trigger for
+regret-tracking. Publish *"we cannot state what this price requires, because X"* with the
+specific reason. **Do not** fall back to the point without the frontier — exactly the
+misrepresentation `_MIN_POINTS` was added to prevent; the module docstring records the
+cost of the guard (87 → 74 names) as the price of not doing it.
+
+**(c) No usable segments (76 of 122).** Publish the group requirement and the existing
+honest note (`quant_briefing.py:136-139`). Separately, `company_segments` needs a taxonomy
+discriminator so operating segments and product lines stop being summed together. **A
+gate, not a task:** first measure how many of the 25 names that have segments but fail to
+reconcile have a *recoverable* partition once taxonomies are separated. If under ~10, the
+repair is not worth its cost and the absence is permanent for those names.
+
+The principle across all three: **a second headline shape is warranted only where a
+genuine identity exists to invert.** Everywhere else, absence with a named reason is the
+product, not a gap in it.
+
+---
+
+## 7. Sequencing, with gates
+
+### Phase 0 — no user-visible change (ship now)
+
+- **0.1** Delete `expectations_inversion._flag_brief_enabled`. ✅ **done — `cf0b5dc0`**
+- **0.2** Add `kernel_id` to the inversion result and to `implied_expectations`. Make
+  `fetch_latest_implied` **recompute** on kernel or spot mismatch rather than reject (per
+  the recorded freshness-guard trap). Log the mismatch rate *before* adding the guard, so
+  the size of what is live today is known.
+- **0.3** Make the frontier measurement script emit the full `kernel_config` (6 fields),
+  not 4.
+- **0.4** Type the citable figures in `narrative_composer._citable_figures`.
+  ✅ **partly done — `cf0b5dc0`** rendered scenario odds as counts (`46 in 100`) rather
+  than bare `N%`, which closed the measured AMZN/AAPL/MSFT cross-category lifts. The
+  remaining work is the general one: tag *every* figure with a unit and require the prose
+  to carry it (`+20.0% vs price`, `19.6% revenue CAGR`), and revisit the exemption clause
+  *"Percentages describing the BUSINESS ... are exempt"*, which is the hole the lifts came
+  through.
+
+### Phase 1 — wiring that already exists
+
+- **1.1 GATE (shadow, one earnings season).** Turn on `XE_SCENARIO_TRIGGERS_ENABLED` with
+  the ACC bridge and reanalysis firing suppressed. **Measure: what fraction of fired
+  triggers have `metric == "price_return"`?** `_DRIVER_META` maps `wacc` and `g_term` to
+  `price_return`, so any name whose dominant tail driver is the discount rate produces a
+  *price* falsifier — not a claim about the business. **State the bar before looking.** If
+  price triggers dominate, this is a likely null and the driver→observable map needs
+  rebuilding before anything ships on top of it.
+- **1.2** Publish `required_path[]` from the solve. Pure extraction from `implied_price`
+  internals; prerequisite for everything in §4.
+- **1.3** Re-point `scenario_cluster` from MC quantile slices to frontier positions. Gated
+  by the existing `_MIN_POINTS` guard (77/122).
+
+### Phase 2 — the handoff, ship-dark
+
+- **2.1 GATE — run this first, before building anything.** Replay historical Lead Analyst
+  runs. Map each authored `growth_cagr` onto the frontier for that symbol and date.
+  **Measure: what fraction of historically authored growth rates fall inside
+  `cagr_range`?** No LLM, no new engine code. If most authored assumptions lie *off* the
+  price-consistent manifold, Track B has been authoring assumptions inconsistent with the
+  price it values against — which changes this from a migration into a replacement, and
+  changes the sequencing of everything after it. **The measurement that most changes the
+  plan, and the cheapest on the list.**
+- **2.2** Build the `ExpectationsCard` serializer (read-only, flag-gated, zero surface
+  change).
+- **2.3** Build `resolve_expectations` + the arclength cap.
+- **2.4 GATE.** K-replicate variance eval on one frozen `card_id`, with bull/bear framing
+  permuted across replicates. **Bar: judgment dispersion materially below frontier span,
+  asymmetry measured and published.** If dispersion ≈ span, do not ship the LLM layer.
+  Ship Track A alone — it is already the more defensible product.
+
+### Phase 3 — surface change (**this moves published numbers**)
+
+- **3.1** Replace the headline. Requires a dual-write period and, critically: `view` is
+  sealed at publish by `verdict_outcomes`, scored by `backtest_conviction` /
+  `eval_external_validation`, and filtered on by `portfolio_strategy` (lines 518, 705,
+  1233). A definitional change to `view` **silently mixes two populations** in
+  `outcomes_by_view`. Add `view_basis: 'expected_price' | 'required_path'` and version it;
+  never overwrite. The calibration record must carry the break explicitly or it stops
+  compounding — which is the north star.
+- **3.2** Tool surface migration. Highest blast radius in the system — 12 required calls,
+  reconciler-enforced, tests assert the sequence. Do it as **one atomic change together
+  with its tests**, not incrementally. The unenforced pair
+  (`submit_valuation_scorecard`, `reconcile_scenario_methods`) can go first and
+  separately, at much lower risk.
+
+### Phase 4 — coverage
+
+- **4.1** The residual-income / NAV inversion for financials. Own measurement, own gate,
+  own frontier.
+- **4.2** Segment taxonomy repair, gated on the recoverable-partition count (§6c).
+
+### Phase 5 — causal priors, deliberately last
+
+`real_economy_map`, `value_chain_taxonomy`, `supply_chain_edges` (172 Haiku-extracted
+rows, gated off) connect **only** as `assert_mechanism` falsifier sources. Do not connect
+them to the growth or margin prior until someone has measured the mapping on a PIT grid
+against a pre-registered bar. `regime_conditioner` v1 failed exactly that bar; that is the
+local base rate.
+
+---
+
+## 8. What gets retired
+
+- `_flag_brief_enabled` (dead, divergent default) — **done**
+- `submit_valuation_scorecard`, `reconcile_scenario_methods` (unenforced; serve the
+  retired verdict and the retired blend)
+- `run_scenario_valuation` ×3, `run_scenario_stress` (the latter has a live UI consumer —
+  surface change)
+- The seven authored numeric fields on `propose_scenarios`
+- `_SCENARIO_GROWTH_DEVIATION_CAP` / `_SCENARIO_MARGIN_DEVIATION_CAP`
+- `valuation_method_weights` and remaining blend plumbing (verify consumers first)
+- `finalize_report`'s target / probability / expected-price / risk-reward fields
+
+Retained deliberately: `view` (load-bearing for measurement, demoted on the surface),
+`methods_vs_price`, `submit_narrative_sensitivity`, `abstention`, the whole
+seat/claim/notch stack.
+
+---
+
+## 9. Top risks, each with an early detector
+
+| # | Risk | Detect |
+|---|---|---|
+| 1 | **The re-solve is ceremony.** Notches are small; the authored point never leaves the prior point; the LLM layer is theatre. | Publish `displacement_frac_of_span` per run. Alarm if universe median < 0.05 (ceremony) or > 0.5 (bound not binding). |
+| 2 | **Percentile laundering.** A mechanism notch moves the point, the percentile follows, judgment ships with measurement's warranty. | Rendering test: the headline percentile is *always* the prior-only one. Eval greps published prose for `p\d+` without an accompanying basis token. |
+| 3 | **Cohort assignment drifts per-run**, and cross-symbol percentiles silently stop being comparable. | `cohort_snapshot_id` on every published percentile; nightly assertion that a publish batch shares one id. Structurally prevented by making `contest_reference_class` write-only. |
+| 4 | **Triggers fire on price, not the business.** | Phase 1.1 shadow: fraction of fired triggers with `metric == "price_return"`. Bar stated before looking. |
+| 5 | **Stale kernel served as "the current price implies".** Live today. | Log `kernel_id` mismatch rate at read time *before* adding the guard. |
+| 6 | **The frontier is honest and unreadable.** A 17.1pp range may not let anyone form a view — in which case Phases 2–3 are built on a shape that does not work. | A product measurement, not an engineering one. Put the range in front of users in Phase 1, before building the LLM layer on it. |
+| 7 | **The sigma bound is inverted** — thin cohorts have wide sigma, so a notch moves the point furthest where we know least. | Correlate \|Δcagr\| against cohort `n` across the universe. Negative correlation ⇒ the bound is backwards and must be re-expressed purely in span units. |
+| 8 | **Deleting `run_scenario_stress` breaks a live panel.** | Named consumer: `checklist_json.stress_summary` → Valuation tab. Grep the frontend before cutting. |
+| 9 | **`view` redefinition mixes two populations** in the sealed outcome record, breaking the compounding calibration record — the north star. | `view_basis` column, versioned, never overwritten. Assert in `verdict_outcomes` that aggregations group by it. |
+
+---
+
+## 10. Where the evidence is thin
+
+- **Runtime claims are carried, not re-measured here.** Artifact numbers were recomputed;
+  sensitivity numbers were not.
+- **Whether historical authored growth rates lie off the frontier is unverified.** That is
+  Phase 2.1, it is cheap, and it is the measurement that most changes this plan.
+- **Whether regime-conditioning improves the prior is unmeasured**, and conditioning finer
+  shrinks an already-`low_confidence` n. Gate, not step.
+- **Whether the frontier is *readable* is unmeasured** and is not an engineering question.
+  If a range does not let a user form a view, the output shape is wrong and most of
+  Phases 2–3 is wasted work.
+- **κ = 0.5 for the arclength cap is a guess.** Set it from the Phase 2.4 dispersion
+  measurement, not in advance.
+
+---
+
+## 11. Summary
+
+The honest machinery is already built — seats, claim tiers, notch validators, abstention,
+the assumption ledger, the falsifier watcher, the ACC bridge. The frontier is already
+correct and already conservative. What is missing is not analysis: it is that **Track B
+never adopted the pattern Track A already proved**, and that **one flag has kept
+`scenario_triggers` at zero rows since July**.
