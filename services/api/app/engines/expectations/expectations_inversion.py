@@ -1270,6 +1270,12 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
         # gets mistaken for production behaviour: measured all-channels-off, the
         # implied 5y CAGR for MSFT is 31.2%; under the configuration prod
         # actually runs it is 19.3%. Same symbol, same code, same day.
+        # The digest of the block below. Without it a persisted row cannot say
+        # which kernel priced it, and the freshness guard cannot tell "same
+        # kernel" from "unknown kernel" -- it would recompute on every read
+        # forever, because the row it just wrote is as unidentifiable as the one
+        # it replaced.
+        "kernel_id": kernel_id(sector),
         "kernel_config": {
             "apply_fix": apply_fix,
             "channels": {
@@ -1389,9 +1395,30 @@ def _persist(conn, result: dict) -> bool:
         return False
 
 
+# How far spot may drift before a persisted inversion stops describing today.
+_IMPLIED_SPOT_TOL = float(os.getenv("XE_IMPLIED_SPOT_TOL", "0.02"))
+
+
 def fetch_latest_implied(symbol: str, region: str = "us") -> dict | None:
-    """Read the most recent persisted inversion (for the quant briefing block).
-    Returns the full payload dict or None. Never raises."""
+    """The persisted inversion, RECOMPUTED when it no longer describes today.
+
+    This is rendered under the heading "what the current price is pricing in",
+    so serving a row solved against a different price or a different kernel is
+    not a stale cache -- it is a false statement. Two things make that easy to
+    miss: kernel configuration moves the implied growth rate roughly 70x more
+    than price does, and rows written before `kernel_id` existed carry None,
+    which reads as "no problem" rather than "unknown kernel". All three rows in
+    production today are in exactly that state.
+
+    RECOMPUTE, DO NOT REJECT. The repo already has the scar: an earlier
+    freshness guard rejected the row and fell through to a path that served a
+    STALER price than the one it rejected. Returning None here would blank the
+    briefing block; recomputing costs one deterministic solve.
+
+    Never raises -- on any failure the persisted row is returned, because a row
+    with a caveat beats no row at all.
+    """
+    payload = None
     try:
         eng = get_engine()
         with eng.connect() as conn:
@@ -1400,7 +1427,32 @@ def fetch_latest_implied(symbol: str, region: str = "us") -> dict | None:
                 "WHERE symbol = :s AND region = :r ORDER BY run_ts DESC LIMIT 1"
             ), {"s": symbol.upper(), "r": region}).fetchone()
             if row and row[0]:
-                return json.loads(row[0]) if isinstance(row[0], str) else row[0]
+                payload = json.loads(row[0]) if isinstance(row[0], str) else row[0]
+            if payload is None:
+                return None
+
+            live_kernel = kernel_id(payload.get("sector"))
+            stored_kernel = payload.get("kernel_id")
+            stored_spot = payload.get("spot")
+            live_spot = _fetch_spot(conn, symbol.upper(), region)
+
+            reason = None
+            if not stored_kernel:
+                reason = "row predates kernel_id — kernel unknown"
+            elif stored_kernel != live_kernel:
+                reason = f"kernel moved {stored_kernel} -> {live_kernel}"
+            elif (stored_spot and live_spot
+                  and abs(live_spot - stored_spot) / stored_spot > _IMPLIED_SPOT_TOL):
+                reason = f"spot moved {stored_spot} -> {live_spot}"
+            if reason is None:
+                return payload
+
+            log.info("fetch_latest_implied(%s): recomputing — %s", symbol, reason)
+            fresh = _invert(symbol.upper(), region, conn, None, False,
+                            apply_fix=True)
+            if fresh.get("ok"):
+                fresh["_recomputed_reason"] = reason
+                return fresh
     except Exception as e:
         log.debug("fetch_latest_implied(%s) failed: %s", symbol, e)
-    return None
+    return payload
