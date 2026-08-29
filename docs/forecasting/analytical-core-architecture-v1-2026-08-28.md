@@ -278,6 +278,39 @@ threshold, unit, deadline}}`. Today those are quantile slices of an MC fair-valu
 distribution — three prices. Re-point the source from
 `run_dcf_distribution(return_draws=True)` to the frontier points and the shape survives.
 
+### 2.4b Two things the build measured that the design got wrong
+
+**Membership is price reproduction, not membership of the published range.**
+Built as `resolve_expectations.resolve`, the re-solve applies notches to the prior
+and runs the same Newton-KKT solve against the same spot — so the judged point is
+price-consistent by construction. Measured on MSFT: a `+4` notch on `g0` re-solves
+to 23.2% CAGR and reproduces **$505.66 against a $505.43 spot**, yet falls *outside*
+the published `cagr_range` of 15.2–19.3%, because `implied_frontier` freezes `lam`
+and `T` at the prior-only solution and the re-solve moves them.
+
+The published range is a 1-D slice; the re-solve moves in 3-D. Testing a re-solved
+point against the slice would file legitimate judgements as disagreements and
+**contaminate the off-frontier population R3 scores**. So `off_frontier` is never
+inferred from geometry — it is declared by the seat and means *"we do not believe
+this business runs this trajectory"*, a claim about the business that no amount of
+re-solving can produce. (Phase 2.1's use of the range is unaffected: it tested
+*freely authored* rates that were never solved against spot, and the slice is a
+conservative proxy there — which is why its 37% is an upper bound.)
+
+**Notches saturate, so displacement is not linear in conviction.** Measured on MSFT,
+`g0` notches of −2, −3, −4 and −6 all land on the *same* point (17.976% CAGR, g0
+24.479%); only −1 differs. Past roughly half a sigma downward the price constraint
+absorbs everything further. Two consequences:
+
+- The arclength clip must **bisect**, not scale once. A single `κ/frac` pass left
+  `mstar` at 0.87× span while reporting the cap had bound — a cap that reports
+  success without binding. With bisection every `on_frontier` row lands just under
+  κ (0.4965, 0.4938, 0.4982 measured).
+- Risk #1 ("the re-solve is ceremony") has a sharper form than the doc stated: it is
+  not only that notches may be *small*, it is that beyond a threshold they are
+  *inert*. The 2.7 gate should report the notch magnitude at which each driver
+  saturates, not just the dispersion.
+
 ### 2.5 Where the valuation comes back
 
 An off-frontier position raises the obvious next question — *so what is it worth?* —

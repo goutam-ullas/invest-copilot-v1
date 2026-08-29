@@ -333,6 +333,11 @@ _BOUNDS = {
 }
 _DRIVER_ORDER = ("g0", "lam", "mstar", "T")
 
+# One notch = 0.25σ. Mirrors forecast_aggregator._NOTCH_SIGMA — the seats and
+# the inversion have to denominate a judgement in the same unit or a notch means
+# two different things depending on which surface consumed it.
+_NOTCH_SIGMA = 0.25
+
 
 # ---------------------------------------------------------------------------
 # Forward projection (pure) — mirrors the _reverse_dcf / _project_scenario
@@ -919,7 +924,8 @@ def _consensus_ntm_growth(historical: dict, conn=None, region: str = "us",
 def invert_expectations(symbol: str, region: str = "us", conn=None,
                         anchor_date: str | None = None,
                         persist: bool = False, apply_fix: bool = False,
-                        spot_override: float | None = None) -> dict:
+                        spot_override: float | None = None,
+                        prior_notches: dict[str, float] | None = None) -> dict:
     """Invert the market price into an implied forward-driver vector, scored
     against base-rate cohorts. Returns a rich dict (see below); never raises.
 
@@ -944,7 +950,8 @@ def invert_expectations(symbol: str, region: str = "us", conn=None,
             return {"ok": False, "error": f"no_engine: {e}", "symbol": symbol}
     try:
         return _invert(symbol.upper(), region, conn, anchor_date, persist,
-                       apply_fix=apply_fix, spot_override=spot_override)
+                       apply_fix=apply_fix, spot_override=spot_override,
+                       prior_notches=prior_notches)
     except Exception as e:
         log.exception("invert_expectations(%s) failed: %s", symbol, e)
         return {"ok": False, "error": str(e), "symbol": symbol.upper()}
@@ -969,7 +976,8 @@ def _clean_live_spot_override(value, *, pit: bool = False) -> float | None:
 
 def _invert(sym: str, region: str, conn, anchor_date: str | None,
             persist: bool, apply_fix: bool = False,
-            spot_override: float | None = None) -> dict:
+            spot_override: float | None = None,
+            prior_notches: dict[str, float] | None = None) -> dict:
     from ..forward_model import (
         _extract_historical, _compute_wacc, WACC_TERMINAL_GROWTH_BASE,
         _DEFAULT_TAX_RATE, DCF_MIDYEAR_DISCOUNTING_ENABLED,
@@ -1091,6 +1099,30 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
     if ctx.net_debt > 0 and market_cap > 0 and ctx.net_debt > 3.0 * market_cap:
         levered_unstable = True
 
+    # PRIOR NOTCHES — the only channel by which a judgement reaches this solve.
+    #
+    # The price identifies a manifold; the prior identifies a point on it. A
+    # notch moves the point by shifting the prior it is regularized toward, in
+    # 0.25σ units (mirroring forecast_seats/forecast_aggregator), and then the
+    # SAME solve runs against the SAME spot. So the result is still a member of
+    # the price-consistent set by construction -- a judgement can choose which
+    # member, never invent one off the curve, and never move the curve.
+    #
+    # None (the default) leaves mu untouched and the kernel byte-identical.
+    notches_applied: dict[str, float] = {}
+    if prior_notches:
+        for drv, n in prior_notches.items():
+            if drv not in _DRIVER_ORDER:
+                continue
+            try:
+                shift = float(n) * _NOTCH_SIGMA * float(sigma[drv])
+            except (TypeError, ValueError, KeyError):
+                continue
+            if not shift:
+                continue
+            mu[drv] = _clampd(drv, mu[drv] + shift)
+            notches_applied[drv] = float(n)
+
     drivers, price_check, method = _solve_regularized(ctx, spot, mu, sigma)
     residual = (price_check - spot) / spot if spot > 0 else None
     converged = bool(residual is not None and abs(residual) <= _PRICE_TOL)
@@ -1200,6 +1232,9 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
         ],
         "growth_durability_pct": gd_pct,
         "per_driver_percentiles": per_driver,
+        # Which notches actually moved the prior. Empty dict = the prior-only
+        # point, which is the naive seat every judged point is scored against.
+        "prior_notches_applied": notches_applied,
         # The assign_cohort() dict this result was scored against. Exposed so a
         # caller can ask the INVERSE question -- "what is the most this cohort
         # has done" -- without re-deriving the cohort and risking a different
