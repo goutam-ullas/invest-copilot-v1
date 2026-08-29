@@ -100,3 +100,73 @@ def test_every_standalone_entry_point_applies_parity():
     for name in ("run_lead_analyst_batch.py", "xe_frontier_measure.py"):
         src = (root / "scripts" / name).read_text()
         assert "apply_prod_parity" in src, f"{name} does not apply production parity"
+
+
+def test_parity_covers_every_dcf_flag_the_code_reads():
+    """The parity file was built after five config divergences produced four
+    wrong conclusions — and it shipped without a single one of the seven DCF v2
+    flags, all of which are set in production.
+
+    The cost: ten narrations generated locally served to zero users, because the
+    cache key is card_id and prod computed a different card. The difference
+    traced to WACC — 0.11364510753203218 in prod against a flat 0.1158 locally,
+    because DCF_AFTER_TAX_WACC_ENABLED was on there and off here. Every local
+    measurement before 2026-08-29 ran a different DCF kernel than production.
+
+    A flag the code reads but the parity file omits is a divergence waiting to
+    happen, so this asserts coverage rather than listing today's seven.
+    """
+    import re
+
+    app = Path(__file__).resolve().parents[1] / "app"
+    read: set[str] = set()
+    for py in app.rglob("*.py"):
+        try:
+            src = py.read_text()
+        except Exception:
+            continue
+        # Two read paths, and scanning only the first is why an earlier version
+        # of this guard passed while DCF_MIDYEAR_DISCOUNTING_ENABLED was absent:
+        #   os.getenv("DCF_X")            — direct
+        #   DCF_X: bool = ...             — a Settings field in config.py
+        read |= set(re.findall(r'getenv\(\s*["\'](DCF_[A-Z0-9_]+)["\']', src))
+        # forward_model reads the v2 family through a helper:
+        #     DCF_MIDYEAR_DISCOUNTING_ENABLED = _v2_flag("DCF_MIDYEAR_...")
+        read |= set(re.findall(r'_v2_flag\(\s*["\'](DCF_[A-Z0-9_]+)["\']', src))
+        read |= set(re.findall(r"^\s{4}(DCF_[A-Z0-9_]+)\s*:", src, re.M))
+    assert len(read) >= 7, (
+        f"expected the DCF v2 family plus extras, found {sorted(read)} — the "
+        f"scan is broken, not the config")
+
+    parity = (Path(__file__).resolve().parents[1]
+              / "config" / "prod-parity.env").read_text()
+    declared = set(re.findall(r"^(DCF_[A-Z0-9_]+)=", parity, re.M))
+    missing = sorted(read - declared)
+    assert not missing, (
+        f"the code reads {missing} but prod-parity.env does not set them, so a "
+        f"local run silently uses a different DCF kernel than production")
+
+
+def test_the_kernel_digest_covers_the_dcf_family():
+    """kernel_id exists so a stored result is interpretable — two runs must not
+    share an id and price differently. It digested the inversion channels and
+    the exit-multiple scales but not the DCF v2 flags, which move WACC and
+    everything downstream of it."""
+    import os
+    from app.engines.expectations.expectations_inversion import kernel_config, kernel_id
+
+    cfg = kernel_config("Technology")
+    assert "dcf_v2" in cfg, "kernel_config omits the DCF family"
+
+    before = kernel_id("Technology")
+    prev = os.environ.get("DCF_AFTER_TAX_WACC_ENABLED")
+    try:
+        os.environ["DCF_AFTER_TAX_WACC_ENABLED"] = "0" if prev == "1" else "1"
+        assert kernel_id("Technology") != before, (
+            "flipping a DCF flag left kernel_id unchanged — the digest does not "
+            "identify the kernel that priced the row")
+    finally:
+        if prev is None:
+            os.environ.pop("DCF_AFTER_TAX_WACC_ENABLED", None)
+        else:
+            os.environ["DCF_AFTER_TAX_WACC_ENABLED"] = prev

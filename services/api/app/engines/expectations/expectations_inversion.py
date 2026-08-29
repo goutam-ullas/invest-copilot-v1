@@ -518,6 +518,20 @@ def kernel_config(sector: str | None = None, *, apply_fix: bool = True) -> dict:
         },
         "exit_mult_scale_global": os.getenv("XE_FV_EXIT_MULT_SCALE", "1.0"),
         "exit_mult_scale_sector": _exit_scale_for(sector),
+        # The DCF v2 family. These were NOT in the digest, so two runs could
+        # share a kernel_id and price differently -- which is the one thing
+        # kernel_id exists to make impossible. Measured: with
+        # DCF_AFTER_TAX_WACC_ENABLED off, AVGO's WACC is a flat 0.1158; on, it
+        # is 0.11364510753203218, and every driver downstream of it moves.
+        "dcf_v2": {k: os.getenv(k, "0") for k in (
+            "DCF_AFTER_TAX_WACC_ENABLED",
+            "DCF_GROWTH_PATH_V2_ENABLED",
+            "DCF_MIDYEAR_DISCOUNTING_ENABLED",
+            "DCF_NORMALIZED_TERMINAL_MARGIN_ENABLED",
+            "DCF_REINVESTMENT_ROIC_ENABLED",
+            "DCF_REINVESTMENT_ROIC_SCALE_ENABLED",
+            "DCF_SECTOR_EXIT_MULTIPLE_ENABLED",
+        )},
     }
 
 
