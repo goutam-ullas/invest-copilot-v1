@@ -110,3 +110,31 @@ describe("ImpliedExpectations", () => {
     expect(container.textContent).toBe("");
   });
 });
+
+describe("ImpliedExpectations — narration", () => {
+  it("renders the explanation after the numbers when one exists", async () => {
+    getImpliedExpectations.mockResolvedValue({
+      ...AVGO,
+      narration: {
+        why: "Sole-source relationships give pricing power that generic peers lack.",
+        cited_claim_ids: ["a", "b", "c"],
+        cached: true,
+      },
+    });
+    const { container } = render(<ImpliedExpectations symbol="AVGO" />);
+    await waitFor(() => expect(container.textContent).toMatch(/What would have to go right/));
+    expect(container.textContent).toMatch(/Sole-source relationships/);
+    expect(container.textContent).toMatch(/3 cited filing and transcript claims/);
+    // the numbers still lead — the prose explains them, it does not replace them
+    const numIdx = container.textContent!.indexOf("$93.1bn");
+    const proseIdx = container.textContent!.indexOf("Sole-source");
+    expect(numIdx).toBeLessThan(proseIdx);
+  });
+
+  it("reads fine with no narration — most names will not have one", async () => {
+    getImpliedExpectations.mockResolvedValue(AVGO);
+    const { container } = render(<ImpliedExpectations symbol="AVGO" />);
+    await waitFor(() => expect(container.textContent).toContain("$93.1bn"));
+    expect(container.textContent).not.toMatch(/What would have to go right/);
+  });
+});

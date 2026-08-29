@@ -200,3 +200,63 @@ def test_removing_an_inline_id_does_not_leave_its_wrapper_behind():
     assert "(claim" not in out
     assert "  " not in out
     assert out.endswith(".")
+
+
+# ---------------------------------------------------------------------------
+# The cache — keyed by the card, so it expires with what it explains
+# ---------------------------------------------------------------------------
+
+def _db(tmp_path):
+    from sqlalchemy import create_engine
+    from app.migrations.runner import run_migrations
+    eng = create_engine(f"sqlite:///{tmp_path/'n.db'}")
+    run_migrations(engine=eng)
+    return eng
+
+
+def test_a_narration_round_trips_on_its_card(tmp_path):
+    eng = _db(tmp_path)
+    res = {"ok": True, "why": "Concentrated buyers.", "cited_claim_ids": ["c1"],
+           "model": "m"}
+    with eng.connect() as c:
+        assert nr.store("AVGO", "card-1", "k1", res, conn=c) is True
+        got = nr.fetch_cached("AVGO", "card-1", conn=c)
+    assert got["why"] == "Concentrated buyers."
+    assert got["cited_claim_ids"] == ["c1"]
+    assert got["cached"] is True
+
+
+def test_a_different_card_is_a_cache_MISS(tmp_path):
+    """The card digests price, kernel and cohort snapshot, so a moved price is a
+    different card and must not serve the old explanation. That is the whole
+    reason the key is card_id and not symbol."""
+    eng = _db(tmp_path)
+    with eng.connect() as c:
+        nr.store("AVGO", "card-1", "k1",
+                 {"ok": True, "why": "old", "cited_claim_ids": []}, conn=c)
+        assert nr.fetch_cached("AVGO", "card-2", conn=c) is None
+
+
+def test_storing_twice_does_not_raise_or_duplicate(tmp_path):
+    eng = _db(tmp_path)
+    res = {"ok": True, "why": "x", "cited_claim_ids": []}
+    with eng.connect() as c:
+        nr.store("AVGO", "card-1", "k1", res, conn=c)
+        nr.store("AVGO", "card-1", "k1", res, conn=c)
+        from sqlalchemy import text as t
+        n = c.execute(t("SELECT count(*) FROM expectations_narration")).scalar()
+    assert n == 1
+
+
+def test_a_failed_narration_is_never_stored(tmp_path):
+    eng = _db(tmp_path)
+    with eng.connect() as c:
+        assert nr.store("AVGO", "card-1", "k1",
+                        {"ok": False, "reason": "rejected:uncited figure"}, conn=c) is False
+
+
+def test_missing_card_id_stores_nothing(tmp_path):
+    eng = _db(tmp_path)
+    with eng.connect() as c:
+        assert nr.store("AVGO", "", "k1", {"ok": True, "why": "x"}, conn=c) is False
+        assert nr.fetch_cached("AVGO", "", conn=c) is None

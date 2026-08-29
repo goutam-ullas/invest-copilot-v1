@@ -1,0 +1,65 @@
+"""Fill the expectations-narration cache. The ONLY place that spends an LLM call
+for it — the read path never generates, so a page load cannot cost money.
+
+Keyed by card_id, so re-running is free for symbols whose price, kernel and
+cohort snapshot are unchanged, and automatically refreshes the ones that moved.
+
+    PYTHONPATH=. python scripts/generate_expectations_narrations.py AVGO KO
+    PYTHONPATH=. python scripts/generate_expectations_narrations.py --coverage
+"""
+from __future__ import annotations
+import os, sys
+
+from app.core.local_parity import apply_prod_parity
+apply_prod_parity()
+os.environ.setdefault("XE_EXPECTATIONS_NARRATOR_ENABLED", "1")
+
+from sqlalchemy import text
+from app.db import get_engine
+from app.engines.expectations.expectations_card import build_card, judgment_pack
+from app.engines.expectations.claim_typer import type_claims
+from app.engines.expectations import expectations_narrator as nr
+
+
+def symbols(argv: list[str], conn) -> list[str]:
+    picks = [a.upper() for a in argv if not a.startswith("--")]
+    if picks:
+        return picks
+    if "--coverage" in argv:
+        return [r[0] for r in conn.execute(text(
+            "SELECT DISTINCT symbol FROM coverage_universe "
+            "WHERE removed_at IS NULL ORDER BY symbol LIMIT 200"))]
+    return ["AVGO", "MSFT", "AMZN", "KO"]
+
+
+def main() -> int:
+    made = cached = skipped = failed = 0
+    with get_engine().connect() as conn:
+        for sym in symbols(sys.argv[1:], conn):
+            card = build_card(sym, conn=conn)
+            if not card.get("ok") or not card.get("invertible"):
+                print(f"  {sym:6s} skip ({card.get('not_invertible_reason') or card.get('reason')})")
+                skipped += 1
+                continue
+            cid = card.get("card_id")
+            if nr.fetch_cached(sym, cid, conn=conn):
+                print(f"  {sym:6s} cached (card {cid[:10]})")
+                cached += 1
+                continue
+            claims = (type_claims(sym, "us", conn=conn) or {}).get("claims") or []
+            r = nr.narrate(judgment_pack(card), claims)
+            if not r.get("ok"):
+                print(f"  {sym:6s} FAILED: {r.get('reason')}")
+                failed += 1
+                continue
+            nr.store(sym, cid, card.get("kernel_id"), r, conn=conn)
+            made += 1
+            print(f"  {sym:6s} generated ({len(r['why'])} chars, "
+                  f"{len(r['cited_claim_ids'])} citations)")
+    print(f"\n  generated {made} · already cached {cached} · "
+          f"skipped {skipped} · failed {failed}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

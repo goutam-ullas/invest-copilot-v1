@@ -11940,6 +11940,8 @@ async def get_implied_expectations(
             }
         frag = _path_falsifier(conn, sym, region,
                                datetime.now(timezone.utc), "base")
+        from app.engines.expectations.expectations_narrator import fetch_cached
+        narration = fetch_cached(sym, card.get("card_id") or "", region, conn=conn)
 
     pp = card.get("prior_point") or {}
     fr = card.get("frontier") or {}
@@ -11988,4 +11990,10 @@ async def get_implied_expectations(
             "reading": frag.get("rationale"),
         } if frag else None),
         "segment_requirement": card.get("decomposition"),
+        # Prose explaining the path, if one has already been generated for THIS
+        # card. Never generated on the read path: it costs an LLM call, and a
+        # page load is the wrong place to spend one. A background pass fills the
+        # cache; until then the deterministic read stands alone, which it is
+        # designed to do.
+        "narration": narration,
     }

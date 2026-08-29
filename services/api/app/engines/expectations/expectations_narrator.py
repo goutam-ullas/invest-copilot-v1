@@ -244,3 +244,82 @@ def narrate(pack: dict, claims: list[dict], *, model: str | None = None) -> dict
     except Exception as e:
         log.warning("expectations narrate failed: %s", e)
         return {"ok": False, "reason": "error", "error": str(e)}
+
+
+# ---------------------------------------------------------------------------
+# Cache — keyed by the card, so it expires when the thing it explains changes
+# ---------------------------------------------------------------------------
+
+def fetch_cached(symbol: str, card_id: str, region: str = "us",
+                 conn: Any = None) -> dict | None:
+    """The stored narration for exactly this card, or None. Never raises."""
+    if not card_id:
+        return None
+    from sqlalchemy import text as _t
+    own = False
+    try:
+        if conn is None:
+            from ...db import get_engine
+            conn = get_engine().connect(); own = True
+        row = conn.execute(_t(
+            "SELECT why, cited_claim_ids, model, created_at "
+            "FROM expectations_narration "
+            "WHERE symbol = :s AND region = :r AND card_id = :c LIMIT 1"
+        ), {"s": symbol.upper(), "r": region, "c": card_id}).fetchone()
+        if not row:
+            return None
+        cids = row[1]
+        if isinstance(cids, str):
+            import json as _j
+            try:
+                cids = _j.loads(cids)
+            except Exception:
+                cids = []
+        return {"ok": True, "why": row[0], "cited_claim_ids": cids or [],
+                "model": row[2], "created_at": str(row[3]), "cached": True}
+    except Exception as e:
+        log.debug("fetch_cached(%s) miss: %s", symbol, e)
+        return None
+    finally:
+        if own and conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def store(symbol: str, card_id: str, kernel_id: str | None, result: dict,
+          region: str = "us", conn: Any = None) -> bool:
+    """Persist a narration against its card. Idempotent. Never raises."""
+    if not result.get("ok") or not card_id:
+        return False
+    from sqlalchemy import text as _t
+    import json as _j
+    own = False
+    try:
+        if conn is None:
+            from ...db import get_engine
+            conn = get_engine().connect(); own = True
+        is_sqlite = conn.engine.dialect.name == "sqlite"
+        conflict = ("ON CONFLICT (symbol, region, card_id) DO NOTHING"
+                    if not is_sqlite else "ON CONFLICT DO NOTHING")
+        conn.execute(_t(f"""
+            INSERT INTO expectations_narration
+              (symbol, region, card_id, kernel_id, why, cited_claim_ids, model)
+            VALUES (:s, :r, :c, :k, :w, :ids, :m)
+            {conflict}
+        """), {"s": symbol.upper(), "r": region, "c": card_id, "k": kernel_id,
+               "w": result["why"],
+               "ids": _j.dumps(result.get("cited_claim_ids") or []),
+               "m": result.get("model")})
+        conn.commit()
+        return True
+    except Exception as e:
+        log.warning("store narration(%s) failed: %s", symbol, e)
+        return False
+    finally:
+        if own and conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass

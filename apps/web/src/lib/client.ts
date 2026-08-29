@@ -6239,6 +6239,15 @@ export type ImpliedExpectations =
         reading?: string | null;
       } | null;
       segment_requirement?: { ok?: boolean; [k: string]: unknown } | null;
+      /** Prose explaining the path. Present only when already generated for
+       *  THIS card — the read path never spends an LLM call. */
+      narration?: {
+        why: string;
+        cited_claim_ids?: string[];
+        model?: string | null;
+        created_at?: string | null;
+        cached?: boolean;
+      } | null;
     };
 
 export async function getImpliedExpectations(

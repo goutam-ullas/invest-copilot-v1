@@ -135,6 +135,35 @@ export default function ImpliedExpectations({ symbol }: { symbol: string }) {
         </div>
       ) : null}
 
+      {/* The WHY, when we have one. It sits AFTER the numbers deliberately: the
+          deterministic read is the claim, and this explains it rather than
+          carrying it. A narration can only restate figures the engine supplied
+          — it cannot author one — so nothing here can disagree with the table
+          above. Absent for most names until the cache is filled, and the block
+          reads fine without it. */}
+      {data.narration?.why ? (
+        <div
+          style={{
+            fontSize: 13,
+            lineHeight: 1.7,
+            color: "var(--text-2)",
+            borderLeft: "2px solid var(--border-strong)",
+            paddingLeft: 12,
+          }}
+        >
+          <div style={{ color: "var(--muted)", fontSize: 11, letterSpacing: "0.04em", textTransform: "uppercase", marginBottom: 6 }}>
+            What would have to go right
+          </div>
+          {data.narration.why}
+          {data.narration.cited_claim_ids?.length ? (
+            <div style={{ color: "var(--muted)", fontSize: 11, marginTop: 8 }}>
+              Drawn from {data.narration.cited_claim_ids.length} cited filing and
+              transcript claims.
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       {/* The reference class is the whole basis of the percentile above, so its
           weaknesses belong next to it rather than in a methodology page. */}
       {coh?.n != null ? (
