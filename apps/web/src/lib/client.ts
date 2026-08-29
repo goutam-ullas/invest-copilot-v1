@@ -1184,9 +1184,11 @@ export async function analystProgressStages(): Promise<AnalystProgressStage[]> {
     { index: 1, name: "propose_scenarios", label: "Drafting bull / base / bear cases" },
     { index: 2, name: "run_scenario_valuation", label: "Running DCF + Forward P/E + peer multiples" },
     { index: 3, name: "run_scenario_stress", label: "Stress-testing assumptions" },
-    { index: 4, name: "reconcile_scenario_methods", label: "Reconciling methods" },
-    { index: 5, name: "submit_valuation_scorecard", label: "Bear vs bull pressure test" },
-    { index: 6, name: "finalize_report", label: "Writing the thesis" },
+    // Mirrors app/engines/analyst_progress.py STAGES. Kept in step by hand, so
+    // an index change here without one there renumbers the bar mid-analysis.
+    // reconcile_scenario_methods removed 2026-08-29 with the blend it served.
+    { index: 4, name: "submit_valuation_scorecard", label: "Bear vs bull pressure test" },
+    { index: 5, name: "finalize_report", label: "Writing the thesis" },
   ];
   return _stagesCache;
 }

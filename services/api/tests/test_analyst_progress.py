@@ -103,11 +103,16 @@ def test_tool_to_stage_mapping():
     assert ap.stage_index_for_tool("propose_scenarios") == 1
     assert ap.stage_index_for_tool("run_scenario_valuation") == 2
     assert ap.stage_index_for_tool("run_scenario_stress") == 3
-    assert ap.stage_index_for_tool("reconcile_scenario_methods") == 4
-    assert ap.stage_index_for_tool("submit_valuation_scorecard") == 5
-    assert ap.stage_index_for_tool("adversarial_challenge") == 5
-    assert ap.stage_index_for_tool("bull_champion") == 5
-    assert ap.stage_index_for_tool("finalize_report") == 6
+    assert ap.stage_index_for_tool("submit_valuation_scorecard") == 4
+    assert ap.stage_index_for_tool("adversarial_challenge") == 4
+    assert ap.stage_index_for_tool("bull_champion") == 4
+    # Was ABSENT from the map, so an agent doing this work advanced no visible
+    # stage — despite it being the one of the three outputs that is genuinely
+    # enforced.
+    assert ap.stage_index_for_tool("submit_narrative_sensitivity") == 4
+    assert ap.stage_index_for_tool("finalize_report") == 5
+    # Removed with the blend it served.
+    assert ap.stage_index_for_tool("reconcile_scenario_methods") is None
     assert ap.stage_index_for_tool("") is None
     assert ap.stage_index_for_tool("unknown_helper_tool") is None
 
@@ -130,9 +135,12 @@ def test_emit_stage_without_prior_start_run_still_creates_row(db_engine):
     assert p["current_stage_index"] == 2
 
 
-def test_stages_reference_returns_seven_user_facing_stages():
+def test_stages_reference_returns_six_user_facing_stages():
+    """Six since 2026-08-29 — `reconcile_scenario_methods` was removed with the
+    blend it existed to serve. The count is asserted rather than derived so a
+    silent renumbering of a user-visible progress bar cannot pass."""
     stages = ap.stages_reference()
-    assert len(stages) == 7
+    assert len(stages) == 6
     assert all("label" in s and "name" in s and "index" in s for s in stages)
     labels = [s["label"] for s in stages]
     assert "Reading the business" in labels

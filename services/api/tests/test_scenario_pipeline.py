@@ -19,7 +19,6 @@ from app.engines.analyst_tools import (
     _handle_understand_symbol,
     _handle_propose_scenarios,
     _handle_run_scenario_valuation,
-    _handle_reconcile_scenario_methods,
     _normalize_method_weights,
     _blend_scenario_valuations,
     _bundle_to_dcf_assumptions,
@@ -298,26 +297,17 @@ def test_validate_scenario_bundle_rejects_margin_beyond_cap():
 
 
 # ---------------------------------------------------------------------------
-# _handle_reconcile_scenario_methods (Stage 5)
+# reconcile_scenario_methods was REMOVED 2026-08-29.
+#
+# Its only job was re-blending method prices, and the blend is retired. A
+# blast-radius survey found it was also the one Phase 7.5 tool with no consumer
+# at all -- no eval read `reconciliation_insights`, no frontend rendered it, and
+# the test below was its only exercise. The other three tools the architecture
+# doc listed for deletion all turned out to be load-bearing for measurement.
+#
+# The retired test asserted the handler recorded an insight into run_overrides.
+# Nothing replaces it, because nothing replaces the tool.
 # ---------------------------------------------------------------------------
-
-
-def test_reconcile_scenario_methods_records_insights_in_run_overrides():
-    run_overrides = {}
-    result = _handle_reconcile_scenario_methods({
-        "disagreements": [
-            {
-                "scenario": "bear",
-                "methods": ["dcf", "peer"],
-                "gap_pct": 35.0,
-                "hypothesis": "peer regression assumes stable margins that bear scenario's compression violates",
-                "recommendation": "accept_as_is",
-            }
-        ],
-    }, run_overrides=run_overrides)
-    assert result["ok"] is True
-    assert run_overrides.get("reconciliation_insights") is not None
-    assert len(run_overrides["reconciliation_insights"]) == 1
 
 
 # ---------------------------------------------------------------------------

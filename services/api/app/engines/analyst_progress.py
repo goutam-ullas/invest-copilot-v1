@@ -69,13 +69,12 @@ def get_current_run_id() -> str | None:
 
 # ── Stage catalogue ───────────────────────────────────────────────────
 #
-# Order APPROXIMATES the sequence in lead_analyst.py's system prompt — it does
-# not match it, and this is a third list that disagrees with the other two
-# (verified 2026-08-29). This one omits `submit_narrative_sensitivity`, which
-# the prompt calls REQUIRED and which _handle_finalize_report genuinely
-# enforces; and it includes `reconcile_scenario_methods` and
-# `submit_valuation_scorecard`, which the reconciler does NOT enforce. It also
-# still maps the legacy `run_custom_dcf`.
+# Order tracks the SIX-stage sequence in lead_analyst.py's system prompt.
+# Reconciled 2026-08-29, when three lists disagreed: this one carried
+# `reconcile_scenario_methods` (since removed with the blend it served) and
+# omitted `submit_narrative_sensitivity`, which IS enforced — so an agent doing
+# that work advanced no visible stage at all. It still maps the legacy
+# `run_custom_dcf`, deliberately, for LA_SCENARIO_PIPELINE=0 runs.
 #
 # It drives a user-visible progress bar, mirrored verbatim in
 # apps/web/src/lib/client.ts, so changing an index renumbers what a user sees
@@ -89,9 +88,8 @@ STAGES: list[dict[str, Any]] = [
     {"index": 1, "name": "propose_scenarios", "label": "Drafting bull / base / bear cases"},
     {"index": 2, "name": "run_scenario_valuation", "label": "Running DCF + Forward P/E + peer multiples"},
     {"index": 3, "name": "run_scenario_stress", "label": "Stress-testing assumptions"},
-    {"index": 4, "name": "reconcile_scenario_methods", "label": "Reconciling methods"},
-    {"index": 5, "name": "submit_valuation_scorecard", "label": "Bear vs bull pressure test"},
-    {"index": 6, "name": "finalize_report", "label": "Writing the thesis"},
+    {"index": 4, "name": "submit_valuation_scorecard", "label": "Bear vs bull pressure test"},
+    {"index": 5, "name": "finalize_report", "label": "Writing the thesis"},
 ]
 
 # Some tool names share a stage with a primary tool (e.g. adversarial +
@@ -105,11 +103,15 @@ TOOL_TO_STAGE_INDEX: dict[str, int] = {
     "run_custom_dcf": 2,             # legacy / pre-scenario pipeline
     "run_scenario_stress": 3,
     "deep_comps": 3,                 # alternative to stress
-    "reconcile_scenario_methods": 4,
-    "submit_valuation_scorecard": 5,
-    "adversarial_challenge": 5,
-    "bull_champion": 5,
-    "finalize_report": 6,
+    "submit_valuation_scorecard": 4,
+    "adversarial_challenge": 4,
+    "bull_champion": 4,
+    # submit_narrative_sensitivity was ABSENT from this map, so an agent doing
+    # that work advanced no visible stage. It is the third of the stage's three
+    # required outputs and IS genuinely enforced, in _handle_finalize_report --
+    # unlike two tools this list used to carry.
+    "submit_narrative_sensitivity": 4,
+    "finalize_report": 5,
 }
 
 

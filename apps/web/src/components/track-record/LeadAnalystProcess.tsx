@@ -3,7 +3,7 @@
 /**
  * LeadAnalystProcess — plain description of the Lead Analyst per-symbol pipeline.
  *
- * Sourced from the actual code: services/api/app/engines/lead_analyst.py (the seven-stage
+ * Sourced from the actual code: services/api/app/engines/lead_analyst.py (the six-stage
  * MANDATORY tool sequence in the system prompt), analyst_tools.py (the tool set), and CLAUDE.md's
  * "Lead Analyst v2" section. Describes what the pipeline does, not how good it is. Tokens only.
  */
@@ -27,11 +27,9 @@ const STAGES: [string, string, string][] = [
     "A custom DCF plus forward P/E and peer multiples for each scenario. A reverse DCF back-solves the growth the market is currently pricing; a sum-of-parts segment model is used when the company reports segments."],
   ["4", "Stress test",
     "Scenario stress across the bear/base/bull bundle, with an optional per-assumption tornado ranking. Required before the report can be finalized."],
-  ["5", "Cross-signal check",
-    "Insider activity, forensic-accounting flags, momentum, short interest, and options positioning read together, to surface patterns a single signal would miss."],
-  ["6", "Reconcile, challenge, and score",
-    "Reconcile discrepancies between the valuation methods; run an adversarial bear challenge AND a bull champion (both required); then a six-dimension scorecard — valuation, quality, momentum, consensus, risk, optionality — whose vote count sets the suggested view."],
-  ["7", "Finalize",
+  ["5", "Cross-signal check, challenge, and score",
+    "Insider activity, forensic-accounting flags, momentum, short interest, and options positioning read together, to surface patterns a single signal would miss. Then an adversarial bear challenge AND a bull champion (both required); the drivers that move the value, each named against the model input it acts through; and a six-dimension scorecard — valuation, quality, momentum, consensus, risk, optionality — whose vote count sets the suggested view."],
+  ["6", "Finalize",
     "The final assessment must match the scorecard unless overridden with a stated reason, and must say what the market appears to be missing — tied to named catalysts — along with a risk/reward ratio and how long the catalyst is expected to take."],
 ];
 
@@ -72,7 +70,7 @@ export function LeadAnalystProcess() {
 
       <div style={card}>
         <h2 style={h2}>The pipeline</h2>
-        <p style={sub}>A seven-stage sequence. Each stage has defined inputs and outputs; stages are not skipped.</p>
+        <p style={sub}>A six-stage sequence. Each stage has defined inputs and outputs; stages are not skipped.</p>
         <div style={{ marginTop: 14, overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem", minWidth: 520 }}>
             <thead>

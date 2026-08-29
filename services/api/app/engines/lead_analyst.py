@@ -330,7 +330,7 @@ the reconciler flagged.
 
 
 # Phase 7.5 — seven-stage pipeline tool sequence. Active when LA_SCENARIO_PIPELINE=1.
-_PIPELINE_TOOL_SEQUENCE_TEMPLATE = """## MANDATORY Tool Sequence — Seven-stage pipeline
+_PIPELINE_TOOL_SEQUENCE_TEMPLATE = """## MANDATORY Tool Sequence — Six-stage pipeline
 
 This is NOT a grab-bag of tools. It's a staged pipeline. Each stage has a clear
 responsibility, structured inputs, and structured outputs. Do not skip stages.
@@ -465,20 +465,7 @@ risk_reward_ratio, upside_pct, downside_pct, ...}}}}`. The Valuation tab's
 Each run_scenario_valuation already blends. You see per-method prices so you
 can spot disagreements in Stage 5.
 
-### Stage 5 — Reconcile method discrepancies
-Call `reconcile_scenario_methods` with the per-scenario method prices.
-Inspect gaps >20% between lowest and highest method for any scenario. For each
-significant gap:
-  • Explain WHY (e.g. "bear DCF prices margin compression that peer
-    regression can't model because peer regression assumes current margins").
-  • Recommend: `accept_as_is` (disagreement is information) | `down_weight_method` |
-    `propose_override`.
-  • If weight adjustments are warranted, include them; the tool re-blends.
-
-This is where YOU as the analyst reconcile methods. Don't blindly accept
-Stage 4's blended — explain it.
-
-### Stage 6 — THREE required outputs (in this order)
+### Stage 5 — THREE required outputs (in this order)
   (1) `submit_valuation_scorecard` — score 6 dimensions across your authored
       scenarios (valuation, quality, momentum, consensus, risk, optionality).
   (2) `adversarial_challenge` (bear) AND `bull_champion` (bull) —
@@ -548,7 +535,7 @@ Stage 4's blended — explain it.
     boilerplate, and on past runs every one of them mapped to the same
     input.
 
-### Stage 7 — Finalize
+### Stage 6 — Finalize
 Call `finalize_report` with:
   • `target_low` = your per-scenario-blended BEAR price (from Stage 3 bear call)
   • `target_base` = your per-scenario-blended BASE price (from Stage 3 base call)
@@ -717,8 +704,11 @@ Do NOT submit `expected_price` — server computes it from probs × targets.
 Do NOT submit `view` — derived from expected_price per the Decision Rules above.
 
 The reconciler checks:
-  • Stages 1-5 all called (modeling_frame + 3 scenario bundles + all 3
-    run_scenario_valuation calls recorded)
+  • understand_symbol called, with ≥2 key opportunities named
+  • all 3 scenario bundles present
+  • run_scenario_stress called
+  • segment_model called when the frame said segments matter
+  • a bear case AND a bull case, from the tools or echoed on finalize
   • target_low/base/high match per_scenario_blended_prices (1% tolerance)
   • variant_perception references ≥2 scenario catalysts by name
   • All Phase 7.2 checks: probs sum to 1, expected_price correct, view derived

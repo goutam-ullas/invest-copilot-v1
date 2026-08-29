@@ -566,10 +566,14 @@ def _assumption_override_enabled() -> bool:
 
 
 def _scenario_pipeline_enabled() -> bool:
-    """Phase 7.5 gate: the 4 new scenario-authoring tools (understand_symbol,
-    propose_scenarios, run_scenario_valuation, reconcile_scenario_methods)
-    are only surfaced to the agent when this is on. Legacy canonical_targets
-    path stays available when off."""
+    """Phase 7.5 gate: the scenario-authoring tools (understand_symbol,
+    propose_scenarios, run_scenario_valuation) are only surfaced to the agent
+    when this is on. Legacy canonical_targets path stays available when off.
+
+    `reconcile_scenario_methods` was the fourth and is REMOVED (2026-08-29): its
+    only job was re-blending method prices, and the blend is retired. It was
+    also the one tool of the four that nothing consumed -- no eval, no
+    renderer -- which is why it is the only one of the four that could go."""
     return _flag("LA_SCENARIO_PIPELINE")
 
 
@@ -624,7 +628,6 @@ _FLAG_GATED_TOOLS: dict[str, Any] = {
     "understand_symbol": _scenario_pipeline_enabled,
     "propose_scenarios": _scenario_pipeline_enabled,
     "run_scenario_valuation": _scenario_pipeline_enabled,
-    "reconcile_scenario_methods": _scenario_pipeline_enabled,
     # Phase 4a — real-economy forward-demand tool (ship-dark until data live).
     "get_forward_demand": _forward_demand_enabled,
 }
@@ -4756,9 +4759,10 @@ _register(
 #   Stage 2: propose_scenarios — agent authors bear/base/bull with catalysts
 #   Stage 3-4: run_scenario_valuation — deterministic per-scenario DCF +
 #              Forward P/E + peer multiples, blended with frame weights
-#   Stage 5: reconcile_scenario_methods — agent reviews method disagreements
+#   (Stage 5 reconcile_scenario_methods REMOVED 2026-08-29 — it re-blended,
+#    and the blend is retired.)
 #
-# All four gate on LA_SCENARIO_PIPELINE via _FLAG_GATED_TOOLS above. They
+# All gate on LA_SCENARIO_PIPELINE via _FLAG_GATED_TOOLS above. They
 # share read/write access to the run-scoped `run_overrides` dict allocated
 # in `run_lead_analyst`.
 
@@ -6502,112 +6506,10 @@ _register(
 )
 
 
-# ---------------------------------------------------------------------------
-# Stage 5 tool: reconcile_scenario_methods
-# ---------------------------------------------------------------------------
 
 
-def _handle_reconcile_scenario_methods(params: dict, **kwargs) -> dict:
-    """Stage 5: agent reviews per-scenario method prices, identifies material
-    disagreements (>20% gap), explains why, and optionally returns weight
-    adjustments that re-blend the scenarios.
-    """
-    run_overrides = kwargs.get("run_overrides")
-    if run_overrides is None:
-        return {"error": "run_overrides dict not threaded"}
-
-    disagreements = params.get("disagreements") or []
-    weight_adjustments = params.get("weight_adjustments") or {}
-
-    # If agent returned weight adjustments, re-blend each affected scenario.
-    reblended: dict = {}
-    if weight_adjustments:
-        for scen_name, new_weights in weight_adjustments.items():
-            if scen_name not in ("bear", "base", "bull"):
-                continue
-            # Pull prior scenario result (if we stored it in run_overrides) or
-            # recompute via run_scenario_valuation.
-            # Simpler: recompute — tools are deterministic.
-            fake_kwargs = dict(kwargs)
-            valuation = _handle_run_scenario_valuation(
-                {"scenario": scen_name}, **fake_kwargs,
-            )
-            # Re-blend with the new weights
-            methods = {
-                "dcf": valuation.get("dcf_price"),
-                "forward_pe": valuation.get("forward_pe_price"),
-                "peer": valuation.get("peer_price"),
-            }
-            new_blend = _blend_scenario_valuations(methods, weights=new_weights)
-            reblended[scen_name] = {
-                "old_blended": valuation.get("blended_price"),
-                "new_blended": new_blend.get("blended_price"),
-                "new_weights": new_blend.get("methods"),
-            }
-
-    # Record insights in run_overrides for the finalize_report to surface
-    run_overrides["reconciliation_insights"] = [
-        d.get("hypothesis") or d.get("recommendation") or str(d)
-        for d in disagreements
-        if isinstance(d, dict)
-    ]
-
-    return {
-        "ok": True,
-        "disagreements_recorded": len(disagreements),
-        "reblended_scenarios": reblended,
-        "next_step": (
-            "Stage 6: call submit_valuation_scorecard, adversarial_challenge, "
-            "bull_champion. Stage 7: call finalize_report with per_scenario_blended_prices, "
-            "per_scenario_assumptions, scenario_probabilities."
-        ),
-    }
 
 
-_register(
-    name="reconcile_scenario_methods",
-    description=(
-        "STAGE 5 (Phase 7.5). Review per-scenario method prices from Stage 3/4. "
-        "Identify material disagreements (>20% spread between lowest and highest "
-        "method for a scenario), hypothesise why, and optionally adjust weights to "
-        "re-blend. This is YOUR reconciliation step \u2014 don't blindly accept blended "
-        "prices. Explain method disagreements; they're information."
-    ),
-    input_schema={
-        "type": "object",
-        "properties": {
-            "disagreements": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "scenario": {"type": "string", "enum": ["bear", "base", "bull"]},
-                        "methods": {"type": "array", "items": {"type": "string"}},
-                        "gap_pct": {"type": "number"},
-                        "hypothesis": {"type": "string"},
-                        "recommendation": {
-                            "type": "string",
-                            "enum": ["accept_as_is", "down_weight_method", "propose_override"],
-                        },
-                    },
-                    "required": ["scenario", "hypothesis"],
-                },
-            },
-            "weight_adjustments": {
-                "type": "object",
-                "properties": {
-                    name: {"type": "object"}
-                    for name in ("bear", "base", "bull")
-                },
-                "description": (
-                    "Optional per-scenario weight overrides to re-blend. Each value "
-                    "is a dict like {dcf: 0.15, peer: 0.55, forward_pe: 0.30}."
-                ),
-            },
-        },
-    },
-    handler=_handle_reconcile_scenario_methods,
-)
 
 
 # ===========================================================================
@@ -8335,7 +8237,6 @@ def _reconcile_scenario_pipeline_checks(
 
       - run_scenario_valuation  — this docstring claimed the opposite; the
         string `scenario_valuation_` appears ZERO times in this function
-      - reconcile_scenario_methods
       - submit_valuation_scorecard
 
     `submit_narrative_sensitivity` is mandatory but enforced elsewhere, in
@@ -10702,8 +10603,9 @@ _register(
                 "type": "array",
                 "items": {"type": "string"},
                 "description": (
-                    "Phase 7.5 — optional — disagreement hypotheses from "
-                    "reconcile_scenario_methods that informed the final blend."
+                    "Phase 7.5 — optional, RETIRED. `reconcile_scenario_methods` "
+                    "existed to re-blend method prices, and the blend is retired. "
+                    "Accepted so historical rows still parse; nothing writes it."
                 ),
             },
             # ------------------------------------------------------------------
