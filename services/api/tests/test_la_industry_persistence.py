@@ -58,6 +58,14 @@ def eng(tmp_path):
                 upside_pct REAL,
                 why_now TEXT,
                 valuation_rank INTEGER,
+                -- Added with v20260829_0265. This fixture duplicates the
+                -- analyst_research schema by hand, as 37 test files do, so a
+                -- new column has to be added here too or the insert fails with
+                -- "no column named ...". Only this file breaks because it is
+                -- the only one inserting through the real persistence path.
+                required_growth_pctile REAL,
+                cohort_snapshot_id TEXT,
+                kernel_id TEXT,
                 industry TEXT,
                 UNIQUE(run_ts, symbol)
             )

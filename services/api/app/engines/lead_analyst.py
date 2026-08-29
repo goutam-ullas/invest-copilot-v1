@@ -1792,6 +1792,43 @@ def _build_news_flow_section(symbol: str, conn: Any) -> str:
         return ""
 
 
+def _required_path_fields(symbol: str) -> dict:
+    """The required-path percentile plus the two ids that make it readable.
+
+    NOT a replacement for valuation_rank, and not derived from one. This is a
+    measurement -- how unusual the path today's price requires is, against the
+    cohort's realised forward outcomes -- while valuation_rank is a judgement of
+    attractiveness banded by view. They point in opposite directions: p95 means
+    the price demands something rare, which is expensive, not attractive.
+
+    `cohort_snapshot_id` travels with it and is not optional. The percentile is
+    against each name's OWN cohort, and assignment is not uniform -- MSFT falls
+    back to size-only at n=52 -- so two names at p92 are demanding relative to
+    different reference classes. The snapshot id is what stops the number being
+    read as a cross-sectional rank, which it is not.
+
+    Never raises: ~27 of 122 names do not invert at all, which is a normal
+    outcome and must not fail a persist that has already been paid for.
+    """
+    try:
+        from .expectations.expectations_card import build_card
+        card = build_card(symbol)
+        if not card.get("ok") or not card.get("invertible"):
+            return {}
+        pp = card.get("prior_point") or {}
+        pct = pp.get("growth_durability_pct")
+        if pct is None:
+            return {}
+        return {
+            "required_growth_pctile": float(pct),
+            "cohort_snapshot_id": card.get("cohort_snapshot_id"),
+            "kernel_id": card.get("kernel_id"),
+        }
+    except Exception as e:
+        log.debug("_required_path_fields(%s) skipped: %s", symbol, e)
+        return {}
+
+
 def run_lead_analyst(
     symbol: str,
     quant_briefing_text: str,
@@ -4295,6 +4332,10 @@ def persist_verdict(
             json_safe=_json_safe,
             safe_float=_safe_float,
             valuation_rank=verdict.get("valuation_rank"),
+            # The required-path percentile, read from the deterministic
+            # inversion rather than from anything the model authored. Fully
+            # guarded: a missing expectations read must not fail a persist.
+            **_required_path_fields(symbol),
         )
 
         # Verify the write landed

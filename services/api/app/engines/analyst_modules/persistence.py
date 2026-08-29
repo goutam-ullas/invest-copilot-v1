@@ -101,6 +101,13 @@ def write_research(
     safe_float: Callable[[Any], float | None],
     valuation_rank: int | None = None,
     industry: str | None = None,
+    # The required-path percentile, with the two identifiers that make it
+    # interpretable. Deliberately NOT folded into valuation_rank: the two point
+    # in opposite directions (high rank = attractive, high percentile =
+    # demanding) and measure different things.
+    required_growth_pctile: float | None = None,
+    cohort_snapshot_id: str | None = None,
+    kernel_id: str | None = None,
 ) -> None:
     thesis_s = sanitize_pg_text(thesis) or ""
     risks_s = sanitize_pg_text(risks) or ""
@@ -136,6 +143,9 @@ def write_research(
         "upside_pct": safe_float(upside_pct),
         "why_now": sanitize_pg_text(why_now) if why_now else None,
         "valuation_rank": int(valuation_rank) if valuation_rank is not None else None,
+        "required_growth_pctile": safe_float(required_growth_pctile),
+        "cohort_snapshot_id": sanitize_pg_text(cohort_snapshot_id),
+        "kernel_id": sanitize_pg_text(kernel_id),
         "industry": industry_clean,
     }
 
@@ -164,6 +174,9 @@ def write_research(
         upside_pct,
         why_now,
         valuation_rank,
+        required_growth_pctile,
+        cohort_snapshot_id,
+        kernel_id,
         industry
       )
       VALUES (
@@ -190,6 +203,9 @@ def write_research(
         :upside_pct,
         :why_now,
         :valuation_rank,
+        :required_growth_pctile,
+        :cohort_snapshot_id,
+        :kernel_id,
         :industry
       )
       ON CONFLICT (run_ts, symbol) DO UPDATE SET
@@ -214,6 +230,9 @@ def write_research(
         upside_pct = EXCLUDED.upside_pct,
         why_now = EXCLUDED.why_now,
         valuation_rank = EXCLUDED.valuation_rank,
+        required_growth_pctile = EXCLUDED.required_growth_pctile,
+        cohort_snapshot_id = EXCLUDED.cohort_snapshot_id,
+        kernel_id = EXCLUDED.kernel_id,
         industry = COALESCE(EXCLUDED.industry, analyst_research.industry)
     """
 
