@@ -57,10 +57,12 @@ valuation figure, and you must not ask for one or infer one. The question is
 about the business, not about the price.
 
 You answer ONLY by:
-  1. NOTCHING the priors on the four drivers below (units of 0.25 sigma,
-     sign-carrying, each citing at least one claim_id from the evidence given).
-     A notch is a statement that the base rate is mis-centred for THIS business
-     and the evidence says which way.
+  1. ASSERTING, for any of the four drivers below, that the base rate is
+     mis-centred for THIS business and WHICH WAY — higher or lower — with the
+     business mechanism that makes it so, citing the claim_ids you rely on.
+     You do NOT say how far. How far is measured from the evidence's own
+     magnitude and probability bands, not judged by you, and an assertion
+     without a relevant citation moves nothing.
   2. Optionally DECLARING a position:
        on_frontier  — this trajectory is reachable; your notches say where
                       within the plausible range you think it lands.
@@ -93,22 +95,33 @@ deliver it. Cite what you rely on."""
 # no notches, did not abstain, and dropped nothing, which reads exactly like a
 # model with no view. One smoke call to find; it would have made every replicate
 # of the gate return zero.
+# A SCHEMA HINT, not a JSON Schema. `_call_claude` passes this through
+# `_schema_hint_to_tool`, which reads a flat {field: description} mapping. The
+# first version here was a full JSON Schema object, so the tool that got built
+# asked the model for fields literally named "name" and "schema" -- it returned
+# no notches, did not abstain, and dropped nothing, which reads exactly like a
+# model with no view.
+#
+# NOTE WHAT IS NOT ASKED FOR: a magnitude. The 2.7 gate measured that this model
+# cannot supply one here -- no feedback on what a move does, a partly-inert
+# range, and sign reversals on all four drivers for AVGO across replicates of
+# identical evidence. It is asked for direction and mechanism; the engine sizes
+# it (assertion_sizing).
 _SCHEMA = {
-    "notches": ("list of {driver, delta_sigma, direction, cited_claim_ids} — "
-                "driver ∈ (g0|lam|mstar|T); delta_sigma is an INTEGER count of "
-                "0.25σ notches, sign-carrying, tier-capped (A≤4, B≤2, C≤1); "
-                "direction ∈ (up|down); cited_claim_ids lists the claim_id "
-                "strings that license this notch. An uncited notch is dropped. "
-                "NO price, dollar, target or valuation field."),
-    "position": ("optional; 'on_frontier' if this trajectory is reachable and "
-                 "your notches say where within the plausible range it lands, "
-                 "or 'off_frontier' if you do not believe this business runs "
-                 "this trajectory at all."),
-    "disagreement": ("REQUIRED when position is 'off_frontier', omitted "
-                     "otherwise: {driver ∈ (g0|mstar), our_value (the rate or "
-                     "margin you DO believe, as a decimal fraction), "
-                     "why_unreachable (cite the base rate, not an opinion), "
-                     "cited_claim_ids}. No price anywhere in the text."),
+    "assertions": ("list of {driver, direction, mechanism, cited_claim_ids} — "
+                   "driver ∈ (g0|lam|mstar|T); direction ∈ (higher|lower) and is "
+                   "the ONLY strength you give: do NOT state how far, that is "
+                   "measured, not judged; mechanism says in business terms what "
+                   "makes THIS company differ from its reference class; "
+                   "cited_claim_ids lists the claim_ids that license it. An "
+                   "assertion citing nothing relevant is dropped. Restating one "
+                   "mechanism twice does not move the driver twice."),
+    "position": ("optional; 'on_frontier' if this trajectory is reachable, or "
+                 "'off_frontier' if you do not believe this business runs it."),
+    "disagreement": ("REQUIRED when position is 'off_frontier': {driver ∈ "
+                     "(g0|mstar), our_value (the rate or margin you DO believe, "
+                     "as a decimal fraction), why_unreachable (cite the base "
+                     "rate, not an opinion), cited_claim_ids}."),
     "abstained": "true if the evidence does not support any view",
     "abstain_reason": "short reason when abstained is true. No prices.",
 }
@@ -148,6 +161,9 @@ def _pack_text(pack: dict, claims: list[dict]) -> str:
         L.append(f"\nPER-SEGMENT REQUIREMENT: {json.dumps(dec.get('segments'))[:900]}")
     if claims:
         L.append("\nCITABLE EVIDENCE (cite claim_id):")
+        # Relevance-gated at the point of rendering. Showing a claim that cannot
+        # license an assertion invites the model to cite it and have the
+        # assertion silently dropped -- and it is 55% of the raw pack.
         for c in claims[:40]:
             # `claim_text` is the field claim_typer emits. Reading `text` here
             # silently rendered every claim as an empty string -- an id with no
@@ -166,11 +182,16 @@ def run(pack: dict, claims: list[dict], claims_by_id: dict[str, dict],
     """One structured completion over the price-blind pack. Never raises."""
     from . import forecast_seats as fs
 
+    from .assertion_sizing import relevant_claims
+
     mdl = model or _model()
     out = fs._empty_seat_output(SEAT_ID, "llm", model_id=mdl)
     out["vocab"] = "inversion"
     if not pack:
         return {**out, "abstained": True, "abstain_reason": "no_pack"}
+    # Only claims that can license an assertion are shown at all.
+    claims = relevant_claims(claims)
+    out["n_relevant_claims"] = len(claims)
     try:
         from ...integrations.openai_llm import _call_claude
         raw = _call_claude(_CONTRACT + "\n" + _PERSONA,
@@ -184,7 +205,19 @@ def run(pack: dict, claims: list[dict], claims_by_id: dict[str, dict],
         return {**out, "abstained": True, "abstain_reason": "no_structured_output"}
 
     clean, _ = fs._reject_price_fields(raw)
-    out["notches"] = fs._normalize_notches(clean.get("notches"), vocab="inversion")
+    # The model asserts; the engine sizes. `notches` is the ENGINE's output here,
+    # derived from directions + the extraction pipeline's own bands -- never a
+    # number the model chose.
+    from .assertion_sizing import size as _size
+    sized = _size(clean.get("assertions") or [], claims_by_id)
+    out["assertions"] = clean.get("assertions") or []
+    out["sizing"] = sized
+    out["notches"] = [
+        {"driver": d["driver"], "delta_sigma": d["notches"],
+         "direction": "up" if d["notches"] > 0 else "down",
+         "cited_claim_ids": [d["sized_by_claim"]]}
+        for d in sized["detail"]
+    ]
     pos, dis = fs.normalize_position(clean, claims_by_id)
     out["position"], out["disagreement"] = pos, dis
     if clean.get("abstained"):
@@ -195,8 +228,8 @@ def run(pack: dict, claims: list[dict], claims_by_id: dict[str, dict],
         # in both directions, so the notches decide and the contradiction is
         # logged rather than silently reconciled.
         if out["notches"]:
-            log.info("inversion_seat: abstained=true with %d notches — treating "
-                     "as a view, not an abstention", len(out["notches"]))
+            log.info("inversion_seat: abstained=true with %d sized assertions — "
+                     "treating as a view, not an abstention", len(out["notches"]))
         else:
             out["abstained"] = True
             out["abstain_reason"] = fs._sanitize_free_text(
