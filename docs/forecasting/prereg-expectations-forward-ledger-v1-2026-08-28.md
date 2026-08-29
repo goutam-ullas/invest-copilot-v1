@@ -136,6 +136,28 @@ and §2.4a's asymmetry is removed.
 
 ---
 
+## 3b. Amendment 2026-08-29 — what the 2.7 gate changed here
+
+The gate ran and its root cause (`gate27-root-cause-harness-not-ordering-2026-08-29.md`)
+touches this registration in one place and leaves the rest intact.
+
+**R2 is unaffected in substance but its clock has not started.** R2 scores the
+authored point against the prior-only point. Under the rebuilt contract (§2.2a) the
+authored point is still produced — by direction + mechanism with an engine-sized
+step rather than by a model-supplied magnitude — so the comparison is unchanged.
+What changed is that no judgement layer is yet fit to author, so R2 accrues
+prior-only rows and nothing to compare them with until Phase 2.8 lands. Recorded so
+the gap is visible rather than read later as missing data.
+
+**R1, R3 and R4 are untouched.** R1 needs triggers, which are built. R3 and R4 need
+`position` and the two-row ledger, which are built. None depends on how the notch
+magnitude is arrived at.
+
+**Nothing is re-baselined and no bar moves.** 2.7's own result stands as recorded —
+a pass on a metric that measured the wrong thing — and its successor 2.9 is
+registered in the plan, not here, because it gates a build rather than accruing
+forward evidence.
+
 ## 4. What is frozen
 
 - `_DRIVER_META`, as built at enablement.

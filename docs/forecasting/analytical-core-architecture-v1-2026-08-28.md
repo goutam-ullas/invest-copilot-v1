@@ -1,9 +1,39 @@
 # Dawo analytical core — target architecture and migration
 
-**Version:** v1.1
+**Version:** v1.2
 **Date:** 2026-08-28
 **Status:** design. Phase 2.1 has returned (§7). Build proceeds; the measurements
 that need calendar time are pre-registered and sealed forward, not waited on.
+
+## Revision note — v1.1 → v1.2
+
+The 2.7 gate ran, passed as written, and the pass was an artifact. Chasing it
+produced the finding that changes §2.2–§2.5 and §5: **the harness was asking the
+model for a calibrated magnitude — the one thing it cannot supply** — and the
+codebase already contains the pattern that fixes it.
+
+Full evidence in `gate27-root-cause-harness-not-ordering-2026-08-29.md`. The short
+version: across replicates of *identical* evidence, AVGO reversed sign on all four
+drivers while KO's `g0` held at −4 six times out of six. The layer is stable where
+general knowledge suffices and collapses where the evidence must actually be
+reasoned from. Ordering was the trigger; the causes were (1) evidence tiered by
+provenance so `"Segment Gaming is 4.2% of revenue"` licensed a full-sigma move,
+(2) no feedback on what a notch does, (3) a magnitude range that is partly inert,
+and (4) kernel parameters as objects of judgement.
+
+What changes:
+
+- **The LLM supplies direction and mechanism, never magnitude** (§2.2a). This is
+  `submit_narrative_sensitivity`'s proved contract, which the inversion seat had
+  re-broken — the same defect that once had the agent inventing `magnitude_dollar`
+  until five of eight drivers carried a figure tracking the share price.
+- **The engine sizes the step**, from a published constant, refined only where a
+  cited claim carries a quantity the engine can read (§2.2b).
+- **Evidence is gated by relevance, not provenance** (§2.2c). Measured gate:
+  `polarity ≠ neutral AND horizon ≠ None` keeps 109/173 claims and drops the
+  segment-share descriptors.
+- **2.7b and 2.7c are superseded, not run** — they would measure the wrong thing
+  more precisely (§7).
 
 ## Revision note — v1 → v1.1
 
@@ -169,7 +199,88 @@ ExpectationsCard {
 }
 ```
 
-### 2.2 LLM → Engine (the only legal return)
+### 2.2a The contract: direction and mechanism, never magnitude
+
+The layer returns *which driver, which way, through what mechanism, citing what*.
+It never returns how far. That is not a stylistic preference — it is the only
+version of the contract the measurements support:
+
+- A calibrated notch requires knowing what a notch **does**, and the layer has no
+  feedback channel, during a call or across calls.
+- Much of the magnitude range is **inert** — `g0` notches of −2, −3, −4 and −6 all
+  resolve to the same point on MSFT — so part of any magnitude we solicit is noise
+  by construction.
+- The one place this codebase already asks for magnitude-free judgement,
+  `submit_narrative_sensitivity`, produced **40/40 agent-supplied `maps_to`** across
+  five inputs with every magnitude measured. Its docstring is the contract:
+  *"You supply the judgement — which drivers matter, how they work, and which input
+  carries them. The engine supplies the magnitude."*
+
+```
+ExpectationsResponse {
+  position: "on_frontier" | "off_frontier"
+
+  assertions: [ {
+    driver: g0|mstar|lam|T
+    direction: "higher" | "lower"       # NOT a magnitude
+    mechanism: str                      # what makes this business differ from
+                                        # its cohort, in business terms
+    kind: "conditioning" | "mechanism"  # the epistemic fork, typed (§4.3)
+    cited_claim_ids: [str]              # ≥1 RELEVANCE-GATED claim, else dropped
+  } ]
+
+  disagreement: {...} | null            # off_frontier only; see §2.4a
+  abstain: bool, abstain_reason
+}
+```
+
+`delta_sigma` is gone from the contract. Nothing the layer returns is a number the
+engine did not compute.
+
+### 2.2b How the engine sizes it
+
+Direction alone is useless unless the engine turns it into a move, and the move has
+to be reproducible:
+
+1. **A published constant step**, `XE_ASSERTION_STEP_SIGMA` (proposed 0.5σ), applied
+   in the asserted direction. One assertion, one step. Reproducible, bounded, and it
+   places the entire calibration burden on the engine rather than on a model that
+   cannot see the result.
+2. **Arithmetic refinement where a cited claim carries a readable quantity.** When
+   the claim says *"we expect Q3 revenue to grow to $29.4B"*, the implied rate is
+   computable and the engine uses it instead of the constant. That is measurement,
+   not judgement, and it needs no calibration from the model.
+3. **Never a magnitude the model asserted**, because there is nowhere for one to
+   come from.
+
+Repeated assertions on the same driver do **not** compound — the step is per driver,
+not per assertion. Otherwise the layer could manufacture displacement by restating
+one mechanism four ways, and the earlier probe showed it will restate.
+
+### 2.2c Evidence gated by relevance, not provenance
+
+`claim_typer` tiers by source reliability, so `"Segment Gaming is 4.2% of revenue"`
+arrives tier A with a ±4 cap — true, audited, and carrying no information about
+whether the company compounds at 19.3% for five years. Measured, only **15–24%** of
+each pack said anything forward-looking, and at that ratio whichever informative
+claim happens to be salient dominates the answer.
+
+The gate, measured across the four gate symbols and deterministic:
+
+```
+licenses an assertion  ⟺  polarity ≠ neutral  AND  horizon ≠ None
+```
+
+Keeps **109/173 claims (63%)** — the guidance changes, the pricing-power findings,
+the filing risk warnings — and drops the segment-share descriptors, which are
+neutral and horizon-less by construction.
+
+This gate is a floor, not the finished article: 63% is still generous, and relevance
+to *this* question is narrower than "directional and dated". But it removes the
+class of claim that licensed maximum-strength moves on no information, and it is
+computable with no model call.
+
+### 2.2 LLM → Engine (superseded by §2.2a — retained for the record)
 
 ```
 ExpectationsResponse {
@@ -592,7 +703,7 @@ prompt declares mandatory, and the difference lowers the blast radius:
 
 | From | To |
 |---|---|
-| `propose_scenarios` (growth_cagr, margin_y5, terminal_growth, wacc_risk_premium_bps, forward_pe, peer_multiples, exit_multiple, optionality) | **`propose_prior_notches`** — notches + mechanisms + falsifiers, citing `claim_id`s. The biggest single change; deletes seven authored numeric fields. |
+| `propose_scenarios` (growth_cagr, margin_y5, terminal_growth, wacc_risk_premium_bps, forward_pe, peer_multiples, exit_multiple, optionality) | **`assert_driver_direction`** — driver, direction, mechanism, cited claim_ids. Deletes seven authored numeric fields and does **not** replace them with an eighth. (v1.1 called this `propose_prior_notches`; that name still implied the model sizes the move, and 2.7 measured that it cannot — §2.2a.) |
 | `adversarial_challenge` / `bull_champion` (prose cases) | **dissent-from-a-fixed-input** — given the *same* card and the *same* point, name the one notch you would reverse and its falsifier. Both sides emit the same object, so their magnitudes are comparable. The structural fix for measured asymmetric persuadability: symmetric, bounded, typed dissent instead of free prose. |
 | `finalize_report` | Strip `target_low/base/high`, `per_scenario_blended_prices`, `scenario_probabilities`, `expected_price`, `risk_reward_ratio`. **Keep `view`** — derive it deterministically from `methods_vs_price` ⊕ required-path percentile, never from prose. |
 
@@ -749,14 +860,29 @@ calibration that never compounds. Pull them as early as the dependencies allow.
   prior-only point — and publish the universe **off-frontier rate** as a standing
   diagnostic. **Starts the R2/R3/R4 clocks.** Cheapest item on this list and the one with
   the longest lead time on its payoff; do not let it sit behind 2.4.
-- **2.7 GATE (pre-ship — a day and some LLM spend, not a quarter).** K-replicate variance
-  eval on one frozen `card_id`, bull/bear framing permuted across replicates.
-  **Bar: judgment dispersion materially below frontier span, asymmetry measured and
-  published.** Also measure **`position` flip rate** — a layer that flips between
-  `on_frontier` and `off_frontier` across replicates on the same card is not making a
-  judgement, and that is a sharper test than displacement dispersion because the two are
-  categorically different claims. If dispersion ≈ span, **do not ship the LLM layer**;
-  ship Track A alone, which is already the more defensible product. Sets κ.
+- **2.7 ✅ RAN 2026-08-29 — passed as written, and the metric was wrong.**
+  `gate27-judgement-variance-result-2026-08-29.md`. 24 calls, 4 symbols, K=6. All four
+  passed the pre-registered bar; that bar measured dispersion *after* the κ clip, which
+  bound 6/6 on MSFT and 4/6 on AVGO and suppresses the figure by construction. Pre-clip,
+  AVGO fails at 0.699. The recorded result stands unedited.
+- **2.7-RC ✅ root cause established** —
+  `gate27-root-cause-harness-not-ordering-2026-08-29.md`. Not ordering: the harness asked
+  for a calibrated magnitude, against provenance-tiered evidence, with no feedback, in a
+  partly-inert range. **2.7b and 2.7c are SUPERSEDED, not run** — they would measure the
+  wrong thing more precisely.
+- **2.8 Rebuild the layer to the §2.2a contract.** Direction + mechanism; the engine sizes
+  the step (§2.2b); relevance-gated evidence (§2.2c). Deterministic parts first — the gate
+  can only be re-run against a harness worth gating.
+- **2.9 GATE (replaces 2.7b/2.7c).** Re-run the variance eval against the rebuilt layer.
+  Bars registered before the run:
+  - **direction stability** — no driver reverses sign across replicates of identical
+    evidence, on any symbol. AVGO reversed on 4/4 drivers under the old harness; this is
+    the metric that actually failed, and it needs no clip to interpret.
+  - **dispersion measured PRE-CLIP**, < 0.5 × span on ≥ 3 of 4 symbols, n ≥ 10.
+  - **order invariance** — |bull-order mean − bear-order mean| < 0.25 × span.
+  If direction stability fails again, the layer is not a judgement source: ship Track A
+  alone, which §3.3 already names as an acceptable outcome and which Phases 0–1 have
+  already made shippable. Sets κ if it passes.
 
 ### Phase 3 — surface change (**this moves published numbers**)
 
@@ -845,6 +971,7 @@ seat/claim/notch stack.
 | # | Risk | Detect |
 |---|---|---|
 | 1 | **The re-solve is ceremony.** Notches are small; the authored point never leaves the prior point; the LLM layer is theatre. | Publish `displacement_frac_of_span` and `position` per run. Alarm if the `on_frontier` universe median < 0.05 (ceremony) or ≥ κ (clip binding on most runs). |
+| 1c | **The layer is stable only where it is not needed.** Measured: KO's `g0` held at −4 across six replicates while AVGO reversed on all four drivers. General knowledge yields consistency, real analysis yields noise, and a pooled dispersion figure averages the two into a pass. | Report stability PER SYMBOL and per driver, never pooled. Weight the read toward narrow-frontier names — where this and Phase 2.1's miss rate both concentrate. |
 | 1b | **Off-frontier becomes the lazy default** — every disagreement is published unbounded, so the layer drifts into always disagreeing and the frontier stops constraining anything. | Universe off-frontier rate as a standing diagnostic (§3.3). Phase 2.1 measured 37% under the current architecture; a move toward 0% or toward 100% is the alarm, and R3/R4 arbitrate whether the rate is earned. |
 | 2 | **Percentile laundering.** A mechanism notch moves the point, the percentile follows, judgment ships with measurement's warranty. | Rendering test: the headline percentile is *always* the prior-only one. Eval greps published prose for `p\d+` without an accompanying basis token. |
 | 3 | **Cohort assignment drifts per-run**, and cross-symbol percentiles silently stop being comparable. | `cohort_snapshot_id` on every published percentile; nightly assertion that a publish batch shares one id. Structurally prevented by making `contest_reference_class` write-only. |
