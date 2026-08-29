@@ -545,3 +545,61 @@ def forecast_accuracy(region: str = "us", min_sample: int = 5) -> dict:
     except Exception as e:
         log.warning("forecast_accuracy failed: %s", e)
         return {"ok": False, "error": str(e)}
+
+
+def fetch_authored_position(symbol: str, region: str = "us", *,
+                            scenario: str = "base", conn: Any = None) -> dict | None:
+    """Where the analyst's authored case sits relative to the price-consistent
+    frontier, as recorded AT PUBLICATION.
+
+    Read side of `_position_in`. The position is deliberately not recomputed
+    here: the frontier moves with spot and, far more, with kernel configuration,
+    so recomputing at read time would answer a different question than the one
+    the run actually authored.
+
+    Returns None when the latest runs pre-date position recording, which is the
+    normal state for any symbol not re-analysed since the columns landed — an
+    absence to surface honestly, not a zero to render.
+
+    Never raises.
+    """
+    owns = False
+    try:
+        if conn is None:
+            conn = get_engine().connect()
+            owns = True
+        row = conn.execute(text("""
+            SELECT run_ts, growth_cagr, margin_y5, frontier_position,
+                   frontier_cagr_lo, frontier_cagr_hi, distance_outside_pp,
+                   distance_frac_of_span, kernel_id, required_growth_pctile
+            FROM forecast_assumptions
+            WHERE symbol = :s AND region = :r AND scenario = :sc
+              AND frontier_position IS NOT NULL
+            ORDER BY run_ts DESC
+            LIMIT 1
+        """), {"s": symbol.strip().upper(), "r": region, "sc": scenario}).fetchone()
+        if not row:
+            return None
+        m = row._mapping
+        return {
+            "scenario": scenario,
+            "as_of": str(m["run_ts"])[:10],
+            "authored_growth_cagr": _f(m["growth_cagr"]),
+            "authored_margin_y5": _f(m["margin_y5"]),
+            "frontier_position": m["frontier_position"],
+            "frontier_cagr_lo": _f(m["frontier_cagr_lo"]),
+            "frontier_cagr_hi": _f(m["frontier_cagr_hi"]),
+            "distance_outside_pp": _f(m["distance_outside_pp"]),
+            "distance_frac_of_span": _f(m["distance_frac_of_span"]),
+            "kernel_id": m["kernel_id"],
+            "required_growth_pctile": _f(m["required_growth_pctile"]),
+        }
+    except Exception as e:
+        log.debug("fetch_authored_position(%s) failed: %s", symbol, e)
+        return None
+    finally:
+        if owns and conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass

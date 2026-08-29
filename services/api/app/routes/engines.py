@@ -11943,6 +11943,26 @@ async def get_implied_expectations(
         from app.engines.expectations.expectations_narrator import fetch_cached
         narration = fetch_cached(sym, card.get("card_id") or "", region, conn=conn)
 
+        # Where the analyst's authored base case sits relative to the range the
+        # price allows. This is the product: an off-frontier case is a stated
+        # disagreement with the price, not an authoring error, and it is the
+        # single most decision-relevant thing on this page.
+        from app.engines.assumption_ledger import fetch_authored_position
+        position = fetch_authored_position(sym, region, conn=conn)
+
+        # A price re-enters ONLY as the arithmetic consequence of a stated
+        # disagreement. An on-frontier case gets no number by construction --
+        # it does not disagree with the price -- and that absence is meaningful,
+        # so it is never backfilled with a fallback.
+        disagreement = None
+        if position and position.get("frontier_position") == "off_frontier":
+            g = position.get("authored_growth_cagr")
+            if g is not None:
+                from app.engines.expectations.resolve_expectations import (
+                    disagreement_price_for_cagr)
+                d = disagreement_price_for_cagr(sym, g, region=region, conn=conn)
+                disagreement = d if d.get("ok") else None
+
     pp = card.get("prior_point") or {}
     fr = card.get("frontier") or {}
     rng = fr.get("cagr_range") or []
@@ -11990,6 +12010,11 @@ async def get_implied_expectations(
             "reading": frag.get("rationale"),
         } if frag else None),
         "segment_requirement": card.get("decomposition"),
+        # None until the symbol is re-analysed after position recording landed.
+        # A null here means "not recorded yet", NOT "on frontier" -- the caller
+        # must not collapse the two.
+        "position": position,
+        "disagreement": disagreement,
         # Prose explaining the path, if one has already been generated for THIS
         # card. Never generated on the read path: it costs an LLM call, and a
         # page load is the wrong place to spend one. A background pass fills the

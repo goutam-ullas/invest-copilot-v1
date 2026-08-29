@@ -6241,6 +6241,34 @@ export type ImpliedExpectations =
         reading?: string | null;
       } | null;
       segment_requirement?: { ok?: boolean; [k: string]: unknown } | null;
+      /** Where the analyst's authored base case sits relative to the range the
+       *  price allows, recorded at publication. `null` means NOT RECORDED YET
+       *  (the symbol has not been re-analysed since positions landed) — it does
+       *  not mean on-frontier, and must not be rendered as agreement. */
+      position?: {
+        scenario: string;
+        as_of?: string | null;
+        authored_growth_cagr?: number | null;
+        authored_margin_y5?: number | null;
+        frontier_position: "on_frontier" | "off_frontier";
+        frontier_cagr_lo?: number | null;
+        frontier_cagr_hi?: number | null;
+        distance_outside_pp?: number | null;
+        distance_frac_of_span?: number | null;
+        required_growth_pctile?: number | null;
+      } | null;
+      /** Present ONLY for an off-frontier case: the value the same kernel
+       *  returns if the business does what we think instead of what the price
+       *  needs. A conditional, never a target. */
+      disagreement?: {
+        ok?: boolean;
+        spot?: number | null;
+        value_under_our_view?: number | null;
+        our_five_year_cagr?: number | null;
+        market_value_of_driver?: number | null;
+        holding_fixed?: string | null;
+        is_conditional_not_a_target?: boolean;
+      } | null;
       /** Prose explaining the path. Present only when already generated for
        *  THIS card — the read path never spends an LLM call. */
       narration?: {

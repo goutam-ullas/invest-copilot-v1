@@ -276,3 +276,95 @@ def disagreement_price(symbol: str, driver: str, our_value: float, *,
                 conn.close()
             except Exception:
                 pass
+
+
+def _g0_for_cagr(target_cagr: float, market: dict, ctx: Any,
+                 *, steps: int = 60) -> float | None:
+    """The year-one growth that produces `target_cagr` over five years, holding
+    the fade rate and terminal growth the PRICE implies.
+
+    `disagreement_price` takes a solved driver (g0, lam, mstar, T), but an
+    analyst authors a five-year CAGR, which is a function of g0 AND lam. Some
+    choice has to be made about which of the two moves, and this states it:
+    only the LEVEL moves, the fade shape stays as the price has it.
+
+    That choice is a real assumption and must be published with the number --
+    it is one point on the same substitution curve the rest of this module
+    exists to expose, not a unique answer.
+
+    Bisection rather than Newton: `_implied_5y_cagr` is monotone in g0 with lam
+    and g_term fixed, so bisection cannot diverge, and 60 halvings of [-0.9, 3.0]
+    lands well inside float noise.
+    """
+    from .expectations_inversion import _implied_5y_cagr
+    try:
+        lo, hi = -0.9, 3.0
+        probe = dict(market)
+
+        def cagr_at(g0: float) -> float:
+            probe["g0"] = g0
+            return _implied_5y_cagr(probe, ctx)
+
+        if not (cagr_at(lo) <= target_cagr <= cagr_at(hi)):
+            return None          # outside what this kernel can express
+        for _ in range(steps):
+            mid = 0.5 * (lo + hi)
+            if cagr_at(mid) < target_cagr:
+                lo = mid
+            else:
+                hi = mid
+        return 0.5 * (lo + hi)
+    except Exception as e:
+        log.debug("_g0_for_cagr failed: %s", e)
+        return None
+
+
+def disagreement_price_for_cagr(symbol: str, our_cagr: float, *,
+                                region: str = "us", conn: Any = None,
+                                anchor_date: str | None = None) -> dict:
+    """`disagreement_price` addressed by five-year CAGR instead of by driver.
+
+    See `_g0_for_cagr` for the assumption this makes, which is echoed back in
+    `holding_fixed` so it travels with the number rather than living only here.
+
+    Never raises.
+    """
+    try:
+        from ...evals.assumption_formation import build_pit_kernel
+        from datetime import datetime, timezone
+        owns = False
+        if conn is None:
+            conn = get_engine().connect()
+            owns = True
+        try:
+            anchor = anchor_date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+            k = build_pit_kernel(symbol.upper(), conn, anchor, region=region,
+                                 apply_fix=True)
+            if not k or k.get("ctx") is None:
+                return {"ok": False, "symbol": symbol.upper(),
+                        "reason": "no_kernel_at_anchor"}
+            market = dict(k.get("market_drivers") or {})
+            if "g0" not in market:
+                return {"ok": False, "symbol": symbol.upper(),
+                        "reason": "driver_not_solved:g0"}
+            g0 = _g0_for_cagr(float(our_cagr), market, k["ctx"])
+            if g0 is None:
+                return {"ok": False, "symbol": symbol.upper(),
+                        "reason": "cagr_not_reachable_in_kernel"}
+        finally:
+            if owns:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+        out = disagreement_price(symbol, "g0", g0, region=region,
+                                 anchor_date=anchor_date)
+        if out.get("ok"):
+            out["addressed_by"] = "five_year_cagr"
+            out["our_five_year_cagr"] = float(our_cagr)
+            out["holding_fixed"] = ("fade rate and terminal growth as the price "
+                                    "implies them; only the level moves")
+        return out
+    except Exception as e:
+        log.debug("disagreement_price_for_cagr(%s) failed: %s", symbol, e)
+        return {"ok": False, "symbol": symbol.upper(), "reason": str(e)}

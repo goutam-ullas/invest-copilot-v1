@@ -71,8 +71,61 @@ export default function ImpliedExpectations({ symbol }: { symbol: string }) {
   const head = data.fragility?.headroom_pp;
   const coh = data.cohort;
 
+  // Where OUR authored case sits against the range the price allows. `null` is
+  // "not recorded yet", not "we agree" — so it renders nothing at all rather
+  // than an agreement the data does not support.
+  const pos = data.position ?? null;
+  const off = pos?.frontier_position === "off_frontier";
+  const dis = data.disagreement;
+  const ag = pos?.authored_growth_cagr;
+  const below = off && ag != null && lo != null && ag < lo;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {/* An off-frontier case leads. It is the most decision-relevant statement
+          on the page — an explicit claim that the price is not reachable on the
+          business we see — and burying it under the required path would turn a
+          disagreement into a footnote. */}
+      {off && ag != null && lo != null && hi != null ? (
+        <div
+          style={{
+            background: "var(--tone-warn-bg)",
+            border: "1px solid var(--tone-warn-border)",
+            borderRadius: 10,
+            padding: "14px 16px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+          }}
+        >
+          <div style={{ color: "var(--tone-warn)", fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase" }}>
+            We don&apos;t think this price is reachable
+          </div>
+          <div style={{ fontSize: 14, lineHeight: 1.65, color: "var(--text)" }}>
+            Our base case has {symbol} compounding revenue at{" "}
+            <strong>{pct(ag)}</strong>. Today&apos;s price is only consistent with{" "}
+            <strong>{pct(lo)}–{pct(hi)}</strong>
+            {pos?.distance_outside_pp != null ? (
+              <>
+                {" "}— our case sits{" "}
+                <strong>{pos.distance_outside_pp.toFixed(1)}pp {below ? "below" : "above"}</strong>{" "}
+                the range the price allows
+              </>
+            ) : null}
+            .
+          </div>
+          {dis?.value_under_our_view != null && dis?.spot != null ? (
+            <div style={{ fontSize: 13, lineHeight: 1.6, color: "var(--text-2)" }}>
+              On our numbers the same model that reproduces today&apos;s{" "}
+              {usd(dis.spot)} returns <strong>{usd(dis.value_under_our_view)}</strong>.
+              That is the arithmetic consequence of the disagreement above — not a
+              target, not a forecast
+              {dis.holding_fixed ? `, and it holds ${dis.holding_fixed}` : ""}.
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       <div style={{ fontSize: 14, lineHeight: 1.65, color: "var(--text)" }}>
         For today&apos;s price to be right, {symbol} has to compound revenue at{" "}
         <strong>{pct(data.implied_5y_cagr)}</strong> for five years
@@ -106,6 +159,15 @@ export default function ImpliedExpectations({ symbol }: { symbol: string }) {
           ))}
         </tbody>
       </table>
+
+      {pos && !off && ag != null ? (
+        <div style={{ fontSize: 13, lineHeight: 1.6, color: "var(--text-2)" }}>
+          Our base case has {symbol} compounding at <strong>{pct(ag)}</strong>,
+          which sits <em>inside</em> that range. We are not disagreeing with the
+          price about the business — we are choosing a point among those it
+          already allows.
+        </div>
+      ) : null}
 
       {span != null ? (
         <div style={{ fontSize: 13, lineHeight: 1.6, color: "var(--text-2)" }}>

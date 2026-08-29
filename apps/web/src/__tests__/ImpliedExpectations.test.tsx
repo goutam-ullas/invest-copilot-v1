@@ -32,6 +32,44 @@ const AVGO = {
   fragility: { headroom_pp: 2.7, required_growth_y1: 0.457, cohort_growth_cap: 0.342 },
 };
 
+const OFF_FRONTIER = {
+  ...AVGO,
+  symbol: "AMD",
+  position: {
+    scenario: "base",
+    as_of: "2026-08-29",
+    authored_growth_cagr: 0.20,
+    frontier_position: "off_frontier" as const,
+    frontier_cagr_lo: 0.339,
+    frontier_cagr_hi: 0.469,
+    distance_outside_pp: 13.9,
+    distance_frac_of_span: 1.07,
+  },
+  range: { cagr_min: 0.339, cagr_max: 0.469, is_slice_not_manifold: true },
+  disagreement: {
+    ok: true,
+    spot: 372.5,
+    value_under_our_view: 208.4,
+    our_five_year_cagr: 0.20,
+    holding_fixed: "fade rate and terminal growth as the price implies them; only the level moves",
+    is_conditional_not_a_target: true,
+  },
+};
+
+const ON_FRONTIER = {
+  ...AVGO,
+  position: {
+    scenario: "base",
+    as_of: "2026-08-29",
+    authored_growth_cagr: 0.32,
+    frontier_position: "on_frontier" as const,
+    frontier_cagr_lo: 0.285,
+    frontier_cagr_hi: 0.366,
+    distance_outside_pp: 0,
+    distance_frac_of_span: 0,
+  },
+};
+
 const JPM = {
   symbol: "JPM",
   invertible: false as const,
@@ -136,5 +174,39 @@ describe("ImpliedExpectations — narration", () => {
     const { container } = render(<ImpliedExpectations symbol="AVGO" />);
     await waitFor(() => expect(container.textContent).toContain("$93.1bn"));
     expect(container.textContent).not.toMatch(/What would have to go right/);
+  });
+});
+
+describe("position kind", () => {
+  it("leads with the disagreement when the authored case is off-frontier", async () => {
+    getImpliedExpectations.mockResolvedValue(OFF_FRONTIER);
+    render(<ImpliedExpectations symbol="AMD" />);
+    await waitFor(() =>
+      expect(screen.getByText(/don.t think this price is reachable/i)).toBeInTheDocument(),
+    );
+    // The gap itself, with a direction.
+    expect(screen.getByText(/13\.9pp below/i)).toBeInTheDocument();
+    // The conditional price, explicitly not a target.
+    expect(screen.getByText(/\$208/)).toBeInTheDocument();
+    expect(screen.getByText(/not a target/i)).toBeInTheDocument();
+  });
+
+  it("says we are selecting within the range when on-frontier", async () => {
+    getImpliedExpectations.mockResolvedValue(ON_FRONTIER);
+    render(<ImpliedExpectations symbol="AVGO" />);
+    await waitFor(() =>
+      expect(screen.getByText(/not disagreeing with the price/i)).toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/don.t think this price is reachable/i)).toBeNull();
+  });
+
+  it("claims NOTHING when no position has been recorded", async () => {
+    // The regression that matters: every symbol not re-analysed since positions
+    // landed has none, and a null must never render as agreement.
+    getImpliedExpectations.mockResolvedValue(AVGO); // no `position` key at all
+    render(<ImpliedExpectations symbol="AVGO" />);
+    await waitFor(() => expect(screen.getByText(/compound revenue at/i)).toBeInTheDocument());
+    expect(screen.queryByText(/don.t think this price is reachable/i)).toBeNull();
+    expect(screen.queryByText(/not disagreeing with the price/i)).toBeNull();
   });
 });
