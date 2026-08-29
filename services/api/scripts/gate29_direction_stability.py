@@ -17,6 +17,25 @@ step already saturates kappa on AVGO's 8.1pp span, so measuring post-clip again
 would reproduce the same artifact. The clip is a PUBLISHING bound, not a
 measurement instrument, so it is disabled here and reported separately.
 
+SECONDARY METRIC, THRESHOLD FIXED BEFORE THIS RE-RUN. The 2.9 follow-ups
+registered that binary flip is sample-size dependent -- it asks whether ANY
+assertion carried the opposite sign, which is likelier the more often a driver
+is asserted, so it partly ranks assertion FREQUENCY. Majority-direction
+consistency is the robust replacement. Bar, stated now and not after:
+
+    every driver with n >= 5 assertions is >= 80% one direction, on every symbol
+
+THE DECIDING BARS REMAIN THE THREE ABOVE, as registered for 2.9. The secondary
+metric is reported alongside; it does not overturn a failure on the primary
+bars. Swapping the deciding metric after a failed run is the move the
+pre-registration exists to prevent.
+
+WHY THIS IS A RE-MEASUREMENT AND NOT A SECOND ATTEMPT. The 2026-08-29 run priced
+on a kernel missing all seven DCF v2 flags -- a configuration production has
+never run. That is a defect in the instrument, not an unlucky result. Whatever
+this returns stands: a pass is a pass, and a failure re-confirms the original
+decision to ship Track A alone.
+
 Reported but NOT barred (diagnostics, per risk 1c -- never pooled):
   * per-driver stability, per symbol
   * contested-driver rate: a driver asserted both ways in one response, which
@@ -88,7 +107,16 @@ with get_engine().connect() as conn:
                 if x["framing"] == "bear_order" and x["displacement_pp"] is not None]
         sd_pp = st.stdev(cag) * 100 if len(cag) > 1 else 0.0
         gap = abs((st.mean(bull) if bull else 0) - (st.mean(bear) if bear else 0))
+        # majority-direction consistency, per driver (secondary, threshold above)
+        maj = {}
+        for d, v in per.items():
+            pos = sum(1 for x in v if x > 0)
+            maj[d] = {"n": len(v), "consistency": round(max(pos, len(v) - pos) / len(v), 3)}
+        weak = sorted(d for d, m in maj.items()
+                      if m["n"] >= 5 and m["consistency"] < 0.80)
+
         results[sym] = {
+            "majority": maj, "weak_drivers": weak,
             "span_pp": span, "n": len(cag), "sd_pp": round(sd_pp, 3),
             "sd_frac_of_span": round(sd_pp / span, 4) if span else None,
             "sign_flips": flips, "per_driver": {k: v for k, v in per.items()},
@@ -121,5 +149,12 @@ print(f"  BAR 2 dispersion pre-clip : {n-b2}/{n} under 0.5x span              "
       f"{'PASS' if (n-b2) >= 3 else 'FAIL'}")
 print(f"  BAR 3 order invariance    : {n-b3}/{n} under 0.25x span             "
       f"{'PASS' if b3 == 0 else 'FAIL'}")
+b4 = sum(1 for _, r in scored if r["weak_drivers"])
+print(f"\n  SECONDARY majority-direction consistency (>=80% on every driver with n>=5):")
+for s_, r in scored:
+    detail = "  ".join(f"{d}:{m['consistency']:.0%}(n{m['n']})" for d, m in sorted(r["majority"].items()))
+    print(f"    {s_:6s} {detail}   {'weak: ' + str(r['weak_drivers']) if r['weak_drivers'] else 'ok'}")
+print(f"  secondary: {n-b4}/{n} symbols clean   {'PASS' if b4 == 0 else 'FAIL'}"
+      f"   (does not overturn the primary bars)")
 json.dump(results, open(OUT, "w"), indent=2, default=str)
 print(f"\nwrote {OUT}")
