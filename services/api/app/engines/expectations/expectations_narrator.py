@@ -18,9 +18,17 @@ So this narrates and never computes. It reads the same price-blind pack the seat
 read, and it returns prose that sits BESIDE the deterministic numbers rather than
 producing any.
 
-THE ONE HARD RULE: a digit may appear in the narration only if it appears in a
-claim the narration cites. Not "numbers are discouraged" -- mechanically checked,
-and prose that breaks it is dropped rather than published. That rule exists
+THE ONE HARD RULE: a digit may appear in the narration only if we supplied it --
+in a claim the narration cites, or in the pack the engine computed. Not "numbers
+are discouraged" -- mechanically checked, and prose that breaks it is dropped
+rather than published.
+
+MEASURED, 2026-08-29: across 12 invertible symbols, THREE (NVDA, XOM, UNH)
+authored a figure anyway -- '43', '42', '1574' -- none of which appears as a
+token in the pack or in any relevant claim, cited or not. A 25% invention rate
+against an instruction that says, in the contract text, not to. The boundary
+cannot be achieved by asking; it holds because a deterministic validator drops
+the prose. That rule exists
 because the failure it prevents has already happened twice in this codebase: the
 agent invented `magnitude_dollar` until five of eight drivers carried the same
 figure tracking the share price, and the narrative composer opened a thesis on

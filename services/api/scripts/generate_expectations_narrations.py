@@ -65,8 +65,22 @@ def main() -> int:
                 failed += 1
                 continue
             nr.store(sym, cid, card.get("kernel_id"), r, conn=conn)
+
+            # VERIFY THE WRITE THE WAY THE ROUTE WILL READ IT. A store that
+            # succeeds while the read finds nothing is invisible: on 2026-08-29
+            # ten narrations were written, every call returned success, and none
+            # served, because the generating process computed a different
+            # card_id than production. Three green signals and no error, since a
+            # cache miss is indistinguishable from "not generated yet".
+            back = nr.fetch_cached(sym, build_card(sym, conn=conn).get("card_id") or "",
+                                   conn=conn)
+            if not back:
+                print(f"  {sym:6s} WROTE BUT WILL NOT SERVE — the card_id moved "
+                      f"between write and read; do not trust this row")
+                failed += 1
+                continue
             made += 1
-            print(f"  {sym:6s} generated ({len(r['why'])} chars, "
+            print(f"  {sym:6s} generated + verified ({len(r['why'])} chars, "
                   f"{len(r['cited_claim_ids'])} citations)")
     print(f"\n  generated {made} · already cached {cached} · "
           f"skipped {skipped} · failed {failed}")
