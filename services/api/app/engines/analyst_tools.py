@@ -8124,10 +8124,13 @@ def _echo_vs_recorded_errors(params: dict, run_overrides: dict) -> list[str]:
     """Reconcile the agent's echoed scenario prices against the recorded tool output.
 
     Returns a list of reconciliation errors. Silent (empty) when a scenario has no
-    recording — `run_scenario_valuation` may legitimately not have run for it, and
-    a MISSING recording is already caught by the pipeline-stage checks. This check
-    only fires when both sides exist and disagree, which is the case the other
-    gates structurally cannot see.
+    recording, and this check only fires when both sides exist and disagree.
+
+    THE SECOND HALF OF THAT SENTENCE USED TO CLAIM a missing recording "is
+    already caught by the pipeline-stage checks". It is not. Verified
+    2026-08-29: `_reconcile_scenario_pipeline_checks` never reads
+    `scenario_valuation_*`, so a run that skips run_scenario_valuation entirely
+    passes both this check and the stage gates. Nothing catches it.
     """
     if not _RECONCILE_ECHO_VS_RECORDED or LA_BACKFILL_NUMERICS:
         # Backfilled params ARE the recording; comparing them to it would be
@@ -8311,13 +8314,36 @@ def _reconcile_scenario_pipeline_checks(
     current_price: float | None = None,
     hard_independent_present: bool = False,
 ) -> list[str]:
-    """Phase 7.5 Stage 7 checks. Validates that the agent flowed through the
-    seven-stage pipeline:
-      - understand_symbol was called (modeling_frame in run_overrides)
-      - propose_scenarios was called (all 3 bundles in run_overrides)
-      - run_scenario_valuation was called for all 3 scenarios
-      - target_low/base/high match per_scenario_blended_prices
-      - variant_perception references ≥2 scenarios by catalyst name
+    """Phase 7.5 Stage 7 checks.
+
+    WHAT THIS ACTUALLY ENFORCES, which is not what the prompt claims and was not
+    what this docstring said. Verified 2026-08-29 by enumerating every
+    `run_overrides.get(...)` in the body:
+
+      - understand_symbol was called          (modeling_frame present)
+      - understand_symbol content             (>=2 key_opportunities_to_model)
+      - segment_model, CONDITIONALLY          (only when _segment_required)
+      - propose_scenarios                     (all 3 bundles present)
+      - run_scenario_stress                   (_stress_called)
+      - bull_champion OR >=2 bull_cases       (explicit echo escape hatch)
+      - adversarial_challenge OR >=2 bear_cases
+      - target_low/base/high match per_scenario_blended_prices, IF submitted
+      - variant_perception references >=2 scenarios by catalyst name
+
+    WHAT IT DOES NOT ENFORCE, despite the system prompt calling all three
+    mandatory:
+
+      - run_scenario_valuation  — this docstring claimed the opposite; the
+        string `scenario_valuation_` appears ZERO times in this function
+      - reconcile_scenario_methods
+      - submit_valuation_scorecard
+
+    `submit_narrative_sensitivity` is mandatory but enforced elsewhere, in
+    _handle_finalize_report.
+
+    The per_scenario_* checks are conditional on presence, so submitting neither
+    field skips the target-match, monotonicity and degenerate-triad gates
+    entirely.
 
     Returns list of error messages; empty = all checks pass.
     """

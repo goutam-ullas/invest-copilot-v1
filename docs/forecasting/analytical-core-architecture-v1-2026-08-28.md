@@ -691,7 +691,28 @@ prompt declares mandatory, and the difference lowers the blast radius:
 
 **Prompt-only, NOT enforced:** `submit_valuation_scorecard`, `reconcile_scenario_methods`.
 
-### Delete
+### ⚠️ Delete — THIS TABLE IS WRONG, corrected 2026-08-29
+
+A blast-radius survey (`phase32-tool-surface-blast-radius-2026-08-29.md`) found
+that three of the four "deletable" tools are **load-bearing for measurement**,
+not decorative. The table below is retained as written because the reasoning it
+records — "not reconciler-enforced, therefore safe" — is itself the error, and
+worth seeing:
+
+| tool | this table said | actually |
+|---|---|---|
+| `submit_valuation_scorecard` | delete, not enforced | **load-bearing** — its rank midpoint sets `valuation_rank` (`analyst_tools.py:7979`), which is SEALED into `verdict_outcomes` |
+| `run_scenario_valuation` ×3 | delete | **load-bearing** — two registered evals plus `valuation_backtest`, and it feeds the live `/valuation/blend` route |
+| `run_scenario_stress` | delete (UI consumer noted) | **load-bearing** — one of ten gates in `pipeline_compliant_ok`, the dashboard "Comp" column, plus the hybrid-valuation anchor |
+| `reconcile_scenario_methods` | delete, not enforced | **the only safe one** — and removing it renumbers the user-visible progress bar |
+
+**Why the reasoning failed: "not enforced by the reconciler" was mistaken for
+"nothing depends on it".** Enforcement and consumption are unrelated. Worse, the
+enforcement facts were themselves wrong — the reconciler's own docstring claimed
+it checked `run_scenario_valuation` and it never has, so the audit that produced
+this table was reading documentation that lied.
+
+### Delete (original, superseded)
 
 | Tool | Why |
 |---|---|

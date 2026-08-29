@@ -69,8 +69,17 @@ def get_current_run_id() -> str | None:
 
 # ── Stage catalogue ───────────────────────────────────────────────────
 #
-# Order matches the mandatory 7-step LA tool sequence in
-# lead_analyst.py's system prompt. Tool names that aren't user-meaningful
+# Order APPROXIMATES the sequence in lead_analyst.py's system prompt — it does
+# not match it, and this is a third list that disagrees with the other two
+# (verified 2026-08-29). This one omits `submit_narrative_sensitivity`, which
+# the prompt calls REQUIRED and which _handle_finalize_report genuinely
+# enforces; and it includes `reconcile_scenario_methods` and
+# `submit_valuation_scorecard`, which the reconciler does NOT enforce. It also
+# still maps the legacy `run_custom_dcf`.
+#
+# It drives a user-visible progress bar, mirrored verbatim in
+# apps/web/src/lib/client.ts, so changing an index renumbers what a user sees
+# mid-analysis. Tool names that aren't user-meaningful
 # (e.g. internal helper tools) are not registered — they don't advance
 # the visible stage. Repeated tools (run_scenario_valuation ×3) keep the
 # stage on the same index until a later-stage tool fires.
