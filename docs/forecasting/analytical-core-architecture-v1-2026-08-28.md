@@ -311,6 +311,43 @@ absorbs everything further. Two consequences:
   *inert*. The 2.7 gate should report the notch magnitude at which each driver
   saturates, not just the dispersion.
 
+### 2.4c The seats do not speak the inversion's language — 2.7 cannot run yet
+
+Found by a K=2 spend probe before committing to the full gate, and it invalidates
+an assumption running through §2.2–§2.4.
+
+`forecast_seats.DRIVERS` is `("growth_y1", "growth_2_5", "margin", "terminal")`.
+The inversion solves `("g0", "lam", "mstar", "T")`. They are **two different
+models**: seat notches flow through `_apply_posterior_to_prior` into
+`params.growth_y1` etc., which is the prior `run_dcf_distribution` reads to build
+the Monte-Carlo *fair-value distribution*. Nothing connects them to
+`implied_price`.
+
+So a seat's notches, handed to `resolve_expectations`, are silently discarded as
+unknown drivers — every replicate returned displacement `0.0` and the gate
+reported a spurious PASS with SD = 0, because nothing had been applied.
+
+The design said the judgement layer notches the inversion prior. **No such layer
+exists yet** — it is `propose_prior_notches`, which is Phase 3.2 tool work. What
+exists is a judgement layer for a different model. The consequences:
+
+- **2.7 as specified cannot run.** It gates a layer that has not been built.
+- A naive seat→inversion mapping is lossy and dangerous, not merely incomplete:
+  `growth_y1 → g0` is direct and `margin → mstar` is direct, but
+  `growth_2_5 → lam` **inverts sign** (more years-2-5 growth means a *slower*
+  fade, i.e. lower lambda), and `terminal` has no counterpart at all because
+  `g_term` is fixed in the projection context rather than solved. A mapping
+  written without noticing the sign flip would apply every durability judgement
+  backwards.
+- The two engines have to be reconciled deliberately — either a documented
+  mapping with the sign convention asserted in a test, or an inversion-native
+  seat persona. That is a decision, not a detail.
+
+What *can* be measured cheaply today is the dispersion of the deployed seat layer
+against the MC prior it actually feeds. That is a real gate on a real production
+path (`XE_SEATS_ENABLED=1`), it reuses this harness unchanged, and it is honestly
+a different question from the one §2.7 asks.
+
 ### 2.5 Where the valuation comes back
 
 An off-frontier position raises the obvious next question — *so what is it worth?* —
