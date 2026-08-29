@@ -1451,6 +1451,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260828_0262",
         module="app.migrations.versions.v20260829_0263_expectations_narration",
     ),
+    Migration(
+        revision="20260829_0264",
+        down_revision="20260829_0263",
+        module="app.migrations.versions.v20260829_0264_view_basis",
+    ),
 ]
 
 

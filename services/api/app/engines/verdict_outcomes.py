@@ -159,14 +159,24 @@ def summarize_outcomes(region: str = "us") -> dict:
         eng = get_engine()
         with eng.connect() as conn:
             rows = conn.execute(text("""
-                SELECT view, horizon_days,
+                -- view_basis IS IN THE GROUPING, and must stay there. `view`
+                -- is sealed at publish and scored here, so when its definition
+                -- changes (Phase 3.1: probability-weighted expected price ->
+                -- the deterministic required-path read) two populations meaning
+                -- different things would otherwise be averaged into one hit
+                -- rate. 2,140 rows already carry the old basis. A break in the
+                -- compounding calibration record that nobody can see is the one
+                -- failure that cannot be repaired afterwards, because after the
+                -- fact there is no way to tell which rows meant which.
+                SELECT COALESCE(view_basis, 'expected_price') AS view_basis,
+                       view, horizon_days,
                        COUNT(*) AS n,
                        ROUND(AVG((directional_correct)::int)::numeric, 3) AS hit_rate,
                        ROUND(AVG(realized_return)::numeric, 4) AS avg_return,
                        ROUND(AVG(alpha)::numeric, 4) AS avg_alpha
                 FROM verdict_outcomes
                 WHERE region = :r AND matured = TRUE
-                GROUP BY view, horizon_days
+                GROUP BY COALESCE(view_basis, 'expected_price'), view, horizon_days
                 ORDER BY horizon_days, view
             """), {"r": region}).mappings().all()
         return {"ok": True, "rows": [dict(r) for r in rows]}
