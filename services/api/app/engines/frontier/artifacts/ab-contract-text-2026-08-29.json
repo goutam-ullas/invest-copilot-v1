@@ -1,0 +1,83 @@
+{
+  "MSFT:thin": {
+    "flips": [
+      "mstar"
+    ],
+    "mstar": [
+      -2,
+      2,
+      -2,
+      -2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "mstar_flips": true
+  },
+  "MSFT:rich": {
+    "flips": [
+      "T",
+      "mstar"
+    ],
+    "mstar": [
+      -2,
+      -2,
+      -2,
+      -2,
+      -2,
+      -2,
+      2,
+      -2
+    ],
+    "mstar_flips": true
+  },
+  "AVGO:thin": {
+    "flips": [
+      "T"
+    ],
+    "mstar": [
+      2,
+      2,
+      2
+    ],
+    "mstar_flips": false
+  },
+  "AVGO:rich": {
+    "flips": [
+      "T"
+    ],
+    "mstar": [
+      2,
+      2,
+      2
+    ],
+    "mstar_flips": false
+  },
+  "KO:thin": {
+    "flips": [
+      "T"
+    ],
+    "mstar": [
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "mstar_flips": false
+  },
+  "KO:rich": {
+    "flips": [],
+    "mstar": [
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "mstar_flips": false
+  }
+}
