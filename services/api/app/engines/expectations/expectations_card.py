@@ -202,8 +202,14 @@ def build_card(symbol: str, region: str = "us", *, conn: Any = None,
             card["decomposition"] = {"ok": False, "reason": "unavailable"}
 
         try:
+            # NO `conn=` here. fetch_claims takes (symbol, region, *, tier) and
+            # opens its own connection; passing conn raised TypeError on EVERY
+            # call, was swallowed by the except below, and left card["claims"]
+            # empty for every symbol regardless of what evidence_claims held.
+            # Found 2026-08-29 with 362 claims in the table and every card
+            # reporting zero. A debug-level log is not a detector.
             from .claim_typer import fetch_claims
-            card["claims"] = fetch_claims(symbol.upper(), region, conn=conn)
+            card["claims"] = fetch_claims(symbol.upper(), region)
         except Exception as e:
             log.debug("card claims(%s) skipped: %s", symbol, e)
             card["claims"] = []
