@@ -2661,6 +2661,45 @@ def run_lead_analyst(
         except Exception as _fa_e:
             log.warning("run_lead_analyst(%s): assumption ledger failed: %s", symbol, _fa_e)
 
+        # ONE PIPELINE. A symbol that has been analysed but not narrated is
+        # half-analysed from the reader's side, and nothing in the system knows
+        # it. This was briefly a separate backfill script, which is the same
+        # shape as the failure already sitting in this repo -- scenario_triggers
+        # held zero rows from July because the thing that filled it was not part
+        # of any pipeline and depended on someone remembering.
+        #
+        # The narration explains the deterministic expectations read, not this
+        # run's verdict, so it does not consume anything above. It is cached by
+        # card_id, so a re-analysis whose price, kernel and cohort are unchanged
+        # costs nothing. Marginal spend against a $1.00-2.60 analysis is ~$0.04.
+        #
+        # Fully guarded: a narration failure must never fail an analysis that
+        # has already been paid for.
+        try:
+            from .expectations.expectations_narrator import (
+                NARRATOR_ENABLED, fetch_cached, narrate, store)
+            if NARRATOR_ENABLED:
+                from .expectations.expectations_card import build_card, judgment_pack
+                from .expectations.claim_typer import type_claims
+                _card = build_card(symbol)
+                if _card.get("ok") and _card.get("invertible"):
+                    _cid = _card.get("card_id") or ""
+                    if fetch_cached(symbol, _cid):
+                        log.info("run_lead_analyst(%s): narration cached for card %s",
+                                 symbol, _cid[:10])
+                    else:
+                        _cl = (type_claims(symbol, "us") or {}).get("claims") or []
+                        _nr = narrate(judgment_pack(_card), _cl)
+                        if _nr.get("ok"):
+                            store(symbol, _cid, _card.get("kernel_id"), _nr)
+                            log.info("run_lead_analyst(%s): narration stored (%d chars)",
+                                     symbol, len(_nr["why"]))
+                        else:
+                            log.info("run_lead_analyst(%s): no narration (%s)",
+                                     symbol, _nr.get("reason"))
+        except Exception as _nr_e:
+            log.warning("run_lead_analyst(%s): narration step failed: %s", symbol, _nr_e)
+
         # 2026-05-20 Phase B — terminal-success transition. Flips the
         # progress row to status='complete' so the frontend swaps to
         # the full research card on its next poll. No-op when run_id

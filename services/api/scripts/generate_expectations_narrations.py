@@ -1,5 +1,10 @@
-"""Fill the expectations-narration cache. The ONLY place that spends an LLM call
-for it — the read path never generates, so a page load cannot cost money.
+"""BACKFILL the expectations-narration cache for symbols analysed before the
+narration became part of the pipeline.
+
+This is NOT the normal path. `run_lead_analyst` generates a narration as part of
+every analysis, scheduled or user-triggered, because a symbol that has been
+analysed but not narrated is half-analysed and nothing in the system knows it.
+This script exists for the back catalogue and for one-off repair.
 
 Keyed by card_id, so re-running is free for symbols whose price, kernel and
 cohort snapshot are unchanged, and automatically refreshes the ones that moved.

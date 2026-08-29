@@ -260,3 +260,44 @@ def test_missing_card_id_stores_nothing(tmp_path):
     with eng.connect() as c:
         assert nr.store("AVGO", "", "k1", {"ok": True, "why": "x"}, conn=c) is False
         assert nr.fetch_cached("AVGO", "", conn=c) is None
+
+
+# ---------------------------------------------------------------------------
+# One pipeline: analysis and narration are not two things to remember
+# ---------------------------------------------------------------------------
+
+def test_the_analysis_pipeline_narrates():
+    """A symbol analysed but not narrated is half-analysed and nothing in the
+    system knows it. This lived briefly as a standalone backfill script, which
+    is the same shape as the failure already in this repo: scenario_triggers
+    held zero rows from July because the thing that filled it was not part of
+    any pipeline and depended on someone remembering to run it."""
+    import inspect
+    from app.engines import lead_analyst
+    src = inspect.getsource(lead_analyst)
+    assert "expectations_narrator" in src, (
+        "run_lead_analyst does not narrate — the narration is a separate step "
+        "again, and separate steps get forgotten")
+
+
+def test_the_narration_step_cannot_fail_the_analysis():
+    """The analysis has already been paid for by the time this runs."""
+    import inspect
+    from app.engines import lead_analyst
+    src = inspect.getsource(lead_analyst)
+    i = src.index("expectations_narrator")
+    block = src[i - 400:i + 1800]
+    assert "except Exception" in block
+    assert "narration step failed" in block
+
+
+def test_the_pipeline_checks_the_cache_before_spending():
+    """A re-analysis whose price, kernel and cohort are unchanged is the same
+    card, and must not buy the same sentence twice."""
+    import inspect
+    from app.engines import lead_analyst
+    src = inspect.getsource(lead_analyst)
+    i = src.index("expectations_narrator")
+    block = src[i:i + 1400]
+    assert "fetch_cached" in block
+    assert block.index("fetch_cached") < block.index("narrate(")
