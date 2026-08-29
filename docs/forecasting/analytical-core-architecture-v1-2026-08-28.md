@@ -842,10 +842,13 @@ calibration that never compounds. Pull them as early as the dependencies allow.
 
 ### Phase 2 — the handoff, ship-dark
 
-- **2.1** ✅ **RETURNED** — `phase21-authored-vs-frontier-result-2026-08-28.md`. 29/46
-  authored base rates (63%) price-consistent; per-symbol 15/25. Migration stands. The 37%
-  that miss are structured — concentrated where the frontier is narrow (median span 5.0pp
-  vs 11.2pp) and split directionally by cohort — and that result is what produced §2.4a.
+- **2.1** ✅ **RETURNED, then CORRECTED** — `phase21-authored-vs-frontier-result-2026-08-28.md`,
+  superseded on the headline by `corrected-parity-rerun-2026-08-29.md`. The original run
+  priced on a kernel missing all seven DCF v2 flags. Under corrected parity **31/40 (78%)**
+  are price-consistent, not 63%, and the off-frontier rate is **22%, not 37%**. The misses
+  remain directional (7 below the range against 2 above), which is what §2.4a rests on, but
+  "concentrated where the frontier is narrow" is **REFUTED** — 11.1pp for hits against
+  10.4pp for misses. The migration stands either way.
 - **2.2** Build the **`ExpectationsCard` serializer** (§2.1) — read-only, flag-gated, zero
   surface change. Carries `card_id`, `kernel_id`, `cohort_snapshot_id`, the frontier with
   `frozen:{lam,T}` stated, the prior-only point and its percentiles, `required_path` from
