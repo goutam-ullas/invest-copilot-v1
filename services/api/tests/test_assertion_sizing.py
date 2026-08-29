@@ -120,9 +120,31 @@ def test_the_model_cannot_smuggle_a_magnitude():
     assert az.size([smuggled], by)["notches"]["g0"] == plain
 
 
+def test_a_driver_asserted_both_ways_moves_nothing():
+    """AVGO's first working call returned `g0 higher` (the AI ramp) and
+    `g0 lower` ("real countervailing forces exist") in ONE response. Picking the
+    louder manufactures a view the model did not hold; netting is compounding
+    under another name. Two-sided evidence means the base rate stands."""
+    by = {"c1": _claim("c1"), "c2": _claim("c2", magnitude="LARGE")}
+    r = az.size([_a(direction="higher", cites=("c1",)),
+                 _a(direction="lower", cites=("c2",))], by)
+    assert r["notches"] == {}
+    assert r["contested_drivers"] == ["g0"]
+    assert any(d.get("why") == "contested_both_directions" for d in r["dropped"])
+
+
+def test_contesting_one_driver_does_not_silence_another():
+    by = {"c1": _claim("c1"), "c2": _claim("c2")}
+    r = az.size([_a("g0", "higher", ("c1",)), _a("g0", "lower", ("c2",)),
+                 _a("mstar", "higher", ("c1",))], by)
+    assert "g0" not in r["notches"]
+    assert r["notches"]["mstar"] > 0
+
+
 def test_detail_records_what_sized_the_move():
     by = {"c1": _claim("c1")}
     d = az.size([_a()], by)["detail"][0]
     assert d["sized_by_claim"] == "c1"
+    assert d["notches_proposed"] == -2
     assert d["band_scale"] == 1.0
     assert "customer concentration" in d["mechanism"]

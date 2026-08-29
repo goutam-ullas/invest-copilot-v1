@@ -136,3 +136,23 @@ def test_the_canonical_seat_shape_carries_both_fields():
     assert out["disagreement"] is None
     # and the shape still forbids a valuation number
     assert not fs._has_price_field(out)
+
+
+def test_every_schema_field_the_seat_asks_for_can_reach_it():
+    """A generic guard, because the specific one was written and then not
+    applied to the next field added.
+
+    `_reject_price_fields` does not reject an unknown key — it sweeps it into
+    `_extra`, where nothing reads it. So a field the seat's schema asks for but
+    the allowlist does not admit arrives as silence: the model answers, the seat
+    reports nothing, and it is indistinguishable from a model with no view. That
+    happened to `assertions` on the first real call after it shipped.
+    """
+    from app.engines.expectations import inversion_seat as iseat
+
+    asked = set(iseat._SCHEMA.keys())
+    admitted = fs._ALLOWED_TOP_KEYS
+    missing = sorted(asked - admitted)
+    assert not missing, (
+        f"the seat asks for {missing} but _ALLOWED_TOP_KEYS does not admit "
+        f"them — they will be swept into _extra and silently ignored")

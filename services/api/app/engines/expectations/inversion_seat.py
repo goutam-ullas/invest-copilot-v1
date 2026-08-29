@@ -213,8 +213,8 @@ def run(pack: dict, claims: list[dict], claims_by_id: dict[str, dict],
     out["assertions"] = clean.get("assertions") or []
     out["sizing"] = sized
     out["notches"] = [
-        {"driver": d["driver"], "delta_sigma": d["notches"],
-         "direction": "up" if d["notches"] > 0 else "down",
+        {"driver": d["driver"], "delta_sigma": d["notches_proposed"],
+         "direction": "up" if d["notches_proposed"] > 0 else "down",
          "cited_claim_ids": [d["sized_by_claim"]]}
         for d in sized["detail"]
     ]

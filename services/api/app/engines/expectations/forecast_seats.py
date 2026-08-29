@@ -167,6 +167,12 @@ _ALLOWED_TOP_KEYS = frozenset({
     # gate -- an un-admitted key is stripped, which is why this addition is
     # explicit rather than incidental.
     "position", "disagreement",
+    # Phase 2.8. Added AFTER shipping the field and watching a perfectly good
+    # response vanish: the model returned three well-cited assertions and the
+    # seat reported zero, because an un-admitted key is not rejected loudly, it
+    # is swept into `_extra` where nothing reads it. Exactly the failure the
+    # 2.3 comment above describes, repeated on the next field added.
+    "assertions",
 })
 
 # An off-frontier disagreement can only be about a driver the inversion solves

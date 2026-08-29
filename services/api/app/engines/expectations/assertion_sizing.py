@@ -138,21 +138,44 @@ def size(assertions: list[dict], claims_by_id: dict[str, dict]) -> dict:
 
         cand = sign * STEP_SIGMA * scale
         prev = per.get(drv)
+        # CONTESTED: the model asserted this driver in BOTH directions. Observed
+        # on the first working call -- AVGO came back with `g0 higher` (the AI
+        # ramp) and `g0 lower` ("real countervailing forces exist") in the same
+        # response. Picking the louder one silently discards the counter-argument
+        # and manufactures a directional view the model did not hold; netting
+        # them is compounding under another name. Two-sided evidence means the
+        # base rate stands, and the contest is recorded rather than resolved.
+        #
+        # This is the same instability the 2.7 gate saw ACROSS replicates,
+        # surfacing WITHIN one call, where it is cheap to catch.
+        if prev is not None and (prev["sigma"] * cand) < 0:
+            prev["contested"] = True
+            continue
         # NO COMPOUNDING: one driver, one step. Keep the larger-magnitude
         # assertion rather than adding them.
         if prev is None or abs(cand) > abs(prev["sigma"]):
             per[drv] = {"sigma": cand, "scale": scale, "claim_id": used,
+                        "contested": (prev or {}).get("contested", False),
                         "mechanism": str(a.get("mechanism") or "")[:300]}
 
-    notches = {}
+    notches, contested = {}, []
     for drv, d in per.items():
+        if d.get("contested"):
+            contested.append(drv)
+            dropped.append({"driver": drv, "why": "contested_both_directions"})
+            continue
         n = int(round(d["sigma"] / _NOTCH_SIGMA))
         if n == 0:
             continue
         notches[drv] = n
+        # `notches` here is what sizing PROPOSES. The seat's tier validator may
+        # still clip it (a B-tier claim caps at ±2), so this figure and the
+        # seat's final notch list can differ -- observed on the first working
+        # call, where g0 was sized to 4 and clipped to 2. Labelled rather than
+        # reconciled, because the two numbers answer different questions.
         detail.append({"driver": drv, "sigma": round(d["sigma"], 4),
-                       "notches": n, "band_scale": d["scale"],
+                       "notches_proposed": n, "band_scale": d["scale"],
                        "sized_by_claim": d["claim_id"],
                        "mechanism": d["mechanism"]})
     return {"notches": notches, "detail": detail, "dropped": dropped,
-            "step_sigma": STEP_SIGMA}
+            "contested_drivers": contested, "step_sigma": STEP_SIGMA}
