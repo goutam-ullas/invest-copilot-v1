@@ -183,3 +183,96 @@ def _shape(base: dict, judged: dict, prior_cagr, span, applied: dict,
     if note:
         out["note"] = note
     return out
+
+
+def disagreement_price(symbol: str, driver: str, our_value: float, *,
+                       region: str = "us", conn: Any = None,
+                       anchor_date: str | None = None) -> dict:
+    """What the same model returns if the business does what WE think.
+
+    An off-frontier position raises the obvious next question -- so what is it
+    worth? -- and this is where a price legitimately re-enters, but strictly as
+    the arithmetic CONSEQUENCE of a stated disagreement rather than as a
+    free-standing forecast:
+
+        value_under_our_view = implied_price(ctx, drivers with our value)
+
+    Same kernel, same WACC, same spot-reproducing machinery; only the one driver
+    we disagree about changes. The output is a conditional and must be published
+    as one: "if AMD compounds at 20% rather than the 33.9% the price needs, the
+    same model that reproduces today's price returns $X."
+
+    That is the only construction under which a number like $X is honest here.
+    It is not a target, not a forecast, and not probability-weighted -- it is a
+    consequence the reader can see, evaluate and reject, and if they reject the
+    20% they can watch the number move.
+
+    An `on_frontier` position has no such number BY CONSTRUCTION, because it
+    does not disagree with the price. The absence is informative: today every
+    run produces a price whether or not it has anything to disagree about.
+
+    Never raises.
+    """
+    owns = False
+    try:
+        if conn is None:
+            conn = get_engine().connect()
+            owns = True
+        from ...evals.assumption_formation import build_pit_kernel
+        from .expectations_inversion import (implied_price, kernel_id,
+                                             _implied_5y_cagr, required_path)
+        from datetime import datetime, timezone
+
+        anchor = anchor_date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        k = build_pit_kernel(symbol.upper(), conn, anchor, region=region,
+                             apply_fix=True)
+        if not k or k.get("ctx") is None:
+            return {"ok": False, "symbol": symbol.upper(),
+                    "reason": "no_kernel_at_anchor"}
+        ctx = k["ctx"]
+        market = dict(k.get("market_drivers") or {})
+        if driver not in market:
+            return {"ok": False, "symbol": symbol.upper(),
+                    "reason": f"driver_not_solved:{driver}"}
+
+        ours = dict(market)
+        ours[driver] = float(our_value)
+
+        spot = k.get("spot")
+        implied_at_market = implied_price(market, ctx)
+        value = implied_price(ours, ctx)
+
+        return {
+            "ok": True,
+            "symbol": symbol.upper(),
+            "kernel_id": kernel_id(k.get("sector")),
+            "spot": spot,
+            # Sanity: the market vector should reprice to roughly spot. If it
+            # does not, the conditional below is being computed off a kernel
+            # that no longer reproduces the price, and the number is not
+            # interpretable -- so it is reported rather than hidden.
+            "market_vector_reprices_to": round(implied_at_market, 2),
+            "driver": driver,
+            "market_value_of_driver": market.get(driver),
+            "our_value_of_driver": float(our_value),
+            "value_under_our_view": round(value, 2),
+            "market_implied_5y_cagr": _implied_5y_cagr(market, ctx),
+            "our_implied_5y_cagr": _implied_5y_cagr(ours, ctx),
+            "required_path_under_our_view": [
+                {"year": r["year"], "revenue": round(r["revenue"], 2),
+                 "revenue_growth": round(r["revenue_growth"], 6),
+                 "ebitda_margin": round(r["ebitda_margin"], 6)}
+                for r in required_path(ours, ctx)
+            ],
+            "basis": "same kernel and WACC; only the disputed driver differs",
+            "is_conditional_not_a_target": True,
+        }
+    except Exception as e:
+        log.warning("disagreement_price(%s) failed: %s", symbol, e)
+        return {"ok": False, "symbol": symbol.upper(), "error": str(e)}
+    finally:
+        if owns and conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass

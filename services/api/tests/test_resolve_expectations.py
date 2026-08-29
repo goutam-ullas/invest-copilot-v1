@@ -191,3 +191,115 @@ def test_never_raises(monkeypatch):
         sys.modules, "app.engines.expectations.expectations_inversion", _Boom)
     r = rx.resolve("T", {"g0": 2}, conn=object())
     assert r["ok"] is False and "db gone" in r["error"]
+
+
+# ---------------------------------------------------------------------------
+# The disagreement price — a consequence, not a forecast
+# ---------------------------------------------------------------------------
+
+class _FakeCtx:
+    """Priced by a monotone toy: value rises with g0, falls with margin."""
+
+
+def _patch_price(monkeypatch, *, kernel=True, market=None):
+    market = market or {"g0": 0.457, "lam": 0.25, "mstar": 0.40, "T": 5.0}
+
+    class _AF:
+        @staticmethod
+        def build_pit_kernel(sym, conn, anchor, region="us", apply_fix=False):
+            if not kernel:
+                return None
+            return {"ctx": _FakeCtx(), "spot": 372.50,
+                    "market_drivers": dict(market), "sector": "Technology"}
+
+    class _XE:
+        @staticmethod
+        def implied_price(drivers, ctx):
+            return 1000.0 * drivers["g0"] * (1.0 + drivers["mstar"])
+
+        @staticmethod
+        def _implied_5y_cagr(drivers, ctx):
+            return drivers["g0"] * 0.8
+
+        @staticmethod
+        def required_path(drivers, ctx):
+            return [{"year": 1, "revenue": 100.0 * (1 + drivers["g0"]),
+                     "revenue_growth": drivers["g0"],
+                     "ebitda_margin": drivers["mstar"]}]
+
+        @staticmethod
+        def kernel_id(*a, **k):
+            return "k1"
+
+    import sys
+    monkeypatch.setitem(sys.modules, "app.evals.assumption_formation", _AF)
+    monkeypatch.setitem(
+        sys.modules, "app.engines.expectations.expectations_inversion", _XE)
+
+
+def test_only_the_disputed_driver_changes(monkeypatch):
+    """Same kernel, same WACC, same machinery — the number is a consequence of
+    one disagreement, not a separate model."""
+    _patch_price(monkeypatch)
+    r = rx.disagreement_price("AVGO", "g0", 0.23, conn=object())
+    assert r["ok"] is True
+    assert r["market_value_of_driver"] == pytest.approx(0.457)
+    assert r["our_value_of_driver"] == pytest.approx(0.23)
+    # toy kernel: value scales with g0 only, margin untouched
+    assert r["value_under_our_view"] == pytest.approx(1000 * 0.23 * 1.40, abs=0.01)
+
+
+def test_the_market_vector_reprice_is_reported_for_sanity(monkeypatch):
+    """If the market driver vector no longer reprices to roughly spot, the
+    conditional is being computed off a kernel that does not reproduce the
+    price and the number is not interpretable. Report it, do not hide it."""
+    _patch_price(monkeypatch)
+    r = rx.disagreement_price("AVGO", "g0", 0.23, conn=object())
+    assert "market_vector_reprices_to" in r
+    assert r["market_vector_reprices_to"] == pytest.approx(1000 * 0.457 * 1.40, abs=0.01)
+
+
+def test_a_lower_growth_view_yields_a_lower_value(monkeypatch):
+    _patch_price(monkeypatch)
+    hi = rx.disagreement_price("AVGO", "g0", 0.40, conn=object())["value_under_our_view"]
+    lo = rx.disagreement_price("AVGO", "g0", 0.20, conn=object())["value_under_our_view"]
+    assert lo < hi
+
+
+def test_the_path_under_our_view_is_published_too(monkeypatch):
+    """The point is the trajectory, not the number — so the conditional carries
+    the path our view implies, in the same business units."""
+    _patch_price(monkeypatch)
+    r = rx.disagreement_price("AVGO", "g0", 0.23, conn=object())
+    path = r["required_path_under_our_view"]
+    assert path and path[0]["revenue_growth"] == pytest.approx(0.23)
+
+
+def test_it_is_labelled_a_conditional(monkeypatch):
+    _patch_price(monkeypatch)
+    r = rx.disagreement_price("AVGO", "g0", 0.23, conn=object())
+    assert r["is_conditional_not_a_target"] is True
+    assert "only the disputed driver differs" in r["basis"]
+
+
+def test_a_driver_the_solve_does_not_carry_is_refused(monkeypatch):
+    _patch_price(monkeypatch)
+    r = rx.disagreement_price("AVGO", "wacc", 0.09, conn=object())
+    assert r["ok"] is False and r["reason"] == "driver_not_solved:wacc"
+
+
+def test_no_kernel_refuses_rather_than_guessing(monkeypatch):
+    _patch_price(monkeypatch, kernel=False)
+    r = rx.disagreement_price("AVGO", "g0", 0.23, conn=object())
+    assert r["ok"] is False and r["reason"] == "no_kernel_at_anchor"
+
+
+def test_disagreement_price_never_raises(monkeypatch):
+    class _Boom:
+        @staticmethod
+        def build_pit_kernel(*a, **k):
+            raise RuntimeError("kernel exploded")
+    import sys
+    monkeypatch.setitem(sys.modules, "app.evals.assumption_formation", _Boom)
+    r = rx.disagreement_price("AVGO", "g0", 0.23, conn=object())
+    assert r["ok"] is False and "kernel exploded" in r["error"]
