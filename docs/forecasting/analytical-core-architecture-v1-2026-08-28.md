@@ -68,7 +68,7 @@ Re-derived directly from code and committed artifacts:
 
 | Claim | Verified |
 |---|---|
-| Frontier: 122 names, 77 with a frontier, median span 17.11pp, 97.4% >5pp, 0 below 2pp | Yes — recomputed from `app/engines/frontier/artifacts/xe-implied-frontier-measurement-2026-08-28.json` |
+| Frontier: 122 names, 77 with a frontier, median span 17.11pp, 97.4% >5pp, 0 below 2pp | Yes — and **re-verified under corrected parity 2026-08-29**: 82 frontiers, median span 16.8pp, 95.1% >5pp. The underdetermination result is robust to the kernel correction; only the implied-CAGR *level* moved (12.4% → 11.3%, as a lower after-tax WACC should). |
 | Kernel coverage 95/122; 27 produce no kernel at all | Yes — same artifact |
 | Segments: 71/122 present, 46 reconcile (37.7%), MSFT 2.00x, AMZN 1.99x, LI 6.99x, MET 0.03x | Yes — `segment-reconciliation-2026-08-28.txt` |
 | `scenario_triggers` never ran | Yes, structurally: `XE_SCENARIO_TRIGGERS_ENABLED` absent from `config/prod-parity.env`, defaults `"0"` in both `expectations_pipeline._scenario_triggers_enabled` and `scenario_watcher._enabled` |
@@ -351,8 +351,12 @@ becomes when the required path leaves the base-rate distribution.
 
 ### 2.4a The two position kinds
 
-Phase 2.1 measured that 37% of authored base cases already lie off the frontier, and
-that the misses are structured rather than random. They are not errors to be clipped
+Phase 2.1 measured that a fifth of authored base cases already lie off the frontier,
+and that the misses are directional rather than random. (Originally reported as 37%
+with the misses concentrated in narrow-frontier names; re-run under corrected parity
+the rate is **22%** and there is **no** concentration by span —
+`corrected-parity-rerun-2026-08-29.md`. The directional split survives, which is what
+this section rests on.) They are not errors to be clipped
 away — they are the analyst disagreeing with the price without saying so. So the
 disagreement is typed and published:
 
@@ -971,7 +975,7 @@ seat/claim/notch stack.
 | # | Risk | Detect |
 |---|---|---|
 | 1 | **The re-solve is ceremony.** Notches are small; the authored point never leaves the prior point; the LLM layer is theatre. | Publish `displacement_frac_of_span` and `position` per run. Alarm if the `on_frontier` universe median < 0.05 (ceremony) or ≥ κ (clip binding on most runs). |
-| 1c | **The layer is stable only where it is not needed.** Measured: KO's `g0` held at −4 across six replicates while AVGO reversed on all four drivers. General knowledge yields consistency, real analysis yields noise, and a pooled dispersion figure averages the two into a pass. | Report stability PER SYMBOL and per driver, never pooled. Weight the read toward narrow-frontier names — where this and Phase 2.1's miss rate both concentrate. |
+| 1c | **The layer is stable only where it is not needed.** Measured: KO's `g0` held at −4 across six replicates while AVGO reversed on all four drivers. General knowledge yields consistency, real analysis yields noise, and a pooled dispersion figure averages the two into a pass. | Report stability PER SYMBOL and per driver, never pooled. ⚠️ **The narrow-frontier justification is withdrawn**: Phase 2.1's miss concentration was an artifact of the wrong DCF kernel (hits 11.1pp vs misses 10.4pp under corrected parity — no concentration), and 2.9's was measured on the same kernel, so it is unverified. See `corrected-parity-rerun-2026-08-29.md`. |
 | 1b | **Off-frontier becomes the lazy default** — every disagreement is published unbounded, so the layer drifts into always disagreeing and the frontier stops constraining anything. | Universe off-frontier rate as a standing diagnostic (§3.3). Phase 2.1 measured 37% under the current architecture; a move toward 0% or toward 100% is the alarm, and R3/R4 arbitrate whether the rate is earned. |
 | 2 | **Percentile laundering.** A mechanism notch moves the point, the percentile follows, judgment ships with measurement's warranty. | Rendering test: the headline percentile is *always* the prior-only one. Eval greps published prose for `p\d+` without an accompanying basis token. |
 | 3 | **Cohort assignment drifts per-run**, and cross-symbol percentiles silently stop being comparable. | `cohort_snapshot_id` on every published percentile; nightly assertion that a publish batch shares one id. Structurally prevented by making `contest_reference_class` write-only. |

@@ -1,3 +1,10 @@
+> **SUPERSEDED ON THE HEADLINE, 2026-08-29.** This run priced on a kernel missing
+> all seven DCF v2 flags. Re-run under corrected parity: **78% inside, not 63%**,
+> and the "misses concentrate where the frontier is narrow" finding is **refuted**
+> (11.1pp for hits vs 10.4pp for misses). The directional split survives. See
+> `corrected-parity-rerun-2026-08-29.md`. Kept unedited below as the record of
+> what was measured and claimed at the time.
+
 # Phase 2.1 gate — do historically authored growth rates lie on the price-consistent frontier?
 
 **Date:** 2026-08-28
