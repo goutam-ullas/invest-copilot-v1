@@ -19,6 +19,13 @@ from app.core.local_parity import apply_prod_parity
 apply_prod_parity()
 os.environ.setdefault("XE_EXPECTATIONS_NARRATOR_ENABLED", "1")
 
+# A standalone entry point that makes paid calls must install the usage ledger,
+# or its spend is invisible to llm_usage — the tracker is installed by the API
+# process, not by the SDK, so a `python scripts/...` run reads $0 no matter how
+# much it costs. There is a test for this and it caught this script.
+from app.integrations.llm_usage import ensure_tracking_for_standalone_run
+ensure_tracking_for_standalone_run("generate expectations narrations")
+
 from sqlalchemy import text
 from app.db import get_engine
 from app.engines.expectations.expectations_card import build_card, judgment_pack
