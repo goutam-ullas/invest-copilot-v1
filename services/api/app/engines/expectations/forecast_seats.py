@@ -62,7 +62,27 @@ log = logging.getLogger(__name__)
 SEAT_VERSION = "forecast_seats:v1"
 
 # The ONLY citable drivers. A notch on anything else is dropped.
+#
+# TWO VOCABULARIES, DELIBERATELY NOT MERGED. `DRIVERS` grades the Monte-Carlo
+# prior that run_dcf_distribution reads. `INVERSION_DRIVERS` grades the four
+# unknowns the expectations inversion solves for. They describe different
+# models and a naive mapping between them is worse than none: growth_y1 -> g0
+# and margin -> mstar are direct, but growth_2_5 -> lam INVERTS SIGN (more
+# years-2-5 growth means a slower fade, hence a LOWER lambda) and `terminal`
+# has no counterpart at all, because g_term is fixed in the projection context
+# rather than solved. Written without noticing the sign flip, every durability
+# judgement would be applied backwards and would look like it was working.
+#
+# So a seat declares which model it is grading, and its notches are validated
+# against that model's vocabulary only.
 DRIVERS = ("growth_y1", "growth_2_5", "margin", "terminal")
+INVERSION_DRIVERS = ("g0", "lam", "mstar", "T")
+
+_DRIVER_SETS = {"mc": DRIVERS, "inversion": INVERSION_DRIVERS}
+
+
+def drivers_for(vocab: str = "mc") -> tuple:
+    return _DRIVER_SETS.get(vocab, DRIVERS)
 # Notch unit = 0.25σ. Tier caps (in notch units): A ≤ ±4, B ≤ ±2, C ≤ ±1.
 # (Mirrors claim_typer._TIER_NOTCH_CAP — persisted per claim as notch_cap.)
 _TIER_NOTCH_CAP = {"A": 4, "B": 2, "C": 1}
@@ -247,7 +267,7 @@ def _coerce_notch_units(v: Any) -> int | None:
     return int(round(f))
 
 
-def _normalize_notches(raw_notches: Any) -> list[dict]:
+def _normalize_notches(raw_notches: Any, vocab: str = "mc") -> list[dict]:
     """Coerce raw notches into [{driver, delta_sigma:int, direction, cited_claim_ids:[str]}].
     Drops anything without a valid driver or a zero delta. Price fields inside a
     notch object are ignored (a notch has no price slot)."""
@@ -258,7 +278,7 @@ def _normalize_notches(raw_notches: Any) -> list[dict]:
         if not isinstance(n, dict):
             continue
         driver = str(n.get("driver") or "").strip()
-        if driver not in DRIVERS:
+        if driver not in drivers_for(vocab):
             continue
         delta = _coerce_notch_units(n.get("delta_sigma"))
         if delta is None or delta == 0:
@@ -282,7 +302,7 @@ def _normalize_notches(raw_notches: Any) -> list[dict]:
     return out
 
 
-def _normalize_p_exceed(raw: Any) -> dict:
+def _normalize_p_exceed(raw: Any, vocab: str = "mc") -> dict:
     """Per-driver probability the driver beats its prior, ∈ [0,1] at 1%
     granularity. Ignores non-driver keys and out-of-range values."""
     out: dict[str, float] = {}
@@ -290,7 +310,7 @@ def _normalize_p_exceed(raw: Any) -> dict:
         return out
     for k, v in raw.items():
         driver = str(k).strip()
-        if driver not in DRIVERS:
+        if driver not in drivers_for(vocab):
             continue
         try:
             p = float(v)
