@@ -11901,3 +11901,91 @@ async def get_valuation_by_method(
     matrix["as_of"] = str(row[2])
     matrix["model_version"] = row[3]
     return matrix
+
+
+@router.get("/expectations/{symbol}")
+async def get_implied_expectations(
+    symbol: str,
+    region: str = "us",
+):
+    """What today's price requires of the business, and how unusual that is.
+
+    This is the deterministic expectations read — the whole of it, with no
+    model-authored number anywhere. The LLM judgement layer that would have
+    picked a point inside the range failed its gate (see
+    `gate29-result-layer-does-not-earn-its-seat-2026-08-29.md`), which is why
+    this endpoint publishes the RANGE and the base-rate percentile rather than a
+    view: the user forms the belief, we supply what has to be true for it.
+
+    Returns an honest absence rather than a fallback number when the name is not
+    FCF-invertible (banks, REITs, insurers are routed out by design) or has no
+    frontier at the anchor.
+    """
+    from app.engines.expectations.expectations_card import build_card
+    from app.engines.expectations.scenario_cluster import _path_falsifier
+    from datetime import datetime, timezone
+
+    sym = symbol.strip().upper()
+    with get_engine().connect() as conn:
+        card = build_card(sym, region=region, conn=conn)
+        if not card.get("ok"):
+            raise HTTPException(status_code=404,
+                                detail=f"No expectations read for {sym}")
+        if not card.get("invertible"):
+            return {
+                "symbol": sym, "region": region, "invertible": False,
+                "reason": card.get("not_invertible_reason"),
+                "use_instead": card.get("sector_methods"),
+                "as_of": card.get("as_of"), "kernel_id": card.get("kernel_id"),
+            }
+        frag = _path_falsifier(conn, sym, region,
+                               datetime.now(timezone.utc), "base")
+
+    pp = card.get("prior_point") or {}
+    fr = card.get("frontier") or {}
+    rng = fr.get("cagr_range") or []
+    prior = card.get("prior") or {}
+    g5 = prior.get("growth_5y") or {}
+
+    return {
+        "symbol": sym, "region": region, "invertible": True,
+        "as_of": card.get("as_of"),
+        "kernel_id": card.get("kernel_id"),
+        "cohort_snapshot_id": card.get("cohort_snapshot_id"),
+        "spot": card.get("spot"),
+        # The headline: the required path, in business units.
+        "required_path": (card.get("required_path") or [])[:5],
+        "implied_5y_cagr": pp.get("implied_5y_cagr"),
+        "terminal_margin": pp.get("terminal_margin"),
+        # How unusual it is against the cohort's REALISED forward outcomes.
+        "growth_percentile": pp.get("growth_durability_pct"),
+        "percentiles": pp.get("percentiles"),
+        "cohort": {
+            "key": card.get("cohort_key"),
+            "n": g5.get("n"),
+            "level": g5.get("cohort_level"),
+            # Surfaced, not buried: a cohort that fell back to a coarser level
+            # is a materially weaker reference class than the percentile alone
+            # suggests, and MSFT's falls back to size-only at n=52.
+            "low_confidence": g5.get("low_confidence"),
+            "fell_back": g5.get("fell_back"),
+        },
+        # The substitution curve. The point is ONE member of this, chosen as the
+        # least unusual against base rates — not identified by the price.
+        "range": {
+            "cagr_min": rng[0] if len(rng) == 2 else None,
+            "cagr_max": rng[1] if len(rng) == 2 else None,
+            "at_flat_margin_cagr": fr.get("at_flat_margin_cagr"),
+            "is_slice_not_manifold": fr.get("is_slice_not_manifold"),
+            "frozen": fr.get("frozen"),
+        },
+        # How much of a year-one shortfall the path absorbs before the remaining
+        # years need more than the cohort has produced.
+        "fragility": ({
+            "headroom_pp": frag.get("headroom_pp"),
+            "required_growth_y1": frag.get("required_growth_y1"),
+            "cohort_growth_cap": frag.get("cohort_growth_cap"),
+            "reading": frag.get("rationale"),
+        } if frag else None),
+        "segment_requirement": card.get("decomposition"),
+    }

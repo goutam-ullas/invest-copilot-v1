@@ -6187,3 +6187,71 @@ export async function getTransitionPath(
 ): Promise<TransitionPath> {
   return fetchJson(`/transition/plans/${planId}/path?years=${encodeURIComponent(years)}`);
 }
+
+// ---------------------------------------------------------------------------
+// Implied expectations — what today's price requires of the business
+// ---------------------------------------------------------------------------
+
+export type ImpliedExpectationsPathYear = {
+  year: number;
+  revenue: number;
+  revenue_growth: number;
+  ebitda_margin: number;
+};
+
+export type ImpliedExpectations =
+  | {
+      symbol: string;
+      invertible: false;
+      reason?: string | null;
+      use_instead?: string[] | null;
+      as_of?: string | null;
+    }
+  | {
+      symbol: string;
+      invertible: true;
+      as_of?: string | null;
+      kernel_id?: string | null;
+      cohort_snapshot_id?: string | null;
+      spot?: number | null;
+      required_path: ImpliedExpectationsPathYear[];
+      implied_5y_cagr?: number | null;
+      terminal_margin?: number | null;
+      growth_percentile?: number | null;
+      percentiles?: Record<string, number | null> | null;
+      cohort?: {
+        key?: string | null;
+        n?: number | null;
+        level?: string | null;
+        low_confidence?: boolean | null;
+        fell_back?: boolean | null;
+      } | null;
+      range?: {
+        cagr_min?: number | null;
+        cagr_max?: number | null;
+        at_flat_margin_cagr?: number | null;
+        is_slice_not_manifold?: boolean | null;
+      } | null;
+      fragility?: {
+        headroom_pp?: number | null;
+        required_growth_y1?: number | null;
+        cohort_growth_cap?: number | null;
+        reading?: string | null;
+      } | null;
+      segment_requirement?: { ok?: boolean; [k: string]: unknown } | null;
+    };
+
+export async function getImpliedExpectations(
+  symbol: string,
+  region = "us",
+): Promise<ImpliedExpectations | null> {
+  try {
+    return await fetchJson<ImpliedExpectations>(
+      `/engines/expectations/${encodeURIComponent(symbol)}?region=${region}`,
+    );
+  } catch {
+    // A name with no expectations read is a normal outcome, not an error —
+    // ~43% of the universe does not FCF-invert by design.
+    return null;
+  }
+}

@@ -26,6 +26,7 @@ import { IdeaLab } from "./lab/IdeaLab";
 import { useRedesign } from "@/lib/useRedesign";
 import { ExportMemoButton } from "./ExportMemoButton";
 import { AnalysisProgressPanel } from "./hero/AnalysisProgressPanel";
+import ImpliedExpectations from "./ImpliedExpectations";
 import {
   SectionRail,
   scrollToSection,
@@ -502,6 +503,14 @@ export function SymbolPage({
                 <DemandComposition data={fwd} />
               </FlowSection>
             ) : null}
+
+            {/* 1.4 — the frontier range in front of users. Deterministic:
+                what the price requires, and how often that has happened. It
+                sits BEFORE the valuation because it is the question the
+                valuation is an answer to. */}
+            <FlowSection id="implied" label="what the price assumes" title="What today's price assumes" symbol={symbol} onAskDawo={onAskDawo}>
+              <ImpliedExpectations symbol={symbol} />
+            </FlowSection>
 
             <FlowSection id="valuation" label="the valuation" title="How it's valued" symbol={symbol} onAskDawo={onAskDawo} challenges={challengesFor("valuation", symbol, "the valuation")}>
               {/* Read-only in the Brief — the Idea Lab is the sole edit surface.
