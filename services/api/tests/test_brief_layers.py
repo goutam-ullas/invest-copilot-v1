@@ -1,0 +1,165 @@
+"""Step 4 — the Brief's fields repointed onto the layers that own them.
+
+The failure that matters here is not an exception; it is a page that shows the
+layer's bull case in one place and the row's in another, or one that silently
+keeps the row's numbers and looks identical to one that moved. So the tests are
+about WHICH source answered each field, and about saying so.
+"""
+from __future__ import annotations
+
+import pytest
+
+from app.engines import brief_layers as BL
+
+
+SHAPED = {
+    "target_range": {"target_low": 123.88, "target_base": 188.04,
+                     "target_high": 313.44, "expected": 218.40},
+    "upside_pct": -0.1356,
+    "scenario_detail": {"per_scenario_blended_prices": {"base": 233.48,
+                                                        "bear": 149.1,
+                                                        "bull": 358.88},
+                        "narrative_sensitivity": [{"name": "old driver"}]},
+    "narrative": {"thesis": "the row's thesis",
+                  "bull_cases": [{"body": "the row's bull case"}]},
+}
+
+L2 = {
+    "ok": True, "spot": 217.55,
+    "methods": [{"family": "dcf", "by_scenario": {"base": 188.04}}],
+    "comparison": {"consensus_pt": {"mean": 345.21}},
+    "baseline": {"price": 338.87},
+    "anchor": {"cases_anchored_on": 338.87},
+    "cases": {"basis": "measured spans",
+              "scenarios": [{"kind": "bear", "price": 258.0},
+                            {"kind": "base", "price": 311.0},
+                            {"kind": "bull", "price": 372.0}]},
+}
+
+L4 = {
+    "ok": True, "card_id": "c1", "story": "The argument is durability.",
+    "bull_mechanism": "Inference opens a second wave.",
+    "bear_mechanism": "Custom silicon displaces orders.",
+    "base_mechanism": "Build-outs continue.",
+    "street_where_we_differ": "We part ways on the distribution of risk.",
+    "street_driving_assumption": "the discount rate",
+    "drivers": [{"name": "new driver", "direction": "up"}],
+}
+
+
+@pytest.fixture
+def wired(monkeypatch):
+    monkeypatch.setattr(BL, "BRIEF_LAYERS_ENABLED", True)
+    monkeypatch.setattr("app.engines.valuation_layer.price_symbol",
+                        lambda s, region="us", conn=None, **k: L2)
+    monkeypatch.setattr("app.engines.expectations.case_layer.case_for_symbol",
+                        lambda s, region="us", conn=None, **k: L4)
+
+
+def test_the_headline_prices_come_from_L2_not_the_row(wired):
+    # The row's bull/base/bear were authored scenario assumptions — gate 2.9's
+    # unstable numbers. These are composed from measured spans.
+    out = BL.overlay(dict(SHAPED), "NVDA")
+    tr = out["target_range"]
+    assert (tr["target_low"], tr["target_base"], tr["target_high"]) == (258.0, 311.0, 372.0)
+    assert out["field_sources"]["target_range"] == "L2"
+
+
+def test_upside_moves_WITH_the_base_it_is_derived_from(wired):
+    # Repointing the base and leaving upside_pct behind publishes an upside
+    # that belongs to a price no longer on the page.
+    out = BL.overlay(dict(SHAPED), "NVDA")
+    assert out["upside_pct"] == pytest.approx(311.0 / 217.55 - 1.0, abs=1e-4)
+
+
+def test_the_scenario_prices_move_TOO_so_the_page_cannot_disagree_with_itself(wired):
+    out = BL.overlay(dict(SHAPED), "NVDA")
+    assert out["scenario_detail"]["per_scenario_blended_prices"] == {
+        "bear": 258.0, "base": 311.0, "bull": 372.0}
+
+
+def test_the_prose_comes_from_L4(wired):
+    out = BL.overlay(dict(SHAPED), "NVDA")
+    assert out["narrative"]["thesis"] == "The argument is durability."
+    assert out["narrative"]["bull_cases"][0]["body"] == "Inference opens a second wave."
+    assert out["field_sources"]["narrative.thesis"] == "L4"
+
+
+def test_a_refusing_layer_leaves_the_row_alone_AND_SAYS_SO(monkeypatch):
+    # AVGO's DCF is zeroed; TSM has no history. Falling back silently is how
+    # one page shows measured cases and the next shows authored ones with
+    # nothing to tell them apart.
+    monkeypatch.setattr(BL, "BRIEF_LAYERS_ENABLED", True)
+    monkeypatch.setattr("app.engines.valuation_layer.price_symbol",
+                        lambda s, region="us", conn=None, **k: {
+                            "ok": True, "cases": None,
+                            "cases_unavailable_reason": "dcf_not_trusted_for_this_symbol"})
+    monkeypatch.setattr("app.engines.expectations.case_layer.case_for_symbol",
+                        lambda s, region="us", conn=None, **k: {
+                            "ok": False, "reason": "not_generated_for_this_card"})
+    out = BL.overlay(dict(SHAPED), "AVGO")
+    assert out["target_range"]["target_base"] == 188.04          # untouched
+    assert "dcf_not_trusted" in out["field_sources"]["target_range"]
+    assert "not_generated" in out["field_sources"]["narrative.thesis"]
+
+
+def test_every_repointed_field_records_its_SOURCE(wired):
+    # "Is anything still reading the old row?" has to be answerable by query,
+    # or step 5 deletes a producer something still depends on.
+    out = BL.overlay(dict(SHAPED), "NVDA")
+    for f in ("target_range", "upside_pct", "valuation_by_method",
+              "narrative.thesis", "narrative.bull_cases",
+              "scenario_detail.narrative_sensitivity"):
+        assert f in out["field_sources"], f
+
+
+def test_rendering_a_brief_can_never_SPEND(monkeypatch):
+    monkeypatch.setattr(BL, "BRIEF_LAYERS_ENABLED", True)
+    monkeypatch.setattr("app.engines.valuation_layer.price_symbol",
+                        lambda s, region="us", conn=None, **k: L2)
+    seen = {}
+    monkeypatch.setattr("app.engines.expectations.case_layer.case_for_symbol",
+                        lambda s, region="us", conn=None, **k: seen.update(k) or L4)
+    BL.overlay(dict(SHAPED), "NVDA")
+    assert seen.get("allow_generate") in (None, False)
+
+
+def test_a_layer_failure_never_blanks_a_brief(monkeypatch):
+    monkeypatch.setattr(BL, "BRIEF_LAYERS_ENABLED", True)
+
+    def _boom(*a, **k):
+        raise RuntimeError("database gone")
+
+    monkeypatch.setattr("app.engines.valuation_layer.price_symbol", _boom)
+    out = BL.overlay(dict(SHAPED), "NVDA")
+    assert out["target_range"]["target_base"] == 188.04
+    assert out["narrative"]["thesis"] == "the row's thesis"
+    assert "_error" in out["field_sources"]
+
+
+def test_the_kill_switch_restores_the_row_exactly(monkeypatch):
+    monkeypatch.setattr(BL, "BRIEF_LAYERS_ENABLED", False)
+    out = BL.overlay(dict(SHAPED), "NVDA")
+    assert out == SHAPED
+    assert "field_sources" not in out
+
+
+def test_a_PARTIAL_case_set_does_not_half_overwrite_the_row(monkeypatch):
+    """Two of three cases is not a range.
+
+    Taking whatever arrived would publish a target_range with the layer's bull
+    beside the row's bear — two different models, one set of numbers, and
+    nothing on the page to say so.
+    """
+    monkeypatch.setattr(BL, "BRIEF_LAYERS_ENABLED", True)
+    monkeypatch.setattr("app.engines.valuation_layer.price_symbol",
+                        lambda s, region="us", conn=None, **k: {
+                            "ok": True, "spot": 217.55,
+                            "cases": {"scenarios": [{"kind": "bull", "price": 372.0},
+                                                    {"kind": "base", "price": 311.0}]}})
+    monkeypatch.setattr("app.engines.expectations.case_layer.case_for_symbol",
+                        lambda s, region="us", conn=None, **k: {"ok": False, "reason": "x"})
+    out = BL.overlay(dict(SHAPED), "NVDA")
+    tr = out["target_range"]
+    assert (tr["target_low"], tr["target_base"], tr["target_high"]) == (123.88, 188.04, 313.44)
+    assert out["field_sources"]["target_range"].startswith("lead_analyst_row")

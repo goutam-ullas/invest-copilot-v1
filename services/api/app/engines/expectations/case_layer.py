@@ -380,8 +380,17 @@ def case_for_symbol(symbol: str, region: str = "us", *, conn: Any = None,
     (the batch script, or an event that moved the card).
     """
     try:
-        pack = build_pack(symbol, region=region, conn=conn)
-        card_id = pack.get("card_id")
+        # A READ needs only the card_id, and the card is cheap. Building the
+        # whole pack for it also builds the valuation — about two seconds of
+        # DCF work — on every page load that just wants cached prose.
+        pack = None
+        if allow_generate:
+            pack = build_pack(symbol, region=region, conn=conn)
+            card_id = pack.get("card_id")
+        else:
+            from .expectations_card import build_card
+            card_id = (build_card(symbol.strip().upper(), region=region,
+                                  conn=conn) or {}).get("card_id")
         if not card_id:
             return {"ok": False, "reason": "no_card"}
 
@@ -409,7 +418,7 @@ def case_for_symbol(symbol: str, region: str = "us", *, conn: Any = None,
             log.debug("case_for_symbol(%s): no claims (%s)", symbol, _ce)
             claims = []
 
-        res = generate(pack, claims, model=model)
+        res = generate(pack or {}, claims, model=model)
         if res.get("ok"):
             store(symbol, card_id, pack.get("kernel_id"), res,
                   region=region, conn=conn)
