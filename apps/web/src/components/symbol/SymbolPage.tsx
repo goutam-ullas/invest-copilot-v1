@@ -509,7 +509,16 @@ export function SymbolPage({
                 sits BEFORE the valuation because it is the question the
                 valuation is an answer to. */}
             <FlowSection id="implied" label="what the price assumes" title="What today's price assumes" symbol={symbol} onAskDawo={onAskDawo}>
-              <ImpliedExpectations symbol={symbol} />
+              <ImpliedExpectations
+                symbol={symbol}
+                /* The growth the reader authored in the Lab, if any. v1.3: the
+                   gap on the Brief is measured against THEIR number — under
+                   Track A alone nothing else is a sanctioned source for one. */
+                yourGrowth={
+                  (yourView?.changed || []).find((d) => d.key === "growth")
+                    ?.your_value ?? null
+                }
+              />
             </FlowSection>
 
             <FlowSection id="valuation" label="the valuation" title="How it's valued" symbol={symbol} onAskDawo={onAskDawo} challenges={challengesFor("valuation", symbol, "the valuation")}>

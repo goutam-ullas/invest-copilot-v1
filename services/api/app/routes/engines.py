@@ -11903,6 +11903,65 @@ async def get_valuation_by_method(
     return matrix
 
 
+@router.get("/expectations/{symbol}/disagreement")
+async def get_expectations_disagreement(
+    symbol: str,
+    cagr: float,
+    region: str = "us",
+):
+    """What the price becomes if the business does what the USER thinks.
+
+    Architecture v1.3: the off-frontier number is the user's, not ours. With
+    the 2.9 gate failed and Track A shipping alone the LLM may not emit a
+    growth rate and the seat that would have displaced the prior did not earn
+    its seat -- so there is no sanctioned source for an "our view" figure at
+    all. Sourcing it from the Lead Analyst's authored scenarios is how the
+    retired pipeline leaked back in: on AVGO that number fed a DCF the same run
+    discarded as unreliable.
+
+    So the gap is computed against a figure the user authored, and the price is
+    published strictly as its arithmetic consequence -- same kernel, same WACC,
+    only the disputed driver moved. Never a target.
+    """
+    sym = symbol.strip().upper()
+    if not (-0.99 < cagr < 5.0):
+        raise HTTPException(status_code=400, detail="cagr out of range")
+
+    from app.engines.expectations.expectations_card import build_card
+    from app.engines.expectations.resolve_expectations import (
+        disagreement_price_for_cagr)
+
+    with get_engine().connect() as conn:
+        card = build_card(sym, region=region, conn=conn)
+        if not card.get("ok") or not card.get("invertible"):
+            raise HTTPException(status_code=404,
+                                detail=f"No expectations read for {sym}")
+        rng = ((card.get("frontier") or {}).get("cagr_range")) or []
+        lo, hi = (rng + [None, None])[:2]
+
+    inside = lo is not None and hi is not None and lo <= cagr <= hi
+    gap_pp = None
+    if not inside and lo is not None and hi is not None:
+        gap_pp = round(((lo - cagr) if cagr < lo else (cagr - hi)) * 100.0, 2)
+
+    out = {
+        "symbol": sym, "region": region,
+        "your_cagr": cagr,
+        "frontier_cagr_lo": lo, "frontier_cagr_hi": hi,
+        "position": "on_frontier" if inside else "off_frontier",
+        "gap_pp": gap_pp,
+        "direction": None if inside else ("below" if cagr < (lo or 0) else "above"),
+    }
+    # A price only where there is a disagreement to price. An on-frontier view
+    # emits none BY CONSTRUCTION, and that absence is informative.
+    if not inside:
+        d = disagreement_price_for_cagr(sym, cagr, region=region)
+        out["disagreement"] = d if d.get("ok") else None
+    else:
+        out["disagreement"] = None
+    return out
+
+
 @router.get("/expectations/{symbol}")
 async def get_implied_expectations(
     symbol: str,

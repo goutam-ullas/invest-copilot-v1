@@ -17,7 +17,9 @@
 import { useEffect, useState } from "react";
 import {
   getImpliedExpectations,
+  getExpectationsDisagreement,
   type ImpliedExpectations as Data,
+  type ExpectationsDisagreement,
 } from "@/lib/client";
 
 function usd(v: number): string {
@@ -30,8 +32,18 @@ function usd(v: number): string {
 const pct = (v: number | null | undefined, d = 1) =>
   v === null || v === undefined ? "—" : `${(v * 100).toFixed(d)}%`;
 
-export default function ImpliedExpectations({ symbol }: { symbol: string }) {
+export default function ImpliedExpectations({
+  symbol,
+  yourGrowth = null,
+}: {
+  symbol: string;
+  /** The revenue CAGR the USER authored in the Lab (slider key "growth").
+   *  v1.3: the gap is measured against THEIR number. Under Track A alone there
+   *  is no sanctioned source for an "our view" growth rate. */
+  yourGrowth?: number | null;
+}) {
   const [data, setData] = useState<Data | null>(null);
+  const [dis, setDis] = useState<ExpectationsDisagreement | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -44,6 +56,18 @@ export default function ImpliedExpectations({ symbol }: { symbol: string }) {
       live = false;
     };
   }, [symbol]);
+
+  useEffect(() => {
+    if (yourGrowth == null) {
+      setDis(null);
+      return;
+    }
+    let live = true;
+    getExpectationsDisagreement(symbol, yourGrowth).then((d) => live && setDis(d));
+    return () => {
+      live = false;
+    };
+  }, [symbol, yourGrowth]);
 
   if (loading) return <div style={{ color: "var(--muted)", fontSize: 13 }}>Reading the price…</div>;
   if (!data) return null;
@@ -74,23 +98,21 @@ export default function ImpliedExpectations({ symbol }: { symbol: string }) {
   // Where OUR authored case sits against the range the price allows. `null` is
   // "not recorded yet", not "we agree" — so it renders nothing at all rather
   // than an agreement the data does not support.
-  const pos = data.position ?? null;
   const fe = data.feasibility ?? null;
   const bind = fe ? (fe.binding_leg === "margin" ? fe.margin : fe.growth) : null;
   const other = fe ? (fe.binding_leg === "margin" ? fe.growth : fe.margin) : null;
   const curve = fe?.best_on_curve ?? null;
-  const off = pos?.frontier_position === "off_frontier";
-  const dis = data.disagreement;
-  const ag = pos?.authored_growth_cagr;
-  const below = off && ag != null && lo != null && ag < lo;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      {/* An off-frontier case leads. It is the most decision-relevant statement
-          on the page — an explicit claim that the price is not reachable on the
-          business we see — and burying it under the required path would turn a
-          disagreement into a footnote. */}
-      {off && ag != null && lo != null && hi != null ? (
+      {/* THE USER's disagreement, not ours. v1.3: with the 2.9 gate failed the
+          LLM may not emit a growth rate and the seat did not earn its seat, so
+          there is no sanctioned source for an "our view" number -- taking it
+          from the Lead Analyst's authored scenarios is exactly how the retired
+          pipeline leaked back in (on AVGO that figure fed a DCF the same run
+          discarded as unreliable). Nothing renders until the reader has
+          authored a number in the Lab. */}
+      {dis && dis.position === "off_frontier" && dis.gap_pp != null ? (
         <div
           style={{
             background: "var(--tone-warn-bg)",
@@ -103,32 +125,30 @@ export default function ImpliedExpectations({ symbol }: { symbol: string }) {
           }}
         >
           <div style={{ color: "var(--tone-warn)", fontSize: 11, fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase" }}>
-            We don&apos;t think this price is reachable
+            Your view says this price is not reachable
           </div>
           <div style={{ fontSize: 14, lineHeight: 1.65, color: "var(--text)" }}>
-            Our base case has {symbol} compounding revenue at{" "}
-            <strong>{pct(ag)}</strong>. Today&apos;s price is only consistent with{" "}
-            <strong>{pct(lo)}–{pct(hi)}</strong>
-            {pos?.distance_outside_pp != null ? (
-              <>
-                {" "}— our case sits{" "}
-                <strong>{pos.distance_outside_pp.toFixed(1)}pp {below ? "below" : "above"}</strong>{" "}
-                the range the price allows
-              </>
-            ) : null}
-            .
+            You have {symbol} compounding revenue at{" "}
+            <strong>{pct(dis.your_cagr)}</strong>. Today&apos;s price is only
+            consistent with{" "}
+            <strong>{pct(dis.frontier_cagr_lo)}–{pct(dis.frontier_cagr_hi)}</strong>{" "}
+            — your view sits{" "}
+            <strong>{dis.gap_pp.toFixed(1)}pp {dis.direction}</strong> the range
+            the price allows.
           </div>
-          {dis?.value_under_our_view != null && dis?.spot != null ? (
+          {dis.disagreement?.value_under_our_view != null && dis.disagreement?.spot != null ? (
             <div style={{ fontSize: 13, lineHeight: 1.6, color: "var(--text-2)" }}>
-              On our numbers the same model that reproduces today&apos;s{" "}
-              {usd(dis.spot)} returns <strong>{usd(dis.value_under_our_view)}</strong>.
-              That is the arithmetic consequence of the disagreement above — not a
-              target, not a forecast
-              {dis.holding_fixed ? `, and it holds ${dis.holding_fixed}` : ""}.
+              On your numbers the same model that reproduces today&apos;s{" "}
+              {usd(dis.disagreement.spot)} returns{" "}
+              <strong>{usd(dis.disagreement.value_under_our_view)}</strong>. That
+              is the arithmetic consequence of the gap above — not a target,
+              not a forecast
+              {dis.disagreement.holding_fixed ? `, and it holds ${dis.disagreement.holding_fixed}` : ""}.
             </div>
           ) : null}
         </div>
       ) : null}
+
 
       <div style={{ fontSize: 14, lineHeight: 1.65, color: "var(--text)" }}>
         For today&apos;s price to be right, {symbol} has to compound revenue at{" "}
@@ -274,11 +294,11 @@ export default function ImpliedExpectations({ symbol }: { symbol: string }) {
         </tbody>
       </table>
 
-      {pos && !off && ag != null ? (
+      {dis && dis.position === "on_frontier" ? (
         <div style={{ fontSize: 13, lineHeight: 1.6, color: "var(--text-2)" }}>
-          Our base case has {symbol} compounding at <strong>{pct(ag)}</strong>,
-          which sits <em>inside</em> that range. We are not disagreeing with the
-          price about the business — we are choosing a point among those it
+          Your view — {symbol} compounding at <strong>{pct(dis.your_cagr)}</strong>{" "}
+          — sits <em>inside</em> that range. You are not disagreeing with the
+          price about the business; you are choosing a point among those it
           already allows.
         </div>
       ) : null}

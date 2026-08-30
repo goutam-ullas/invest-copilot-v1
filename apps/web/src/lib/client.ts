@@ -6316,6 +6316,40 @@ export type FeasibilityLeg = {
   reading: "extreme" | "demanding" | "ordinary";
 };
 
+export type ExpectationsDisagreement = {
+  symbol: string;
+  your_cagr: number;
+  frontier_cagr_lo?: number | null;
+  frontier_cagr_hi?: number | null;
+  position: "on_frontier" | "off_frontier";
+  gap_pp?: number | null;
+  direction?: "below" | "above" | null;
+  disagreement?: {
+    spot?: number | null;
+    value_under_our_view?: number | null;
+    holding_fixed?: string | null;
+    is_conditional_not_a_target?: boolean;
+  } | null;
+};
+
+/** Price the USER's growth view against the same kernel. Architecture v1.3:
+ *  the off-frontier number is theirs, not ours — there is no sanctioned source
+ *  for an "our view" figure under Track A alone. */
+export async function getExpectationsDisagreement(
+  symbol: string,
+  cagr: number,
+  region = "us",
+): Promise<ExpectationsDisagreement | null> {
+  try {
+    return await fetchJson<ExpectationsDisagreement>(
+      `/engines/expectations/${encodeURIComponent(symbol)}/disagreement` +
+        `?cagr=${encodeURIComponent(String(cagr))}&region=${region}`,
+    );
+  } catch {
+    return null;
+  }
+}
+
 export async function getImpliedExpectations(
   symbol: string,
   region = "us",

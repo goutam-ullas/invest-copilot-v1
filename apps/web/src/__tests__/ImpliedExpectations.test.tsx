@@ -11,8 +11,10 @@ import { render, screen, waitFor } from "@testing-library/react";
 import ImpliedExpectations from "@/components/symbol/ImpliedExpectations";
 
 const getImpliedExpectations = vi.fn();
+const getExpectationsDisagreement = vi.fn();
 vi.mock("@/lib/client", () => ({
   getImpliedExpectations: (...a: unknown[]) => getImpliedExpectations(...a),
+  getExpectationsDisagreement: (...a: unknown[]) => getExpectationsDisagreement(...a),
 }));
 
 const AVGO = {
@@ -180,39 +182,20 @@ describe("ImpliedExpectations — narration", () => {
   });
 });
 
-describe("position kind", () => {
-  it("leads with the disagreement when the authored case is off-frontier", async () => {
-    getImpliedExpectations.mockResolvedValue(OFF_FRONTIER);
-    render(<ImpliedExpectations symbol="AMD" />);
-    await waitFor(() =>
-      expect(screen.getByText(/don.t think this price is reachable/i)).toBeInTheDocument(),
-    );
-    // The gap itself, with a direction.
-    expect(screen.getByText(/13\.9pp below/i)).toBeInTheDocument();
-    // The conditional price, explicitly not a target.
-    expect(screen.getByText(/\$208/)).toBeInTheDocument();
-    expect(screen.getByText(/not a target/i)).toBeInTheDocument();
-  });
-
-  it("says we are selecting within the range when on-frontier", async () => {
-    getImpliedExpectations.mockResolvedValue(ON_FRONTIER);
-    render(<ImpliedExpectations symbol="AVGO" />);
-    await waitFor(() =>
-      expect(screen.getByText(/not disagreeing with the price/i)).toBeInTheDocument(),
-    );
-    expect(screen.queryByText(/don.t think this price is reachable/i)).toBeNull();
-  });
-
-  it("claims NOTHING when no position has been recorded", async () => {
-    // The regression that matters: every symbol not re-analysed since positions
-    // landed has none, and a null must never render as agreement.
-    getImpliedExpectations.mockResolvedValue(AVGO); // no `position` key at all
-    render(<ImpliedExpectations symbol="AVGO" />);
-    await waitFor(() => expect(screen.getByText(/compound revenue at/i)).toBeInTheDocument());
-    expect(screen.queryByText(/don.t think this price is reachable/i)).toBeNull();
-    expect(screen.queryByText(/not disagreeing with the price/i)).toBeNull();
-  });
-});
+// RETIRED by architecture v1.3, not deleted for failing.
+//
+// This block asserted that the Brief led with a gap computed from the LEDGER's
+// authored position — the Lead Analyst's scenario growth. That number has no
+// guaranteed relationship to the price being valued: on AVGO it fed a DCF the
+// same run discarded as unreliable, and publishing it as "our view" is how the
+// retired pipeline leaked back into the new surface.
+//
+// With the 2.9 gate failed and Track A shipping alone, no sanctioned source for
+// an "our view" growth rate exists at all, so the Brief now claims nothing until
+// the reader authors a number. The replacement coverage is in
+// "the gap is the USER's, not ours" at the bottom of this file. `position` is
+// still SERVED by the route — the forward ledger needs it — it just no longer
+// drives the page.
 
 describe("feasibility", () => {
   const withFeas = (f: unknown) => ({ ...AVGO, feasibility: f });
@@ -312,5 +295,52 @@ describe("whole-curve robustness", () => {
     await waitFor(() => expect(screen.getByText(/burden sits on/i)).toBeInTheDocument());
     expect(screen.queryByText(/no point on this curve/i)).toBeNull();
     expect(screen.queryByText(/curve does offer/i)).toBeNull();
+  });
+});
+
+describe("the gap is the USER's, not ours", () => {
+  beforeEach(() => {
+    getImpliedExpectations.mockResolvedValue(AVGO);
+    getExpectationsDisagreement.mockReset();
+  });
+
+  it("claims nothing until the reader has authored a number", async () => {
+    // v1.3: with the 2.9 gate failed there is no sanctioned source for an
+    // "our view" growth rate, so the Brief must stay silent about any gap.
+    render(<ImpliedExpectations symbol="AVGO" />);
+    await waitFor(() => expect(screen.getByText(/compound revenue at/i)).toBeInTheDocument());
+    expect(getExpectationsDisagreement).not.toHaveBeenCalled();
+    expect(screen.queryByText(/not reachable/i)).toBeNull();
+    expect(screen.queryByText(/inside.*that range/i)).toBeNull();
+  });
+
+  it("shows the gap and the conditional price from the reader's number", async () => {
+    getExpectationsDisagreement.mockResolvedValue({
+      symbol: "AVGO", your_cagr: 0.17,
+      frontier_cagr_lo: 0.2727, frontier_cagr_hi: 0.3541,
+      position: "off_frontier", gap_pp: 10.27, direction: "below",
+      disagreement: { spot: 368.79, value_under_our_view: 133.02,
+        holding_fixed: "fade rate and terminal growth as the price implies them",
+        is_conditional_not_a_target: true },
+    });
+    render(<ImpliedExpectations symbol="AVGO" yourGrowth={0.17} />);
+    await waitFor(() =>
+      expect(screen.getByText(/your view says this price is not reachable/i)).toBeInTheDocument());
+    expect(screen.getByText(/10\.3pp below/i)).toBeInTheDocument();
+    expect(screen.getByText(/\$133/)).toBeInTheDocument();
+    expect(screen.getByText(/not a target/i)).toBeInTheDocument();
+    expect(getExpectationsDisagreement).toHaveBeenCalledWith("AVGO", 0.17);
+  });
+
+  it("says the reader is selecting within the range when on-frontier", async () => {
+    getExpectationsDisagreement.mockResolvedValue({
+      symbol: "AVGO", your_cagr: 0.31,
+      frontier_cagr_lo: 0.2727, frontier_cagr_hi: 0.3541,
+      position: "on_frontier", gap_pp: null, direction: null, disagreement: null,
+    });
+    render(<ImpliedExpectations symbol="AVGO" yourGrowth={0.31} />);
+    await waitFor(() =>
+      expect(screen.getByText(/not disagreeing with the price/i)).toBeInTheDocument());
+    expect(screen.queryByText(/not reachable/i)).toBeNull();
   });
 });
