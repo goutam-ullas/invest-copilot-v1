@@ -89,23 +89,32 @@ def _memo_put(key: tuple[str, str], val: dict) -> None:
 
 
 def _compute_layers(sym: str, region: str, conn: Any) -> dict:
-    """Card, valuation and case. The card first because both need it; the
-    other two CONCURRENTLY because neither needs the other — serially they
-    were 3.4 seconds, and they are independent reads."""
-    card_id = None
-    try:
-        from .expectations.expectations_card import build_card
-        card_id = (build_card(sym, region=region, conn=conn) or {}).get("card_id")
-    except Exception as e:
-        log.debug("brief_layers(%s): no card (%s)", sym, e)
+    """The card, the valuation and the case.
 
+    The pairing matters and the first version got it wrong. It ran the card
+    first and then the valuation and case together — but with the card_id
+    handed to it the case read is 0.02s, so there was nothing to overlap and
+    the concurrency saved 40 milliseconds of a 3.5 second job.
+
+    The two real costs are the card (1.79s) and the valuation (1.65s), and the
+    valuation does not need the card. Those are the pair. The case follows,
+    and it is free.
+    """
     from .valuation_layer import price_symbol
     from .expectations.case_layer import case_for_symbol
+    from .expectations.expectations_card import build_card
 
-    # Separate connections, so this must not be handed the caller's. When a
-    # connection IS supplied the work stays serial rather than shared across
-    # threads, which is a correctness rule, not a preference.
+    def _card(c=None):
+        try:
+            return (build_card(sym, region=region, conn=c) or {}).get("card_id")
+        except Exception as e:
+            log.debug("brief_layers(%s): no card (%s)", sym, e)
+            return None
+
+    # A supplied connection keeps the serial path: SQLAlchemy connections are
+    # not thread-safe, and that is a correctness rule, not a preference.
     if conn is not None:
+        card_id = _card(conn)
         return {"card_id": card_id,
                 "val": price_symbol(sym, region=region, conn=conn) or {},
                 "case": case_for_symbol(sym, region=region, conn=conn,
@@ -113,18 +122,19 @@ def _compute_layers(sym: str, region: str, conn: Any) -> dict:
                 "computed_at": time.time()}
 
     with ThreadPoolExecutor(max_workers=2) as pool:
+        f_card = pool.submit(_card)
         f_val = pool.submit(price_symbol, sym, region=region)
-        f_case = pool.submit(case_for_symbol, sym, region=region, card_id=card_id)
+        card_id = f_card.result()
         try:
             val = f_val.result() or {}
         except Exception as e:
             log.warning("brief_layers(%s): valuation failed: %s", sym, e)
             val = {}
-        try:
-            case = f_case.result() or {}
-        except Exception as e:
-            log.warning("brief_layers(%s): case failed: %s", sym, e)
-            case = {}
+    try:
+        case = case_for_symbol(sym, region=region, card_id=card_id) or {}
+    except Exception as e:
+        log.warning("brief_layers(%s): case failed: %s", sym, e)
+        case = {}
     return {"card_id": card_id, "val": val, "case": case,
             "computed_at": time.time()}
 
