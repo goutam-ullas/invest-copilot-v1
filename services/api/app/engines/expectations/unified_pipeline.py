@@ -89,6 +89,75 @@ def frontier_scenarios(card: dict) -> list[dict]:
     return [_mk("bear", lo_margin), _mk("base", base_pt), _mk("bull", hi_margin)]
 
 
+
+def _position_falsifier(conn, symbol: str, region: str, inv: dict,
+                        required_5y_cagr: float) -> dict | None:
+    """The falsifier for ONE position on the frontier.
+
+    `_path_falsifier` takes a `kind` argument and never reads it, so calling it
+    per scenario returns the same row three times -- three falsifiers by
+    appearance, one number in fact. Each position implies a DIFFERENT five-year
+    revenue target, so each has its own year-one growth below which the
+    remaining four years need more than the reference class has produced:
+
+        rev5_k    = rev0 * (1 + cagr_k) ** 5
+        rev1_crit = rev5_k / (1 + g_cap) ** 4
+        threshold = rev1_crit / rev0 - 1
+
+    Deliberately reports NO headroom. Headroom is measured against the year-one
+    growth a path assumes, and the frontier point carries only a five-year CAGR
+    -- deriving a year-one figure for it would be inventing the number the
+    reader would then read as measured. `_path_falsifier`'s headroom stays as the
+    card-level fragility read, where it IS measured against a real path.
+
+    Never raises.
+    """
+    try:
+        from . import base_rate_engine as bre
+        from .scenario_cluster import _PATH_FALSIFIER_PCTILE, _pct, _usd_scale
+
+        path = inv.get("required_path") or []
+        if len(path) < 5 or required_5y_cagr is None:
+            return None
+        g1 = path[0].get("revenue_growth")
+        rev1 = path[0].get("revenue")
+        if not g1 or not rev1 or g1 <= -1.0:
+            return None
+        rev0 = rev1 / (1.0 + g1)
+        if rev0 <= 0:
+            return None
+
+        # The SAME cohort the published percentiles were scored against.
+        g_cap = bre.driver_at_percentile(inv.get("cohort"), "rev_cagr", 5,
+                                         _PATH_FALSIFIER_PCTILE, conn=conn)
+        if g_cap is None or g_cap <= -1.0:
+            return None
+
+        rev5_k = rev0 * ((1.0 + required_5y_cagr) ** 5)
+        rev1_crit = rev5_k / ((1.0 + g_cap) ** 4)
+        thr = round((rev1_crit / rev0 - 1.0) * 100.0, 1)
+        pct = int(round(_PATH_FALSIFIER_PCTILE * 100))
+
+        return {
+            "metric": "revenue_growth_yoy",
+            "comparator": "below",
+            "threshold": thr,
+            "unit": "pct",
+            "dominant_driver": "g0",
+            "cohort_growth_cap": round(g_cap * 100.0, 1),
+            "basis": "position-specific five-year revenue target vs cohort cap",
+            "rationale": (
+                f"This position needs revenue at {_usd_scale(rev5_k)} by year 5. "
+                f"Year-one growth below {_pct(thr)} puts the remaining four years "
+                f"above the cohort's p{pct} of {_pct(round(g_cap * 100, 1))} -- "
+                f"more than the reference class has produced. One quarter does "
+                f"not refute it; a sustained shortfall does."),
+        }
+    except Exception as e:
+        log.debug("_position_falsifier(%s) skipped: %s", symbol, e)
+        return None
+
+
 def run_symbol_expectations(symbol: str, region: str = "us", *,
                             with_llm: bool = True,
                             conn: Any = None) -> dict:
@@ -132,23 +201,24 @@ def run_symbol_expectations(symbol: str, region: str = "us", *,
         #    which the REMAINING path needs more than the cohort has produced --
         #    proportionate to a five-year claim in a way a level trigger is not.
         run_ts = datetime.now(timezone.utc)
-        from .scenario_cluster import _path_falsifier
+        from .expectations_inversion import invert_expectations
+        inv = invert_expectations(sym, region=region, conn=conn, apply_fix=True)
         enriched = []
         for sc in scenarios:
-            trig = None
-            try:
-                trig = _path_falsifier(conn, sym, region, run_ts, sc["kind"])
-            except Exception as e:
-                log.debug("falsifier(%s/%s) skipped: %s", sym, sc["kind"], e)
+            trig = _position_falsifier(conn, sym, region, inv,
+                                       sc.get("required_5y_cagr"))
             enriched.append({**sc, "trigger": trig or {}})
         out["scenarios"] = enriched
+        out["distinct_thresholds"] = len(
+            {(e.get("trigger") or {}).get("threshold") for e in enriched
+             if (e.get("trigger") or {}).get("threshold") is not None})
 
         if _triggers_enabled():
             from .expectations_pipeline import _persist_scenario_triggers
             written = _persist_scenario_triggers(conn, {
                 "symbol": sym, "region": region, "run_ts": run_ts,
                 "scenarios": enriched,
-            })
+            }, model_version=MODEL_VERSION)
             try:
                 conn.commit()
             except Exception:

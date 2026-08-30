@@ -102,3 +102,53 @@ class _FakeConn:
 
 class _FakeEngine:
     def connect(self): return _FakeConn()
+
+
+def test_positions_get_DISTINCT_falsifiers(monkeypatch):
+    """The defect this guards: `_path_falsifier` takes a `kind` and never reads
+    it, so calling it per scenario wrote the SAME threshold three times --
+    three falsifiers by appearance, one number in fact. Measured on AVGO:
+    bear/base/bull all 'revenue_growth_yoy below 36.90'.
+
+    A position needing 35.4% growth must not share a falsifier with one needing
+    27.3%.
+    """
+    inv = {
+        "required_path": [
+            {"revenue": 1.447e11, "revenue_growth": 0.447},
+            {}, {}, {},
+            {"revenue": 2.836e11},
+        ],
+        "cohort": {"sector": "Technology"},
+    }
+    monkeypatch.setattr(
+        "app.engines.expectations.base_rate_engine.driver_at_percentile",
+        lambda *a, **k: 0.342)
+
+    thresholds = [
+        up._position_falsifier(None, "AVGO", "us", inv, c)["threshold"]
+        for c in (0.3541, 0.3297, 0.2727)
+    ]
+    assert len(set(thresholds)) == 3, f"positions share a falsifier: {thresholds}"
+    # A position demanding MORE growth must be falsified by a HIGHER year-one
+    # print, not a lower one.
+    assert thresholds[0] > thresholds[1] > thresholds[2], thresholds
+
+
+def test_position_falsifier_reports_no_headroom():
+    """Headroom is measured against a path's year-one growth. A frontier point
+    carries only a five-year CAGR, so publishing a headroom here would invent
+    the number the reader would read as measured."""
+    inv = {
+        "required_path": [{"revenue": 1.447e11, "revenue_growth": 0.447}, {}, {}, {},
+                          {"revenue": 2.836e11}],
+        "cohort": {"sector": "Technology"},
+    }
+    import app.engines.expectations.base_rate_engine as bre
+    orig = bre.driver_at_percentile
+    bre.driver_at_percentile = lambda *a, **k: 0.342
+    try:
+        f = up._position_falsifier(None, "AVGO", "us", inv, 0.3297)
+    finally:
+        bre.driver_at_percentile = orig
+    assert "headroom_pp" not in f

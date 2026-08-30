@@ -1622,7 +1622,8 @@ def _scenario_triggers_enabled() -> bool:
     return os.getenv("XE_SCENARIO_TRIGGERS_ENABLED", "0").lower() in ("1", "true", "yes")
 
 
-def _persist_scenario_triggers(conn, distribution: dict) -> int:
+def _persist_scenario_triggers(conn, distribution: dict,
+                               model_version: str | None = None) -> int:
     """Write the engine-authored scenario triggers (one row per bear/base/bull)
     into scenario_triggers, idempotent per (symbol, region, run_ts, kind). These
     are the falsifier-watchers the reanalysis job scans (and the ACC revisit
@@ -1638,7 +1639,11 @@ def _persist_scenario_triggers(conn, distribution: dict) -> int:
     for sc in scenarios:
         trig = sc.get("trigger") or {}
         params = {
-            "sym": sym, "reg": region, "rts": run_ts, "mv": MODEL_VERSION,
+            "sym": sym, "reg": region, "rts": run_ts,
+            # The WRITER's version, not this module's. A row written by the
+            # unified pipeline that claims to come from the engine makes the
+            # ledger lie about its own provenance.
+            "mv": model_version or MODEL_VERSION,
             "kind": sc.get("kind"),
             "dom": sc.get("dominant_driver") or trig.get("dominant_driver"),
             "metric": trig.get("metric"), "comp": trig.get("comparator"),
