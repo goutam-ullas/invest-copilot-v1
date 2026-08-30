@@ -84,8 +84,17 @@ def assess(card: dict, conn: Any = None, *, cohort: dict | None = None) -> dict:
 
         growth = _leg(pp.get("implied_5y_cagr"), cohort, "rev_cagr", conn)
 
-        m_now = path[0].get("ebitda_margin")
-        m_end = pp.get("terminal_margin")
+        # `prior_point` carries the SOLVED driver vector, so the terminal margin
+        # is `mstar` -- there is no `terminal_margin` key on it. Reading one
+        # returned None for every symbol and the margin leg went unscored
+        # universe-wide while the unit tests passed, because the fixture was
+        # written from the assumed shape rather than a measured one.
+        # Measured keys: T, chosen_by, g0, growth_durability_pct,
+        # implied_5y_cagr, lam, margin_start, mstar, percentiles.
+        m_end = pp.get("mstar", pp.get("terminal_margin"))
+        m_now = pp.get("margin_start")
+        if m_now is None and path:
+            m_now = path[0].get("ebitda_margin")
         margin = None
         if m_now is not None and m_end is not None:
             margin = _leg(m_end - m_now, cohort, "margin_delta", conn)

@@ -20,7 +20,10 @@ const AVGO = {
   invertible: true as const,
   spot: 372.5,
   implied_5y_cagr: 0.359,
-  terminal_margin: 0.4,
+  // Mirrors the route, which derives this from prior_point.mstar. It read a
+  // `terminal_margin` key that never existed and published null for every
+  // symbol; this fixture carried an invented 0.4 that hid it.
+  terminal_margin: 0.3701,
   growth_percentile: 0.95,
   required_path: [
     { year: 1, revenue: 93.1e9, revenue_growth: 0.457, ebitda_margin: 0.4 },

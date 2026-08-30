@@ -11987,7 +11987,10 @@ async def get_implied_expectations(
         # The headline: the required path, in business units.
         "required_path": (card.get("required_path") or [])[:5],
         "implied_5y_cagr": pp.get("implied_5y_cagr"),
-        "terminal_margin": pp.get("terminal_margin"),
+        # `prior_point` holds the solved driver vector: the terminal margin is
+        # `mstar`. This field published None for every symbol since it was
+        # added, because it read a key that has never existed on that dict.
+        "terminal_margin": pp.get("mstar", pp.get("terminal_margin")),
         # How unusual it is against the cohort's REALISED forward outcomes.
         "growth_percentile": pp.get("growth_durability_pct"),
         "percentiles": pp.get("percentiles"),

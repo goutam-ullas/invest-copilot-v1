@@ -11,9 +11,18 @@ import pytest
 
 from app.engines.expectations import feasibility as F
 
+# CAPTURED from build_card("AVGO") in production on 2026-08-30, not invented.
+# The first version of this fixture used a `terminal_margin` key that does not
+# exist on prior_point; every test passed while the margin leg went unscored for
+# every symbol in prod. A fixture asserted from assumption tests the assumption.
 CARD = {
-    "prior_point": {"implied_5y_cagr": 0.3473, "terminal_margin": 0.3701},
-    "required_path": [{"ebitda_margin": 0.4079}],
+    "prior_point": {
+        "g0": 0.4472, "lam": 0.1426, "mstar": 0.3701, "T": 5.0026,
+        "implied_5y_cagr": 0.3473, "margin_start": 0.4079,
+        "growth_durability_pct": 0.95, "chosen_by": "min_mahalanobis",
+    },
+    "required_path": [{"year": 1, "revenue": 1.447e11,
+                       "revenue_growth": 0.4472, "ebitda_margin": 0.4079}],
 }
 
 
@@ -82,3 +91,36 @@ def test_no_priors_at_all_is_not_a_silent_pass(monkeypatch):
     r = F.assess(CARD, conn=None)
     assert r["ok"] is False
     assert r["reason"] == "no_cohort_priors"
+
+
+def test_margin_leg_is_scored_from_the_REAL_prior_point_shape(monkeypatch):
+    """The regression: prior_point has `mstar`, not `terminal_margin`. Reading
+    the wrong key silently unscored the margin leg for every symbol in
+    production while this suite stayed green."""
+    seen = []
+
+    def fake(value, cohort, metric, horizon, conn=None):
+        seen.append(metric)
+        return {"value": value, "percentile": 0.5, "median": -0.031, "n": 50}
+
+    import app.engines.expectations.base_rate_engine as bre
+    monkeypatch.setattr(bre, "score_driver", fake)
+
+    r = F.assess(CARD, conn=None)
+    assert "margin_delta" in seen, "the margin leg was never scored"
+    assert r["margin"] is not None
+    assert r["both_legs_scored"] is True
+    # mstar 0.3701 - margin_start 0.4079
+    assert r["margin"]["required"] == pytest.approx(-0.0378, abs=1e-4)
+
+
+def test_prior_point_without_mstar_leaves_margin_UNSCORED(monkeypatch):
+    """And when the value genuinely is not there, say so rather than defaulting."""
+    import app.engines.expectations.base_rate_engine as bre
+    monkeypatch.setattr(bre, "score_driver",
+                        lambda v, c, m, h, conn=None: {"value": v, "percentile": 0.5, "n": 50})
+    card = {"prior_point": {k: v for k, v in CARD["prior_point"].items() if k != "mstar"},
+            "required_path": CARD["required_path"]}
+    r = F.assess(card, conn=None)
+    assert r["margin"] is None
+    assert r["both_legs_scored"] is False
