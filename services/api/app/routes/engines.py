@@ -11948,6 +11948,32 @@ async def get_valuation(
     return out
 
 
+@router.get("/research/case/{symbol}")
+async def get_symbol_case(
+    symbol: str,
+    region: str = "us",
+    user_id: str = Depends(get_request_user_id),
+):
+    """L4 — the story, the three mechanisms, the street contrast, the drivers.
+
+    READ ONLY. `allow_generate` is not exposed and defaults False, so no page
+    load can trigger a paid call: a card with no case yet returns an honest
+    absence and the batch script fills it. The case is keyed by `card_id`, so
+    it expires exactly when the price, the kernel or the cohort moves.
+
+    Every field here is prose the model wrote under the digit guard; not one
+    number on the page comes from this endpoint.
+    """
+    from ..engines.expectations.case_layer import case_for_symbol
+
+    out = case_for_symbol(symbol, region=region)
+    if not out.get("ok"):
+        raise HTTPException(
+            status_code=404,
+            detail=f"No case for {symbol.upper()}: {out.get('reason')}")
+    return out
+
+
 @router.get("/expectations/{symbol}/disagreement")
 async def get_expectations_disagreement(
     symbol: str,

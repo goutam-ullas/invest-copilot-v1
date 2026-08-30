@@ -49,6 +49,29 @@ CASE_LAYER_ENABLED = os.getenv(
 # from a bad one.
 VALID_INPUTS = ("base_growth", "margin_y5", "terminal_growth", "exit_multiple", "wacc")
 
+# A magnitude spelled in words is still a magnitude, and the digit guard is
+# blind to it. Found live on the first run: AVGO's story said the price implied
+# "growth nearly double what the company has historically compounded" — the
+# engine's own figure for that ratio is 1.48x, so the sentence was both
+# authored AND wrong.
+#
+# Deliberately narrow. It matches a multiplier ONLY where it is comparing to
+# something ("double WHAT the company", "twice ITS historic"), because that is
+# a restatement of a ratio we publish. "Doubling down", "double-digit design
+# wins" and "half the industry" are ordinary English and pass.
+_WORD_MAGNITUDE = re.compile(
+    r"\b(double|twice|triple|quadruple|half|two-thirds|a third)\b"
+    r"(?:\s+\w+){0,3}?\s+"
+    r"(what|that\s+of|its\s+own|the\s+company|their\s+own|history|historic\w*)",
+    re.I)
+
+
+def word_magnitude(text: str) -> str | None:
+    """The phrase, if the prose compares to one of our figures in words."""
+    m = _WORD_MAGNITUDE.search(text or "")
+    return m.group(0) if m else None
+
+
 _PROSE_FIELDS = ("story", "street_where_we_differ", "street_driving_assumption",
                  "bear_mechanism", "base_mechanism", "bull_mechanism")
 
@@ -169,6 +192,9 @@ def generate(pack: dict, claims: list[dict] | None = None, *,
             if not txt:
                 continue
             good, why = validate(txt, rel, cited, pack)
+            wm = word_magnitude(txt) if good else None
+            if wm:
+                good, why = False, f"word magnitude {wm!r}"
             if good:
                 out[f] = txt
             else:
