@@ -12045,6 +12045,18 @@ async def get_implied_expectations(
         "spot": card.get("spot"),
         # The headline: the required path, in business units.
         "required_path": (card.get("required_path") or [])[:5],
+        # WHERE THE BUSINESS IS TODAY. Without it the requirement is a rate with
+        # nothing to stand on: "22.1% for five years" is abstract, "$216bn has to
+        # become $586bn" is a claim a reader can argue with. `margin_start` is
+        # today's margin; year-1's path margin is already one step along.
+        "revenue_now": (
+            (path0.get("revenue") / (1.0 + path0["revenue_growth"]))
+            if (path0 := ((card.get("required_path") or [{}])[0]))
+            and path0.get("revenue") and path0.get("revenue_growth") is not None
+            and path0["revenue_growth"] > -1.0
+            else None
+        ),
+        "margin_now": pp.get("margin_start"),
         "implied_5y_cagr": pp.get("implied_5y_cagr"),
         # `prior_point` holds the solved driver vector: the terminal margin is
         # `mstar`. This field published None for every symbol since it was

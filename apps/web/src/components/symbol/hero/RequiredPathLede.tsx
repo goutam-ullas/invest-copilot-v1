@@ -26,6 +26,38 @@ import { getImpliedExpectations, type ImpliedExpectations as Data } from "@/lib/
 const pct = (v: number | null | undefined, d = 1) =>
   v === null || v === undefined ? "—" : `${(v * 100).toFixed(d)}%`;
 
+const usd = (v: number | null | undefined) => {
+  if (v == null) return "—";
+  const a = Math.abs(v);
+  if (a >= 1e12) return `$${(v / 1e12).toFixed(2)}tn`;
+  if (a >= 1e9) return `$${(v / 1e9).toFixed(0)}bn`;
+  if (a >= 1e6) return `$${(v / 1e6).toFixed(0)}mn`;
+  return `$${v.toFixed(0)}`;
+};
+
+/** Assign each rail label a row so neighbours cannot overlap.
+ *
+ *  The labels are absolutely positioned and centred on their tick, so when two
+ *  values sit close together they collide and render as one run-on string —
+ *  shipped as "18.9%p95 34.2%22.1%". Anything within `MIN_GAP` of the previous
+ *  label on the same row drops to the next row. */
+const MIN_GAP = 14; // percent of track width
+export function assignRows(xs: (number | null)[]): number[] {
+  const order = xs
+    .map((x, i) => ({ x, i }))
+    .filter((o): o is { x: number; i: number } => o.x != null)
+    .sort((a, b) => a.x - b.x);
+  const rows: number[] = xs.map(() => 0);
+  const lastOnRow: number[] = [];
+  for (const { x, i } of order) {
+    let r = 0;
+    while (lastOnRow[r] != null && x - lastOnRow[r] < MIN_GAP) r += 1;
+    lastOnRow[r] = x;
+    rows[i] = r;
+  }
+  return rows;
+}
+
 /** Where a value sits on a 0→45% CAGR scale, clamped to the drawable track. */
 const at = (v: number | null | undefined, max = 0.45) =>
   v == null ? null : Math.max(2, Math.min(98, (v / max) * 100));
@@ -54,10 +86,27 @@ export function RequiredPathLede({ symbol }: { symbol: string }) {
 
   if (need == null) return null;
 
+  const path = data.required_path || [];
+  const rev0 = data.revenue_now ?? null;
+  const m0 = data.margin_now ?? null;
+  const rev5 = path.length ? path[path.length - 1]?.revenue ?? null : null;
+  const m5 = path.length ? path[path.length - 1]?.ebitda_margin ?? null : null;
+  const mult = rev0 != null && rev5 != null && rev0 > 0 ? rev5 / rev0 : null;
+
   const xLo = at(lo);
   const xHi = at(hi);
   const xCap = at(cap);
   const xNeed = at(need);
+
+  const labels = [
+    { key: "lo", x: at(lo), text: pct(lo), tone: null as string | null },
+    // Its VALUE, not a bare "p95": the sentence already says the requirement
+    // sits at p95, and a second bare "p95" beside it means a different thing —
+    // the cohort's growth LEVEL at that percentile.
+    { key: "cap", x: at(data.fragility?.cohort_growth_cap), text: `p95 ${pct(data.fragility?.cohort_growth_cap)}`, tone: null as string | null },
+    { key: "need", x: at(data.implied_5y_cagr), text: pct(data.implied_5y_cagr), tone: "need" },
+  ];
+  const labelRows = assignRows(labels.map((l) => l.x));
 
   const tone =
     fe?.verdict === "not_supported"
@@ -90,20 +139,48 @@ export function RequiredPathLede({ symbol }: { symbol: string }) {
         What today&apos;s price requires
       </div>
 
+      {/* "To be WORTH today's price" — an intrinsic-value claim, not a price
+          one. The kernel solves for the path at which the model's fair value
+          equals the current price; it says nothing about where the price goes,
+          and a stock can require p92 growth and still rise 40%. "For the price
+          to be right" read as "for the market to be vindicated", which is a
+          claim we do not make. Anchored to where the business is TODAY, because
+          a rate on its own is abstract and a multiple is arguable. */}
       <div style={{ fontSize: 17, lineHeight: 1.45, color: "var(--text)" }}>
-        For today&apos;s price to be right, {symbol} has to compound revenue at{" "}
-        <strong style={{ fontVariantNumeric: "tabular-nums" }}>{pct(need)}</strong> for five years
+        {rev0 != null && rev5 != null ? (
+          <>
+            {symbol} does <strong className="tnum">{usd(rev0)}</strong> of revenue today
+            {m0 != null ? <> at a <strong className="tnum">{pct(m0)}</strong> margin</> : null}.
+            To be worth today&apos;s price, that has to become{" "}
+            <strong style={{ color: tone }} className="tnum">{usd(rev5)}</strong> within five years
+            {mult != null ? <> — <strong style={{ color: tone }} className="tnum">{mult.toFixed(1)}×</strong></> : null}
+            {m5 != null && m0 != null ? (
+              <>
+                , with margins {m5 < m0 ? "easing" : "reaching"}{" "}
+                <strong className="tnum">{pct(m5)}</strong>
+              </>
+            ) : null}
+            .
+          </>
+        ) : (
+          <>
+            To be worth today&apos;s price, {symbol} has to compound revenue at{" "}
+            <strong className="tnum">{pct(need)}</strong> for five years.
+          </>
+        )}
+      </div>
+
+      <div style={{ marginTop: 8, fontSize: 13.5, lineHeight: 1.55, color: "var(--text-2)" }}>
+        That is <strong className="tnum" style={{ color: "var(--text)" }}>{pct(need)}</strong> revenue
+        growth a year
         {p != null ? (
           <>
-            {" "}
-            — the{" "}
-            <strong style={{ color: tone, fontVariantNumeric: "tabular-nums" }}>
-              p{Math.round(p * 100)}
-            </strong>{" "}
-            of what its reference class has actually delivered
+            {" "}— the{" "}
+            <strong style={{ color: tone }} className="tnum">p{Math.round(p * 100)}</strong> of what its
+            reference class has actually delivered
           </>
         ) : null}
-        .
+        . On our model, at our discount rate.
       </div>
 
       {/* The reachability rail: the price-consistent band, the cohort's ceiling
@@ -143,32 +220,35 @@ export function RequiredPathLede({ symbol }: { symbol: string }) {
               title="What the price requires"
             />
           </div>
+          {/* Rows assigned so neighbours cannot overlap. These labels shipped
+              colliding into one run-on string ("18.9%p95 34.2%22.1%") whenever
+              two ticks sat close together, which on a narrow band is most
+              names. */}
           <div
             style={{
-              position: "relative", height: 26, fontSize: 10.5,
-              color: "var(--muted)", fontVariantNumeric: "tabular-nums",
+              position: "relative", fontSize: 10.5, color: "var(--muted)",
+              fontVariantNumeric: "tabular-nums",
+              height: 14 + 13 * (Math.max(...labelRows) + 1),
             }}
           >
-            <span style={{ position: "absolute", left: `${xLo}%`, transform: "translateX(-50%)" }}>
-              {pct(lo)}
-            </span>
-            {/* Labelled with its VALUE, not a bare "p95". The sentence above
-                already says the requirement sits at p95; a second bare "p95"
-                next to it refers to a different thing — the cohort's p95 growth
-                LEVEL — and the two read as the same claim twice. */}
-            {xCap != null ? (
-              <span style={{ position: "absolute", left: `${xCap}%`, transform: "translateX(-50%)" }}>
-                p95 {pct(cap)}
-              </span>
-            ) : null}
-            <span
-              style={{
-                position: "absolute", left: `${xNeed}%`, transform: "translateX(-50%)",
-                color: tone, fontWeight: 700,
-              }}
-            >
-              {pct(need)}
-            </span>
+            {labels.map((l, i) =>
+              l.x == null ? null : (
+                <span
+                  key={l.key}
+                  style={{
+                    position: "absolute",
+                    left: `${l.x}%`,
+                    top: labelRows[i] * 13,
+                    transform: "translateX(-50%)",
+                    whiteSpace: "nowrap",
+                    color: l.tone === "need" ? tone : undefined,
+                    fontWeight: l.tone === "need" ? 700 : undefined,
+                  }}
+                >
+                  {l.text}
+                </span>
+              ),
+            )}
           </div>
           <div style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.5 }}>
             Growth and margin are substitutes: the same price is consistent with{" "}

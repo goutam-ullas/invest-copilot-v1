@@ -6216,6 +6216,11 @@ export type ImpliedExpectations =
       kernel_id?: string | null;
       cohort_snapshot_id?: string | null;
       spot?: number | null;
+      /** Where the business is TODAY — the anchor the requirement is measured
+       *  from. A rate alone ("22.1% for five years") is abstract; "$216bn has to
+       *  become $586bn" is a claim the reader can argue with. */
+      revenue_now?: number | null;
+      margin_now?: number | null;
       required_path: ImpliedExpectationsPathYear[];
       implied_5y_cagr?: number | null;
       terminal_margin?: number | null;
