@@ -215,3 +215,26 @@ def test_a_cache_hit_costs_nothing(monkeypatch):
                         lambda *a, **k: (_ for _ in ()).throw(AssertionError("spent")))
     out = CL.case_for_symbol("NVDA", allow_generate=True)
     assert out["story"] == "cached" and out["card_id"] == "c1"
+
+
+def test_building_the_pack_does_not_RE_ENTER_the_case_layer(monkeypatch):
+    """The cycle: L2 reads L4's drivers; L4's pack is built out of L2.
+
+    Left unbroken this recurses until Python's depth limit, and both layers
+    catch broadly enough that the RecursionError surfaces as a slow call rather
+    than a crash — 327 seconds per symbol on the first live run.
+    """
+    calls = {"n": 0}
+    real = __import__("app.engines.valuation_layer", fromlist=["price_symbol"])
+
+    def _counting(symbol, region="us", *, conn=None, drivers=None, use_case_layer=True):
+        calls["n"] += 1
+        assert use_case_layer is False, "pack build must not re-enter L4"
+        return {"ok": True, "spot": 1.0, "methods": [], "baseline": {"price": 1.0}}
+
+    monkeypatch.setattr(real, "price_symbol", _counting)
+    monkeypatch.setattr("app.engines.expectations.expectations_card.build_card",
+                        lambda s, region="us", conn=None: {"ok": True, "invertible": False,
+                                                           "card_id": "c1"})
+    CL.build_pack("NVDA")
+    assert calls["n"] == 1
