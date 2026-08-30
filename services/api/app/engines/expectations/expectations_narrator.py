@@ -50,7 +50,14 @@ NARRATOR_ENABLED = os.getenv(
     "XE_EXPECTATIONS_NARRATOR_ENABLED", "0").lower() in ("1", "true", "yes")
 
 # Digit runs, with separators, so "29.4" and "1,200" are single tokens.
-_NUM = re.compile(r"\d[\d,.]*")
+# Must END on a digit. The greedy `\d[\d,.]*` swallowed trailing
+# punctuation -- "revenue of 221, margin 45.2," tokenised to ["221,",
+# "45.2,"] -- and a token carrying a comma can never match a clean one in
+# the allowed set, so a correctly CITED figure was rejected for standing
+# before a comma. It only ever half-worked because the allowed set is
+# built with the same regex over JSON, which also has trailing commas, so
+# the two sides coincided by luck rather than by construction.
+_NUM = re.compile(r"\d[\d,.]*\d|\d")
 
 # Ordinals and small words that read as numbers but carry no quantity.
 _BENIGN = {"1", "2", "3", "4", "5", "10"}
