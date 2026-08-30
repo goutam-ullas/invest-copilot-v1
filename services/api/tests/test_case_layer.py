@@ -1,0 +1,217 @@
+"""L4 — the only LLM surface on the read path, and what it is not allowed to do.
+
+The layer contract is that the model supplies mechanism, direction and prose
+and the engine supplies every number. Two failures would breach it silently: a
+figure the model authored surviving into published prose, and a magnitude the
+model attached to a driver being composed downstream as if it had been
+measured. Both are tested; neither is visible by reading the output.
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from app.engines.expectations import case_layer as CL
+
+
+PACK = {"required_5y_cagr": "22.1%", "margin_now": "61.7%", "spot": 217.55}
+CLAIMS = [{"claim_id": "abc12345", "text": "datacenter revenue grew"}]
+
+
+def _reply(monkeypatch, payload):
+    monkeypatch.setattr(CL, "CASE_LAYER_ENABLED", True)
+    monkeypatch.setattr("app.integrations.openai_llm._call_claude",
+                        lambda *a, **k: payload)
+
+
+GOOD = {
+    "story": "The argument is whether custom silicon erodes the merchant GPU position.",
+    "bear_mechanism": "Hyperscalers move inference to in-house parts as volumes concentrate.",
+    "base_mechanism": "Training demand holds while inference splits across vendors.",
+    "bull_mechanism": "Networking and systems attach keeps the platform sticky.",
+    "street_where_we_differ": "Consensus treats the capex cycle as open-ended.",
+    "street_driving_assumption": "the duration of hyperscaler capex",
+    "drivers": [
+        {"name": "datacenter growth", "direction": "up", "maps_to": "base_growth",
+         "mechanism": "capacity additions land", "probability_band": "high"},
+        {"name": "in-house silicon", "direction": "down", "maps_to": "base_growth",
+         "mechanism": "volume shifts to custom parts", "probability_band": "medium"},
+    ],
+}
+
+
+def test_a_clean_case_publishes_every_field(monkeypatch):
+    _reply(monkeypatch, GOOD)
+    out = CL.generate(PACK, CLAIMS)
+    assert out["ok"] is True
+    assert out["story"].startswith("The argument")
+    assert out["n_priceable_drivers"] == 2
+
+
+def test_an_INVENTED_figure_is_dropped(monkeypatch):
+    # The guard measured a 25% invention rate when first run. A figure that is
+    # not in the pack and not in a cited claim is the model authoring one.
+    bad = dict(GOOD, bear_mechanism="Revenue falls to 140 billion as volumes move.")
+    _reply(monkeypatch, bad)
+    out = CL.generate(PACK, CLAIMS)
+    assert "bear_mechanism" not in out
+    assert "bear_mechanism" in out["dropped_fields"]
+
+
+def test_one_bad_field_does_not_discard_the_GOOD_ones(monkeypatch):
+    # Dropping the whole call for one invented figure throws away work that
+    # passed, and makes the layer look far less reliable than it is.
+    bad = dict(GOOD, bear_mechanism="Revenue falls to 140 billion.")
+    _reply(monkeypatch, bad)
+    out = CL.generate(PACK, CLAIMS)
+    assert out["ok"] is True
+    assert out["story"] and out["bull_mechanism"] and out["street_driving_assumption"]
+
+
+def test_a_figure_the_ENGINE_published_may_be_restated(monkeypatch):
+    # The rule stops the model AUTHORING a number, not referring to ours.
+    ok = dict(GOOD, story="The price requires 22.1% a year, which is the argument.")
+    _reply(monkeypatch, ok)
+    out = CL.generate(PACK, CLAIMS)
+    assert "22.1" in out["story"]
+
+
+def test_a_driver_MAGNITUDE_is_stripped_not_carried(monkeypatch):
+    """The failure that would be invisible downstream.
+
+    The composer sizes a driver from `impact.move_pct`. A magnitude the model
+    attached, surviving this layer, would be composed into a case price exactly
+    as if the tornado had measured it — an authored number wearing an engine's
+    clothes.
+    """
+    bad = dict(GOOD)
+    bad["drivers"] = [{"name": "datacenter growth", "direction": "up",
+                       "maps_to": "base_growth", "impact": {"move_pct": 40.0}}]
+    _reply(monkeypatch, bad)
+    out = CL.generate(PACK, CLAIMS)
+    d = out["drivers"][0]
+    assert "impact" not in d and "move_pct" not in d
+    assert d["authored_magnitude_discarded"] is True
+
+
+def test_a_driver_that_maps_to_nothing_is_KEPT_and_marked(monkeypatch):
+    # Real business drivers exist that no model input represents. Dropping them
+    # hides them; guessing an input attributes them to one nobody chose.
+    bad = dict(GOOD)
+    bad["drivers"] = [{"name": "n-2 node pricing", "direction": "up",
+                       "maps_to": "customer_mix"}]
+    _reply(monkeypatch, bad)
+    out = CL.generate(PACK, CLAIMS)
+    d = out["drivers"][0]
+    assert d["name"] == "n-2 node pricing"
+    assert d["maps_to"] is None
+    assert d["unpriceable_reason"]
+    assert out["n_priceable_drivers"] == 0
+
+
+def test_a_driver_with_no_direction_cannot_be_composed(monkeypatch):
+    # Without a direction it belongs to neither bull nor bear.
+    bad = dict(GOOD)
+    bad["drivers"] = [{"name": "fx", "maps_to": "base_growth", "direction": "sideways"}]
+    _reply(monkeypatch, bad)
+    out = CL.generate(PACK, CLAIMS)
+    assert out["drivers"][0]["direction"] is None
+    assert out["n_priceable_drivers"] == 0
+
+
+def test_a_call_that_loses_everything_is_a_FAILED_call(monkeypatch):
+    _reply(monkeypatch, {"story": "Growth reaches 99 percent.", "drivers": []})
+    out = CL.generate(PACK, CLAIMS)
+    assert out["ok"] is False and out["reason"] == "everything_rejected"
+
+
+def test_the_layer_is_OFF_by_default(monkeypatch):
+    # It is the only surface on this path that spends money.
+    monkeypatch.setattr(CL, "CASE_LAYER_ENABLED", False)
+    assert CL.generate(PACK, CLAIMS)["reason"] == "feature_disabled"
+
+
+def test_a_provider_failure_is_a_reason_not_an_exception(monkeypatch):
+    monkeypatch.setattr(CL, "CASE_LAYER_ENABLED", True)
+
+    def _boom(*a, **k):
+        raise RuntimeError("credit balance too low")
+
+    monkeypatch.setattr("app.integrations.openai_llm._call_claude", _boom)
+    out = CL.generate(PACK, CLAIMS)
+    assert out["ok"] is False and out["reason"] == "error"
+
+
+def test_the_cache_round_trips_and_is_keyed_by_the_CARD(tmp_path, monkeypatch):
+    from sqlalchemy import create_engine
+    from app.migrations.runner import run_migrations
+    eng = create_engine(f"sqlite:///{tmp_path}/t.db")
+    run_migrations(engine=eng)
+
+    result = {"ok": True, "story": "s", "drivers": [], "model": "m"}
+    with eng.connect() as c:
+        assert CL.store("NVDA", "card-1", "kern-1", result, conn=c) is True
+        got = CL.fetch_cached("NVDA", "card-1", conn=c)
+        assert got["story"] == "s" and got["cached"] is True
+        # A different card is a different price, kernel or cohort — a miss, and
+        # a miss is what triggers a fresh call.
+        assert CL.fetch_cached("NVDA", "card-2", conn=c) is None
+
+
+def test_claims_actually_REACH_the_generator(monkeypatch):
+    """Regression, twice over.
+
+    `fetch_claims` takes no connection. Passing one raises a TypeError that the
+    surrounding except swallows, so `claims` silently becomes empty — which
+    does not fail, it just makes the digit guard stricter than intended and
+    rejects prose citing figures we do hold. The same mistake, in the same
+    shape, once emptied the expectations card for every symbol.
+    """
+    seen = {}
+    monkeypatch.setattr(CL, "CASE_LAYER_ENABLED", True)
+    monkeypatch.setattr(CL, "build_pack",
+                        lambda s, region="us", conn=None: {"card_id": "c1", "spot": 1})
+    monkeypatch.setattr(CL, "fetch_cached", lambda *a, **k: None)
+    monkeypatch.setattr(CL, "store", lambda *a, **k: True)
+    monkeypatch.setattr("app.engines.expectations.claim_typer.fetch_claims",
+                        lambda sym, region="us", **k: [{"claim_id": "z9",
+                                                       "text": "revenue grew"}])
+
+    def _gen(pack, claims, model=None):
+        seen["claims"] = claims
+        return {"ok": True, "story": "s", "drivers": []}
+
+    monkeypatch.setattr(CL, "generate", _gen)
+    CL.case_for_symbol("NVDA", allow_generate=True)
+    assert seen["claims"] == [{"claim_id": "z9", "text": "revenue grew"}], \
+        "claims were swallowed on the way to the generator"
+
+
+def test_a_page_read_can_never_SPEND(monkeypatch):
+    """`allow_generate` defaults False. A read that generates turns every page
+    load into an LLM call — the cost model the whole layer is built around."""
+    monkeypatch.setattr(CL, "CASE_LAYER_ENABLED", True)
+    monkeypatch.setattr(CL, "build_pack",
+                        lambda s, region="us", conn=None: {"card_id": "c1"})
+    monkeypatch.setattr(CL, "fetch_cached", lambda *a, **k: None)
+
+    def _boom(*a, **k):
+        raise AssertionError("a read must not call the model")
+
+    monkeypatch.setattr(CL, "generate", _boom)
+    out = CL.case_for_symbol("NVDA")
+    assert out["ok"] is False
+    assert out["reason"] == "not_generated_for_this_card"
+
+
+def test_a_cache_hit_costs_nothing(monkeypatch):
+    monkeypatch.setattr(CL, "CASE_LAYER_ENABLED", True)
+    monkeypatch.setattr(CL, "build_pack",
+                        lambda s, region="us", conn=None: {"card_id": "c1"})
+    monkeypatch.setattr(CL, "fetch_cached",
+                        lambda *a, **k: {"ok": True, "story": "cached", "cached": True})
+    monkeypatch.setattr(CL, "generate",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("spent")))
+    out = CL.case_for_symbol("NVDA", allow_generate=True)
+    assert out["story"] == "cached" and out["card_id"] == "c1"
