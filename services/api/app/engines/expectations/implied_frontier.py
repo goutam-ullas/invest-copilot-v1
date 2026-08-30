@@ -142,6 +142,44 @@ def _solve_cagr_for_margin(ctx, spot: float, base_drivers: dict,
     return (lo + hi) / 2.0
 
 
+
+def margin_offsets_for(margin_now: float) -> list[float]:
+    """The margin grid to scan around today's margin, in percentage points.
+
+    `_MARGIN_OFFSETS_PP` runs UPWARD (-5, 0, +5 ... +20) against `_MSTAR_HI`, so a
+    business already near the ceiling has every upward offset clipped and the
+    frontier comes back empty -- measured on NVDA (56.2% against a 60% cap): two
+    usable points against `_MIN_POINTS` of 3, hence no frontier, no scenarios and
+    no falsifiers, for exactly the names where "can margin go higher" is the live
+    question. A clipped offset is reflected below today's margin, which asks what
+    is actually live for a high-margin name: what must growth do if margin FALLS.
+
+    Reflection fires ONLY when the bare grid is starved. Reflecting whenever
+    anything clips quietly widened frontiers that were already fine -- AVGO's
+    published range went 27.3-35.4% to 27.3-46.0% off its single clipped +20pp
+    offset, with five points surviving and nothing needing rescue. Widening a
+    range nobody asked to widen changes the claim the product makes, and moves
+    every card_id with it.
+
+    Extracted so it can be TESTED rather than reimplemented by a test: the first
+    guard for this reproduced the selection inline, so mutating the module left
+    it green.
+    """
+    offsets = list(_MARGIN_OFFSETS_PP)
+    in_bounds = [o for o in offsets
+                 if _MSTAR_LO <= margin_now + o / 100.0 <= _MSTAR_HI]
+    if len(in_bounds) >= _MIN_POINTS:
+        return sorted(offsets)
+    reflected = []
+    for off in offsets:
+        if not (_MSTAR_LO <= margin_now + off / 100.0 <= _MSTAR_HI):
+            mirror = -off
+            if (_MSTAR_LO <= margin_now + mirror / 100.0 <= _MSTAR_HI
+                    and all(abs(mirror - o) > 0.05 for o in offsets)):
+                reflected.append(mirror)
+    return sorted(set(offsets + reflected)) if reflected else sorted(offsets)
+
+
 def implied_frontier(kernel: dict, *, point_cagr: float | None = None) -> dict | None:
     """(growth, margin) pairs consistent with `kernel["spot"]`.
 
@@ -164,25 +202,7 @@ def implied_frontier(kernel: dict, *, point_cagr: float | None = None) -> dict |
         # 15.2% CAGR sat just above the frontier's 14.9% maximum. Publishing a
         # point that is not on its own curve is the one incoherence this module
         # exists to prevent, so the solved margin is always a grid point.
-        offsets = list(_MARGIN_OFFSETS_PP)
-
-        # The grid runs UPWARD from today's margin, which returns no frontier at
-        # all for a business already near the margin ceiling -- measured on NVDA
-        # (mstar 56.2%, _MSTAR_HI 60%): +5pp and above all fall out of bounds,
-        # leaving 2 usable points against _MIN_POINTS of 3. The substitution
-        # curve is not absent there, the grid simply never looks the way it
-        # runs. So an offset clipped by a bound is reflected to the other side of
-        # today's margin, which asks the question that is actually live for a
-        # high-margin name: what has growth to do if margin FALLS.
-        reflected = []
-        for off in offsets:
-            if not (_MSTAR_LO <= margin_now + off / 100.0 <= _MSTAR_HI):
-                mirror = -off
-                if (_MSTAR_LO <= margin_now + mirror / 100.0 <= _MSTAR_HI
-                        and all(abs(mirror - o) > 0.05 for o in offsets)):
-                    reflected.append(mirror)
-        if reflected:
-            offsets = sorted(set(offsets + reflected))
+        offsets = margin_offsets_for(margin_now)
 
         try:
             m_point = float(base.get("mstar"))

@@ -1,48 +1,51 @@
-"""A high-margin business must still get a frontier.
+"""A high-margin business must still get a frontier -- and nothing else may move.
 
-`_MARGIN_OFFSETS_PP` runs upward from today's margin (-5, 0, +5 … +20). A name
-already near `_MSTAR_HI` has every upward offset clipped, leaving fewer than
-`_MIN_POINTS` and returning None -- no frontier, no scenarios, no falsifiers.
-Measured on NVDA: mstar 56.2% against a 60% ceiling gave 2 usable points.
+`_MARGIN_OFFSETS_PP` runs upward from today's margin (-5, 0, +5 … +20) against
+`_MSTAR_HI` = 60%. NVDA solves near 56%, so every upward offset clips and 2 points
+survive against `_MIN_POINTS` of 3: implied_frontier returns None and the symbol
+gets no frontier, no scenarios, no falsifiers.
 
-The substitution curve is not absent there. The grid just never looks the way it
-runs, so clipped offsets are reflected below today's margin.
+The first fix reflected every clipped offset unconditionally and widened
+frontiers that were already fine -- AVGO 27.3-35.4% -> 27.3-46.0%. The test that
+was supposed to catch that used the SOLVED mstar (0.3701) as today's margin
+instead of the real input (0.4079), so it passed while production changed. These
+tests use production's input and drive the real offset logic.
 """
 from __future__ import annotations
 
 from app.engines.expectations import implied_frontier as IF
 
 
-def _usable(margin_now: float, offsets) -> list[float]:
+# The module's own function. An earlier version of this file REIMPLEMENTED the
+# selection here, so mutating the module left every test green -- it guarded
+# nothing. Call the real thing or do not test it.
+_grid = IF.margin_offsets_for
+
+
+def _usable(margin_now, offsets):
     return [o for o in offsets
             if IF._MSTAR_LO <= margin_now + o / 100.0 <= IF._MSTAR_HI]
 
 
-def test_high_margin_name_is_starved_without_reflection():
-    """The bug, stated as a measurement: NVDA's margin leaves too few points."""
-    assert len(_usable(0.5624, IF._MARGIN_OFFSETS_PP)) < IF._MIN_POINTS
+NVDA_MARGIN = 0.5624      # solved terminal margin, near the 60% ceiling
+AVGO_MARGIN = 0.4079      # TODAY's margin -- what production passes
 
 
-def test_reflection_recovers_enough_points():
-    margin_now = 0.5624
-    offsets = list(IF._MARGIN_OFFSETS_PP)
-    reflected = [
-        -o for o in offsets
-        if not (IF._MSTAR_LO <= margin_now + o / 100.0 <= IF._MSTAR_HI)
-        and IF._MSTAR_LO <= margin_now - o / 100.0 <= IF._MSTAR_HI
-    ]
-    combined = sorted(set(offsets + reflected))
-    assert len(_usable(margin_now, combined)) >= IF._MIN_POINTS
+def test_nvda_is_starved_on_the_bare_grid():
+    assert len(_usable(NVDA_MARGIN, IF._MARGIN_OFFSETS_PP)) < IF._MIN_POINTS
 
 
-def test_reflection_is_inert_for_a_mid_margin_name():
-    """AVGO sits at 37% with every offset in bounds. Reflection must not add
-    points there, or the fix silently changes frontiers it was not meant to
-    touch -- and every card_id with them."""
-    margin_now = 0.3701
-    offsets = list(IF._MARGIN_OFFSETS_PP)
-    reflected = [
-        -o for o in offsets
-        if not (IF._MSTAR_LO <= margin_now + o / 100.0 <= IF._MSTAR_HI)
-    ]
-    assert reflected == [], f"reflection fired on an unclipped name: {reflected}"
+def test_reflection_rescues_the_starved_name():
+    assert len(_usable(NVDA_MARGIN, _grid(NVDA_MARGIN))) >= IF._MIN_POINTS
+
+
+def test_a_name_with_ONE_clipped_offset_is_untouched():
+    """AVGO clips at +20pp but keeps five points. It must not gain any, or its
+    published range widens and its card_id moves for no reason. This is the
+    case the first version got wrong."""
+    assert len(_usable(AVGO_MARGIN, IF._MARGIN_OFFSETS_PP)) >= IF._MIN_POINTS
+    assert _grid(AVGO_MARGIN) == sorted(IF._MARGIN_OFFSETS_PP)
+
+
+def test_reflection_never_fires_when_nothing_clips():
+    assert _grid(0.30) == sorted(IF._MARGIN_OFFSETS_PP)
