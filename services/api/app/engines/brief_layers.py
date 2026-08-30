@@ -43,6 +43,9 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -53,6 +56,78 @@ log = logging.getLogger(__name__)
 BRIEF_LAYERS_ENABLED = os.getenv(
     "XE_BRIEF_LAYERS_ENABLED", "1").lower() in ("1", "true", "yes")
 
+# The overlay added 2.9s to a 2.6s request — it roughly doubled the Brief.
+# Both halves are pure functions of the card, so a short memo is a cache of
+# arithmetic, not of a decision. Sixty seconds is chosen against what it
+# bounds: the staleness a reader could observe is one minute of price
+# movement, and within that minute every surface reading the Brief gets the
+# SAME numbers, which is worth something on its own. `layers.computed_at` says
+# when, so the age is never implicit.
+LAYER_MEMO_TTL_S = float(os.getenv("XE_BRIEF_LAYERS_TTL_S", "60"))
+_memo: dict[tuple[str, str], tuple[float, dict]] = {}
+_memo_lock = threading.Lock()
+
+
+def _memo_get(key: tuple[str, str]) -> dict | None:
+    with _memo_lock:
+        hit = _memo.get(key)
+    if not hit:
+        return None
+    at, val = hit
+    if time.time() - at > LAYER_MEMO_TTL_S:
+        return None
+    return val
+
+
+def _memo_put(key: tuple[str, str], val: dict) -> None:
+    with _memo_lock:
+        # Bounded: this is a latency cache, not a store. Left to grow it would
+        # hold every symbol any user ever opened for the life of the process.
+        if len(_memo) > 512:
+            _memo.clear()
+        _memo[key] = (time.time(), val)
+
+
+def _compute_layers(sym: str, region: str, conn: Any) -> dict:
+    """Card, valuation and case. The card first because both need it; the
+    other two CONCURRENTLY because neither needs the other — serially they
+    were 3.4 seconds, and they are independent reads."""
+    card_id = None
+    try:
+        from .expectations.expectations_card import build_card
+        card_id = (build_card(sym, region=region, conn=conn) or {}).get("card_id")
+    except Exception as e:
+        log.debug("brief_layers(%s): no card (%s)", sym, e)
+
+    from .valuation_layer import price_symbol
+    from .expectations.case_layer import case_for_symbol
+
+    # Separate connections, so this must not be handed the caller's. When a
+    # connection IS supplied the work stays serial rather than shared across
+    # threads, which is a correctness rule, not a preference.
+    if conn is not None:
+        return {"card_id": card_id,
+                "val": price_symbol(sym, region=region, conn=conn) or {},
+                "case": case_for_symbol(sym, region=region, conn=conn,
+                                        card_id=card_id) or {},
+                "computed_at": time.time()}
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_val = pool.submit(price_symbol, sym, region=region)
+        f_case = pool.submit(case_for_symbol, sym, region=region, card_id=card_id)
+        try:
+            val = f_val.result() or {}
+        except Exception as e:
+            log.warning("brief_layers(%s): valuation failed: %s", sym, e)
+            val = {}
+        try:
+            case = f_case.result() or {}
+        except Exception as e:
+            log.warning("brief_layers(%s): case failed: %s", sym, e)
+            case = {}
+    return {"card_id": card_id, "val": val, "case": case,
+            "computed_at": time.time()}
+
 
 def overlay(shaped: dict, symbol: str, region: str = "us", *,
             conn: Any = None) -> dict:
@@ -61,25 +136,16 @@ def overlay(shaped: dict, symbol: str, region: str = "us", *,
         return shaped
     sources: dict[str, str] = {}
     try:
-        from .valuation_layer import price_symbol
-        from .expectations.case_layer import case_for_symbol
-
         sym = symbol.strip().upper()
-        # ONE card for the whole overlay. Each of these built its own, and the
-        # card is the expensive part — three builds was about four seconds on
-        # the page's primary request.
-        card_id = None
-        try:
-            from .expectations.expectations_card import build_card
-            card_id = (build_card(sym, region=region, conn=conn) or {}).get("card_id")
-        except Exception as _ce:
-            log.debug("brief_layers(%s): no card (%s)", sym, _ce)
-
-        val = price_symbol(sym, region=region, conn=conn) or {}
-        # Read-only: `allow_generate` stays False, so rendering a Brief can
-        # never trigger a paid call.
-        case = case_for_symbol(sym, region=region, conn=conn,
-                               card_id=card_id) or {}
+        key = (sym, region)
+        bundle = _memo_get(key)
+        if bundle is None:
+            # ONE card for the whole overlay. Each of these built its own, and
+            # the card is the expensive part — three builds was about four
+            # seconds on the page's primary request.
+            bundle = _compute_layers(sym, region, conn)
+            _memo_put(key, bundle)
+        val, case = bundle["val"], bundle["case"]
 
         cases = (val.get("cases") or {}).get("scenarios") if val.get("ok") else None
         by_kind = {c["kind"]: c for c in (cases or [])}
@@ -159,6 +225,8 @@ def overlay(shaped: dict, symbol: str, region: str = "us", *,
             "valuation": {k: val.get(k) for k in
                           ("ok", "baseline", "anchor", "drivers_source",
                            "cases_unavailable_reason")},
+            "computed_at": bundle.get("computed_at"),
+            "memo_ttl_s": LAYER_MEMO_TTL_S,
             "case": {"ok": case.get("ok"), "card_id": case.get("card_id"),
                      "model": case.get("model"), "cached": case.get("cached"),
                      # The prose may predate the current price. Said plainly,
