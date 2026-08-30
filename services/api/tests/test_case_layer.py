@@ -238,3 +238,41 @@ def test_building_the_pack_does_not_RE_ENTER_the_case_layer(monkeypatch):
                                                            "card_id": "c1"})
     CL.build_pack("NVDA")
     assert calls["n"] == 1
+
+
+def test_a_magnitude_spelled_in_WORDS_is_caught_too(monkeypatch):
+    """Found live, not in review.
+
+    AVGO's first story said the price implied "growth nearly double what the
+    company has historically compounded". The digit guard cannot see it, and
+    the engine's own figure for that ratio is 1.48x — so the sentence was both
+    authored and wrong.
+    """
+    bad = dict(GOOD, story=("The price demands growth nearly double what the "
+                            "company has historically compounded."))
+    _reply(monkeypatch, bad)
+    out = CL.generate(PACK, CLAIMS)
+    assert "story" not in out
+    assert "word magnitude" in out["dropped_fields"]["story"]
+
+
+def test_ordinary_english_is_not_a_magnitude(monkeypatch):
+    """The guard must be narrow or it eats the prose it exists to protect.
+    These are all normal business language, not restatements of our figures."""
+    for phrase in (
+        "Management is doubling down on the networking attach.",
+        "Double-digit design wins landed this quarter.",
+        "Half the industry has moved to the newer node.",
+        "A third-party foundry supplies the packaging.",
+    ):
+        assert CL.word_magnitude(phrase) is None, phrase
+
+
+def test_the_comparative_forms_are_all_caught(monkeypatch):
+    for phrase in (
+        "growth nearly double what the company has delivered",
+        "margins twice its own historic level",
+        "revenue roughly half that of the company",
+        "a pace triple their own history",
+    ):
+        assert CL.word_magnitude(phrase) is not None, phrase

@@ -11,8 +11,10 @@ import { render, screen } from "@testing-library/react";
 import { ComposedCases, refusalSentence } from "@/components/symbol/scenarios/ComposedCases";
 
 const getSymbolValuation = vi.fn();
+const getSymbolCase = vi.fn();
 vi.mock("@/lib/client", () => ({
   getSymbolValuation: (...a: unknown[]) => getSymbolValuation(...a),
+  getSymbolCase: (...a: unknown[]) => getSymbolCase(...a),
 }));
 
 /** NVDA's live L2 read, 2026-08-30. */
@@ -41,7 +43,22 @@ const NVDA = {
   },
 };
 
-beforeEach(() => getSymbolValuation.mockReset());
+/** NVDA's live L4 case, 2026-08-30 — prose only, no figure anywhere. */
+const CASE = {
+  ok: true,
+  story: "The argument is whether pricing power is durable.",
+  bear_mechanism: "A hyperscaler scales back and custom chips displace GPU orders.",
+  base_mechanism: "Cluster build-outs continue and CUDA switching costs hold share.",
+  bull_mechanism: "Inference and sovereign AI open a second procurement wave.",
+  street_where_we_differ: "We part ways on the distribution of risk, not the central case.",
+  street_driving_assumption: "Discount rate embedded in the long-run multiple",
+};
+
+beforeEach(() => {
+  getSymbolValuation.mockReset();
+  getSymbolCase.mockReset();
+  getSymbolCase.mockResolvedValue(null);
+});
 
 describe("ComposedCases", () => {
   it("renders the three cases in bear → base → bull order regardless of payload order", async () => {
@@ -134,5 +151,52 @@ describe("ComposedCases", () => {
     });
     render(<ComposedCases symbol="NVDA" />);
     expect(await screen.findByText(/n-2 node pricing/)).toBeTruthy();
+  });
+});
+
+describe("ComposedCases — the words beside the numbers", () => {
+  it("puts each case's mechanism under its price", async () => {
+    // A case price with no account of what would have to happen is a number to
+    // argue with and nothing to argue about.
+    getSymbolValuation.mockResolvedValue(NVDA);
+    getSymbolCase.mockResolvedValue(CASE);
+    render(<ComposedCases symbol="NVDA" />);
+    expect(await screen.findByText(/custom chips displace GPU orders/)).toBeTruthy();
+    expect(screen.getByText(/CUDA switching costs hold share/)).toBeTruthy();
+    expect(screen.getByText(/sovereign AI open a second procurement wave/)).toBeTruthy();
+  });
+
+  it("shows the street contrast and the one assumption behind it", async () => {
+    getSymbolValuation.mockResolvedValue(NVDA);
+    getSymbolCase.mockResolvedValue(CASE);
+    render(<ComposedCases symbol="NVDA" />);
+    expect(await screen.findByText(/distribution of risk/)).toBeTruthy();
+    expect(screen.getByText(/Discount rate embedded/)).toBeTruthy();
+  });
+
+  it("still prices the cases when no case has been generated", async () => {
+    // The layers fail independently BY DESIGN: L4 is generated in batch and a
+    // card that has moved since has no case yet. The prices must not vanish
+    // with the prose.
+    getSymbolValuation.mockResolvedValue(NVDA);
+    getSymbolCase.mockResolvedValue(null);
+    render(<ComposedCases symbol="NVDA" />);
+    expect(await screen.findByText("$408.00")).toBeTruthy();
+    expect(screen.queryByText(/Where we differ from the street/)).toBeNull();
+  });
+
+  it("does not attach a mechanism to the wrong case", async () => {
+    // The three read `${kind}_mechanism`; an off-by-one here would put the
+    // bear's account under the bull's price, which is worse than showing none.
+    getSymbolValuation.mockResolvedValue(NVDA);
+    getSymbolCase.mockResolvedValue(CASE);
+    render(<ComposedCases symbol="NVDA" />);
+    await screen.findByText(/custom chips displace GPU orders/);
+    const grid = screen.getByLabelText("The three cases")
+      .querySelector("div[style*='flex-wrap']") as HTMLElement;
+    const tiles = [...grid.children].map((t) => t.textContent || "");
+    expect(tiles[0]).toContain("custom chips displace");        // bear
+    expect(tiles[2]).toContain("sovereign AI");                 // bull
+    expect(tiles[0]).not.toContain("sovereign AI");
   });
 });

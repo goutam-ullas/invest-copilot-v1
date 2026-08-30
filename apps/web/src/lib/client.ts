@@ -6431,6 +6431,45 @@ export type SymbolValuation = {
   } | null;
 };
 
+/** L4 — the case. Prose only; every number on the page comes from elsewhere.
+ *
+ *  Read-only: the endpoint never generates, so a card with no case yet is an
+ *  absence rather than a paid call. */
+export type SymbolCase = {
+  ok: boolean;
+  card_id?: string | null;
+  story?: string | null;
+  bear_mechanism?: string | null;
+  base_mechanism?: string | null;
+  bull_mechanism?: string | null;
+  street_where_we_differ?: string | null;
+  street_driving_assumption?: string | null;
+  drivers?: Array<{
+    name?: string | null;
+    direction?: "up" | "down" | null;
+    mechanism?: string | null;
+    maps_to?: string | null;
+    unpriceable_reason?: string | null;
+    probability_band?: string | null;
+  }> | null;
+  model?: string | null;
+  cached?: boolean;
+};
+
+export async function getSymbolCase(
+  symbol: string,
+  region = "us",
+): Promise<SymbolCase | null> {
+  try {
+    return await fetchJson<SymbolCase>(
+      `/engines/research/case/${encodeURIComponent(symbol)}?region=${region}`,
+    );
+  } catch {
+    // No case for this card is normal — it is generated in batch, not on read.
+    return null;
+  }
+}
+
 export async function getSymbolValuation(
   symbol: string,
   region = "us",

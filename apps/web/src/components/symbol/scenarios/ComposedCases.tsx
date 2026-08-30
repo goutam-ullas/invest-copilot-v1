@@ -22,7 +22,10 @@
  */
 
 import { useEffect, useState } from "react";
-import { getSymbolValuation, type SymbolValuation } from "@/lib/client";
+import {
+  getSymbolCase, getSymbolValuation,
+  type SymbolCase, type SymbolValuation,
+} from "@/lib/client";
 
 const usd = (v: number | null | undefined) =>
   v == null ? "—" : `$${v.toFixed(2)}`;
@@ -51,10 +54,15 @@ export function refusalSentence(reason: string | null | undefined,
 
 export function ComposedCases({ symbol }: { symbol: string }) {
   const [data, setData] = useState<SymbolValuation | null>(null);
+  // The words and the numbers come from different layers ON PURPOSE, and they
+  // are fetched separately so a missing case never blanks the prices and a
+  // missing price never blanks the story.
+  const [story, setStory] = useState<SymbolCase | null>(null);
 
   useEffect(() => {
     let live = true;
     getSymbolValuation(symbol).then((d) => live && setData(d));
+    getSymbolCase(symbol).then((d) => live && setStory(d));
     return () => {
       live = false;
     };
@@ -97,6 +105,11 @@ export function ComposedCases({ symbol }: { symbol: string }) {
     );
   }
 
+  const mechanism = (kind: string) =>
+    (story?.ok
+      ? (story as unknown as Record<string, string | null>)[`${kind}_mechanism`]
+      : null) || null;
+
   const order = ["bear", "base", "bull"];
   const rows = [...cases.scenarios].sort(
     (a, b) => order.indexOf(a.kind) - order.indexOf(b.kind),
@@ -137,6 +150,17 @@ export function ComposedCases({ symbol }: { symbol: string }) {
                 {signed(s.vs_spot_pct)} vs {usd(spot)}
               </div>
             ) : null}
+            {/* The mechanism, in words, under the price. A case price with no
+                account of what would have to happen is a number to argue with
+                and nothing to argue about. */}
+            {mechanism(s.kind) ? (
+              <div style={{
+                fontSize: 12, lineHeight: 1.5, color: "var(--text-2)",
+                marginTop: 7,
+              }}>
+                {mechanism(s.kind)}
+              </div>
+            ) : null}
             {s.drivers && s.drivers.length ? (
               <ul style={{
                 margin: "8px 0 0", padding: 0, listStyle: "none",
@@ -158,6 +182,35 @@ export function ComposedCases({ symbol }: { symbol: string }) {
           </div>
         ))}
       </div>
+
+      {/* Where our reading departs from consensus, and the one assumption
+          behind it. Prose only — the street's own number sits in the methods
+          table above. */}
+      {story?.ok && story.street_where_we_differ ? (
+        <div style={{
+          marginTop: 12, padding: "11px 13px", borderRadius: 8,
+          background: "var(--card2)", border: "1px solid var(--border-soft)",
+        }}>
+          <div style={{
+            fontSize: 10, letterSpacing: "0.08em", textTransform: "uppercase",
+            color: "var(--muted)", fontWeight: 700, marginBottom: 4,
+          }}>
+            Where we differ from the street
+          </div>
+          <div style={{ fontSize: 13, lineHeight: 1.55, color: "var(--text-2)" }}>
+            {story.street_where_we_differ}
+          </div>
+          {story.street_driving_assumption ? (
+            <div style={{ fontSize: 12, marginTop: 6, color: "var(--muted)" }}>
+              It comes down to one assumption:{" "}
+              <strong style={{ color: "var(--text-2)" }}>
+                {story.street_driving_assumption}
+              </strong>
+              .
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       <div style={{ marginTop: 10, fontSize: 12, lineHeight: 1.55, color: "var(--muted)" }}>
         Each move is measured, not chosen: the engine shocks one model input and
