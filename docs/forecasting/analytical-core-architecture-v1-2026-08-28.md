@@ -1069,6 +1069,25 @@ judged by hand before it is run at scale.
    off the lead. `view` is retained in the record for measurement (§8) and
    `view_basis` versions its meaning; it stops being the headline.
 
+5. **U5 — the cohort-relative margin band. OPEN, deliberately deferred.**
+   `_MSTAR_LO/_MSTAR_HI = 0.02, 0.60` (implied_frontier.py, and the same pair as
+   `_BOUNDS["mstar"]` in expectations_inversion.py:331) is a GLOBAL constant while
+   the growth leg is scored per cohort. That asymmetry is the root cause of both
+   defects U1 surfaced: high-margin names got no frontier at all (NVDA clipped a
+   ceiling that says nothing about semiconductors), and bear/base/bull carried
+   identical falsifiers because the positions differ by margin and nothing tested
+   the margin leg. A `margin_delta` cohort prior already exists and resolves for
+   every symbol (1,641 cohorts at 5y, n up to 2,424); U2 reads it, the bounds do
+   not.
+
+   Shipped instead: `margin_offsets_for()` reflects clipped offsets below today's
+   margin, but only when the grid is starved — contained, and it rescues NVDA
+   without moving anyone else's published range. That is a workaround.
+
+   Deferred because it touches the SOLVER's bounds, so it moves inversions
+   universe-wide and every `card_id` with them — which silently drops the whole
+   narration cache. It needs its own before/after measurement, not a fold-in.
+
 R1 does not start until U1 ships: the trigger writer lives in
 `expectations_pipeline`'s persist path and nothing user-facing calls it.
 
