@@ -55,7 +55,14 @@ def test_maps_the_full_shape():
     assert a["cases"]["bull"] == ["a", "b"]
     assert a["cases"]["risks"] == ["Customer concentration."]
     assert a["scorecard"]["quality"] == "POSITIVE"
-    assert a["methodology"] == ["dcf", "comps"]
+    # `methodology` is now VERIFIED — families that actually reached
+    # per_scenario_method_prices, plus tool outputs evidencing work that
+    # prices nothing. This fixture declares ["dcf","comps"] and prices
+    # nothing, so the verified list is empty and the DECLARATION is carried
+    # separately. Measured cause: TSM declared five methods while one was
+    # priced, and this artifact is what the Brief renders.
+    assert a["methodology"] == []
+    assert a["methodology_declared"] == ["dcf", "comps"]
     assert a["truncated"] is False
 
 

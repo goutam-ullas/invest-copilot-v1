@@ -31,6 +31,10 @@ Engine contract: returns dict | None, never raises.
 """
 from __future__ import annotations
 
+from .analyst_modules.run_completeness import (
+    verified_methodology as _verified_methodology,
+)
+
 import json
 import logging
 from datetime import datetime, timezone
@@ -59,7 +63,8 @@ FRESHNESS_DAYS = 7
 
 # Fields present only at full depth. `summarize()` removes exactly these.
 DEEP_FIELDS = (
-    "cases", "scorecard", "citations", "methodology", "evidence_provenance",
+    "cases", "scorecard", "citations", "methodology", "methodology_declared",
+    "evidence_provenance",
     "variant_perception", "risk_reward", "primary_risk", "falsifier",
 )
 
@@ -186,7 +191,13 @@ def from_row(row: dict) -> dict:
         "primary_risk": checklist.get("primary_risk"),
         "falsifier": checklist.get("falsifier"),
         "scorecard": _as_dict(checklist.get("scorecard")),
-        "methodology": _as_list(checklist.get("methodology_used")),
+        # VERIFIED, not declared. `methodology_used` is authored by the model
+        # in finalize_report and records nothing: TSM declared five methods
+        # while exactly one reached per_scenario_method_prices. This is the
+        # artifact the Brief renders from, so the declaration reached the
+        # reader as though it were an audit trail.
+        "methodology": _verified_methodology(checklist),
+        "methodology_declared": _as_list(checklist.get("methodology_used")),
         "citations": _as_list(checklist.get("citations")),
         "evidence_provenance": _as_dict(checklist.get("evidence_provenance")),
     }
