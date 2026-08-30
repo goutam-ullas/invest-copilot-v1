@@ -312,3 +312,36 @@ def test_the_three_live_refusals_are_told_APART(monkeypatch):
     seen.append(VL.price_symbol("MSFT", conn=_Conn(ck))["cases_unavailable_reason"])
 
     assert len(set(seen)) == 3, f"refusals collapsed into {set(seen)}"
+
+
+def test_L4s_drivers_are_preferred_over_the_stored_row(monkeypatch, wired):
+    """Step 3's payoff. The stored row's drivers arrived without the digit
+    guard and may carry authored magnitudes; L4's arrived under it. When both
+    exist the guarded ones must win, and the payload must say which was used —
+    otherwise the layer contract holds in one place and not the other."""
+    monkeypatch.setattr(VL, "_case_drivers",
+                        lambda s, r, c: [{"name": "from L4", "direction": "up",
+                                          "maps_to": "base_growth",
+                                          "probability_band": "high"}])
+    out = VL.price_symbol("NVDA", conn=wired)
+    assert out["drivers_source"] == "case_layer"
+    bull = [s for s in out["cases"]["scenarios"] if s["kind"] == "bull"][0]
+    assert bull["drivers"][0]["name"] == "from L4"
+
+
+def test_no_case_for_this_card_falls_back_rather_than_failing(monkeypatch, wired):
+    monkeypatch.setattr(VL, "_case_drivers", lambda s, r, c: None)
+    out = VL.price_symbol("NVDA", conn=wired)
+    assert out["drivers_source"] == "lead_analyst_row"
+    assert out["cases"] is not None
+
+
+def test_pricing_a_symbol_never_triggers_an_LLM_call(monkeypatch, wired):
+    """`_case_drivers` reads the cache only. If it ever generates, every
+    valuation request becomes a paid call."""
+    import app.engines.expectations.case_layer as CL
+    seen = {}
+    monkeypatch.setattr(CL, "case_for_symbol",
+                        lambda s, region="us", conn=None, **kw: seen.update(kw) or {"ok": False})
+    VL.price_symbol("NVDA", conn=wired)
+    assert seen.get("allow_generate") in (None, False)

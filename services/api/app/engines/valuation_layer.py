@@ -172,15 +172,27 @@ def price_symbol(symbol: str, region: str = "us", *, conn: Any = None,
             matrix = checklist.get("valuation_by_method") \
                 or build_valuation_matrix(checklist, spot, conn=c) or {}
 
-            # NAMES and directions from the model (L4 later, the stored row
-            # today); MAGNITUDES re-measured here. Passing the stored
-            # `narrative_sensitivity_priced` straight through would carry
-            # spans from a run whose baseline no longer exists.
+            # NAMES and directions from the model; MAGNITUDES re-measured
+            # here. Passing the stored `narrative_sensitivity_priced` straight
+            # through would carry spans from a run whose baseline no longer
+            # exists.
+            #
+            # L4 first when it has spoken for THIS card, the stored Lead
+            # Analyst row otherwise. Preferring L4 is the point of step 3: its
+            # drivers are the ones that arrived under the digit guard, with any
+            # authored magnitude already stripped. `drivers_source` says which
+            # was used, so a surface never has to guess.
+            drivers_source = "handed" if drivers is not None else None
+            if drivers is None:
+                l4 = _case_drivers(sym, region, c)
+                if l4:
+                    drivers, drivers_source = l4, "case_layer"
             if drivers is None:
                 drivers = checklist.get("narrative_sensitivity") or \
                     checklist.get("narrative_sensitivity_priced")
                 if isinstance(drivers, dict):
                     drivers = drivers.get("drivers")
+                drivers_source = "lead_analyst_row"
 
             cases, cases_reason, cases_detail = None, None, None
             if not baseline or baseline.get("unavailable"):
@@ -219,6 +231,7 @@ def price_symbol(symbol: str, region: str = "us", *, conn: Any = None,
                 "disagreement": matrix.get("disagreement"),
                 "methods_vs_price": matrix.get("methods_vs_price"),
                 "cases": cases,
+                "drivers_source": drivers_source,
                 "cases_unavailable_reason": cases_reason,
                 "cases_unavailable_detail": cases_detail,
                 "anchor": _anchor_note(baseline, matrix, spot),
@@ -228,6 +241,23 @@ def price_symbol(symbol: str, region: str = "us", *, conn: Any = None,
         log.warning("valuation_layer.price_symbol(%s) failed: %s", sym, e)
         out["reason"] = str(e)
         return out
+
+
+def _case_drivers(symbol: str, region: str, conn: Any) -> list | None:
+    """L4's drivers for the current card, or None.
+
+    Read-only and cache-only: `case_for_symbol` defaults `allow_generate`
+    False, so pricing a symbol can never trigger an LLM call. A card with no
+    case yet simply falls through to the stored row.
+    """
+    try:
+        from .expectations.case_layer import case_for_symbol
+        res = case_for_symbol(symbol, region=region, conn=conn)
+        if res.get("ok") and res.get("drivers"):
+            return res["drivers"]
+    except Exception as e:
+        log.debug("_case_drivers(%s) skipped: %s", symbol, e)
+    return None
 
 
 def _anchor_note(baseline: dict | None, matrix: dict, spot: float | None) -> dict | None:
