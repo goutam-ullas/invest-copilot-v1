@@ -136,12 +136,19 @@ def _latest_row(conn, symbol: str, region: str) -> tuple[dict, dict, Any, str] |
 
 
 def price_symbol(symbol: str, region: str = "us", *, conn: Any = None,
-                 drivers: list | None = None) -> dict:
+                 drivers: list | None = None,
+                 use_case_layer: bool = True) -> dict:
     """Every price on the page, from one call.
 
     `drivers` is the L4 hand-off: the engine prices whatever driver vector it
-    is handed. Left None it reads the ones already on the latest row, so the
-    layer is usable before L4 exists.
+    is handed. Left None it reads L4's cached drivers for the current card, and
+    failing that the ones on the latest row, so the layer is usable before L4
+    exists.
+
+    `use_case_layer=False` breaks a cycle rather than an abstraction. L4's pack
+    contains this valuation, and this valuation reads L4's drivers, so the two
+    call each other. L4's pack builder passes False: the prices are an INPUT to
+    the case, and the case cannot be an input to its own input.
     """
     sym = symbol.strip().upper()
     out: dict[str, Any] = {"ok": False, "symbol": sym, "region": region}
@@ -183,7 +190,7 @@ def price_symbol(symbol: str, region: str = "us", *, conn: Any = None,
             # authored magnitude already stripped. `drivers_source` says which
             # was used, so a surface never has to guess.
             drivers_source = "handed" if drivers is not None else None
-            if drivers is None:
+            if drivers is None and use_case_layer:
                 l4 = _case_drivers(sym, region, c)
                 if l4:
                     drivers, drivers_source = l4, "case_layer"

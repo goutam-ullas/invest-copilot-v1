@@ -345,3 +345,15 @@ def test_pricing_a_symbol_never_triggers_an_LLM_call(monkeypatch, wired):
                         lambda s, region="us", conn=None, **kw: seen.update(kw) or {"ok": False})
     VL.price_symbol("NVDA", conn=wired)
     assert seen.get("allow_generate") in (None, False)
+
+
+def test_use_case_layer_False_skips_the_L4_read_entirely(monkeypatch, wired):
+    """The other half of the cycle break. With the flag off, L2 must not touch
+    L4 at all — not call it and discard the answer, which still recurses."""
+    def _boom(*a, **k):
+        raise AssertionError("L4 must not be consulted when the cycle is broken")
+
+    monkeypatch.setattr(VL, "_case_drivers", _boom)
+    out = VL.price_symbol("NVDA", conn=wired, use_case_layer=False)
+    assert out["ok"] is True
+    assert out["drivers_source"] == "lead_analyst_row"

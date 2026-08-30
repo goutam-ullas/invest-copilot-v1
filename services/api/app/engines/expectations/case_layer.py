@@ -323,7 +323,12 @@ def build_pack(symbol: str, region: str = "us", *, conn: Any = None) -> dict:
         if oh:
             pack["vs_own_record"] = oh
 
-    val = price_symbol(sym, region=region, conn=conn)
+    # `use_case_layer=False` or this recurses: L2 reads L4's drivers, and this
+    # builds L4's input out of L2. The first live run spent 327 seconds per
+    # symbol grinding to the recursion limit, and the RecursionError was caught
+    # by the layers' own broad excepts — so it presented as a slow call that
+    # worked, not as a crash.
+    val = price_symbol(sym, region=region, conn=conn, use_case_layer=False)
     if val.get("ok"):
         pack["valuation"] = {
             "spot": val.get("spot"),
