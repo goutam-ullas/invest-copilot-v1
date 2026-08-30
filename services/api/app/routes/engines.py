@@ -7096,6 +7096,16 @@ def analyst_research(
 
     # ── Cache hit: shape per tier, never consumes quota ──
     shaped = _shape_research_dual_channel(serialize_row(row))
+
+    # Step 4 — the layer-owned fields come from their layers, not from this
+    # row. Read-only and per-field: a layer that refuses leaves the row's
+    # value alone and says so in `field_sources`. Every reader moves at once.
+    try:
+        from ..engines.brief_layers import overlay as _overlay_layers
+        shaped = _overlay_layers(shaped, symbol.upper(), region or "us")
+    except Exception as _ol_e:
+        log.warning("analyst_research(%s): layer overlay skipped: %s", symbol, _ol_e)
+
     shaped["deep_dive"] = serialize_row(deep) if deep else None
     shaped["disclosure"] = DISCLOSURE_TEXT
 

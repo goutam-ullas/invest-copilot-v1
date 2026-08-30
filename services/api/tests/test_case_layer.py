@@ -276,3 +276,22 @@ def test_the_comparative_forms_are_all_caught(monkeypatch):
         "a pace triple their own history",
     ):
         assert CL.word_magnitude(phrase) is not None, phrase
+
+
+def test_a_READ_does_not_build_the_valuation(monkeypatch):
+    """A cache read needs the card_id and nothing else.
+
+    Building the pack for it also runs the DCF and the tornado — about two
+    seconds — on every page load that only wants cached prose. Multiply by
+    every symbol view and the cheapest path on the page becomes one of the
+    most expensive.
+    """
+    built = {"pack": 0, "card": 0}
+    monkeypatch.setattr(CL, "build_pack",
+                        lambda *a, **k: built.__setitem__("pack", built["pack"] + 1) or {"card_id": "c1"})
+    monkeypatch.setattr("app.engines.expectations.expectations_card.build_card",
+                        lambda s, region="us", conn=None: built.__setitem__("card", built["card"] + 1) or {"card_id": "c1"})
+    monkeypatch.setattr(CL, "fetch_cached", lambda *a, **k: {"ok": True, "story": "s"})
+
+    CL.case_for_symbol("NVDA")
+    assert built == {"pack": 0, "card": 1}
