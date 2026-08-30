@@ -501,6 +501,17 @@ def call_claude_agentic(
                     "text": block.text,
                 })
 
+        # WHICH tools, not just how many iterations. Without this a run that
+        # exhausts its budget leaves no trace of what it was doing: MSFT burns
+        # 24 iterations and never reaches step 4, and the only evidence was an
+        # indirect one — `_handle_adversarial_challenge` firing twice across a
+        # three-symbol batch. One line at INFO makes a non-converging loop
+        # legible from the log alone.
+        _names = [b.name for b in tool_uses]
+        if _names:
+            _agentic_log.info("agentic loop: iteration %d called %s",
+                              iteration + 1, ", ".join(_names))
+
         messages.append({"role": "assistant", "content": assistant_content})
 
         # Build tool results for each tool_use
