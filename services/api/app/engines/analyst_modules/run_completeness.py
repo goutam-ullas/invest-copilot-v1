@@ -54,15 +54,45 @@ MANDATORY_FIELDS = (
     "stress_summary",
 )
 
+# The loop's own admission that it did not finish. `_fallback_verdict_from_tools`
+# manufactures a NEUTRAL/40 verdict from whatever tools happened to run and
+# stamps the methodology, and `analyst.py` + `routes/engines.py` already key off
+# these exact values.
+#
+# It also sets `_analysis_degraded: True`, with a comment saying the row "has to
+# say that it is not one — otherwise a failed run silently replaces a good
+# analysis on every read path". That is precisely what happened, because the
+# flag never reaches the persisted checklist: measured 0 of 95 lead_analyst:v1
+# rows carry it, including the two known-degraded ones. `methodology_used`
+# survives, so that is what this reads.
+_FALLBACK_METHODOLOGIES = (["timeout_fallback"], ["error_fallback"])
+
 _EMPTY = (None, "", [], {})
 
 
 def assess(checklist: Any) -> dict:
-    """Which mandatory outputs a run produced. Never raises."""
+    """Which mandatory outputs a run produced, and whether it admitted failing.
+
+    Two independent signals. The explicit one is the loop's own fallback stamp;
+    the structural one is the mandatory sequence. Either alone marks the run
+    incomplete — a degraded run that somehow stamps a normal methodology is
+    still caught by the missing gates, and a run whose fields survive but which
+    declared itself a fallback is still a fallback.
+
+    Never raises.
+    """
     if not isinstance(checklist, dict):
-        return {"complete": False, "missing": list(MANDATORY_FIELDS)}
+        return {"complete": False, "missing": list(MANDATORY_FIELDS), "degraded": True}
+
+    degraded = bool(checklist.get("_analysis_degraded")) or (
+        checklist.get("methodology_used") in _FALLBACK_METHODOLOGIES
+    )
     missing = [f for f in MANDATORY_FIELDS if checklist.get(f) in _EMPTY]
-    return {"complete": not missing, "missing": missing}
+    return {
+        "complete": not missing and not degraded,
+        "missing": missing,
+        "degraded": degraded,
+    }
 
 
 def may_supersede(conn, symbol: str, region: str, model_version: str,

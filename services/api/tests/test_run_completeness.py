@@ -38,10 +38,36 @@ def db(tmp_path):
 
 
 def test_assess_flags_exactly_the_mandatory_gates():
-    assert rc.assess(COMPLETE) == {"complete": True, "missing": []}
+    assert rc.assess(COMPLETE) == {"complete": True, "missing": [], "degraded": False}
     out = rc.assess(TRUNCATED)
     assert out["complete"] is False
     assert set(out["missing"]) == set(rc.MANDATORY_FIELDS)
+
+
+def test_the_loop_s_OWN_fallback_stamp_marks_a_run_incomplete():
+    """`_fallback_verdict_from_tools` stamps methodology_used=['timeout_fallback']
+    when the loop runs out of iterations. That is the run admitting it did not
+    finish, and it is the signal `analyst.py` and `routes/engines.py` already
+    use. It must count even when the mandatory fields somehow survive."""
+    stamped = {**COMPLETE, "methodology_used": ["timeout_fallback"]}
+    out = rc.assess(stamped)
+    assert out["complete"] is False
+    assert out["degraded"] is True
+    assert out["missing"] == [], "the fields were present; the STAMP is what failed it"
+
+    assert rc.assess({**COMPLETE, "methodology_used": ["error_fallback"]})["complete"] is False
+
+
+def test_the_degraded_flag_counts_when_it_survives():
+    """`_analysis_degraded` is set on the fallback verdict but never reaches the
+    persisted checklist — measured 0 of 95 rows. Read anyway: if the drop is
+    ever fixed, this is the cleanest signal there is."""
+    assert rc.assess({**COMPLETE, "_analysis_degraded": True})["complete"] is False
+
+
+def test_a_normal_methodology_does_not_trip_the_stamp():
+    ok = {**COMPLETE, "methodology_used": ["scenario_dcf", "forward_pe_on_consensus_eps"]}
+    assert rc.assess(ok)["complete"] is True
 
 
 def test_a_thin_but_complete_run_is_complete():
