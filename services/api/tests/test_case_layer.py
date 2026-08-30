@@ -195,6 +195,10 @@ def test_a_page_read_can_never_SPEND(monkeypatch):
     monkeypatch.setattr(CL, "build_pack",
                         lambda s, region="us", conn=None: {"card_id": "c1"})
     monkeypatch.setattr(CL, "fetch_cached", lambda *a, **k: None)
+    # Nothing stored at all — otherwise the earlier-card fallback answers and
+    # this stops testing the no-spend rule. (Left unmocked it reached the real
+    # database and found a case, which is its own hazard.)
+    monkeypatch.setattr(CL, "fetch_latest", lambda *a, **k: None)
 
     def _boom(*a, **k):
         raise AssertionError("a read must not call the model")
@@ -295,3 +299,44 @@ def test_a_READ_does_not_build_the_valuation(monkeypatch):
 
     CL.case_for_symbol("NVDA")
     assert built == {"pack": 0, "card": 1}
+
+
+def test_prose_written_for_an_EARLIER_price_is_served_and_FLAGGED(monkeypatch):
+    """A price tick expires the card — AAPL's moved within two hours of
+    generation. Refusing then is right for numbers and wrong for prose: the
+    numbers never come from here, and "hyperscalers bring inference in-house"
+    does not stop being true because the stock moved one percent.
+
+    So it is served, and it says so. Serving it unflagged, or serving nothing,
+    are the two ways to get this wrong.
+    """
+    monkeypatch.setattr(CL, "CASE_LAYER_ENABLED", True)
+    monkeypatch.setattr(CL, "fetch_cached", lambda *a, **k: None)
+    monkeypatch.setattr(CL, "fetch_latest",
+                        lambda *a, **k: {"ok": True, "story": "older story",
+                                         "_card_id": "old-card",
+                                         "created_at": "2026-08-30 20:51:42"})
+    out = CL.case_for_symbol("AAPL", card_id="new-card")
+    assert out["ok"] is True
+    assert out["story"] == "older story"
+    assert out["card_moved"] is True
+    assert out["written_for_card_id"] == "old-card"
+
+
+def test_a_current_case_is_NOT_flagged_as_moved(monkeypatch):
+    monkeypatch.setattr(CL, "CASE_LAYER_ENABLED", True)
+    monkeypatch.setattr(CL, "fetch_cached", lambda *a, **k: {"ok": True, "story": "current"})
+    out = CL.case_for_symbol("NVDA", card_id="c1")
+    assert out["card_moved"] is False
+
+
+def test_a_supplied_card_id_skips_the_card_BUILD(monkeypatch):
+    """The overlay already has the card. Building it again here was a third of
+    the Brief's added latency."""
+    built = {"n": 0}
+    monkeypatch.setattr(CL, "CASE_LAYER_ENABLED", True)
+    monkeypatch.setattr("app.engines.expectations.expectations_card.build_card",
+                        lambda *a, **k: built.__setitem__("n", built["n"] + 1) or {"card_id": "x"})
+    monkeypatch.setattr(CL, "fetch_cached", lambda *a, **k: {"ok": True, "story": "s"})
+    CL.case_for_symbol("NVDA", card_id="given")
+    assert built["n"] == 0

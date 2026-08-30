@@ -65,10 +65,21 @@ def overlay(shaped: dict, symbol: str, region: str = "us", *,
         from .expectations.case_layer import case_for_symbol
 
         sym = symbol.strip().upper()
+        # ONE card for the whole overlay. Each of these built its own, and the
+        # card is the expensive part — three builds was about four seconds on
+        # the page's primary request.
+        card_id = None
+        try:
+            from .expectations.expectations_card import build_card
+            card_id = (build_card(sym, region=region, conn=conn) or {}).get("card_id")
+        except Exception as _ce:
+            log.debug("brief_layers(%s): no card (%s)", sym, _ce)
+
         val = price_symbol(sym, region=region, conn=conn) or {}
         # Read-only: `allow_generate` stays False, so rendering a Brief can
         # never trigger a paid call.
-        case = case_for_symbol(sym, region=region, conn=conn) or {}
+        case = case_for_symbol(sym, region=region, conn=conn,
+                               card_id=card_id) or {}
 
         cases = (val.get("cases") or {}).get("scenarios") if val.get("ok") else None
         by_kind = {c["kind"]: c for c in (cases or [])}
@@ -120,7 +131,8 @@ def overlay(shaped: dict, symbol: str, region: str = "us", *,
             if case.get("story"):
                 narr["thesis"] = case["story"]
                 narr["summary"] = case["story"]
-                sources["narrative.thesis"] = "L4"
+                sources["narrative.thesis"] = (
+                    "L4 (written for an earlier price)" if case.get("card_moved") else "L4")
             for kind, key in (("bull", "bull_cases"), ("bear", "bear_cases"),
                               ("base", "base_cases")):
                 mech = case.get(f"{kind}_mechanism")
@@ -148,7 +160,12 @@ def overlay(shaped: dict, symbol: str, region: str = "us", *,
                           ("ok", "baseline", "anchor", "drivers_source",
                            "cases_unavailable_reason")},
             "case": {"ok": case.get("ok"), "card_id": case.get("card_id"),
-                     "model": case.get("model"), "cached": case.get("cached")},
+                     "model": case.get("model"), "cached": case.get("cached"),
+                     # The prose may predate the current price. Said plainly,
+                     # because prose presented as current when it is not is
+                     # exactly what the card key exists to prevent.
+                     "card_moved": case.get("card_moved"),
+                     "written_at": case.get("created_at")},
         }
         return shaped
     except Exception as e:
