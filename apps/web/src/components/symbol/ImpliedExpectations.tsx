@@ -191,15 +191,21 @@ export default function ImpliedExpectations({ symbol }: { symbol: string }) {
             mechanism.</>
           )}
 
-          {/* The other leg, when we have it. This is the sharpening: naming the
-              leg that is NOT the problem is often more informative than the one
-              that is. */}
+          {/* The other leg, stated WITHOUT the comparison it invites. The point
+              being scored is the min-Mahalanobis solution -- chosen to sit as
+              close to the cohort centre as the price allows -- so the split
+              between the legs is a property of that choice, not evidence about
+              the business. Measured: across the See-it-live names the prior
+              point's margin percentile sits at p36-p65 while the SAME frontiers'
+              endpoints span p8-p95. Saying "the stretch is in one leg, not both"
+              read as a finding and was an artifact of the allocation. */}
           {fe.both_legs_scored && other ? (
             <div style={{ marginTop: 6 }}>
-              {fe.binding_leg === "growth" ? "Margin" : "Revenue growth"}, by
-              contrast, is <strong>{other.reading}</strong> — p
-              {Math.round(other.percentile * 100)} of the same reference class.
-              The stretch is in one leg, not both.
+              At this point on the curve, {fe.binding_leg === "growth" ? "margin" : "revenue growth"}{" "}
+              sits at p{Math.round(other.percentile * 100)} of the same reference
+              class. That split is not evidence in itself — this is the least
+              unusual point the price allows, so it is chosen to keep the other
+              leg near the middle.
             </div>
           ) : fe.both_legs_scored === false ? (
             <div style={{ marginTop: 6, color: "var(--muted)", fontSize: 12 }}>

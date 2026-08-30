@@ -234,7 +234,10 @@ describe("feasibility", () => {
     // so the feasibility block must not repeat it.
     expect(screen.getAllByText(/p95/)).toHaveLength(1);
     expect(screen.getByText(/burden sits on/i)).toBeInTheDocument();
-    expect(screen.getByText(/stretch is in one leg, not both/i)).toBeInTheDocument();
+    // Must NOT claim the split is evidence: the point is chosen to keep the
+    // other leg near the cohort centre, so the split is an artifact.
+    expect(screen.queryByText(/stretch is in one leg, not both/i)).toBeNull();
+    expect(screen.getByText(/not evidence in itself/i)).toBeInTheDocument();
   });
 
   it("flips the burden when the price asks for something ordinary", async () => {
@@ -262,7 +265,7 @@ describe("feasibility", () => {
     await waitFor(() =>
       expect(screen.getByText(/unmeasured, not cleared/i)).toBeInTheDocument(),
     );
-    expect(screen.queryByText(/stretch is in one leg/i)).toBeNull();
+    expect(screen.queryByText(/not evidence in itself/i)).toBeNull();
   });
 
   it("renders nothing at all when feasibility is absent", async () => {
