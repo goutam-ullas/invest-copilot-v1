@@ -270,6 +270,44 @@ def fetch_cached(symbol: str, card_id: str, region: str = "us",
                 pass
 
 
+def fetch_latest(symbol: str, region: str = "us",
+                 conn: Any = None) -> dict | None:
+    """The most recent case for this symbol, whatever card it was written for.
+
+    Used only when the current card has no case. It carries `_card_id` and
+    `created_at` so the caller can say how old the prose is instead of
+    presenting it as current.
+    """
+    from sqlalchemy import text as _t
+    own = False
+    try:
+        if conn is None:
+            from ...db import get_engine
+            conn = get_engine().connect(); own = True
+        row = conn.execute(_t(
+            "SELECT payload, model, created_at, card_id FROM expectations_case_layer "
+            "WHERE symbol = :s AND region = :r ORDER BY created_at DESC LIMIT 1"
+        ), {"s": symbol.upper(), "r": region}).fetchone()
+        if not row:
+            return None
+        payload = row[0]
+        if isinstance(payload, str):
+            payload = json.loads(payload)
+        if not isinstance(payload, dict):
+            return None
+        return {**payload, "ok": True, "model": row[1],
+                "created_at": str(row[2]), "_card_id": row[3], "cached": True}
+    except Exception as e:
+        log.debug("case_layer.fetch_latest(%s) miss: %s", symbol, e)
+        return None
+    finally:
+        if own and conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 def store(symbol: str, card_id: str, kernel_id: str | None, result: dict,
           region: str = "us", conn: Any = None) -> bool:
     """Persist a case against its card. Idempotent. Never raises."""
@@ -372,12 +410,26 @@ def build_pack(symbol: str, region: str = "us", *, conn: Any = None) -> dict:
 
 def case_for_symbol(symbol: str, region: str = "us", *, conn: Any = None,
                     allow_generate: bool = False,
-                    model: str | None = None) -> dict:
-    """The case for this symbol's CURRENT card.
+                    model: str | None = None,
+                    card_id: str | None = None) -> dict:
+    """The case for this symbol's current card.
 
     `allow_generate` defaults False so a page load can never spend. A read
     serves the cache or an honest absence; generation is an explicit act
     (the batch script, or an event that moved the card).
+
+    `card_id` lets a caller that already built the card pass it in. The overlay
+    was building the same card three times per Brief, about four seconds of
+    repeated work on the page's primary request.
+
+    WHEN THE CARD HAS MOVED. `card_id` digests the price, so an ordinary tick
+    expires the case: AAPL's moved within two hours of generation. Refusing
+    then is correct for NUMBERS and wrong for PROSE — the numbers are never
+    served from here, L2 recomputes them on every request, and a mechanism
+    ("hyperscalers bring inference in-house") does not stop being true because
+    the stock moved one percent. So the most recent case is served with
+    `card_moved` set and its age attached, and the surface decides. Serving it
+    unflagged, or serving nothing, are the two ways to be wrong.
     """
     try:
         # A READ needs only the card_id, and the card is cheap. Building the
@@ -387,7 +439,7 @@ def case_for_symbol(symbol: str, region: str = "us", *, conn: Any = None,
         if allow_generate:
             pack = build_pack(symbol, region=region, conn=conn)
             card_id = pack.get("card_id")
-        else:
+        elif not card_id:
             from .expectations_card import build_card
             card_id = (build_card(symbol.strip().upper(), region=region,
                                   conn=conn) or {}).get("card_id")
@@ -396,8 +448,12 @@ def case_for_symbol(symbol: str, region: str = "us", *, conn: Any = None,
 
         hit = fetch_cached(symbol, card_id, region=region, conn=conn)
         if hit:
-            return {**hit, "card_id": card_id}
+            return {**hit, "card_id": card_id, "card_moved": False}
         if not allow_generate:
+            prev = fetch_latest(symbol, region=region, conn=conn)
+            if prev:
+                return {**prev, "card_id": card_id, "card_moved": True,
+                        "written_for_card_id": prev.get("_card_id")}
             return {"ok": False, "reason": "not_generated_for_this_card",
                     "card_id": card_id}
 

@@ -163,3 +163,31 @@ def test_a_PARTIAL_case_set_does_not_half_overwrite_the_row(monkeypatch):
     tr = out["target_range"]
     assert (tr["target_low"], tr["target_base"], tr["target_high"]) == (123.88, 188.04, 313.44)
     assert out["field_sources"]["target_range"].startswith("lead_analyst_row")
+
+
+def test_stale_prose_is_labelled_in_field_sources(monkeypatch):
+    """A reader auditing the page must be able to see that the story predates
+    the price it sits beside."""
+    monkeypatch.setattr(BL, "BRIEF_LAYERS_ENABLED", True)
+    monkeypatch.setattr("app.engines.valuation_layer.price_symbol",
+                        lambda s, region="us", conn=None, **k: L2)
+    monkeypatch.setattr("app.engines.expectations.case_layer.case_for_symbol",
+                        lambda s, region="us", conn=None, **k: {**L4, "card_moved": True})
+    out = BL.overlay(dict(SHAPED), "AAPL")
+    assert "earlier price" in out["field_sources"]["narrative.thesis"]
+    assert out["layers"]["case"]["card_moved"] is True
+
+
+def test_the_card_is_built_ONCE_for_the_whole_overlay(monkeypatch):
+    built = {"n": 0}
+    monkeypatch.setattr(BL, "BRIEF_LAYERS_ENABLED", True)
+    monkeypatch.setattr("app.engines.expectations.expectations_card.build_card",
+                        lambda *a, **k: built.__setitem__("n", built["n"] + 1) or {"card_id": "c1"})
+    monkeypatch.setattr("app.engines.valuation_layer.price_symbol",
+                        lambda s, region="us", conn=None, **k: L2)
+    seen = {}
+    monkeypatch.setattr("app.engines.expectations.case_layer.case_for_symbol",
+                        lambda s, region="us", conn=None, **k: seen.update(k) or L4)
+    BL.overlay(dict(SHAPED), "NVDA")
+    assert built["n"] == 1
+    assert seen.get("card_id") == "c1", "the card must be handed down, not rebuilt"
