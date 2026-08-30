@@ -128,6 +128,12 @@ export function RequiredPathLede({ symbol }: { symbol: string }) {
     fontWeight: 700,
     marginBottom: 4,
   };
+  const frameHalf = {
+    background: "var(--card2)",
+    padding: "11px 13px",
+    flex: "1 1 220px",
+    minWidth: 0,
+  };
   const frameNote = {
     fontSize: 12,
     lineHeight: 1.5,
@@ -183,7 +189,7 @@ export function RequiredPathLede({ symbol }: { symbol: string }) {
             {mult != null ? <> — <strong style={{ color: tone }} className="tnum">{mult.toFixed(1)}×</strong></> : null}
             {m5 != null && m0 != null ? (
               <>
-                , with margins {m5 < m0 ? "easing" : "reaching"}{" "}
+                , with margins {m5 < m0 ? "easing to" : "reaching"}{" "}
                 <strong className="tnum">{pct(m5)}</strong>
               </>
             ) : null}
@@ -295,8 +301,13 @@ export function RequiredPathLede({ symbol }: { symbol: string }) {
         <div
           style={{
             marginTop: 16,
-            display: "grid",
-            gridTemplateColumns: oh ? "1fr 1fr" : "1fr",
+            // Wrapping flex, not a two-column grid: in a narrow column (mobile
+            // web, or the symbol page beside an open copilot panel) two 1fr
+            // tracks squeeze to ~95px each and the readings wrap to four lines.
+            // A `min-width` basis stacks them instead, which is legible at any
+            // width without a media query.
+            display: "flex",
+            flexWrap: "wrap",
             gap: 1,
             background: "var(--border-soft)",
             border: "1px solid var(--border-soft)",
@@ -305,7 +316,7 @@ export function RequiredPathLede({ symbol }: { symbol: string }) {
           }}
         >
           {fe?.binding_percentile != null ? (
-            <div style={{ background: "var(--card2)", padding: "11px 13px" }}>
+            <div style={{ ...frameHalf }}>
               <div style={frameLabel}>vs its cohort</div>
               <div style={{ fontSize: 20, fontWeight: 700, color: tone }} className="tnum">
                 p{Math.round(fe.binding_percentile * 100)}
@@ -317,7 +328,7 @@ export function RequiredPathLede({ symbol }: { symbol: string }) {
             </div>
           ) : null}
           {oh ? (
-            <div style={{ background: "var(--card2)", padding: "11px 13px" }}>
+            <div style={{ ...frameHalf }}>
               <div style={frameLabel}>vs its own record</div>
               <div
                 style={{ fontSize: 20, fontWeight: 700, color: ownTone }}
