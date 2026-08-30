@@ -124,3 +124,79 @@ def test_prior_point_without_mstar_leaves_margin_UNSCORED(monkeypatch):
     r = F.assess(card, conn=None)
     assert r["margin"] is None
     assert r["both_legs_scored"] is False
+
+
+# --- whole-curve robustness -------------------------------------------------
+
+CARD_CURVE = {
+    **CARD,
+    "frontier": {"points": [
+        {"terminal_margin": 0.3579, "margin_delta_pp": -5.0, "implied_5y_cagr": 0.3541},
+        {"terminal_margin": 0.4079, "margin_delta_pp": 0.0, "implied_5y_cagr": 0.3297},
+        {"terminal_margin": 0.4579, "margin_delta_pp": 5.0, "implied_5y_cagr": 0.3084},
+    ]},
+}
+
+
+# The PRIOR POINT is scored before the curve is, so its values must be in the
+# table too. Omitting them made `_leg` raise KeyError, which `_leg` swallows,
+# which made `assess` bail with "no_cohort_priors" before it ever reached the
+# curve -- and the test read as a missing feature rather than a broken fixture.
+_PRIOR_ENTRIES = {("rev_cagr", 0.3473): 0.95, ("margin_delta", -0.0378): 0.46}
+
+
+def _curve_scores(table):
+    """table: {(metric, rounded_value): percentile}"""
+    full = {**_PRIOR_ENTRIES, **table}
+    def fake(value, cohort, metric, horizon, conn=None):
+        return {"value": value, "percentile": full[(metric, round(value, 4))],
+                "median": 0.0, "n": 50}
+    return fake
+
+
+def test_best_on_curve_picks_the_min_of_the_MAX_leg(monkeypatch):
+    """Not the min of either leg — the least demanding WORST leg. A point that
+    is p60/p95 is worse than one that is p80/p80."""
+    import app.engines.expectations.base_rate_engine as bre
+    monkeypatch.setattr(bre, "score_driver", _curve_scores({
+        ("rev_cagr", 0.3541): 0.95, ("margin_delta", -0.05): 0.60,   # max .95
+        ("rev_cagr", 0.3297): 0.80, ("margin_delta", 0.0): 0.80,     # max .80  <- best
+        ("rev_cagr", 0.3084): 0.60, ("margin_delta", 0.05): 0.97,    # max .97
+    }))
+    b = F.best_on_curve(CARD_CURVE, None, None)
+    assert b["percentile"] == pytest.approx(0.80)
+    assert b["margin_delta_pp"] == 0.0
+
+
+def test_no_escape_by_trading_is_the_default_reading(monkeypatch):
+    """AVGO's real shape: the best point is barely better than the chosen one,
+    so the curve must NOT be reported as offering a way out."""
+    import app.engines.expectations.base_rate_engine as bre
+    monkeypatch.setattr(bre, "score_driver", _curve_scores({
+        ("rev_cagr", 0.3541): 0.96, ("margin_delta", -0.05): 0.39,
+        ("rev_cagr", 0.3297): 0.95, ("margin_delta", 0.0): 0.46,
+        ("rev_cagr", 0.3084): 0.94, ("margin_delta", 0.05): 0.91,
+    }))
+    r = F.assess(CARD_CURVE, conn=None, cohort=None)
+    b = r["best_on_curve"]
+    assert b["percentile"] == pytest.approx(0.94)
+    assert b["materially_easier"] is False, (
+        "a 1pp improvement must not be reported as a way out")
+
+
+def test_a_genuinely_easier_curve_IS_reported(monkeypatch):
+    """The guard must not be inert: when the curve really does offer a much
+    easier combination, say so."""
+    import app.engines.expectations.base_rate_engine as bre
+    monkeypatch.setattr(bre, "score_driver", _curve_scores({
+        ("rev_cagr", 0.3541): 0.96, ("margin_delta", -0.05): 0.39,
+        ("rev_cagr", 0.3297): 0.95, ("margin_delta", 0.0): 0.46,
+        ("rev_cagr", 0.3084): 0.55, ("margin_delta", 0.05): 0.50,
+    }))
+    r = F.assess(CARD_CURVE, conn=None, cohort=None)
+    assert r["best_on_curve"]["percentile"] == pytest.approx(0.55)
+    assert r["best_on_curve"]["materially_easier"] is True
+
+
+def test_absent_frontier_yields_no_curve_claim():
+    assert F.best_on_curve(CARD, None, None) is None

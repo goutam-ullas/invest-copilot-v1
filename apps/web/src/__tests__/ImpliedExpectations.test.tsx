@@ -277,3 +277,40 @@ describe("feasibility", () => {
     expect(screen.queryByText(/ordinary requirement/i)).toBeNull();
   });
 });
+
+describe("whole-curve robustness", () => {
+  const base = {
+    growth: { required: 0.347, percentile: 0.95, cohort_n: 50, reading: "extreme" },
+    margin: { required: -0.038, percentile: 0.46, cohort_n: 50, reading: "ordinary" },
+    binding_leg: "growth", binding_percentile: 0.95,
+    burden: "reachability", verdict: "not_supported", both_legs_scored: true,
+  };
+
+  it("says trading buys nothing when the curve is no easier", async () => {
+    getImpliedExpectations.mockResolvedValue({ ...AVGO, feasibility: { ...base,
+      best_on_curve: { percentile: 0.94, margin_delta_pp: 5.0,
+        growth_percentile: 0.94, margin_percentile: 0.91, materially_easier: false } } });
+    render(<ImpliedExpectations symbol="AVGO" />);
+    await waitFor(() =>
+      expect(screen.getByText(/no point on this curve is materially easier/i)).toBeInTheDocument());
+    expect(screen.getByText(/moves the difficulty, it does not remove it/i)).toBeInTheDocument();
+  });
+
+  it("reports a genuinely easier combination when one exists", async () => {
+    getImpliedExpectations.mockResolvedValue({ ...AVGO, feasibility: { ...base,
+      best_on_curve: { percentile: 0.55, margin_delta_pp: 5.0,
+        growth_percentile: 0.55, margin_percentile: 0.50, materially_easier: true } } });
+    render(<ImpliedExpectations symbol="AVGO" />);
+    await waitFor(() =>
+      expect(screen.getByText(/curve does offer an easier combination/i)).toBeInTheDocument());
+    expect(screen.queryByText(/no point on this curve/i)).toBeNull();
+  });
+
+  it("claims nothing about the curve when it was not computed", async () => {
+    getImpliedExpectations.mockResolvedValue({ ...AVGO, feasibility: base });
+    render(<ImpliedExpectations symbol="AVGO" />);
+    await waitFor(() => expect(screen.getByText(/burden sits on/i)).toBeInTheDocument());
+    expect(screen.queryByText(/no point on this curve/i)).toBeNull();
+    expect(screen.queryByText(/curve does offer/i)).toBeNull();
+  });
+});

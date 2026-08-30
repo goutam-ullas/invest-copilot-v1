@@ -6271,6 +6271,17 @@ export type ImpliedExpectations =
         burden?: "reachability" | "disagreement";
         verdict?: "not_supported" | "demanding" | "ordinary";
         both_legs_scored?: boolean;
+        /** The least demanding combination anywhere on the curve — allocation
+         *  free, so it answers "you picked a convenient point" with a number.
+         *  `materially_easier` is false when trading along the curve buys
+         *  nothing, which is the measured default. */
+        best_on_curve?: {
+          percentile: number;
+          margin_delta_pp?: number | null;
+          growth_percentile?: number | null;
+          margin_percentile?: number | null;
+          materially_easier?: boolean;
+        } | null;
       } | null;
       /** Present ONLY for an off-frontier case: the value the same kernel
        *  returns if the business does what we think instead of what the price

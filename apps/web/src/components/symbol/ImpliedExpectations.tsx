@@ -78,6 +78,7 @@ export default function ImpliedExpectations({ symbol }: { symbol: string }) {
   const fe = data.feasibility ?? null;
   const bind = fe ? (fe.binding_leg === "margin" ? fe.margin : fe.growth) : null;
   const other = fe ? (fe.binding_leg === "margin" ? fe.growth : fe.margin) : null;
+  const curve = fe?.best_on_curve ?? null;
   const off = pos?.frontier_position === "off_frontier";
   const dis = data.disagreement;
   const ag = pos?.authored_growth_cagr;
@@ -211,6 +212,34 @@ export default function ImpliedExpectations({ symbol }: { symbol: string }) {
             <div style={{ marginTop: 6, color: "var(--muted)", fontSize: 12 }}>
               Only one leg could be scored against a reference class; the other is
               unmeasured, not cleared.
+            </div>
+          ) : null}
+
+          {/* Whole-curve robustness. The percentile above is one point's; this
+              says whether ANY point on the curve is easier. Measured across the
+              See-it-live names the answer is no by 0-1pp, so the default line is
+              "there is no way out by trading" — which is a stronger claim than
+              the single point can make, not a hedge on it. */}
+          {curve ? (
+            <div style={{ marginTop: 6 }}>
+              {curve.materially_easier ? (
+                <>
+                  The curve does offer an easier combination: with{" "}
+                  <strong>
+                    {curve.margin_delta_pp != null && curve.margin_delta_pp >= 0 ? "+" : ""}
+                    {curve.margin_delta_pp?.toFixed(1)}pp
+                  </strong>{" "}
+                  of margin the hardest leg falls to{" "}
+                  <strong>p{Math.round(curve.percentile * 100)}</strong>.
+                </>
+              ) : (
+                <>
+                  No point on this curve is materially easier — the best
+                  available combination still requires{" "}
+                  <strong>p{Math.round(curve.percentile * 100)}</strong>. Trading
+                  growth for margin moves the difficulty, it does not remove it.
+                </>
+              )}
             </div>
           ) : null}
 

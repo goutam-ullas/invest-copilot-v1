@@ -69,6 +69,61 @@ def _leg(value: float | None, cohort: dict | None, metric: str,
         return None
 
 
+
+# How much easier the best point on the curve must be before it is worth saying
+# the curve offers a way out. Measured across the See-it-live names the best
+# point beats the prior point by 0-1pp, so the honest default reading is "there
+# is no way out", and only a real gap should ever say otherwise.
+_MATERIAL_PP = float(os.getenv("XE_FEASIBILITY_MATERIAL_PP", "0.05"))
+
+
+def best_on_curve(card: dict, cohort: dict | None, conn: Any) -> dict | None:
+    """The least demanding combination anywhere on the frontier.
+
+    `assess` scores ONE point -- the min-Mahalanobis solution -- which invites
+    the obvious objection that we picked a convenient one. This scores every
+    point and reports `min over points of max(growth_pct, margin_pct)`: at best,
+    how unusual does this company have to be, whichever way the price is right.
+
+    It is allocation-free by construction, and it exposes the trade the single
+    point hides. AVGO's prior point reads growth p95 / margin p46 -- one leg
+    extreme, one ordinary -- while its best point reads p94 / p91. Making margin
+    ordinary is precisely what forces growth to p95; moving 5pp of margin buys
+    one percentile of growth and costs 45 of margin. There is no escape by
+    trading, and the single-point view cannot say so.
+
+    Never raises.
+    """
+    try:
+        from . import base_rate_engine as bre
+        pp = (card or {}).get("prior_point") or {}
+        m0 = pp.get("margin_start")
+        pts = ((card or {}).get("frontier") or {}).get("points") or []
+        if m0 is None or not pts:
+            return None
+
+        best = None
+        for p in pts:
+            g = bre.score_driver(p.get("implied_5y_cagr"), cohort, "rev_cagr",
+                                 _HORIZON, conn=conn)
+            m = bre.score_driver(p.get("terminal_margin") - m0, cohort,
+                                 "margin_delta", _HORIZON, conn=conn)
+            if not g or not m:
+                continue
+            gp, mp = g.get("percentile"), m.get("percentile")
+            if gp is None or mp is None:
+                continue
+            worst = max(gp, mp)
+            if best is None or worst < best["percentile"]:
+                best = {"percentile": worst,
+                        "margin_delta_pp": p.get("margin_delta_pp"),
+                        "growth_percentile": gp,
+                        "margin_percentile": mp}
+        return best
+    except Exception as e:
+        log.debug("best_on_curve skipped: %s", e)
+        return None
+
 def assess(card: dict, conn: Any = None, *, cohort: dict | None = None) -> dict:
     """Feasibility of the required path, growth leg and margin leg separately.
 
@@ -119,10 +174,17 @@ def assess(card: dict, conn: Any = None, *, cohort: dict | None = None) -> dict:
             burden = "disagreement"
             verdict = "ordinary"
 
+        # Whole-curve robustness. Answers "you picked a convenient point" with a
+        # number rather than an assurance.
+        best = best_on_curve(card, cohort, conn)
+        if best is not None:
+            best["materially_easier"] = bool(p - best["percentile"] >= _MATERIAL_PP)
+
         return {
             "ok": True,
             "growth": growth,
             "margin": margin,
+            "best_on_curve": best,
             "binding_leg": which,
             "binding_percentile": p,
             "burden": burden,
