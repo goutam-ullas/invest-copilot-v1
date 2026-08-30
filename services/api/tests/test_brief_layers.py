@@ -47,6 +47,15 @@ L4 = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _clear_memo():
+    """The overlay memoises for a minute. Without clearing, one test's bundle
+    answers the next one's call and the suite passes on stale arithmetic."""
+    BL._memo.clear()
+    yield
+    BL._memo.clear()
+
+
 @pytest.fixture
 def wired(monkeypatch):
     monkeypatch.setattr(BL, "BRIEF_LAYERS_ENABLED", True)
@@ -131,10 +140,13 @@ def test_a_layer_failure_never_blanks_a_brief(monkeypatch):
         raise RuntimeError("database gone")
 
     monkeypatch.setattr("app.engines.valuation_layer.price_symbol", _boom)
+    monkeypatch.setattr("app.engines.expectations.case_layer.case_for_symbol", _boom)
     out = BL.overlay(dict(SHAPED), "NVDA")
+    # Everything the row carried is still there, and nothing claims a layer
+    # answered. A half-failed layer degrades to the row; it does not blank it.
     assert out["target_range"]["target_base"] == 188.04
     assert out["narrative"]["thesis"] == "the row's thesis"
-    assert "_error" in out["field_sources"]
+    assert out["field_sources"]["target_range"].startswith("lead_analyst_row")
 
 
 def test_the_kill_switch_restores_the_row_exactly(monkeypatch):
@@ -191,3 +203,57 @@ def test_the_card_is_built_ONCE_for_the_whole_overlay(monkeypatch):
     BL.overlay(dict(SHAPED), "NVDA")
     assert built["n"] == 1
     assert seen.get("card_id") == "c1", "the card must be handed down, not rebuilt"
+
+
+def test_the_memo_serves_a_second_read_without_recomputing(monkeypatch):
+    """The overlay doubled a 2.6s request. Both halves are pure functions of
+    the card, so the memo caches arithmetic, not a decision."""
+    calls = {"n": 0}
+    monkeypatch.setattr(BL, "BRIEF_LAYERS_ENABLED", True)
+
+    def _count(sym, region, conn):
+        calls["n"] += 1
+        return {"card_id": "c1", "val": L2, "case": L4, "computed_at": 0.0}
+
+    monkeypatch.setattr(BL, "_compute_layers", _count)
+    a = BL.overlay(dict(SHAPED), "NVDA")
+    b = BL.overlay(dict(SHAPED), "NVDA")
+    assert calls["n"] == 1
+    assert a["target_range"] == b["target_range"]
+
+
+def test_the_memo_expires(monkeypatch):
+    # A cache with no expiry is a stale price with extra steps.
+    calls = {"n": 0}
+    monkeypatch.setattr(BL, "BRIEF_LAYERS_ENABLED", True)
+    monkeypatch.setattr(BL, "LAYER_MEMO_TTL_S", -1.0)
+    monkeypatch.setattr(BL, "_compute_layers",
+                        lambda *a: calls.__setitem__("n", calls["n"] + 1)
+                        or {"card_id": "c1", "val": L2, "case": L4, "computed_at": 0.0})
+    BL.overlay(dict(SHAPED), "NVDA")
+    BL.overlay(dict(SHAPED), "NVDA")
+    assert calls["n"] == 2
+
+
+def test_a_supplied_connection_is_never_used_across_THREADS(monkeypatch):
+    """SQLAlchemy connections are not thread-safe. When a caller hands one in,
+    the work stays serial — this is a correctness rule, not a preference."""
+    used = []
+    monkeypatch.setattr("app.engines.expectations.expectations_card.build_card",
+                        lambda *a, **k: {"card_id": "c1"})
+    monkeypatch.setattr("app.engines.valuation_layer.price_symbol",
+                        lambda s, region="us", conn=None, **k: used.append(("val", conn)) or L2)
+    monkeypatch.setattr("app.engines.expectations.case_layer.case_for_symbol",
+                        lambda s, region="us", conn=None, **k: used.append(("case", conn)) or L4)
+    sentinel = object()
+    BL._compute_layers("NVDA", "us", sentinel)
+    assert [c for _, c in used] == [sentinel, sentinel]
+
+
+def test_the_memo_is_BOUNDED(monkeypatch):
+    """A latency cache with no bound holds every symbol any user ever opened
+    for the life of the process."""
+    monkeypatch.setattr(BL, "LAYER_MEMO_TTL_S", 999.0)
+    for i in range(600):
+        BL._memo_put((f"SYM{i}", "us"), {"val": {}, "case": {}})
+    assert len(BL._memo) <= 513
