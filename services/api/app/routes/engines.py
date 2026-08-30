@@ -11900,7 +11900,52 @@ async def get_valuation_by_method(
     matrix["symbol"] = sym
     matrix["as_of"] = str(row[2])
     matrix["model_version"] = row[3]
+
+    # Cases from the same L2 call the new endpoint serves. Computing them here
+    # separately is how the old surface and the new one drift into publishing
+    # two different bull cases for one company.
+    try:
+        from ..engines.valuation_layer import price_symbol
+        l2 = price_symbol(sym, region=region)
+        if l2.get("ok"):
+            matrix["cases"] = l2.get("cases")
+            matrix["cases_unavailable_reason"] = l2.get("cases_unavailable_reason")
+            matrix["anchor"] = l2.get("anchor")
+    except Exception as e:
+        log.warning("valuation-methods(%s): case attach failed: %s", sym, e)
     return matrix
+
+
+@router.get("/research/valuation/{symbol}")
+async def get_valuation(
+    symbol: str,
+    region: str = "us",
+    user_id: str = Depends(get_request_user_id),
+):
+    """L2 — every price on the page, from one call.
+
+    Methods at their own assumptions, the three cases composed from named
+    drivers, the street beside them, and the spread between them. A surface
+    should never need a second request to draw the valuation section, and
+    should never have to decide for itself which of three producers to believe.
+
+    The cases are anchored on the DETERMINISTIC DCF — history plus a computed
+    WACC — and both that baseline and the driver spans are re-measured on this
+    request, so the percentages are applied at the operating point they were
+    measured at. `anchor` states how far that sits from the DCF the methods
+    table publishes, and why they differ.
+
+    When cases cannot be produced the reason is specific: the run zeroed the
+    DCF, the symbol has no history to build one from, or no drivers were named.
+    """
+    from ..engines.valuation_layer import price_symbol
+
+    out = price_symbol(symbol, region=region)
+    if not out.get("ok"):
+        raise HTTPException(
+            status_code=404,
+            detail=f"No valuation for {symbol.upper()}: {out.get('reason')}")
+    return out
 
 
 @router.get("/expectations/{symbol}/disagreement")

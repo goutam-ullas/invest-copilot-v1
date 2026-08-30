@@ -1,0 +1,138 @@
+/**
+ * The engine-priced cases.
+ *
+ * What matters here is not that three numbers render — it is that they are the
+ * ENGINE's numbers, that they are ordered, that they are stated against the
+ * price, and that when they cannot be produced the reader is told which of
+ * three different things went wrong rather than seeing a blank.
+ */
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { ComposedCases, refusalSentence } from "@/components/symbol/scenarios/ComposedCases";
+
+const getSymbolValuation = vi.fn();
+vi.mock("@/lib/client", () => ({
+  getSymbolValuation: (...a: unknown[]) => getSymbolValuation(...a),
+}));
+
+/** NVDA's live L2 read, 2026-08-30. */
+const NVDA = {
+  ok: true,
+  symbol: "NVDA",
+  spot: 217.55,
+  baseline: { price: 338.87, basis: "history + computed WACC" },
+  anchor: {
+    cases_anchored_on: 338.87,
+    published_dcf_base: 188.04,
+    anchor_vs_published_dcf_pct: 80.2,
+    why_they_differ: "the published DCF runs the agent's authored assumptions",
+  },
+  cases: {
+    base_price: 338.87,
+    scenarios: [
+      { kind: "bull", price: 408.0, vs_spot_pct: 87.5,
+        drivers: [{ name: "datacenter growth FY27", move_pct: 12.0 }] },
+      { kind: "bear", price: 258.0, vs_spot_pct: 18.6,
+        drivers: [{ name: "hyperscaler in-house shift", move_pct: -18.0 }] },
+      { kind: "base", price: 326.0, vs_spot_pct: 49.9, drivers: [] },
+    ],
+    drivers_used: 8,
+    drivers_unpriced: [],
+  },
+};
+
+beforeEach(() => getSymbolValuation.mockReset());
+
+describe("ComposedCases", () => {
+  it("renders the three cases in bear → base → bull order regardless of payload order", async () => {
+    // The payload arrives bull-first. A reader scanning left to right must
+    // still see the cases ascend.
+    getSymbolValuation.mockResolvedValue(NVDA);
+    render(<ComposedCases symbol="NVDA" />);
+    await screen.findByText("$258.00");
+    // Scope to the case tiles. Reading every dollar figure in the section
+    // also picks up the two anchor prices in the note below it.
+    const grid = screen.getByLabelText("The three cases")
+      .querySelector("div[style*='flex-wrap']") as HTMLElement;
+    const shown = [...grid.children]
+      .map((tile) => (tile.querySelector(".tnum")?.textContent || "").trim());
+    expect(shown).toEqual(["$258.00", "$326.00", "$408.00"]);
+  });
+
+  it("states each case against the PRICE, not just as a number", async () => {
+    getSymbolValuation.mockResolvedValue(NVDA);
+    render(<ComposedCases symbol="NVDA" />);
+    expect(await screen.findByText(/\+87\.5% vs \$217\.55/)).toBeTruthy();
+  });
+
+  it("shows the driver that produced each move, with its measured size", async () => {
+    // "$339 plus 12% because datacenter growth holds" is the claim. A bare
+    // price is the thing this replaces.
+    getSymbolValuation.mockResolvedValue(NVDA);
+    render(<ComposedCases symbol="NVDA" />);
+    expect(await screen.findByText("datacenter growth FY27")).toBeTruthy();
+    expect(screen.getByText("+12.0%")).toBeTruthy();
+    expect(screen.getByText("-18.0%")).toBeTruthy();
+  });
+
+  it("names the anchor and reconciles it with the other DCF on the page", async () => {
+    // Publishing $408 cases beside a $188 DCF without a word reads as an error.
+    getSymbolValuation.mockResolvedValue(NVDA);
+    render(<ComposedCases symbol="NVDA" />);
+    await screen.findByText("$258.00");
+    const txt = screen.getByLabelText("The three cases").textContent || "";
+    expect(txt).toContain("$338.87");
+    expect(txt).toContain("$188.04");
+    expect(txt).toMatch(/analyst's own\s+assumptions rather than the history/);
+  });
+
+  it("stays quiet about the two DCFs when they agree", async () => {
+    // A reconciliation sentence for a 1% gap is noise.
+    getSymbolValuation.mockResolvedValue({
+      ...NVDA,
+      anchor: { ...NVDA.anchor, published_dcf_base: 335.0, anchor_vs_published_dcf_pct: 1.2 },
+    });
+    render(<ComposedCases symbol="NVDA" />);
+    await screen.findByText("$258.00");
+    expect(screen.getByLabelText("The three cases").textContent || "")
+      .not.toContain("$335.00");
+  });
+
+  it("tells the three refusals apart", () => {
+    // AVGO, TSM and MSFT all decline, for reasons a reader would act on
+    // differently. One shared sentence would flatten them.
+    const a = refusalSentence("dcf_not_trusted_for_this_symbol", "AVGO");
+    const b = refusalSentence("no_dcf_inputs", "TSM");
+    const c = refusalSentence("no_priced_drivers", "MSFT");
+    expect(new Set([a, b, c]).size).toBe(3);
+    expect(a).toMatch(/set this company's DCF aside/);
+    expect(b).toMatch(/TSM/);
+    expect(c).toMatch(/measurable model input/);
+  });
+
+  it("renders the reason, not an empty panel, when cases are unavailable", async () => {
+    getSymbolValuation.mockResolvedValue({
+      ok: true, symbol: "AVGO", spot: 368.79, cases: null,
+      cases_unavailable_reason: "dcf_not_trusted_for_this_symbol",
+    });
+    render(<ComposedCases symbol="AVGO" />);
+    expect(await screen.findByText(/set this company's DCF aside/)).toBeTruthy();
+  });
+
+  it("renders nothing at all when there is no valuation", async () => {
+    getSymbolValuation.mockResolvedValue(null);
+    const { container } = render(<ComposedCases symbol="XYZ" />);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(container.querySelector("section")).toBeNull();
+  });
+
+  it("lists drivers that were named but could not be sized", async () => {
+    // Silence here would let the page imply every named driver is in the price.
+    getSymbolValuation.mockResolvedValue({
+      ...NVDA,
+      cases: { ...NVDA.cases, drivers_unpriced: ["n-2 node pricing"] },
+    });
+    render(<ComposedCases symbol="NVDA" />);
+    expect(await screen.findByText(/n-2 node pricing/)).toBeTruthy();
+  });
+});

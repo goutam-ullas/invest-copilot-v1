@@ -6372,6 +6372,79 @@ export async function getExpectationsDisagreement(
   }
 }
 
+/** L2 — every price on the page, from one call.
+ *
+ *  Methods at their own assumptions, the three driver-composed cases, the
+ *  street beside them, the spread between them. A surface drawing the
+ *  valuation section should call this and nothing else; needing a second
+ *  request is how two surfaces end up publishing two different bull cases for
+ *  one company. */
+export type ValuationCaseDriver = {
+  name?: string | null;
+  mechanism?: string | null;
+  maps_to?: string | null;
+  move_pct?: number | null;
+  probability_band?: string | null;
+};
+
+export type ValuationCase = {
+  kind: "bear" | "base" | "bull";
+  price: number;
+  vs_base_price_pct?: number | null;
+  vs_spot_pct?: number | null;
+  drivers?: ValuationCaseDriver[] | null;
+};
+
+export type SymbolValuation = {
+  ok: boolean;
+  symbol: string;
+  spot?: number | null;
+  as_of?: string | null;
+  source_model_version?: string | null;
+  /** The deterministic DCF the cases are built on — history plus a computed
+   *  WACC, no authored assumptions. NOT the DCF the methods table publishes. */
+  baseline?: { price: number; basis?: string | null } | null;
+  sensitivity_rows?: Array<Record<string, unknown>> | null;
+  methods?: Array<Record<string, unknown>> | null;
+  comparison?: Record<string, unknown> | null;
+  disagreement?: Record<string, unknown> | null;
+  methods_vs_price?: Record<string, unknown> | null;
+  cases?: {
+    base_price: number;
+    scenarios: ValuationCase[];
+    drivers_used?: number | null;
+    drivers_unpriced?: (string | null)[] | null;
+    basis?: string | null;
+  } | null;
+  /** Specific by design: "dcf_not_trusted_for_this_symbol" (the run zeroed it),
+   *  "no_dcf_inputs" (no history to build one), "no_priced_drivers" (nothing
+   *  named). One shared label would present three different gaps as one. */
+  cases_unavailable_reason?: string | null;
+  cases_unavailable_detail?: string | null;
+  anchor?: {
+    cases_anchored_on?: number | null;
+    anchor_basis?: string | null;
+    published_dcf_base?: number | null;
+    anchor_vs_published_dcf_pct?: number | null;
+    why_they_differ?: string | null;
+    vs_spot_pct?: number | null;
+  } | null;
+};
+
+export async function getSymbolValuation(
+  symbol: string,
+  region = "us",
+): Promise<SymbolValuation | null> {
+  try {
+    return await fetchJson<SymbolValuation>(
+      `/engines/research/valuation/${encodeURIComponent(symbol)}?region=${region}`,
+    );
+  } catch {
+    // No valuation is a normal outcome for a name with no research row.
+    return null;
+  }
+}
+
 export async function getImpliedExpectations(
   symbol: string,
   region = "us",
