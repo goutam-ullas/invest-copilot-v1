@@ -20,7 +20,7 @@ from sqlalchemy import create_engine, text
 from app.engines.analyst_modules import run_completeness as rc
 
 
-COMPLETE = {f: "present" for f in rc.MANDATORY_FIELDS}
+COMPLETE = {**{f: "present" for f in rc.MANDATORY_FIELDS}, "stress_summary": {"bear": 1}}
 TRUNCATED = {"view": "NEUTRAL", "conviction": 40, "bear_cases": ["x"]}
 
 
@@ -41,7 +41,8 @@ def test_assess_flags_exactly_the_mandatory_gates():
     assert rc.assess(COMPLETE) == {"complete": True, "missing": [], "degraded": False}
     out = rc.assess(TRUNCATED)
     assert out["complete"] is False
-    assert set(out["missing"]) == set(rc.MANDATORY_FIELDS)
+    assert set(rc.MANDATORY_FIELDS).issubset(set(out["missing"]))
+    assert "step3(stress_or_comps)" in out["missing"]
 
 
 def test_the_loop_s_OWN_fallback_stamp_marks_a_run_incomplete():
@@ -120,7 +121,7 @@ def test_incomplete_run_is_REFUSED_when_a_complete_one_exists(monkeypatch):
     out = rc.may_supersede(_FoundConn(), "MSFT", "us", "lead_analyst:v1", TRUNCATED)
     assert out["allowed"] is False, "an incomplete run was allowed to shadow a complete one"
     assert out["shadowed_id"] == 19487
-    assert set(out["missing"]) == set(rc.MANDATORY_FIELDS)
+    assert set(rc.MANDATORY_FIELDS).issubset(set(out["missing"]))
 
 
 def test_a_COMPLETE_run_is_allowed_even_with_a_predecessor(monkeypatch):
@@ -168,3 +169,21 @@ def test_lead_analyst_consults_the_guard_before_writing():
     assert idx_guard < idx_gate < idx_write, (
         "the guard does not gate the write that precedes it"
     )
+
+
+def test_step3_is_satisfied_by_EITHER_branch():
+    """Step 3 is "run_scenario_stress OR deep_comps". Pinning it to
+    `stress_summary` would mark a legitimate comps run incomplete — and because
+    the guard DISCARDS, that silently drops good analysis, which is this guard's
+    own failure mode wearing the other sign.
+
+    No sampled run has taken the comps branch (0 of 4), so this encodes the
+    contract rather than a measurement."""
+    base = {f: "present" for f in rc.MANDATORY_FIELDS}
+    assert rc.assess({**base, "stress_summary": {"x": 1}})["complete"] is True
+    assert rc.assess({**base, "valuation_band": "premium"})["complete"] is True
+    assert rc.assess({**base, "peer_premium_pct": 12.4})["complete"] is True
+
+    neither = rc.assess(base)
+    assert neither["complete"] is False
+    assert "step3(stress_or_comps)" in neither["missing"]

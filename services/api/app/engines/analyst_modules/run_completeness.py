@@ -47,11 +47,23 @@ log = logging.getLogger(__name__)
 SUPERSEDE_GUARD_ENABLED = os.getenv(
     "LA_SUPERSEDE_GUARD_ENABLED", "1").lower() in ("1", "true", "yes")
 
+# Step 3 of the mandatory sequence is "run_scenario_stress OR deep_comps", so
+# it cannot be pinned to one key. `stress_summary` comes from the stress branch;
+# `valuation_band` / `peer_premium_pct` are what `deep_comps` contributes
+# (openai_llm._summarize_tool_results). Requiring stress alone would mark a
+# legitimate comps run incomplete — and because this guard DISCARDS, that would
+# silently drop good analysis, which is the failure it exists to prevent
+# wearing the other sign.
+#
+# No sampled run has taken the comps branch (0 of 4), so this is untested
+# against a real example. It is written from the contract rather than from a
+# measurement, and labelled as such.
+_STEP3_ANY = ("stress_summary", "valuation_band", "peer_premium_pct")
+
 MANDATORY_FIELDS = (
     "variant_perception",
     "adversarial_challenge",
     "bull_champion",
-    "stress_summary",
 )
 
 # The loop's own admission that it did not finish. `_fallback_verdict_from_tools`
@@ -88,6 +100,8 @@ def assess(checklist: Any) -> dict:
         checklist.get("methodology_used") in _FALLBACK_METHODOLOGIES
     )
     missing = [f for f in MANDATORY_FIELDS if checklist.get(f) in _EMPTY]
+    if all(checklist.get(f) in _EMPTY for f in _STEP3_ANY):
+        missing.append("step3(stress_or_comps)")
     return {
         "complete": not missing and not degraded,
         "missing": missing,
