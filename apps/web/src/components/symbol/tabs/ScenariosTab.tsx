@@ -33,6 +33,7 @@ import { CoherentThesisNarrative } from "../thesis/CoherentThesisNarrative";
 import { ConvictionTimeline } from "../ConvictionTimeline";
 import { EarningsRecap } from "../EarningsRecap";
 import { EquityGrantsSection } from "../PositionBlock";
+import { ComposedCases } from "../scenarios/ComposedCases";
 import { ScenarioWalkthrough } from "../scenarios/ScenarioWalkthrough";
 import { ViewPosture } from "../scenarios/ViewPosture";
 import { Section } from "../system/Section";
@@ -229,6 +230,18 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
           />
         </Section>
       )}
+
+      {/* The engine-priced cases, ahead of the authored ones.
+          These two blocks answer the same question from opposite directions.
+          Below, the analyst's scenarios carry the reasoning and their prices
+          come from assumptions the agent authored — which gate 2.9 measured as
+          unstable across replicates of identical evidence. Here, the model
+          supplies only the driver names and their direction and every number is
+          a measured shock to the cash-flow model. Step 4 of the pipeline
+          repoints the block below onto these numbers; until then both are
+          shown, in that order, rather than one silently overwriting the
+          other. */}
+      <ComposedCases symbol={symbol} />
 
       {/* Scenarios in depth — the centerpiece. */}
       {hasScenarios && (
