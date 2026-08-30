@@ -1,9 +1,92 @@
 # Dawo analytical core — target architecture and migration
 
-**Version:** v1.2
-**Date:** 2026-08-28
+**Version:** v1.3
+**Date:** 2026-08-30
 **Status:** design. Phase 2.1 has returned (§7). Build proceeds; the measurements
 that need calendar time are pre-registered and sealed forward, not waited on.
+
+## Revision note — v1.2 → v1.3
+
+**The Lead Analyst was run, and its authored growth rate was published as our
+position on the frontier. That is the failure §1 of this document describes, in
+the words it uses to describe it**, and it went unnoticed because the surface it
+fed rendered perfectly.
+
+The run: `run_lead_analyst_batch --symbols=AVGO` (2026-08-29, $4.61). It authored
+`growth_cagr` 0.17 / 0.08 / 0.26 for base/bear/bull; `assumption_ledger` read the
+base against the frontier and recorded `off_frontier`, 10.27pp outside, 1.26x the
+span; the route served it and the UI led with "we don't think this price is
+reachable."
+
+Every step worked. The input was meaningless:
+
+- The 17% fed a DCF **the same run discarded** — its method list ends
+  `dcf_excluded_unreliable`. The published targets came from forward P/E and
+  segment sum-of-parts. So the growth rate never priced anything in the run's own
+  output, and reading it as "our view of the business" reads a rejected input.
+- §1 predicted exactly this: *"a free-authored growth rate has no guaranteed
+  relationship to the price being valued... a separate DCF that happens to run on
+  the same ticker. That is precisely why the two tracks do not meet."*
+
+What changes:
+
+**1. The off-frontier position is the USER's, not ours.** With 2.9 failed and
+Track A shipping alone, the LLM may not emit a growth rate and the seat that
+would have displaced the prior did not earn its seat — so **there is no sanctioned
+source for an "our view" number at all**. v1.2 left `off_frontier` sourced from
+the authored scenario bundle, which is the one remaining path by which the
+retired pipeline re-enters. The gap surface stays; its input becomes the number
+the user authors in "Your View" (`SymbolPage.yourView`, already wired through
+`IdeaLab` and `ValuationTab` via `onYourViewChange`).
+
+This is strictly better than a repair. It makes the Brief purely a function of
+the price — the moment a number appears that is not, it is the user's and it sits
+in their section — and it turns the disagreement into the ACC capture prompt
+§2.4a already argued for: *"the price needs 34.7% — where do you land?"* asks for
+a belief about the business; a verdict asks for agreement with us.
+
+**2. The valuation methods stop being a valuation and become a cross-check.**
+Consistent with §8 (retire `valuation_method_weights` and the blend; retain
+`methods_vs_price`), but stated positively because the retirement alone reads as
+a deletion. Forward P/E, PEG, comps and sum-of-parts answer the SAME question the
+frontier asks, and they answer it **without sharing the DCF kernel** — which is
+what makes them evidence rather than decoration. AVGO, measured: *"Our methods do
+not reach today's price"*, 0 above, 2 below. The frontier says the price needs
+p95 growth; two independent instruments agree it is not reached. That corroborates
+far better than one blended target, and it is already computed.
+
+**3. Bear/base/bull keep their shape and change their source** (§2.4, unchanged
+in substance, restated here because the build read it as retirement): three
+positions on one frontier at one price, not three prices. `scenario_cluster` was
+re-pointed in 1.3; `ScenariosTab` keeps its layout.
+
+**4. One pipeline, one entry point.** Today narration hangs off `run_lead_analyst`
+and falsifier triggers hang off `expectations_pipeline`'s persist path — so a
+user-triggered analysis writes a narration and NO triggers, and the R1 clock does
+not start no matter what `XE_SCENARIO_TRIGGERS_ENABLED` is set to. (Measured: the
+AVGO run wrote zero trigger rows with the flag on.) Inversion, claim typing,
+narration and falsifiers become one call, invoked on user-triggered analysis and
+by manual batch. Nothing in it requires the Lead Analyst.
+
+**Where the surviving surfaces land** (`SymbolPage` today: brief / Your View /
+street / company / sources):
+
+| Surface | Fate |
+|---|---|
+| `ImpliedExpectations` | becomes the LEAD of the brief; currently third |
+| `ScenariosTab` | re-pointed to the three frontier positions |
+| `DemandComposition` | the "a, b, c must happen" layer — already the required path's components |
+| `CatalystsTab` | splits: catalysts -> preconditions, risks -> falsifiers with observable/threshold/deadline |
+| `ValuationTab` | blend retired; keeps `methods_vs_price` as the cross-check |
+| `StreetArea` | retained, demoted to an external reference class — never an input |
+| `SourcesArea` | promoted: it is the ledger backing the mechanism claims |
+| `IdeaLab` / "Your View" | home of the user's authored view, and therefore of the gap |
+| `SymbolHero` | leads with `view`, `conviction`, `target_range`, upside — all §8-retired |
+
+**What this does not change.** The layer boundary in §1 stands unaltered; this
+revision is what it always implied, applied to the one place the build had not
+followed it. The deterministic core, the abstention routing, the seat/claim/notch
+stack and the forward ledger are untouched.
 
 ## Revision note — v1.1 → v1.2
 
@@ -962,7 +1045,34 @@ R2 and R3 are free once 2.6 lands: the prior-only point **is** the naive seat, a
 
 ---
 
-### Next three actions
+### Next actions (v1.3 — supersedes the three below, which are done)
+
+Scoped to the eight "See it live" symbols (`/demo` -> `demo_seeder.TEMPLATES
+["tech_heavy"]`: AAPL MSFT NVDA GOOGL META AMZN TSM AVGO), so the shape can be
+judged by hand before it is run at scale.
+
+1. **U1 — one entry point.** `run_symbol_expectations(symbol)`: inversion ->
+   claim typing -> narration -> falsifier triggers, in that order, no Lead
+   Analyst. Called on user-triggered analysis and by manual batch. Fixes the
+   measured defect that a user-triggered run writes a narration and zero
+   triggers.
+2. **U2 — the feasibility statement.** The percentile exists
+   (`required_growth_pctile`, AVGO = 0.95) and nothing renders a judgement from
+   it. Publish the §2.4a burden flip: at p95+ reachability carries the burden, at
+   p40-p55 the disagreement does. This is the "we believe that is feasible or
+   not, because" half of the product sentence.
+3. **U3 — the gap, from the user's number.** Re-point the `off_frontier` branch
+   from the authored scenario bundle to `SymbolPage.yourView`. Retire the
+   ledger-sourced path for the Brief; it stays in the ledger for the forward
+   claims, which is what it was built for.
+4. **U4 — demote the hero.** `view`, `conviction`, `target_range` and upside come
+   off the lead. `view` is retained in the record for measurement (§8) and
+   `view_basis` versions its meaning; it stops being the headline.
+
+R1 does not start until U1 ships: the trigger writer lives in
+`expectations_pipeline`'s persist path and nothing user-facing calls it.
+
+### Next three actions (v1.2 — COMPLETE, retained for the record)
 
 1. **1.2 — publish `required_path[]`.** Deterministic, self-contained, unblocks §4 and
    2.6. Nothing else in the plan is this cheap or this load-bearing.
