@@ -12013,10 +12013,20 @@ async def get_implied_expectations(
         # against their own cohorts. Growth alone blurs the two cases that
         # matter: AVGO needs p95 growth on a p50 margin assumption, so the
         # stretch is entirely in one leg and saying which is the useful part.
-        from app.engines.expectations.feasibility import assess as _assess
+        from app.engines.expectations.feasibility import (
+            assess as _assess, own_history as _own_history)
         feasibility = _assess(card, conn=conn, cohort=card.get("cohort"))
         if not feasibility.get("ok"):
             feasibility = None
+
+        # The SECOND reference frame. The cohort says how unusual the required
+        # path is among comparable firms; this says how unusual it is for this
+        # company. Measured across the See-it-live eight they disagree sharply —
+        # NVDA needs 0.32x its own five-year pace at cohort p92, AAPL needs
+        # 4.47x at p91 — so a page carrying only the percentile would present
+        # those two as the same stock.
+        _pp = card.get("prior_point") or {}
+        own = _own_history(sym, conn, _pp.get("implied_5y_cagr"), _pp.get("mstar"))
 
         # A price re-enters ONLY as the arithmetic consequence of a stated
         # disagreement. An on-frontier case gets no number by construction --
@@ -12101,6 +12111,8 @@ async def get_implied_expectations(
         # None when no cohort prior resolves. An unscored leg is absent, never
         # passing -- the caller must not read a missing feasibility as "fine".
         "feasibility": feasibility,
+        # None when the history is too thin to compare — absent, not assumed.
+        "own_history": own,
         # Prose explaining the path, if one has already been generated for THIS
         # card. Never generated on the read path: it costs an LLM call, and a
         # page load is the wrong place to spend one. A background pass fills the

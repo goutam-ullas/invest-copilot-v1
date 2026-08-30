@@ -76,7 +76,6 @@ export function RequiredPathLede({ symbol }: { symbol: string }) {
   if (!data || !data.invertible) return null;
 
   const need = data.implied_5y_cagr;
-  const p = data.growth_percentile;
   const lo = data.range?.cagr_min;
   const hi = data.range?.cagr_max;
   const fe = data.feasibility ?? null;
@@ -107,6 +106,34 @@ export function RequiredPathLede({ symbol }: { symbol: string }) {
     { key: "need", x: at(data.implied_5y_cagr), text: pct(data.implied_5y_cagr), tone: "need" },
   ];
   const labelRows = assignRows(labels.map((l) => l.x));
+
+  const oh = data.own_history ?? null;
+  // Deliberately NOT the cohort tone: the frames disagree by design, and
+  // painting the own-record number in the cohort's colour would erase exactly
+  // the disagreement the panel exists to show.
+  const ownTone =
+    oh?.reading === "far above its own record"
+      ? "var(--tone-bad)"
+      : oh?.reading === "demanding"
+      ? "var(--tone-warn)"
+      : oh?.reading
+      ? "var(--tone-good)"
+      : "var(--text)";
+
+  const frameLabel = {
+    fontSize: 10,
+    letterSpacing: "0.08em",
+    textTransform: "uppercase" as const,
+    color: "var(--muted)",
+    fontWeight: 700,
+    marginBottom: 4,
+  };
+  const frameNote = {
+    fontSize: 12,
+    lineHeight: 1.5,
+    color: "var(--text-2)",
+    marginTop: 3,
+  };
 
   const tone =
     fe?.verdict === "not_supported"
@@ -170,17 +197,14 @@ export function RequiredPathLede({ symbol }: { symbol: string }) {
         )}
       </div>
 
+      {/* The percentile used to sit in this sentence. It moved into the frames
+          panel below, where it stands beside its counterpart — the company's own
+          record — instead of alone. Carrying it in both places put "p95" on the
+          surface three times over and made the cohort read as THE reference
+          class rather than one of two. */}
       <div style={{ marginTop: 8, fontSize: 13.5, lineHeight: 1.55, color: "var(--text-2)" }}>
         That is <strong className="tnum" style={{ color: "var(--text)" }}>{pct(need)}</strong> revenue
-        growth a year
-        {p != null ? (
-          <>
-            {" "}— the{" "}
-            <strong style={{ color: tone }} className="tnum">p{Math.round(p * 100)}</strong> of what its
-            reference class has actually delivered
-          </>
-        ) : null}
-        . On our model, at our discount rate.
+        growth a year, every year, for five years. On our model, at our discount rate.
       </div>
 
       {/* The reachability rail: the price-consistent band, the cohort's ceiling
@@ -254,6 +278,75 @@ export function RequiredPathLede({ symbol }: { symbol: string }) {
             Growth and margin are substitutes: the same price is consistent with{" "}
             {pct(lo)}–{pct(hi)} depending on where margin lands.
           </div>
+        </div>
+      ) : null}
+
+      {/* TWO reference frames, side by side, because they answer different
+          questions and measurably disagree. The cohort asks how unusual the
+          required path is among comparable firms; the company's own record asks
+          how unusual it is for THIS company. On the demo eight NVDA (cohort p92,
+          0.32x its own pace) and AAPL (cohort p91, 4.47x) are indistinguishable
+          on the first frame and opposites on the second — a page carrying only
+          the percentile presents them as the same stock.
+
+          The own-record half renders only when there is enough history to
+          compare; the cohort half stands alone rather than showing a blank. */}
+      {oh || fe?.binding_percentile != null ? (
+        <div
+          style={{
+            marginTop: 16,
+            display: "grid",
+            gridTemplateColumns: oh ? "1fr 1fr" : "1fr",
+            gap: 1,
+            background: "var(--border-soft)",
+            border: "1px solid var(--border-soft)",
+            borderRadius: 8,
+            overflow: "hidden",
+          }}
+        >
+          {fe?.binding_percentile != null ? (
+            <div style={{ background: "var(--card2)", padding: "11px 13px" }}>
+              <div style={frameLabel}>vs its cohort</div>
+              <div style={{ fontSize: 20, fontWeight: 700, color: tone }} className="tnum">
+                p{Math.round(fe.binding_percentile * 100)}
+              </div>
+              <div style={frameNote}>
+                of what {fe.binding_leg === "margin" ? "margins" : "growth rates"} comparable
+                firms have actually delivered
+              </div>
+            </div>
+          ) : null}
+          {oh ? (
+            <div style={{ background: "var(--card2)", padding: "11px 13px" }}>
+              <div style={frameLabel}>vs its own record</div>
+              <div
+                style={{ fontSize: 20, fontWeight: 700, color: ownTone }}
+                className="tnum"
+              >
+                {oh.required_vs_own_ratio != null
+                  ? `${oh.required_vs_own_ratio.toFixed(2)}×`
+                  : "—"}
+              </div>
+              <div style={frameNote}>
+                {oh.required_vs_own_ratio != null && oh.own_rev_cagr_5y != null ? (
+                  <>
+                    its own {oh.years_available ?? 5}-year pace of{" "}
+                    <span className="tnum">{pct(oh.own_rev_cagr_5y)}</span>
+                    {oh.reading ? <> — {oh.reading}</> : null}
+                  </>
+                ) : (
+                  <>it has not grown over the period, so no ratio is meaningful</>
+                )}
+                {oh.margin_direction && oh.margin_latest != null && oh.required_margin != null ? (
+                  <>
+                    ; margin {oh.margin_direction === "easing" ? "eases from" : "expands from"}{" "}
+                    <span className="tnum">{pct(oh.margin_latest)}</span> to{" "}
+                    <span className="tnum">{pct(oh.required_margin)}</span>
+                  </>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
         </div>
       ) : null}
 

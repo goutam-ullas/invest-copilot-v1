@@ -194,3 +194,63 @@ def assess(card: dict, conn: Any = None, *, cohort: dict | None = None) -> dict:
     except Exception as e:
         log.warning("feasibility.assess failed: %s", e)
         return {"ok": False, "reason": str(e)}
+
+
+def own_history(symbol: str, conn: Any, required_cagr: float | None,
+                required_margin: float | None) -> dict | None:
+    """The company's OWN record, as a second reference frame beside the cohort.
+
+    The cohort answers "how unusual is this among comparable firms". It does not
+    answer "how unusual is this FOR THIS COMPANY", and measured across the
+    See-it-live eight the two frames disagree sharply:
+
+        NVDA   needs 22.1%  ·  has done 68.3%  ->  0.32x  ·  cohort p92
+        AAPL   needs 14.6%  ·  has done  3.3%  ->  4.47x  ·  cohort p91
+
+    Against their cohorts those two are indistinguishable. Against their own
+    records they are opposites — NVDA's price embeds a two-thirds deceleration
+    while AAPL's needs four and a half times its recent pace. A page showing
+    only the percentile would call them the same stock.
+
+    Reads what `forward_model._extract_historical` already computes; nothing new
+    is measured here. Returns None when the history is too thin to compare.
+    Never raises.
+    """
+    try:
+        from ..forward_model import _extract_historical
+        h = _extract_historical(symbol.strip().upper(), conn) or {}
+        own_cagr = h.get("rev_cagr_5y")
+        yrs = h.get("years_available")
+        if own_cagr is None or not yrs or yrs < 3:
+            return None
+
+        ratio = None
+        if required_cagr is not None and own_cagr not in (None, 0):
+            # Only meaningful when the company actually grew. A ratio against a
+            # negative or ~zero base is arithmetic, not a comparison.
+            if own_cagr > 0.01:
+                ratio = required_cagr / own_cagr
+
+        m_now = h.get("ebitda_margin_latest")
+        m_avg = h.get("ebitda_margin_avg")
+        return {
+            "own_rev_cagr_5y": own_cagr,
+            "required_vs_own_ratio": ratio,
+            "reading": (None if ratio is None
+                        else "undemanding" if ratio < 0.75
+                        else "in line" if ratio <= 1.25
+                        else "demanding" if ratio <= 2.0
+                        else "far above its own record"),
+            "margin_latest": m_now,
+            "margin_avg_5y": m_avg,
+            "margin_trend": h.get("ebitda_margin_trend"),
+            "required_margin": required_margin,
+            "margin_direction": (None if (required_margin is None or m_now is None)
+                                 else "easing" if required_margin < m_now
+                                 else "expansion"),
+            "years_available": yrs,
+            "revenue_volatility": h.get("rev_std_dev"),
+        }
+    except Exception as e:
+        log.debug("own_history(%s) skipped: %s", symbol, e)
+        return None
