@@ -11950,6 +11950,15 @@ async def get_implied_expectations(
         from app.engines.assumption_ledger import fetch_authored_position
         position = fetch_authored_position(sym, region, conn=conn)
 
+        # Is what the price requires actually reachable -- scored on BOTH legs
+        # against their own cohorts. Growth alone blurs the two cases that
+        # matter: AVGO needs p95 growth on a p50 margin assumption, so the
+        # stretch is entirely in one leg and saying which is the useful part.
+        from app.engines.expectations.feasibility import assess as _assess
+        feasibility = _assess(card, conn=conn, cohort=card.get("cohort"))
+        if not feasibility.get("ok"):
+            feasibility = None
+
         # A price re-enters ONLY as the arithmetic consequence of a stated
         # disagreement. An on-frontier case gets no number by construction --
         # it does not disagree with the price -- and that absence is meaningful,
@@ -12015,6 +12024,9 @@ async def get_implied_expectations(
         # must not collapse the two.
         "position": position,
         "disagreement": disagreement,
+        # None when no cohort prior resolves. An unscored leg is absent, never
+        # passing -- the caller must not read a missing feasibility as "fine".
+        "feasibility": feasibility,
         # Prose explaining the path, if one has already been generated for THIS
         # card. Never generated on the read path: it costs an LLM call, and a
         # page load is the wrong place to spend one. A background pass fills the

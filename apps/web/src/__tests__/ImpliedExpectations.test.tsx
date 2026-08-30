@@ -210,3 +210,64 @@ describe("position kind", () => {
     expect(screen.queryByText(/not disagreeing with the price/i)).toBeNull();
   });
 });
+
+describe("feasibility", () => {
+  const withFeas = (f: unknown) => ({ ...AVGO, feasibility: f });
+
+  it("names the binding leg AND the one that is not the problem", async () => {
+    // AVGO's real shape: p95 growth on a p50 margin assumption. A single
+    // percentile cannot say that the stretch is in one leg only.
+    getImpliedExpectations.mockResolvedValue(withFeas({
+      growth: { required: 0.347, percentile: 0.95, cohort_n: 50, reading: "extreme" },
+      margin: { required: -0.030, percentile: 0.50, cohort_n: 50, reading: "ordinary" },
+      binding_leg: "growth", binding_percentile: 0.95,
+      burden: "reachability", verdict: "not_supported", both_legs_scored: true,
+    }));
+    render(<ImpliedExpectations symbol="AVGO" />);
+    await waitFor(() =>
+      expect(screen.getByText(/more than this reference class has delivered/i)).toBeInTheDocument(),
+    );
+    // The percentile is stated ONCE — the headline gives it for the growth leg,
+    // so the feasibility block must not repeat it.
+    expect(screen.getAllByText(/p95/)).toHaveLength(1);
+    expect(screen.getByText(/burden sits on/i)).toBeInTheDocument();
+    expect(screen.getByText(/stretch is in one leg, not both/i)).toBeInTheDocument();
+  });
+
+  it("flips the burden when the price asks for something ordinary", async () => {
+    getImpliedExpectations.mockResolvedValue(withFeas({
+      growth: { required: 0.08, percentile: 0.42, cohort_n: 56, reading: "ordinary" },
+      margin: { required: 0.01, percentile: 0.38, cohort_n: 56, reading: "ordinary" },
+      binding_leg: "growth", binding_percentile: 0.42,
+      burden: "disagreement", verdict: "ordinary", both_legs_scored: true,
+    }));
+    render(<ImpliedExpectations symbol="GOOGL" />);
+    await waitFor(() =>
+      expect(screen.getByText(/ordinary requirement/i)).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/doubting it is the claim that needs a mechanism/i)).toBeInTheDocument();
+  });
+
+  it("says an unscored leg is UNMEASURED, never cleared", async () => {
+    getImpliedExpectations.mockResolvedValue(withFeas({
+      growth: { required: 0.347, percentile: 0.95, cohort_n: 50, reading: "extreme" },
+      margin: null,
+      binding_leg: "growth", binding_percentile: 0.95,
+      burden: "reachability", verdict: "not_supported", both_legs_scored: false,
+    }));
+    render(<ImpliedExpectations symbol="AVGO" />);
+    await waitFor(() =>
+      expect(screen.getByText(/unmeasured, not cleared/i)).toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/stretch is in one leg/i)).toBeNull();
+  });
+
+  it("renders nothing at all when feasibility is absent", async () => {
+    // Absence must not read as a pass.
+    getImpliedExpectations.mockResolvedValue(AVGO);
+    render(<ImpliedExpectations symbol="AVGO" />);
+    await waitFor(() => expect(screen.getByText(/compound revenue at/i)).toBeInTheDocument());
+    expect(screen.queryByText(/burden sits on/i)).toBeNull();
+    expect(screen.queryByText(/ordinary requirement/i)).toBeNull();
+  });
+});

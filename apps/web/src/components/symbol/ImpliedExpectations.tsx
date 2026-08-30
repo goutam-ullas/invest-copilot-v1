@@ -75,6 +75,9 @@ export default function ImpliedExpectations({ symbol }: { symbol: string }) {
   // "not recorded yet", not "we agree" — so it renders nothing at all rather
   // than an agreement the data does not support.
   const pos = data.position ?? null;
+  const fe = data.feasibility ?? null;
+  const bind = fe ? (fe.binding_leg === "margin" ? fe.margin : fe.growth) : null;
+  const other = fe ? (fe.binding_leg === "margin" ? fe.growth : fe.margin) : null;
   const off = pos?.frontier_position === "off_frontier";
   const dis = data.disagreement;
   const ag = pos?.authored_growth_cagr;
@@ -138,6 +141,82 @@ export default function ImpliedExpectations({ symbol }: { symbol: string }) {
         ) : null}
         .
       </div>
+
+      {/* The judgement on the path above: is it reachable, and WHICH leg is the
+          hard one. Growth alone blurs the distinction that matters — a price can
+          demand extraordinary growth on a completely ordinary margin assumption,
+          and which of the two is binding is the whole of the reader's decision.
+          Absent when no cohort prior resolves; absence is not a pass. */}
+      {fe && fe.binding_percentile != null ? (
+        <div
+          style={{
+            borderLeft: `2px solid ${
+              fe.verdict === "not_supported" ? "var(--tone-bad)"
+              : fe.verdict === "demanding" ? "var(--tone-warn)"
+              : "var(--tone-good)"}`,
+            paddingLeft: 12,
+            fontSize: 13,
+            lineHeight: 1.65,
+            color: "var(--text-2)",
+          }}
+        >
+          <div style={{ color: "var(--text)", fontWeight: 600, marginBottom: 4 }}>
+            {fe.verdict === "not_supported"
+              ? "That is more than this reference class has delivered."
+              : fe.verdict === "demanding"
+              ? "That is demanding, but not unprecedented."
+              : "That is an ordinary requirement."}
+          </div>
+
+          {/* The headline above already gives the GROWTH percentile, so repeating
+              it here is noise. When MARGIN binds, the headline has not said it and
+              the number has to appear. */}
+          The binding constraint is{" "}
+          <strong>{fe.binding_leg === "margin" ? "margin" : "revenue growth"}</strong>
+          {fe.binding_leg === "margin" ? (
+            <>
+              , at the{" "}
+              <strong>p{Math.round((fe.binding_percentile ?? 0) * 100)}</strong> of
+              what companies like this actually did
+            </>
+          ) : null}
+          .{" "}
+          {fe.burden === "reachability" ? (
+            <>At that level the burden sits on <em>reachability</em> — doubting it
+            is close to the default reading, and it is the price that needs the
+            argument.</>
+          ) : (
+            <>At that level the burden sits on <em>disagreement</em> — the price
+            asks for nothing unusual, so doubting it is the claim that needs a
+            mechanism.</>
+          )}
+
+          {/* The other leg, when we have it. This is the sharpening: naming the
+              leg that is NOT the problem is often more informative than the one
+              that is. */}
+          {fe.both_legs_scored && other ? (
+            <div style={{ marginTop: 6 }}>
+              {fe.binding_leg === "growth" ? "Margin" : "Revenue growth"}, by
+              contrast, is <strong>{other.reading}</strong> — p
+              {Math.round(other.percentile * 100)} of the same reference class.
+              The stretch is in one leg, not both.
+            </div>
+          ) : fe.both_legs_scored === false ? (
+            <div style={{ marginTop: 6, color: "var(--muted)", fontSize: 12 }}>
+              Only one leg could be scored against a reference class; the other is
+              unmeasured, not cleared.
+            </div>
+          ) : null}
+
+          {bind?.low_confidence || bind?.fell_back ? (
+            <div style={{ marginTop: 6, color: "var(--muted)", fontSize: 12 }}>
+              Reference class is {bind.cohort_n ?? "—"} companies
+              {bind.fell_back ? ", matched more coarsely than we'd like" : ""}
+              {bind.low_confidence ? " — read the percentile as directional" : ""}.
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       <table style={{ borderCollapse: "collapse", fontSize: 13, fontVariantNumeric: "tabular-nums" }}>
         <thead>

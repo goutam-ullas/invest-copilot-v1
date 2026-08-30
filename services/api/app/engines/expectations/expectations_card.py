@@ -72,7 +72,12 @@ EXPECTATIONS_CARD_ENABLED = os.getenv(
 # changing what the price says. `run_ts` is the obvious one -- including it
 # would give every replicate a different card_id and make the variance eval
 # impossible to run.
-_DIGEST_EXCLUDE = ("as_of", "card_id")
+# `cohort` is EXCLUDED because it is a lookup handle, not content: adding it
+# to the digest would move every card_id and silently drop every cached
+# narration, for a field that changes nothing about what the card says.
+# A real change of reference class still moves the id through `cohort_key`,
+# which IS digested.
+_DIGEST_EXCLUDE = ("as_of", "card_id", "cohort")
 
 
 def _digest(payload: dict) -> str:
@@ -190,6 +195,10 @@ def build_card(symbol: str, region: str = "us", *, conn: Any = None,
         card["required_path"] = inv.get("required_path")
         card["prior"] = _prior_block(inv.get("cohort"), conn)
         card["cohort_key"] = inv.get("cohort_key")
+        # The cohort DICT, for callers that need to score a value against the
+        # reference class (feasibility.assess). Not in the pack -- the judgment
+        # layer gets `cohort_key` and the prior block, not the lookup handle.
+        card["cohort"] = inv.get("cohort")
         card["dual"] = inv.get("dual")
         card["solve"] = inv.get("solve")
 

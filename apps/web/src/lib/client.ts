@@ -6257,6 +6257,21 @@ export type ImpliedExpectations =
         distance_frac_of_span?: number | null;
         required_growth_pctile?: number | null;
       } | null;
+      /** Is what the price requires reachable — scored on BOTH legs against
+       *  their own cohorts. `null` when no cohort prior resolves; a missing
+       *  feasibility is NOT a pass. A leg that could not be scored is `null`
+       *  rather than absent-and-assumed-fine. */
+      feasibility?: {
+        growth?: FeasibilityLeg | null;
+        margin?: FeasibilityLeg | null;
+        binding_leg?: "growth" | "margin";
+        binding_percentile?: number | null;
+        /** "reachability" — the price's demand carries the burden.
+         *  "disagreement" — doubting an ordinary requirement carries it. */
+        burden?: "reachability" | "disagreement";
+        verdict?: "not_supported" | "demanding" | "ordinary";
+        both_legs_scored?: boolean;
+      } | null;
       /** Present ONLY for an off-frontier case: the value the same kernel
        *  returns if the business does what we think instead of what the price
        *  needs. A conditional, never a target. */
@@ -6279,6 +6294,16 @@ export type ImpliedExpectations =
         cached?: boolean;
       } | null;
     };
+
+export type FeasibilityLeg = {
+  required: number;
+  percentile: number;
+  cohort_median?: number | null;
+  cohort_n?: number | null;
+  low_confidence?: boolean;
+  fell_back?: boolean;
+  reading: "extreme" | "demanding" | "ordinary";
+};
 
 export async function getImpliedExpectations(
   symbol: string,
