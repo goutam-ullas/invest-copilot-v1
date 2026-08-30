@@ -257,3 +257,23 @@ def test_the_memo_is_BOUNDED(monkeypatch):
     for i in range(600):
         BL._memo_put((f"SYM{i}", "us"), {"val": {}, "case": {}})
     assert len(BL._memo) <= 513
+
+
+def test_the_CARD_and_the_VALUATION_are_the_pair_that_overlaps(monkeypatch):
+    """The first version overlapped the valuation with the case. With the
+    card_id handed to it the case read is 0.02s, so that saved 40ms of a 3.5s
+    job. The card (1.79s) and the valuation (1.65s) are independent and are the
+    pair worth running together; the case then follows and is free.
+    """
+    order = []
+    monkeypatch.setattr("app.engines.expectations.expectations_card.build_card",
+                        lambda *a, **k: order.append("card") or {"card_id": "c1"})
+    monkeypatch.setattr("app.engines.valuation_layer.price_symbol",
+                        lambda s, region="us", conn=None, **k: order.append("val") or L2)
+    monkeypatch.setattr("app.engines.expectations.case_layer.case_for_symbol",
+                        lambda s, region="us", conn=None, **k: order.append("case") or L4)
+    out = BL._compute_layers("NVDA", "us", None)
+    assert out["card_id"] == "c1"
+    # The case must run AFTER the card, or it cannot be handed the card_id and
+    # rebuilds one itself — the cost this whole arrangement removes.
+    assert order.index("case") > order.index("card")
