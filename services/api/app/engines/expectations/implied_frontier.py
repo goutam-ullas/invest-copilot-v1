@@ -165,6 +165,25 @@ def implied_frontier(kernel: dict, *, point_cagr: float | None = None) -> dict |
         # point that is not on its own curve is the one incoherence this module
         # exists to prevent, so the solved margin is always a grid point.
         offsets = list(_MARGIN_OFFSETS_PP)
+
+        # The grid runs UPWARD from today's margin, which returns no frontier at
+        # all for a business already near the margin ceiling -- measured on NVDA
+        # (mstar 56.2%, _MSTAR_HI 60%): +5pp and above all fall out of bounds,
+        # leaving 2 usable points against _MIN_POINTS of 3. The substitution
+        # curve is not absent there, the grid simply never looks the way it
+        # runs. So an offset clipped by a bound is reflected to the other side of
+        # today's margin, which asks the question that is actually live for a
+        # high-margin name: what has growth to do if margin FALLS.
+        reflected = []
+        for off in offsets:
+            if not (_MSTAR_LO <= margin_now + off / 100.0 <= _MSTAR_HI):
+                mirror = -off
+                if (_MSTAR_LO <= margin_now + mirror / 100.0 <= _MSTAR_HI
+                        and all(abs(mirror - o) > 0.05 for o in offsets)):
+                    reflected.append(mirror)
+        if reflected:
+            offsets = sorted(set(offsets + reflected))
+
         try:
             m_point = float(base.get("mstar"))
             off_point = round((m_point - margin_now) * 100.0, 4)
