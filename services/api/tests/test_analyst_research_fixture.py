@@ -43,12 +43,18 @@ def eng(tmp_path):
     return e
 
 
-def test_fixture_columns_match_the_postgres_migration(eng):
-    """The fixture's columns are exactly the migration's — by derivation.
+def test_fixture_contains_every_column_the_migration_creates(eng):
+    """Every column of the adoption migration's CREATE TABLE is present.
 
     Parsed straight out of the migration's source here, deliberately NOT via
     the helper's own extraction, so a bug in that extraction shows up as a
     mismatch rather than cancelling itself out.
+
+    A SUPERSET, not equality: the adoption migration is the table's starting
+    shape, and later migrations ADD COLUMN to it. Demanding equality asserted
+    the table never grew — which is precisely the drift this fixture exists to
+    absorb, and it failed the moment view_basis and required_growth_pctile
+    landed. `test_alter_added_columns_are_present` covers the additions.
     """
     src = _MIGRATION_SRC.read_text()
     start = src.index("CREATE TABLE IF NOT EXISTS analyst_research (")
@@ -60,7 +66,17 @@ def test_fixture_columns_match_the_postgres_migration(eng):
     ]
     assert migration_cols, "could not parse the migration's column list"
 
-    assert _fixture_columns(eng) == migration_cols
+    missing = [c for c in migration_cols if c not in _fixture_columns(eng)]
+    assert not missing, f"fixture is missing migration columns: {missing}"
+
+
+def test_alter_added_columns_are_present(eng):
+    """Columns added AFTER the adoption migration must reach the fixture too —
+    the literal-SQL case and the f-string case, which are found by different
+    passes of the derivation."""
+    cols = _fixture_columns(eng)
+    assert "required_growth_pctile" in cols   # literal ALTER (v20260829_0265)
+    assert "view_basis" in cols               # f-string ALTER (v20260829_0264)
 
 
 def test_fixture_is_idempotent_and_accepts_extra_columns(tmp_path):
@@ -131,3 +147,39 @@ def test_real_persistence_path_writes_into_the_fixture(eng, monkeypatch):
             "SELECT view, conviction FROM analyst_research"
         )).fetchall()
     assert rows == [("NEGATIVE", 40)]
+
+
+def test_derivation_catches_a_RUNTIME_built_alter():
+    """v20260829_0264 writes `ALTER TABLE {table} ADD COLUMN view_basis TEXT`
+    inside a loop over ("analyst_research", "verdict_outcomes"). A literal-text
+    scan cannot see a table name that only exists at runtime, and silently
+    missed the column — the exact drift this helper exists to prevent. The
+    derivation therefore also EXECUTES each migration against the recorder.
+    """
+    from tests.helpers import _canonical_analyst_research_ddl
+
+    names = {c.split()[0].lower() for c in _canonical_analyst_research_ddl()}
+    assert "view_basis" in names, (
+        "a column added via an f-string ALTER is missing — the derivation "
+        "regressed to literal-text scanning only"
+    )
+
+
+def test_derivation_catches_a_literal_alter():
+    """The plain case, so a regression in either pass is attributable."""
+    from tests.helpers import _canonical_analyst_research_ddl
+
+    names = {c.split()[0].lower() for c in _canonical_analyst_research_ddl()}
+    assert "required_growth_pctile" in names
+
+
+def test_no_column_carries_an_unresolved_placeholder():
+    """Pass 1 scans SOURCE text, so `ADD COLUMN x {real}` captures the literal
+    "{real}" and produces DDL SQLite rejects with `unrecognized token: "{"`.
+    This was live: the derivation emitted `required_growth_pctile {real}` and
+    every fixture using it failed to create its table.
+    """
+    from tests.helpers import _canonical_analyst_research_ddl
+
+    bad = [c for c in _canonical_analyst_research_ddl() if "{" in c or "}" in c]
+    assert not bad, f"unresolved placeholders in derived DDL: {bad}"

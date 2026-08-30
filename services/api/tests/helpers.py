@@ -308,6 +308,13 @@ class _SqlRecorder:
         self.statements.append(str(statement))
         return None
 
+    def begin_nested(self):
+        """Migrations wrap each statement in a savepoint via `_safe()`."""
+        class _Savepoint:
+            def __enter__(self_inner): return self_inner
+            def __exit__(self_inner, *exc): return False
+        return _Savepoint()
+
 
 def _split_top_level(body: str) -> list[str]:
     """Split a CREATE TABLE body on commas that are not inside parentheses."""
@@ -397,12 +404,47 @@ def _canonical_analyst_research_ddl() -> tuple[str, ...]:
         r"(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z_][A-Za-z0-9_]*)\s+([^\"']+)",
         re.I,
     )
+
+    def _add(name: str, coltype: str) -> None:
+        if name.lower() in seen:
+            return
+        # An UNRESOLVED f-string placeholder. Pass 1 reads source text, so
+        # `ADD COLUMN required_growth_pctile {real}` captures the literal
+        # "{real}" and emits DDL SQLite rejects with `unrecognized token: "{"`.
+        # Drop it here and let pass 2, which executes the migration and
+        # resolves the type, supply the real definition.
+        if "{" in coltype or "{" in name:
+            return
+        seen.add(name.lower())
+        columns.append(_pg_column_to_sqlite(f"{name} {coltype}"))
+
     for path in sorted(versions_dir.glob("*.py")):
-        for name, coltype in alter_re.findall(path.read_text()):
-            if name.lower() in seen:
-                continue
-            seen.add(name.lower())
-            columns.append(_pg_column_to_sqlite(f"{name} {coltype}"))
+        text_src = path.read_text()
+
+        # PASS 1 -- literal SQL in the source. Cheap and safe.
+        for name, coltype in alter_re.findall(text_src):
+            _add(name, coltype)
+
+        # PASS 2 -- EXECUTE the migration against the recorder, so statements
+        # built at runtime resolve. v20260829_0264 writes
+        # `ALTER TABLE {table} ADD COLUMN view_basis TEXT` in a loop over
+        # ("analyst_research", "verdict_outcomes"); the literal scan cannot see
+        # a table name that only exists at runtime, and silently missed the
+        # column -- which is the exact drift this helper exists to prevent.
+        # Best-effort: a migration that reads query results (the recorder
+        # returns None) raises, and pass 1 still covers it.
+        if "analyst_research" not in text_src or "ADD COLUMN" not in text_src:
+            continue
+        try:
+            module = importlib.import_module(
+                f"app.migrations.versions.{path.stem}")
+            rec = _SqlRecorder()
+            module.upgrade(rec)
+        except Exception:
+            continue
+        for statement in rec.statements:
+            for name, coltype in alter_re.findall(statement):
+                _add(name, coltype)
 
     return tuple(columns)
 
