@@ -226,7 +226,30 @@ def build(symbol: str, region: str = "us", *, full: bool = True) -> dict | None:
                 "SELECT * "
                 "FROM analyst_research "
                 f"WHERE symbol = :s AND region = :r AND {read_pref.mv_filter()} "
-                f"ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 1"
+                # A DEGRADED row sorts last. `_fallback_verdict_from_tools`
+                # manufactures a NEUTRAL/40 verdict when the agentic loop hits
+                # its iteration cap; it persists, and because this read took
+                # the newest row it SHADOWED the real analysis. Measured on
+                # MSFT: a 21,878-byte fallback from 08-28 hid a complete
+                # 73,665-byte run from 08-27, and the product served the
+                # fallback.
+                #
+                # Text LIKE rather than a JSON operator so this stays portable
+                # — `->>` is Postgres-only and this path runs against SQLite in
+                # tests. The tokens are quoted to match the stored array
+                # `["timeout_fallback"]`, not prose that happens to say it.
+                #
+                # Tradeoff, stated: this can serve an older complete run over a
+                # newer degraded one. That is the intent — a real analysis from
+                # yesterday beats a manufactured verdict from today — but it
+                # does mean the displayed run_ts can go backwards after a
+                # failed re-run.
+                "ORDER BY "
+                f"{read_pref.mv_prefer_order()}"
+                "(CASE WHEN CAST(checklist_json AS TEXT) LIKE '%\"timeout_fallback\"%' "
+                "        OR CAST(checklist_json AS TEXT) LIKE '%\"error_fallback\"%' "
+                "      THEN 1 ELSE 0 END) ASC, "
+                "run_ts DESC LIMIT 1"
             ), {"s": sym, "r": region}).fetchone()
     except Exception as e:
         log.warning("reasoning_artifact.build(%s) failed: %s", sym, e)

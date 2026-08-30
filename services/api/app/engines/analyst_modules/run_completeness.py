@@ -151,3 +151,61 @@ def may_supersede(conn, symbol: str, region: str, model_version: str,
         "serving.", symbol, row[0], str(row[1])[:19], ", ".join(verdict["missing"]),
     )
     return {"allowed": False, "shadowed_id": row[0], **verdict}
+
+
+# The families a priced method can land in. Derived from what actually reached
+# `per_scenario_method_prices`, never from what the model said it did.
+_PRICED_FAMILY_LABELS = {
+    "dcf": "DCF",
+    "forward_pe": "Forward P/E",
+    "segment_sotp": "Sum of the parts",
+    "peg": "PEG",
+    "ev_ebitda": "EV/EBITDA",
+    "consensus_pt": "Street price target",
+}
+
+# Tool outputs that evidence a method having RUN even though it prices nothing.
+_EVIDENCED_BY_KEY = {
+    "stress_summary": "Scenario stress",
+    "sensitivity_analysis": "Tornado sensitivity",
+    "reverse_dcf": "Reverse DCF",
+    "valuation_band": "Peer comparables",
+    "peer_premium_pct": "Peer comparables",
+}
+
+
+def verified_methodology(checklist: Any) -> list[str]:
+    """The methods a run can be shown to have performed.
+
+    `methodology_used` is authored by the model in `finalize_report` and is not
+    a record of anything. Measured on TSM: it declared five methods
+    (segment_sum_of_parts_dcf, ev_ebitda_peer_multiple,
+    scenario_weighted_expected_value, peg_cross_check,
+    industry_demand_supply_decomposition) while exactly ONE reached
+    `per_scenario_method_prices` — `{"base": {"segment_sotp": 447.53}}`.
+
+    That field reads like a methodology audit trail, and `memo_export` puts it
+    in the exported investment memo, so the overstatement reaches users. This
+    is what should be shown instead: families that produced a price, plus tool
+    outputs that evidence work which prices nothing.
+
+    Returns [] when nothing can be verified — an empty list is the honest
+    answer, and the caller must not fall back to the declaration.
+    """
+    if not isinstance(checklist, dict):
+        return []
+    out: list[str] = []
+    psmp = checklist.get("per_scenario_method_prices")
+    if isinstance(psmp, dict):
+        fams: set[str] = set()
+        for scenario in psmp.values():
+            if isinstance(scenario, dict):
+                fams |= {k for k, v in scenario.items() if v is not None}
+        for fam in sorted(fams):
+            label = _PRICED_FAMILY_LABELS.get(fam, fam.replace("_", " "))
+            if label not in out:
+                out.append(label)
+    for key, label in _EVIDENCED_BY_KEY.items():
+        if checklist.get(key) not in _EMPTY and label not in out:
+            out.append(label)
+    return out

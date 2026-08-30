@@ -187,3 +187,51 @@ def test_step3_is_satisfied_by_EITHER_branch():
     neither = rc.assess(base)
     assert neither["complete"] is False
     assert "step3(stress_or_comps)" in neither["missing"]
+
+
+# --- verified methodology --------------------------------------------------
+
+def test_verified_methodology_reports_only_what_was_PRICED():
+    """TSM's real shape: five methods declared, one priced. `methodology_used`
+    is authored by the model in finalize_report and records nothing, yet
+    memo_export puts it in the exported memo — so the overstatement reaches the
+    person who acts on it."""
+    tsm = {
+        "per_scenario_method_prices": {"base": {"segment_sotp": 447.53}},
+        "methodology_used": ["segment_sum_of_parts_dcf", "ev_ebitda_peer_multiple",
+                             "scenario_weighted_expected_value", "peg_cross_check",
+                             "industry_demand_supply_decomposition"],
+    }
+    assert rc.verified_methodology(tsm) == ["Sum of the parts"]
+
+
+def test_verified_methodology_counts_work_that_prices_nothing():
+    """Stress, tornado and reverse-DCF produce no price but are real work."""
+    out = rc.verified_methodology({
+        "per_scenario_method_prices": {"base": {"dcf": 1, "forward_pe": 2}},
+        "stress_summary": {"bear": 1}, "reverse_dcf": {"implied": 0.2},
+    })
+    assert "DCF" in out and "Forward P/E" in out
+    assert "Scenario stress" in out and "Reverse DCF" in out
+
+
+def test_verified_methodology_is_EMPTY_rather_than_falling_back():
+    """A degraded run verifies nothing. Empty is the honest answer — the caller
+    must not substitute the declaration."""
+    assert rc.verified_methodology({"methodology_used": ["timeout_fallback"]}) == []
+    assert rc.verified_methodology({}) == []
+    assert rc.verified_methodology(None) == []
+
+
+def test_null_prices_do_not_count_as_a_method():
+    out = rc.verified_methodology({"per_scenario_method_prices": {"base": {"dcf": None}}})
+    assert out == []
+
+
+def test_memo_export_uses_the_verified_list_not_the_declaration():
+    import inspect
+    from app.engines import memo_export
+    src = inspect.getsource(memo_export)
+    assert "_verified_methodology(reasoning)" in src, (
+        "memo_export no longer derives methodology from what actually ran"
+    )

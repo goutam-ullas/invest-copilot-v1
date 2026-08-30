@@ -14,6 +14,10 @@ Always additive; never raises to the caller (returns None on failure).
 """
 from __future__ import annotations
 
+from .analyst_modules.run_completeness import (
+    verified_methodology as _verified_methodology,
+)
+
 import html as _html
 import logging
 from datetime import datetime, timezone
@@ -118,7 +122,15 @@ def build_memo(symbol: str, user_id: str | None = None) -> dict | None:
         "catalysts": catalysts,
         "variant_perception": v.get("variant_perception"),
         "quality_narrative": reasoning.get("quality_narrative"),
-        "methodology": reasoning.get("methodology_used"),
+        # VERIFIED, not declared. `methodology_used` is authored by the model
+        # in finalize_report and is not a record of anything — TSM declared
+        # five methods while one reached per_scenario_method_prices. An
+        # exported memo that lists five is overstating the work 5x to the
+        # person who will act on it.
+        "methodology": (
+            _verified_methodology(reasoning) or None
+        ),
+        "methodology_declared": reasoning.get("methodology_used"),
         # Base-case DCF inputs — drive the editable "Key assumptions" block that
         # powers the export→edit→re-import→diff round-trip (M2.2).
         "base_assumptions": v.get("base_assumptions"),
