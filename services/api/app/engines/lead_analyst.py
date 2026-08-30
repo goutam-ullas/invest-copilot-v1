@@ -4297,6 +4297,30 @@ def persist_verdict(
     # `WHERE user_id = 'default'` catches these rows. Passing None wrote
     # user_id=NULL which the reader's equality filter silently skipped.
     try:
+        # A run that skipped the mandatory sequence still finalises, still
+        # carries a view and a conviction, and — because every read path takes
+        # the newest row — SHADOWS a complete run. Measured: MSFT's 08-28 run
+        # (21,878 bytes, no variant_perception, no adversarial/bull challenge,
+        # no stress) superseded its 08-27 run (73,665 bytes, all present), and
+        # the product served the smaller one with no signal anywhere.
+        try:
+            from .analyst_modules.run_completeness import may_supersede
+            from ..db import get_engine as _ge
+            with _ge().connect() as _cc:
+                _sup = may_supersede(
+                    _cc, symbol, region,
+                    model_version or LEAD_ANALYST_MODEL_VERSION, checklist)
+            if not _sup.get("allowed"):
+                return {
+                    "ok": False,
+                    "symbol": symbol,
+                    "skipped_persist": "incomplete_run_would_shadow_complete",
+                    "missing": _sup.get("missing"),
+                    "kept_id": _sup.get("shadowed_id"),
+                }
+        except Exception as _sup_e:
+            log.debug("supersede guard(%s) skipped: %s", symbol, _sup_e)
+
         write_research(
             run_ts=run_ts,
             screener_run_ts=run_ts,  # No separate screener run for batch
