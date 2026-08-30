@@ -434,6 +434,10 @@ def call_claude_agentic(
     # attempt to lower temperature for grounding was reverted. Lean on the
     # citation reconciler (analyst_tools._validate_consensus_citations) +
     # scorecard consensus_reminder for stale-prior drift mitigation instead.
+    # Why the loop ended. A genuine budget exhaustion and the model
+    # giving up need opposite responses, and were reported identically.
+    _stop_reason = "max_iterations"
+
     for iteration in range(max_iterations):
         _agentic_log.info("agentic loop iteration %d/%d", iteration + 1, max_iterations)
         cumulative_usage["iterations"] = iteration + 1
@@ -482,7 +486,18 @@ def call_claude_agentic(
         if not tool_uses:
             # Model responded with text only — no tool call.
             # This shouldn't happen with well-designed tools, but handle gracefully.
-            _agentic_log.warning("agentic loop: model returned text without tool call")
+            # It has stopped working and started NARRATING, without calling
+            # the terminal tool. Not the same failure as exhausting the budget,
+            # and conflating them cost two rounds of effort: MSFT stops here at
+            # iteration 9 of 24, the post-loop handler labelled it
+            # "max_iterations", and the response was raising the cap 12 -> 14
+            # and then to 24. The cap was never the binding constraint.
+            _agentic_log.warning(
+                "agentic loop: model returned text without tool call at "
+                "iteration %d/%d — stopping (NOT an iteration-budget failure)",
+                iteration + 1, max_iterations,
+            )
+            _stop_reason = "no_tool_call"
             break
 
         # Process each tool call
@@ -698,8 +713,12 @@ def call_claude_agentic(
         messages.append({"role": "user", "content": tool_result_content})
 
     # Max iterations reached — extract best available verdict
-    _agentic_log.warning("agentic loop: max iterations (%d) reached", max_iterations)
+    if _stop_reason == "max_iterations":
+        _agentic_log.warning("agentic loop: max iterations (%d) reached", max_iterations)
     fallback = _fallback_verdict_from_tools(all_tool_results)
+    # The REAL reason. `_fallback_verdict_from_tools` hardcodes
+    # "max_iterations", which is wrong for every early break.
+    fallback["_degraded_reason"] = _stop_reason
     _log_and_attach_usage(fallback, cumulative_usage, model)
     return fallback
 
