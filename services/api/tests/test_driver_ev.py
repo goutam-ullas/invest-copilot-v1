@@ -14,6 +14,7 @@ from sqlalchemy import create_engine, text
 
 from app.migrations.runner import run_migrations
 from app.engines.driver_ev import compute_driver_ev_view, band_to_prob, coerce_prob
+from tests.helpers import create_analyst_research_table
 
 
 _DRIVERS = [
@@ -89,11 +90,7 @@ def db_engine(tmp_path, monkeypatch):
         "narrative_sensitivity": _DRIVERS,
     }
     with eng.begin() as conn:
-        conn.execute(text(
-            "CREATE TABLE IF NOT EXISTS analyst_research ("
-            "symbol TEXT, model_version TEXT, run_ts TEXT, view TEXT, "
-            "conviction REAL, target_range TEXT, checklist_json TEXT, thesis_json TEXT)"
-        ))
+        create_analyst_research_table(conn)
         conn.execute(
             text("INSERT INTO analyst_research (symbol, model_version, run_ts, view, conviction, target_range, checklist_json, thesis_json) "
                  "VALUES (:s,'lead_analyst:v1',:ts,'POSITIVE',70,:tr,:ck,:th)"),

@@ -18,6 +18,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from app.migrations.runner import run_migrations
+from tests.helpers import create_analyst_research_table
 
 
 @pytest.fixture
@@ -30,21 +31,7 @@ def db_engine(tmp_path, monkeypatch):
     # it inline via raw SQL. Mirror that pattern with the minimal
     # column set the backtest engine reads.
     with eng.connect() as conn:
-        conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS analyst_research (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                symbol TEXT,
-                region TEXT,
-                run_ts TIMESTAMP,
-                model_version TEXT,
-                view TEXT,
-                conviction REAL,
-                thesis TEXT,
-                risks TEXT,
-                checklist_json TEXT,
-                user_id TEXT
-            )
-        """))
+        create_analyst_research_table(conn)
         conn.execute(text("""
             CREATE TABLE IF NOT EXISTS screen_results (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

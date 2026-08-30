@@ -10,6 +10,7 @@ from sqlalchemy import create_engine, text
 
 from app.engines.expectations import common, incumbent_adapter
 from app.migrations.runner import run_migrations
+from tests.helpers import create_analyst_research_table
 
 NOW = datetime.now(timezone.utc)
 
@@ -19,21 +20,7 @@ def db_engine(tmp_path, monkeypatch):
     eng = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
     run_migrations(engine=eng)
     with eng.begin() as conn:
-        conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS analyst_research (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                symbol TEXT NOT NULL,
-                region TEXT DEFAULT 'us',
-                run_ts TEXT,
-                model_version TEXT,
-                view TEXT,
-                conviction INTEGER,
-                upside_pct REAL,
-                target_range TEXT,
-                checklist_json TEXT,
-                price_snapshot TEXT
-            )
-        """))
+        create_analyst_research_table(conn)
     monkeypatch.setattr(common, "get_engine", lambda: eng)
     monkeypatch.setenv("XE_INCUMBENT_LEDGER_ENABLED", "1")
     return eng

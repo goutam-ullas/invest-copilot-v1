@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from tests.helpers import create_analyst_research_table
 
 
 @pytest.fixture
@@ -256,19 +257,7 @@ def test_ops_llm_cost_aggregates_populated_rows(client, tmp_path, monkeypatch):
     # Create a minimal analyst_research table for SQLite test runs
     with eng.connect() as c:
         try:
-            c.execute(text("""
-                CREATE TABLE IF NOT EXISTS analyst_research (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    symbol TEXT,
-                    region TEXT,
-                    run_ts TEXT,
-                    view TEXT,
-                    conviction INTEGER,
-                    thesis TEXT,
-                    risks TEXT,
-                    checklist_json TEXT
-                )
-            """))
+            create_analyst_research_table(c)
             c.commit()
         except Exception:
             pytest.skip("analyst_research table not available in this test DB")

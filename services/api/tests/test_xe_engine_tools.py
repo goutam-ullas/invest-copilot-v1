@@ -21,6 +21,7 @@ from sqlalchemy import create_engine, text
 
 from app.migrations.runner import run_migrations
 from app.engines import copilot_tools
+from tests.helpers import create_analyst_research_table
 
 
 _ENGINE_CK = {
@@ -67,12 +68,7 @@ def db_engine(tmp_path, monkeypatch):
     eng = create_engine(f"sqlite:///{db_path}")
     run_migrations(engine=eng)
     with eng.begin() as conn:
-        conn.execute(text(
-            "CREATE TABLE IF NOT EXISTS analyst_research ("
-            "symbol TEXT, model_version TEXT, run_ts TEXT, view TEXT, "
-            "conviction REAL, upside_pct REAL, target_range TEXT, "
-            "checklist_json TEXT, thesis_json TEXT)"
-        ))
+        create_analyst_research_table(conn)
         conn.execute(
             text("INSERT INTO analyst_research "
                  "(symbol, model_version, run_ts, view, conviction, upside_pct, checklist_json) "

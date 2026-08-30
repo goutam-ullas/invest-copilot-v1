@@ -9,25 +9,12 @@ from sqlalchemy import create_engine, text
 
 from app.evals import pit_harvest
 from app.migrations.runner import run_migrations
+from tests.helpers import create_analyst_research_table
 
 
 def _seed_tables(conn) -> None:
     # verdict_outcomes comes from migrations; analyst_research does not.
-    conn.execute(text("""
-        CREATE TABLE IF NOT EXISTS analyst_research (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            symbol TEXT NOT NULL,
-            region TEXT DEFAULT 'us',
-            run_ts TEXT,
-            model_version TEXT,
-            view TEXT,
-            conviction INTEGER,
-            upside_pct REAL,
-            target_range TEXT,
-            checklist_json TEXT,
-            price_snapshot TEXT
-        )
-    """))
+    create_analyst_research_table(conn)
 
 
 @pytest.fixture

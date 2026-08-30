@@ -1,0 +1,133 @@
+"""Guards for the shared `analyst_research` SQLite fixture.
+
+`analyst_research` is created by a Postgres-only migration
+(v20260724_0228_analyst_tables_ddl), so the SQLite test suite has to create the
+table itself. That used to be ~37 hand-written copies, drifting independently:
+a column added to the real table broke only whichever fixture happened to
+exercise the real writer, and the failure looked unrelated to its cause.
+
+tests/helpers.create_analyst_research_table() is now the single definition, and
+it derives its columns from the migration. These tests are what keeps that
+claim honest — the first pins the derivation to the migration, the second runs
+the real persistence path against the fixture, which is the check that would
+have caught the original breakage at its source.
+"""
+from __future__ import annotations
+
+import pathlib
+import re
+from datetime import datetime, timezone
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.engines.analyst_modules import persistence
+from tests.helpers import create_analyst_research_table
+
+_MIGRATION_SRC = (
+    pathlib.Path(__file__).resolve().parents[1]
+    / "app" / "migrations" / "versions" / "v20260724_0228_analyst_tables_ddl.py"
+)
+
+
+def _fixture_columns(eng) -> list[str]:
+    with eng.connect() as conn:
+        return [r[1] for r in conn.execute(text("PRAGMA table_info(analyst_research)"))]
+
+
+@pytest.fixture
+def eng(tmp_path):
+    e = create_engine(f"sqlite:///{tmp_path/'ar.db'}")
+    with e.begin() as conn:
+        create_analyst_research_table(conn)
+    return e
+
+
+def test_fixture_columns_match_the_postgres_migration(eng):
+    """The fixture's columns are exactly the migration's — by derivation.
+
+    Parsed straight out of the migration's source here, deliberately NOT via
+    the helper's own extraction, so a bug in that extraction shows up as a
+    mismatch rather than cancelling itself out.
+    """
+    src = _MIGRATION_SRC.read_text()
+    start = src.index("CREATE TABLE IF NOT EXISTS analyst_research (")
+    body = src[start : src.index('""")', start)]
+    migration_cols = [
+        line.strip().split()[0]
+        for line in body.splitlines()[1:]
+        if line.strip() and not line.strip().startswith(")")
+    ]
+    assert migration_cols, "could not parse the migration's column list"
+
+    assert _fixture_columns(eng) == migration_cols
+
+
+def test_fixture_is_idempotent_and_accepts_extra_columns(tmp_path):
+    e = create_engine(f"sqlite:///{tmp_path/'idem.db'}")
+    with e.begin() as conn:
+        create_analyst_research_table(conn)
+        create_analyst_research_table(conn)  # IF NOT EXISTS — no error
+    e2 = create_engine(f"sqlite:///{tmp_path/'extra.db'}")
+    create_analyst_research_table(e2, extra_columns={"updated_at": "TEXT"})  # Engine form
+    assert "updated_at" in _fixture_columns(e2)
+
+
+def test_real_persistence_path_writes_into_the_fixture(eng, monkeypatch):
+    """The regression guard: run analyst_modules.persistence.write_research —
+    the module that names every column — against the shared fixture.
+
+    A column added to the migration but missing from the fixture fails here
+    ("table analyst_research has no column named X"), at the place that
+    explains the cause, instead of in an arbitrary unrelated test file.
+    """
+    monkeypatch.setattr(persistence, "get_engine", lambda: eng)
+    run_ts = datetime(2026, 8, 29, 12, 0, tzinfo=timezone.utc)
+
+    def _write(view: str, conviction: int) -> None:
+        persistence.write_research(
+            run_ts=run_ts,
+            screener_run_ts=run_ts,
+            symbol="AAPL",
+            region="us",
+            user_id="u-1",
+            view=view,
+            conviction=conviction,
+            score=71.5,
+            thesis="Margins inflect as the services mix rises.",
+            risks="Multiple compression if growth stalls.",
+            checklist_json={"scorecard": {"valuation": "POSITIVE"}},
+            evidence_ids=[1, 2, 3],
+            price_snapshot={"spot": 210.0},
+            target_range={"target_low": 180, "target_base": 240, "target_high": 300},
+            upside_pct=0.14,
+            why_now="Guidance raised for a third straight quarter.",
+            sources_used="10-K,10-Q",
+            model_version="lead_analyst:v1",
+            insight="Street still models the hardware cycle.",
+            sanitize_pg_text=lambda s: s,
+            sanitize_obj=lambda o: o,
+            json_safe=lambda o: o,
+            safe_float=lambda v: None if v is None else float(v),
+            valuation_rank=72,
+            industry="Technology Hardware",
+        )
+
+    _write("POSITIVE", 70)
+
+    with eng.connect() as conn:
+        row = conn.execute(text(
+            "SELECT symbol, view, conviction, model_version, valuation_rank, industry, "
+            "upside_pct, why_now, target_range FROM analyst_research"
+        )).fetchall()
+    assert len(row) == 1
+    assert row[0][:6] == ("AAPL", "POSITIVE", 70, "lead_analyst:v1", 72, "Technology Hardware")
+
+    # The writer's ON CONFLICT (run_ts, symbol) upsert needs the UNIQUE index
+    # the fixture emits — a second write updates in place rather than duplicating.
+    _write("NEGATIVE", 40)
+    with eng.connect() as conn:
+        rows = conn.execute(text(
+            "SELECT view, conviction FROM analyst_research"
+        )).fetchall()
+    assert rows == [("NEGATIVE", 40)]

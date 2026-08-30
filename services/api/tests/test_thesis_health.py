@@ -6,6 +6,7 @@ from sqlalchemy import create_engine, text
 
 from app.migrations.runner import run_migrations
 from app.engines.thesis_health import compute_thesis_health
+from tests.helpers import create_analyst_research_table
 
 
 @pytest.fixture
@@ -14,11 +15,7 @@ def db_engine(tmp_path):
     eng = create_engine(f"sqlite:///{db_path}")
     run_migrations(engine=eng)
     with eng.begin() as conn:
-        conn.execute(text(
-            "CREATE TABLE IF NOT EXISTS analyst_research ("
-            "symbol TEXT, model_version TEXT, run_ts TEXT, view TEXT, conviction REAL, "
-            "target_range TEXT, checklist_json TEXT, thesis_json TEXT)"
-        ))
+        create_analyst_research_table(conn)
         conn.execute(text(
             "CREATE TABLE IF NOT EXISTS analyst_rankings ("
             "symbol TEXT, analyst_view TEXT, conviction REAL, upside_pct REAL, "

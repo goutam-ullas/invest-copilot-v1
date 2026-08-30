@@ -5,15 +5,8 @@ import json
 import pytest
 from sqlalchemy import create_engine, text
 from app.migrations.runner import run_migrations
+from tests.helpers import create_analyst_research_table
 
-_ANALYST_RESEARCH_DDL = """
-CREATE TABLE IF NOT EXISTS analyst_research (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  run_ts TEXT, symbol TEXT NOT NULL, region TEXT, view TEXT,
-  conviction INTEGER, model_version TEXT, price_snapshot TEXT,
-  target_range TEXT, upside_pct REAL
-)
-"""
 
 
 @pytest.fixture
@@ -21,7 +14,7 @@ def db_engine(tmp_path):
     eng = create_engine(f"sqlite:///{tmp_path/'ci.db'}")
     run_migrations(engine=eng)
     with eng.begin() as c:
-        c.execute(text(_ANALYST_RESEARCH_DDL))
+        create_analyst_research_table(c)
     return eng
 
 

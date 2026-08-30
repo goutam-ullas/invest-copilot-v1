@@ -19,6 +19,7 @@ from app.evals.numeric_consistency import (
     _check_symbol,
     eval_numeric_consistency,
 )
+from tests.helpers import create_legacy_json_analyst_research_table
 
 
 # ── Regex extractors ────────────────────────────────────────────────────────
@@ -248,21 +249,7 @@ def sqlite_eng(tmp_path, monkeypatch):
     from sqlalchemy import create_engine as _ce
     eng = _ce(f"sqlite:///{tmp_path}/test.db")
     with eng.begin() as conn:
-        conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS analyst_research (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                symbol TEXT, name TEXT, user_id TEXT, region TEXT DEFAULT 'us',
-                run_ts TEXT, analyst_view TEXT, conviction REAL,
-                summary TEXT, why_now TEXT, thesis TEXT, risks TEXT,
-                key_risks_json TEXT, probability_bull REAL, primary_risk TEXT,
-                key_disagreements TEXT, checklist_json TEXT, model_version TEXT,
-                upside_pct REAL, target_range_json TEXT, signals_json TEXT,
-                price_signals_json TEXT, valuation_gap_json TEXT,
-                evidence_ids_json TEXT, evidence_quotes_json TEXT,
-                sell_side_json TEXT, consensus_comparison_json TEXT,
-                price_snapshot_json TEXT, sector TEXT
-            )
-        """))
+        create_legacy_json_analyst_research_table(conn)
     # Patch the eval module's get_engine to return our sqlite engine.
     import app.evals.numeric_consistency as ncm
     monkeypatch.setattr(ncm, "get_engine", lambda: eng)

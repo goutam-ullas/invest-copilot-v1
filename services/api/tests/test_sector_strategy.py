@@ -22,6 +22,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from app.migrations.runner import run_migrations
+from tests.helpers import create_analyst_research_table
 
 
 @pytest.fixture
@@ -30,9 +31,7 @@ def eng(tmp_path):
     e = create_engine(f"sqlite:///{db}")
     with e.connect() as conn:
         # analyst_research stub for migration 0120a.
-        conn.execute(text(
-            "CREATE TABLE IF NOT EXISTS analyst_research (id INTEGER PRIMARY KEY, symbol TEXT)"
-        ))
+        create_analyst_research_table(conn)
         conn.commit()
     run_migrations(engine=e)
     return e

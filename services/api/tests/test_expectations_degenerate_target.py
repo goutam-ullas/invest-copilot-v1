@@ -31,8 +31,8 @@ from app.migrations.runner import run_migrations
 from app.engines.expectations import common
 from app.engines.expectations import expectations_pipeline as P
 
+from tests.helpers import create_analyst_research_table
 from tests.test_expectations_pipeline import (  # reuse the mocked pipeline rig
-    _ANALYST_RESEARCH_DDL,
     _ANALYST_RANKINGS_DDL,
     _install_mocks,
     _prior,
@@ -44,7 +44,7 @@ def db_engine(tmp_path):
     eng = create_engine(f"sqlite:///{tmp_path/'degen.db'}")
     run_migrations(engine=eng)
     with eng.begin() as c:
-        c.execute(text(_ANALYST_RESEARCH_DDL))
+        create_analyst_research_table(c)
         c.execute(text(_ANALYST_RANKINGS_DDL))
     return eng
 

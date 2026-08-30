@@ -5,6 +5,7 @@ import pytest
 from datetime import datetime, timezone, timedelta
 from sqlalchemy import create_engine, text
 from app.migrations.runner import run_migrations
+from tests.helpers import create_analyst_research_table
 
 
 @pytest.fixture
@@ -14,16 +15,7 @@ def db_engine(tmp_path):
     run_migrations(engine=eng)
     # Core tables not in migrations
     with eng.connect() as conn:
-        conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS analyst_research (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                symbol TEXT NOT NULL, region TEXT DEFAULT 'us',
-                run_ts TEXT, view TEXT, conviction INTEGER, checklist_json TEXT,
-                upside_pct REAL, target_range TEXT,
-                thesis TEXT, model_version TEXT,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP
-            )
-        """))
+        create_analyst_research_table(conn)
         conn.execute(text("""
             CREATE TABLE IF NOT EXISTS market_price_daily (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

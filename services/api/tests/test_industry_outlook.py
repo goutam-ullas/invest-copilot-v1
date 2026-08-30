@@ -28,6 +28,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from app.migrations.runner import run_migrations
+from tests.helpers import create_analyst_research_table
 
 
 # ---------------------------------------------------------------------------
@@ -48,19 +49,7 @@ def _create_supporting_tables(engine) -> None:
     with engine.connect() as conn:
         # analyst_research — minimal columns the engine reads. No `industry`
         # column here; migration 0120a adds it.
-        conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS analyst_research (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                symbol TEXT NOT NULL,
-                user_id TEXT,
-                region TEXT DEFAULT 'us',
-                run_ts TEXT,
-                thesis TEXT,
-                view TEXT,
-                conviction REAL,
-                model_version TEXT
-            )
-        """))
+        create_analyst_research_table(conn)
         conn.execute(text("""
             CREATE TABLE IF NOT EXISTS symbol_enrichment (
                 symbol TEXT PRIMARY KEY,

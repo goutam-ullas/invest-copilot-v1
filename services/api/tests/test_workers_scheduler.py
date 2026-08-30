@@ -5,6 +5,7 @@ import pytest
 from unittest.mock import MagicMock
 from sqlalchemy import create_engine, text
 from app.migrations.runner import run_migrations
+from tests.helpers import create_analyst_research_table
 
 
 @pytest.fixture
@@ -444,14 +445,7 @@ def test_job_lead_analyst_calibration_calls_update(monkeypatch):
 def _ensure_analyst_research_table(conn):
     """analyst_research is created by the analyst engine at runtime, not by
     migrations. Seed the minimal schema the cleanup job needs."""
-    conn.execute(text("""
-        CREATE TABLE IF NOT EXISTS analyst_research (
-            symbol TEXT,
-            region TEXT,
-            run_ts TEXT,
-            view TEXT
-        )
-    """))
+    create_analyst_research_table(conn)
 
 
 def _seed_analyst_research(conn, symbol, days_ago):

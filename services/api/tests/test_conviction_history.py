@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import create_engine, text
 from app.migrations.runner import run_migrations
+from tests.helpers import create_analyst_research_table
 
 
 @pytest.fixture
@@ -16,12 +17,7 @@ def db_engine(tmp_path, monkeypatch):
     eng = create_engine(f"sqlite:///{tmp_path/'t.db'}")
     run_migrations(engine=eng)
     with eng.connect() as conn:
-        conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS analyst_research (
-              symbol TEXT, region TEXT, view TEXT, conviction REAL,
-              upside_pct REAL, run_ts TEXT, model_version TEXT
-            )
-        """))
+        create_analyst_research_table(conn)
         conn.commit()
     monkeypatch.setattr("app.db.get_engine", lambda: eng)
     return eng

@@ -20,24 +20,13 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from app.migrations.runner import run_migrations
+from tests.helpers import create_analyst_research_table
 from app.engines.expectations import expectations_pipeline as P
 
 
 # ── build the two legacy compat tables (not created by migrations) ──────────
 # Match the prod column shape the readers use (see analyst_modules/persistence).
 
-_ANALYST_RESEARCH_DDL = """
-CREATE TABLE IF NOT EXISTS analyst_research (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  run_ts TEXT, screener_run_ts TEXT, symbol TEXT NOT NULL, region TEXT,
-  user_id TEXT, sources_used TEXT, thesis TEXT, risks TEXT, view TEXT,
-  conviction INTEGER, notes TEXT, thesis_json TEXT, evidence_ids TEXT,
-  confidence REAL, confidence_reason TEXT, model_version TEXT, insight TEXT,
-  checklist_json TEXT, price_snapshot TEXT, target_range TEXT, upside_pct REAL,
-  why_now TEXT, industry TEXT, valuation_rank INTEGER,
-  UNIQUE(run_ts, symbol)
-)
-"""
 
 _ANALYST_RANKINGS_DDL = """
 CREATE TABLE IF NOT EXISTS analyst_rankings (
@@ -58,7 +47,7 @@ def db_engine(tmp_path):
     eng = create_engine(f"sqlite:///{tmp_path/'pipe.db'}")
     run_migrations(engine=eng)
     with eng.begin() as c:
-        c.execute(text(_ANALYST_RESEARCH_DDL))
+        create_analyst_research_table(c)
         c.execute(text(_ANALYST_RANKINGS_DDL))
     return eng
 

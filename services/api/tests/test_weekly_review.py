@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from app.migrations.runner import run_migrations
 import app.engines.brief_synthesis as bs
+from tests.helpers import create_analyst_research_table
 
 
 @pytest.fixture(autouse=True)
@@ -26,12 +27,7 @@ def db_engine(tmp_path):
     # analyst_research is created outside the migration set (Postgres-side) —
     # create a minimal version so the verdict-change helper can be tested.
     with eng.connect() as conn:
-        conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS analyst_research (
-              symbol TEXT, view TEXT, conviction REAL,
-              run_ts TEXT, model_version TEXT
-            )
-        """))
+        create_analyst_research_table(conn)
         conn.commit()
     return eng
 

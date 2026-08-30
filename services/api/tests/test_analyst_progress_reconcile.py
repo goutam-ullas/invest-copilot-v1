@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, text
 
 from app.migrations.runner import run_migrations
 from app.engines import analyst_progress as ap
+from tests.helpers import create_analyst_research_table
 
 
 @pytest.fixture
@@ -18,12 +19,7 @@ def db_engine(tmp_path):
     # analyst_research isn't created by the migration runner (bootstrapped
     # elsewhere in prod); create a minimal one so the reconcile query resolves.
     with eng.begin() as c:
-        c.execute(text(
-            "CREATE TABLE IF NOT EXISTS analyst_research ("
-            "id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT, region TEXT, "
-            "run_ts TEXT, model_version TEXT, view TEXT, conviction INTEGER, "
-            "thesis_json TEXT, created_at TEXT)"
-        ))
+        create_analyst_research_table(c)
     return eng
 
 

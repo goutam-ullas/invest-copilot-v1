@@ -14,6 +14,7 @@ from sqlalchemy import create_engine, text
 
 from app.migrations.runner import run_migrations
 from app.engines import copilot_tools as ct
+from tests.helpers import create_analyst_research_table
 
 
 def _seed_verdict(conn, symbol, view, conviction, target_base, upside_pct, price=100.0):
@@ -47,11 +48,7 @@ def db_engine(tmp_path, monkeypatch):
     eng = create_engine(f"sqlite:///{tmp_path/'t.db'}")
     run_migrations(engine=eng)
     with eng.begin() as conn:
-        conn.execute(text(
-            "CREATE TABLE IF NOT EXISTS analyst_research ("
-            "symbol TEXT, model_version TEXT, run_ts TEXT, view TEXT, conviction REAL, "
-            "target_range TEXT, checklist_json TEXT, thesis_json TEXT)"
-        ))
+        create_analyst_research_table(conn)
         # 4 covered: 2 POSITIVE, 1 NEUTRAL, 1 NEGATIVE; AAAA/BBBB strongest.
         _seed_verdict(conn, "AAAA", "POSITIVE", 85, 150.0, 0.30)
         _seed_verdict(conn, "BBBB", "POSITIVE", 70, 130.0, 0.20)

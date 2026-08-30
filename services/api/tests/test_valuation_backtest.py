@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from app.migrations.runner import run_migrations
+from tests.helpers import create_analyst_research_table
 
 
 # ---------------------------------------------------------------------------
@@ -22,22 +23,7 @@ from app.migrations.runner import run_migrations
 def _create_tables(conn) -> None:
     # PR-0.4: _fetch_eval_universe reads analyst_research (model_version-
     # filtered), no longer analyst_rankings.
-    conn.execute(text("""
-        CREATE TABLE IF NOT EXISTS analyst_research (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            symbol TEXT NOT NULL,
-            region TEXT DEFAULT 'us',
-            view TEXT,
-            conviction INTEGER,
-            upside_pct REAL,
-            run_ts TEXT,
-            model_version TEXT,
-            price_snapshot TEXT,
-            target_range TEXT,
-            checklist_json TEXT,
-            updated_at TEXT
-        )
-    """))
+    create_analyst_research_table(conn, extra_columns={"updated_at": "TEXT"})
     conn.execute(text("""
         CREATE TABLE IF NOT EXISTS market_price_daily (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import create_engine, text
+from tests.helpers import create_analyst_research_table
 
 
 @pytest.fixture
@@ -32,44 +33,7 @@ def eng(tmp_path):
     db = tmp_path / "test.db"
     e = create_engine(f"sqlite:///{db}")
     with e.connect() as conn:
-        conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS analyst_research (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                symbol TEXT NOT NULL,
-                user_id TEXT,
-                region TEXT DEFAULT 'us',
-                run_ts TEXT,
-                screener_run_ts TEXT,
-                sources_used TEXT,
-                thesis TEXT,
-                risks TEXT,
-                view TEXT,
-                conviction REAL,
-                notes TEXT,
-                thesis_json TEXT,
-                evidence_ids TEXT,
-                confidence REAL,
-                confidence_reason TEXT,
-                model_version TEXT,
-                insight TEXT,
-                checklist_json TEXT,
-                price_snapshot TEXT,
-                target_range TEXT,
-                upside_pct REAL,
-                why_now TEXT,
-                valuation_rank INTEGER,
-                -- Added with v20260829_0265. This fixture duplicates the
-                -- analyst_research schema by hand, as 37 test files do, so a
-                -- new column has to be added here too or the insert fails with
-                -- "no column named ...". Only this file breaks because it is
-                -- the only one inserting through the real persistence path.
-                required_growth_pctile REAL,
-                cohort_snapshot_id TEXT,
-                kernel_id TEXT,
-                industry TEXT,
-                UNIQUE(run_ts, symbol)
-            )
-        """))
+        create_analyst_research_table(conn)
         conn.execute(text("""
             CREATE TABLE IF NOT EXISTS symbol_enrichment (
                 symbol TEXT PRIMARY KEY,

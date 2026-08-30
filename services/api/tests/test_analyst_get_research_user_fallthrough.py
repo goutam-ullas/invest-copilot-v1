@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from app.migrations.runner import run_migrations
+from tests.helpers import create_analyst_research_table
 
 
 @pytest.fixture
@@ -27,34 +28,7 @@ def db_engine(tmp_path, monkeypatch):
     # fixtures (other tests create it manually). Minimal shape needed
     # by get_research().
     with eng.begin() as conn:
-        conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS analyst_research (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                symbol TEXT NOT NULL,
-                region TEXT DEFAULT 'us',
-                run_ts TEXT,
-                screener_run_ts TEXT,
-                user_id TEXT,
-                sources_used TEXT,
-                thesis TEXT,
-                risks TEXT,
-                view TEXT,
-                conviction INTEGER,
-                notes TEXT,
-                thesis_json TEXT,
-                evidence_ids TEXT,
-                confidence REAL,
-                confidence_reason TEXT,
-                model_version TEXT,
-                insight TEXT,
-                checklist_json TEXT,
-                price_snapshot TEXT,
-                target_range TEXT,
-                upside_pct REAL,
-                why_now TEXT,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP
-            )
-        """))
+        create_analyst_research_table(conn)
     monkeypatch.setattr("app.engines.analyst.get_engine", lambda: eng)
     monkeypatch.setattr("app.db.get_engine", lambda: eng)
     # _table_has_column queries information_schema (Postgres-only) so

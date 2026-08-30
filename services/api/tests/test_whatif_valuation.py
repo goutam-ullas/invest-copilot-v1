@@ -18,6 +18,7 @@ from sqlalchemy import create_engine, text
 
 from app.migrations.runner import run_migrations
 from app.engines import copilot_tools
+from tests.helpers import create_analyst_research_table
 
 
 _ANALYST_W = {"dcf": 0.30, "forward_pe": 0.25, "peer": 0.15, "consensus_pt": 0.30, "peg": 0.0}
@@ -33,11 +34,7 @@ def db_engine(tmp_path, monkeypatch):
     # analyst_research is PG-only (information_schema-gated) and not created by
     # the SQLite migration path — create the minimal shape the tool reads.
     with eng.begin() as conn:
-        conn.execute(text(
-            "CREATE TABLE IF NOT EXISTS analyst_research ("
-            "symbol TEXT, model_version TEXT, run_ts TEXT, view TEXT, "
-            "conviction REAL, target_range TEXT, checklist_json TEXT, thesis_json TEXT)"
-        ))
+        create_analyst_research_table(conn)
         ck = {
             "modeling_frame": {"valuation_method_weights": _ANALYST_W},
             "per_scenario_method_prices_full": {

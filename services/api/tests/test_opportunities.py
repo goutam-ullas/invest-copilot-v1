@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import create_engine, text
 from app.migrations.runner import run_migrations
+from tests.helpers import create_legacy_json_analyst_research_table
 
 
 @pytest.fixture
@@ -13,21 +14,7 @@ def db_engine(tmp_path):
     run_migrations(engine=eng)
     # Create legacy tables not in migrations
     with eng.connect() as conn:
-        conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS analyst_research (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                symbol TEXT, name TEXT, user_id TEXT, region TEXT DEFAULT 'us',
-                run_ts TEXT, analyst_view TEXT, conviction REAL,
-                summary TEXT, why_now TEXT, thesis TEXT, risks TEXT,
-                key_risks_json TEXT, probability_bull REAL, primary_risk TEXT,
-                key_disagreements TEXT, checklist_json TEXT, model_version TEXT,
-                upside_pct REAL, target_range_json TEXT, signals_json TEXT,
-                price_signals_json TEXT, valuation_gap_json TEXT,
-                evidence_ids_json TEXT, evidence_quotes_json TEXT,
-                sell_side_json TEXT, consensus_comparison_json TEXT,
-                price_snapshot_json TEXT, sector TEXT
-            )
-        """))
+        create_legacy_json_analyst_research_table(conn)
         conn.execute(text("""
             CREATE TABLE IF NOT EXISTS analyst_rankings (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

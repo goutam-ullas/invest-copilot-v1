@@ -17,6 +17,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from app.migrations.runner import run_migrations
+from tests.helpers import create_analyst_research_table
 
 
 @pytest.fixture
@@ -25,16 +26,7 @@ def eng(tmp_path):
     e = create_engine(f"sqlite:///{db}")
     # Pre-create analyst_research stub so migration B (0120a) can ALTER it.
     with e.connect() as conn:
-        conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS analyst_research (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                symbol TEXT NOT NULL,
-                user_id TEXT,
-                region TEXT,
-                run_ts TEXT,
-                view TEXT
-            )
-        """))
+        create_analyst_research_table(conn)
         conn.commit()
     run_migrations(engine=e)
     return e

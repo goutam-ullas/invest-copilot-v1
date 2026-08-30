@@ -24,24 +24,11 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from app.evals import llm_quality_eval
+from tests.helpers import create_analyst_research_table
 
 
 def _setup_schema(conn) -> None:
-    conn.execute(text("""
-        CREATE TABLE IF NOT EXISTS analyst_research (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            symbol TEXT NOT NULL,
-            user_id TEXT,
-            region TEXT DEFAULT 'us',
-            run_ts TEXT,
-            thesis TEXT,
-            checklist_json TEXT,
-            target_range TEXT,
-            view TEXT,
-            conviction REAL,
-            model_version TEXT
-        )
-    """))
+    create_analyst_research_table(conn)
     conn.execute(text("""
         CREATE TABLE IF NOT EXISTS company_facts (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

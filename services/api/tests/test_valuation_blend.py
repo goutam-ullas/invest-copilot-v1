@@ -14,6 +14,7 @@ from sqlalchemy import create_engine, text
 
 from app.migrations.runner import run_migrations
 from app.engines.analyst_tools import _blend_scenario_valuations, _normalize_method_weights
+from tests.helpers import create_analyst_research_table
 
 
 # Synthetic persisted scenario — base analyst blend computes to 112.5, but we
@@ -33,10 +34,7 @@ def client(tmp_path, monkeypatch):
     # analyst_research is PG-only (information_schema-gated) and not created by
     # the SQLite migration path — create the minimal shape the endpoint reads.
     with eng.begin() as conn:
-        conn.execute(text(
-            "CREATE TABLE IF NOT EXISTS analyst_research ("
-            "symbol TEXT, model_version TEXT, run_ts TEXT, checklist_json TEXT)"
-        ))
+        create_analyst_research_table(conn)
         ck = {
             "modeling_frame": {"valuation_method_weights": _ANALYST_W},
             "per_scenario_method_prices_full": {

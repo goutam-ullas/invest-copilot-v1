@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from app.migrations.runner import run_migrations
+from tests.helpers import create_analyst_research_table
 
 
 # ---------------------------------------------------------------------------
@@ -26,16 +27,7 @@ def db_engine(tmp_path):
     # Migrations don't create analyst_research (it's defined elsewhere by the
     # runtime); create the slim version the trigger queries against.
     with eng.connect() as conn:
-        conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS analyst_research (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                symbol TEXT NOT NULL,
-                user_id TEXT,
-                region TEXT DEFAULT 'us',
-                run_ts TEXT,
-                model_version TEXT
-            )
-        """))
+        create_analyst_research_table(conn)
         conn.commit()
     return eng
 
