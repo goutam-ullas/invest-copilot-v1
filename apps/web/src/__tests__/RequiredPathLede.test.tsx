@@ -85,11 +85,13 @@ describe("RequiredPathLede", () => {
     );
     // Twice by design: once in the sentence, once as the marker on the rail.
     expect(screen.getAllByText(/34\.7%/)).toHaveLength(2);
-    // The sentence's "p95" (where the requirement sits) and the rail's
-    // "p95 34.2%" (the cohort's level at that percentile) are DIFFERENT claims
-    // and must not read as one repeated twice.
+    // The percentile lives in the frames panel now, beside the company's own
+    // record, so it appears once as a frame and once as the rail's "p95 34.2%"
+    // — which is a DIFFERENT claim (the cohort's growth LEVEL at that
+    // percentile) and must not read as the same number repeated.
     expect(screen.getByText(/^p95$/)).toBeInTheDocument();
     expect(screen.getByText(/p95 34\.2%/)).toBeInTheDocument();
+    expect(screen.getByText(/vs its cohort/i)).toBeInTheDocument();
     expect(
       screen.getByText(/more than this reference class has delivered/i),
     ).toBeInTheDocument();
@@ -163,5 +165,72 @@ describe("rail label collision", () => {
 
   it("ignores missing positions without shifting the others", () => {
     expect(assignRows([10, null, 90])).toEqual([0, 0, 0]);
+  });
+});
+
+/** The second reference frame. Two names that are indistinguishable on the
+ *  cohort percentile and opposite on their own record — both are live reads
+ *  from 2026-08-30, which is why the frame exists at all. */
+const NVDA_OWN = {
+  own_rev_cagr_5y: 0.683, required_vs_own_ratio: 0.323, reading: "undemanding" as const,
+  margin_latest: 0.617, required_margin: 0.562, margin_direction: "easing" as const,
+  years_available: 5,
+};
+const AAPL_OWN = {
+  own_rev_cagr_5y: 0.033, required_vs_own_ratio: 4.47,
+  reading: "far above its own record" as const,
+  margin_latest: 0.348, required_margin: 0.294, margin_direction: "easing" as const,
+  years_available: 5,
+};
+
+describe("RequiredPathLede — the own-record frame", () => {
+  it("shows BOTH frames, so a cohort percentile cannot stand in for the company", async () => {
+    getImpliedExpectations.mockResolvedValue({ ...AVGO, own_history: NVDA_OWN });
+    render(<RequiredPathLede symbol="AVGO" />);
+    await screen.findByText(/vs its own record/i);
+    expect(screen.getByText(/vs its cohort/i)).toBeTruthy();
+    expect(screen.getByText("0.32×")).toBeTruthy();
+    expect(screen.getByText(/^p95$/)).toBeTruthy();
+  });
+
+  it("reads OPPOSITE for two names the cohort calls the same", async () => {
+    // The whole justification for the frame. Same binding percentile in both
+    // fixtures; the own-record half has to separate them or it is decoration.
+    getImpliedExpectations.mockResolvedValue({ ...AVGO, own_history: NVDA_OWN });
+    const { unmount } = render(<RequiredPathLede symbol="NVDA" />);
+    expect(await screen.findByText(/undemanding/)).toBeTruthy();
+    unmount();
+
+    getImpliedExpectations.mockResolvedValue({ ...AVGO, own_history: AAPL_OWN });
+    render(<RequiredPathLede symbol="AAPL" />);
+    expect(await screen.findByText(/far above its own record/)).toBeTruthy();
+    expect(screen.getByText("4.47×")).toBeTruthy();
+  });
+
+  it("names the margin move in the company's own terms", async () => {
+    getImpliedExpectations.mockResolvedValue({ ...AVGO, own_history: NVDA_OWN });
+    render(<RequiredPathLede symbol="NVDA" />);
+    await screen.findByText(/vs its own record/i);
+    expect(screen.getByText(/margin eases from/)).toBeTruthy();
+    expect(screen.getByText("61.7%")).toBeTruthy();
+  });
+
+  it("omits the own-record half when the history is too thin, rather than guessing", async () => {
+    // Absence must read as absence. A blank half-panel or a 0.00x would both
+    // assert something we did not measure.
+    getImpliedExpectations.mockResolvedValue({ ...AVGO, own_history: null });
+    render(<RequiredPathLede symbol="AVGO" />);
+    await screen.findByText(/vs its cohort/i);
+    expect(screen.queryByText(/vs its own record/i)).toBeNull();
+  });
+
+  it("refuses a ratio against a company that has not grown", async () => {
+    getImpliedExpectations.mockResolvedValue({
+      ...AVGO,
+      own_history: { ...AAPL_OWN, own_rev_cagr_5y: -0.04, required_vs_own_ratio: null, reading: null },
+    });
+    render(<RequiredPathLede symbol="X" />);
+    await screen.findByText(/vs its own record/i);
+    expect(screen.getByText(/has not grown over the period/)).toBeTruthy();
   });
 });

@@ -6288,6 +6288,23 @@ export type ImpliedExpectations =
           materially_easier?: boolean;
         } | null;
       } | null;
+      /** The company's OWN record, the second reference frame. The cohort says
+       *  how unusual the required path is among comparable firms and cannot say
+       *  how unusual it is FOR THIS COMPANY — measured on the demo eight the two
+       *  disagree sharply (NVDA needs 0.32x its own pace at cohort p92; AAPL
+       *  needs 4.47x at p91). `null` when the history is too thin to compare. */
+      own_history?: {
+        own_rev_cagr_5y?: number | null;
+        required_vs_own_ratio?: number | null;
+        reading?: "undemanding" | "in line" | "demanding" | "far above its own record" | null;
+        margin_latest?: number | null;
+        margin_avg_5y?: number | null;
+        margin_trend?: string | null;
+        required_margin?: number | null;
+        margin_direction?: "easing" | "expansion" | null;
+        years_available?: number | null;
+        revenue_volatility?: number | null;
+      } | null;
       /** Present ONLY for an off-frontier case: the value the same kernel
        *  returns if the business does what we think instead of what the price
        *  needs. A conditional, never a target. */
