@@ -27,6 +27,7 @@ import {
 } from "./HeroPriceChart";
 import { buildPriceEvents } from "./priceEventClassifier";
 import { IdentityRow } from "./IdentityRow";
+import { RequiredPathLede } from "./RequiredPathLede";
 import { PositionStrip } from "./PositionStrip";
 import { DawoCallCard } from "./DawoCallCard";
 import { StreetConsensusCard } from "./StreetConsensusCard";
@@ -1146,6 +1147,14 @@ export function SymbolHero({
       {onboardingEntry && (
         <OnboardingBriefCue symbol={symbol} variantPerception={ck?.variant_perception} />
       )}
+
+      {/* v1.3 — the LEAD claim: what the price requires, and how unusual that
+          is. Sits ABOVE the analyst-voice lede and the verdict because the
+          verdict is no longer the headline: `view` is retained in the record
+          (the measurement depends on it) and demoted on the surface. Renders
+          nothing for a name that does not invert, or when no cohort prior
+          resolves — an absent feasibility is not a passing one. */}
+      <RequiredPathLede symbol={symbol} />
 
       {/* Analyst-voice lede — "what the Street is missing" + track record, the
           hook that frames the call as an analyst's work product. */}
