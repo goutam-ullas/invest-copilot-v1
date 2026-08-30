@@ -153,14 +153,22 @@ def build_pit_kernel(sym: str, conn, anchor: str, region: str = "us",
     # Solve the market-implied driver vector (reuse the engine's regularized solver for faithfulness).
     breakpoints = bre.load_breakpoints(conn)
     cohort = bre.assign_cohort(historical, breakpoints)
-    mu, sigma = xe._driver_priors(historical, cohort, conn)
-    drivers, price_check, method = xe._solve_regularized(ctx, spot, mu, sigma)
+    # The cohort-relative terminal-margin band is a READ-PATH channel, gated on
+    # `apply_fix` like every other one. With apply_fix False the bounds are the
+    # global `_BOUNDS` and this helper stays byte-identical to the sealed kernel
+    # the R1 forward seat and the eval callers were measured on.
+    margin_band = (xe.terminal_margin_band(margin_now, cohort, conn)
+                   if apply_fix else None)
+    bounds = xe.driver_bounds(margin_band) if margin_band else None
+    mu, sigma = xe._driver_priors(historical, cohort, conn, bounds=bounds)
+    drivers, price_check, method = xe._solve_regularized(ctx, spot, mu, sigma, bounds)
     residual = (price_check - spot) / spot if spot > 0 else None
     implied_5y = xe._implied_5y_cagr(drivers, ctx)
     return {
         "ctx": ctx, "spot": spot, "market_drivers": drivers,
         "implied_5y_cagr": implied_5y, "terminal_margin": drivers["mstar"],
         "margin_start": margin_now, "wacc": wacc, "g_term": g_term,
+        "margin_band": margin_band, "cohort": cohort,
         "cohort_mu": mu, "cohort_sigma": sigma,
         "meta": {"sector": sector, "solve_method": method, "solve_residual": residual,
                  "shares": shares, "rev0": rev0, "market_cap": market_cap,
@@ -179,7 +187,13 @@ def reprice_cagr(kernel: dict, target_5y_cagr: float, terminal_margin: float | N
     ctx = kernel["ctx"]
     base = dict(kernel["market_drivers"])
     if terminal_margin is not None:
-        base["mstar"] = max(0.02, min(0.60, float(terminal_margin)))
+        # Clamped into the kernel's OWN band when it carries one; the literal
+        # (0.02, 0.60) is the global fallback and keeps every sealed-kernel
+        # caller (apply_fix False → no band) byte-identical.
+        _band = kernel.get("margin_band") or {}
+        _lo = float(_band.get("lo", 0.02))
+        _hi = float(_band.get("hi", 0.60))
+        base["mstar"] = max(_lo, min(_hi, float(terminal_margin)))
     lo, hi = xe._BOUNDS["g0"]
     # implied 5y cagr is monotone increasing in g0 (fixed lam) -> bisect.
     def cagr_at(g0: float) -> float:

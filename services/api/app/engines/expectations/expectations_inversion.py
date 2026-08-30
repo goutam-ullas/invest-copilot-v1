@@ -325,6 +325,7 @@ _REINVEST_MAX_FRAC = float(os.getenv("XE_INVERSION_REINVEST_MAX_FRAC", "0.80"))
 
 
 # Driver bounds (g0, fade λ, steady-state margin m*, margin-ramp horizon T).
+# `mstar` here is the GLOBAL FALLBACK only — see `terminal_margin_band`.
 _BOUNDS = {
     "g0": (-0.15, 0.60),
     "lam": (0.02, 1.20),
@@ -332,6 +333,109 @@ _BOUNDS = {
     "T": (1.0, float(_N_EXPLICIT)),
 }
 _DRIVER_ORDER = ("g0", "lam", "mstar", "T")
+
+# --- The terminal-margin band, expressed in the units the rest of this engine
+# --- reasons in ---------------------------------------------------------------
+#
+# `mstar` was bounded by a GLOBAL (0.02, 0.60) while the growth leg was scored
+# against a per-company reference class (`rev_cagr` cohort priors). 60% is
+# absurd for a retailer and unremarkable for a semiconductor company, so the
+# bound asserted nothing about either — and the asymmetry was not cosmetic:
+#
+#   * NVDA solves to a 56.2% terminal margin, so every upward offset in the
+#     frontier grid clipped the 60% ceiling. Two grid points survived against a
+#     minimum of three, `implied_frontier` returned None, and the symbol was
+#     served with a percentile and a required path but no frontier, no
+#     scenarios and no falsifiers — for exactly the name where "can margin go
+#     higher" is the live question.
+#   * bear/base/bull carried identical falsifiers, because the three positions
+#     differ by MARGIN and nothing tested the margin leg.
+#
+# The reference class was already there and already read by `feasibility.assess`:
+# `margin_delta` at the 5y horizon, 1,641 cohorts, n up to 2,424. The band is
+# its p5..p95 range laid on top of where the company actually is today, so a
+# terminal margin is in-band exactly when the change it implies is something a
+# business of this kind has been observed to do.
+#
+# ANCHORED, not sector-gated. The cohort for these names resolves at the `size`
+# level more often than at sector×size, so the semis-vs-retailer distinction is
+# carried by `margin_now + delta` — the CHANGE is the cohort statement, the
+# LEVEL is the company's own — not by the cohort key. That is the same
+# construction `_driver_priors` already uses for `mstar_mu`.
+XE_MSTAR_COHORT_BAND_ENABLED = os.getenv(
+    "XE_MSTAR_COHORT_BAND_ENABLED", "1").lower() in ("1", "true", "yes")
+_MSTAR_BAND_P_LO = float(os.getenv("XE_MSTAR_BAND_P_LO", "0.05"))
+_MSTAR_BAND_P_HI = float(os.getenv("XE_MSTAR_BAND_P_HI", "0.95"))
+_MSTAR_BAND_HORIZON = 5
+# Absolute guards the cohort cannot override. The floor keeps the kernel's own
+# arithmetic valid (a terminal margin at or below zero inverts the sign of the
+# price/growth relation the solve assumes is monotone); the ceiling is a
+# nonsense guard, not an economic claim.
+_MSTAR_ABS_LO = float(os.getenv("XE_MSTAR_ABS_LO", "0.02"))
+_MSTAR_ABS_HI = float(os.getenv("XE_MSTAR_ABS_HI", "0.95"))
+# A degenerate cohort must not collapse the band onto the point solution: that
+# would reproduce the "a point with extra words" failure `_MIN_POINTS` exists to
+# refuse, one layer further down where nothing is watching.
+_MSTAR_MIN_SPAN = float(os.getenv("XE_MSTAR_MIN_SPAN", "0.10"))
+
+
+def terminal_margin_band(margin_now: float | None, cohort: dict | None,
+                         conn=None) -> dict:
+    """The terminal margins reachable for THIS company's reference class.
+
+    `{lo, hi, basis, delta_lo, delta_hi, p_lo, p_hi, quantiles, cohort_level, n}`.
+    `basis` is `"cohort"` or `"global"`; a caller that cares whether the band is
+    a measurement or a fallback reads that field rather than inferring it from
+    the numbers. Never raises — anything missing returns the global band, which
+    is what every caller got before this existed.
+    """
+    glob = {"lo": _BOUNDS["mstar"][0], "hi": _BOUNDS["mstar"][1],
+            "basis": "global", "delta_lo": None, "delta_hi": None,
+            "p_lo": None, "p_hi": None, "quantiles": None,
+            "cohort_level": None, "n": None, "margin_now": margin_now}
+    if not XE_MSTAR_COHORT_BAND_ENABLED or margin_now is None:
+        return glob
+    try:
+        m = float(margin_now)
+        if not (_MSTAR_ABS_LO <= m <= _MSTAR_ABS_HI):
+            return glob
+        prior = bre.get_prior(cohort, "margin_delta", _MSTAR_BAND_HORIZON, conn=conn)
+        if not prior:
+            return glob
+        q = prior.get("quantiles")
+        d_lo = bre.value_at_percentile(_MSTAR_BAND_P_LO, q)
+        d_hi = bre.value_at_percentile(_MSTAR_BAND_P_HI, q)
+        if d_lo is None or d_hi is None or not (d_hi > d_lo):
+            return glob
+        # The band must CONTAIN today's margin. A cohort whose whole forward
+        # distribution sits on one side of zero would otherwise hand the solver
+        # a box that excludes the company's actual starting point, and the
+        # first thing the solve does is clamp the prior mean into it.
+        lo = max(_MSTAR_ABS_LO, min(m + float(d_lo), m))
+        hi = min(_MSTAR_ABS_HI, max(m + float(d_hi), m))
+        if hi - lo < _MSTAR_MIN_SPAN:
+            half = _MSTAR_MIN_SPAN / 2.0
+            lo = max(_MSTAR_ABS_LO, m - half)
+            hi = min(_MSTAR_ABS_HI, m + half)
+        if not (hi > lo):
+            return glob
+        return {"lo": lo, "hi": hi, "basis": "cohort",
+                "delta_lo": float(d_lo), "delta_hi": float(d_hi),
+                "p_lo": _MSTAR_BAND_P_LO, "p_hi": _MSTAR_BAND_P_HI,
+                "quantiles": q, "cohort_level": prior.get("cohort_level"),
+                "n": prior.get("n"), "margin_now": m}
+    except Exception as e:
+        log.debug("terminal_margin_band failed: %s", e)
+        return glob
+
+
+def driver_bounds(band: dict | None = None) -> dict:
+    """`_BOUNDS` with `mstar` replaced by `band`. None → the global bounds."""
+    if not band or band.get("lo") is None or band.get("hi") is None:
+        return dict(_BOUNDS)
+    b = dict(_BOUNDS)
+    b["mstar"] = (float(band["lo"]), float(band["hi"]))
+    return b
 
 # One notch = 0.25σ. Mirrors forecast_aggregator._NOTCH_SIGMA — the seats and
 # the inversion have to denominate a judgement in the same unit or a notch means
@@ -516,6 +620,17 @@ def kernel_config(sector: str | None = None, *, apply_fix: bool = True) -> dict:
             "quality_exit_premium": XE_INVERSION_QUALITY_EXIT_PREMIUM_ENABLED,
             "margin_headroom": XE_INVERSION_MARGIN_HEADROOM_ENABLED,
         },
+        # The terminal-margin band POLICY (the per-symbol band itself is on the
+        # result, not here — this dict is per-sector). Digested, because turning
+        # it on moves the solve for every name: a kernel_id that did not record
+        # it would let a cohort-banded row and a globally-banded row claim the
+        # same kernel, which is the one thing kernel_id exists to make
+        # impossible.
+        "mstar_band": {
+            "cohort_relative": XE_MSTAR_COHORT_BAND_ENABLED,
+            "p_lo": _MSTAR_BAND_P_LO,
+            "p_hi": _MSTAR_BAND_P_HI,
+        },
         "exit_mult_scale_global": os.getenv("XE_FV_EXIT_MULT_SCALE", "1.0"),
         "exit_mult_scale_sector": _exit_scale_for(sector),
         # The DCF v2 family. These were NOT in the digest, so two runs could
@@ -550,8 +665,11 @@ def kernel_id(sector: str | None = None, *, apply_fix: bool = True) -> str:
     return hashlib.sha256(blob.encode()).hexdigest()[:16]
 
 
-def _clampd(name: str, v: float) -> float:
-    lo, hi = _BOUNDS[name]
+def _clampd(name: str, v: float, bounds: dict | None = None) -> float:
+    """Clamp driver `name` into its box. `bounds` defaults to the global
+    `_BOUNDS` so every caller that does not opt in is byte-identical — the
+    sealed-kernel callers in `evals.assumption_formation` among them."""
+    lo, hi = (bounds or _BOUNDS)[name]
     return max(lo, min(hi, v))
 
 
@@ -671,7 +789,8 @@ def _bisect_g0(ctx: _Ctx, spot: float, base: dict[str, float]) -> tuple[dict, fl
 
 
 def _solve_regularized(ctx: _Ctx, spot: float, mu: dict[str, float],
-                       sigma: dict[str, float]) -> tuple[dict, float, str]:
+                       sigma: dict[str, float],
+                       bounds: dict | None = None) -> tuple[dict, float, str]:
     """Newton-KKT solve of  min ½Σ((x−μ)/σ)²  s.t. implied_price(x)=spot.
 
     Closed-form KKT step per iteration (linear-constraint approximation, J by
@@ -679,7 +798,7 @@ def _solve_regularized(ctx: _Ctx, spot: float, mu: dict[str, float],
     ν = (r − Σ J_i(μ_i − x_i)) / Σ σ_i² J_i². Distributes the price-matching
     deviation across drivers ∝ prior variance × sensitivity — Mahalanobis-
     closest to the prior. Falls back to g0-bisection if it doesn't converge."""
-    x = {k: _clampd(k, mu[k]) for k in _DRIVER_ORDER}
+    x = {k: _clampd(k, mu[k], bounds) for k in _DRIVER_ORDER}
     c0 = implied_price(x, ctx)
     if spot > 0 and abs(c0 - spot) <= _PRICE_TOL * spot:
         return x, c0, "prior_reproduces_spot"
@@ -708,13 +827,13 @@ def _solve_regularized(ctx: _Ctx, spot: float, mu: dict[str, float],
         # converges instead of degrading to growth-only.
         num = r - sum(J[k] * (mu[k] - x[k]) for k in _DRIVER_ORDER)
         nu = num / denom
-        target = {k: _clampd(k, mu[k] + nu * (sigma[k] ** 2) * J[k])
+        target = {k: _clampd(k, mu[k] + nu * (sigma[k] ** 2) * J[k], bounds)
                   for k in _DRIVER_ORDER}
         cur_err = abs(r)
         stepped = None
         alpha = 1.0
         for _bt in range(8):
-            trial = {k: _clampd(k, x[k] + alpha * (target[k] - x[k]))
+            trial = {k: _clampd(k, x[k] + alpha * (target[k] - x[k]), bounds)
                      for k in _DRIVER_ORDER}
             if abs(spot - implied_price(trial, ctx)) < cur_err:
                 stepped = trial
@@ -771,7 +890,8 @@ def _dual_implied_wacc(ctx: _Ctx, spot: float, base: dict[str, float],
 # ---------------------------------------------------------------------------
 
 def _driver_priors(historical: dict, cohort: dict | None, conn,
-                   apply_fix: bool = False) -> tuple[dict, dict]:
+                   apply_fix: bool = False,
+                   bounds: dict | None = None) -> tuple[dict, dict]:
     """Prior mean μ and SD σ for each driver from the base-rate cohort, with
     conservative historical / default fallbacks. Weakly-identified shape
     drivers (λ, T) get wide priors so the regularizer moves them first."""
@@ -796,7 +916,11 @@ def _driver_priors(historical: dict, cohort: dict | None, conn,
     else:
         mstar_mu = float(margin_now)
         mstar_sd = 0.06
-    mstar_mu = _clampd("mstar", mstar_mu)
+    # Into the company's OWN band, not a global one. `mstar_mu` is
+    # `margin_now + cohort mean delta` and the band is `margin_now + cohort
+    # p5..p95`, so this clamp is a no-op wherever the cohort is well-behaved and
+    # bites only where the mean sits outside its own tails.
+    mstar_mu = _clampd("mstar", mstar_mu, bounds)
 
     # Fix D: loosen the terminal-margin prior where expansion is DEMONSTRATED, so
     # a premium can land in margin instead of being forced into g0. Default OFF →
@@ -870,7 +994,8 @@ def _sector_not_invertible(sector: str | None) -> tuple[bool, list[str]]:
     return False, []
 
 
-def _frontier_from_solve(ctx, spot, drivers: dict, margin_now, point_cagr):
+def _frontier_from_solve(ctx, spot, drivers: dict, margin_now, point_cagr,
+                         margin_band: dict | None = None):
     """The (growth, margin) pairs consistent with this price.
 
     Built from the solved ctx and drivers rather than by re-deriving a kernel,
@@ -884,7 +1009,7 @@ def _frontier_from_solve(ctx, spot, drivers: dict, margin_now, point_cagr):
         from .implied_frontier import implied_frontier
         return implied_frontier(
             {"ctx": ctx, "spot": spot, "market_drivers": dict(drivers),
-             "margin_start": margin_now},
+             "margin_start": margin_now, "margin_band": margin_band},
             point_cagr=point_cagr)
     except Exception as e:
         log.warning("implied_frontier unavailable: %s", e)
@@ -1089,7 +1214,12 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
         cohort_key = bre.build_cohort_key(
             cohort.get("sector"), cohort.get("size_decile"),
             cohort.get("growth_quintile"))
-    mu, sigma = _driver_priors(historical, cohort, conn, apply_fix=apply_fix)
+    # The terminal-margin box, from this company's reference class. Computed
+    # BEFORE the priors because `_driver_priors` clamps `mstar_mu` into it.
+    margin_band = terminal_margin_band(margin_now, cohort, conn)
+    bounds = driver_bounds(margin_band)
+    mu, sigma = _driver_priors(historical, cohort, conn, apply_fix=apply_fix,
+                               bounds=bounds)
 
     # FCF-invertibility guard: the inversion assumes implied_price is
     # monotonically INCREASING in g0. For pre-profit / structurally-negative-FCF
@@ -1097,7 +1227,7 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
     # g0 fallback would clamp to an absurd boundary vector. Route these to
     # not-invertible (same posture as banks/REITs) rather than emit a garbage
     # implied path.
-    _g_lo, _g_hi = _BOUNDS["g0"]
+    _g_lo, _g_hi = bounds["g0"]
     _probe = {"g0": mu["g0"], "lam": mu["lam"], "mstar": mu["mstar"], "T": mu["T"]}
     _p_lo = implied_price({**_probe, "g0": _g_lo}, ctx)
     _p_hi = implied_price({**_probe, "g0": _g_hi}, ctx)
@@ -1134,10 +1264,10 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
                 continue
             if not shift:
                 continue
-            mu[drv] = _clampd(drv, mu[drv] + shift)
+            mu[drv] = _clampd(drv, mu[drv] + shift, bounds)
             notches_applied[drv] = float(n)
 
-    drivers, price_check, method = _solve_regularized(ctx, spot, mu, sigma)
+    drivers, price_check, method = _solve_regularized(ctx, spot, mu, sigma, bounds)
     residual = (price_check - spot) / spot if spot > 0 else None
     converged = bool(residual is not None and abs(residual) <= _PRICE_TOL)
 
@@ -1146,13 +1276,13 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
     # demands more growth than the model's max; floor → less than the min). That
     # is a meaningful directional read within a wider band, but NOT precise.
     at_bound = method == "g0_bisection" and (
-        abs(drivers["g0"] - _BOUNDS["g0"][1]) < 1e-6
-        or abs(drivers["g0"] - _BOUNDS["g0"][0]) < 1e-6)
+        abs(drivers["g0"] - bounds["g0"][1]) < 1e-6
+        or abs(drivers["g0"] - bounds["g0"][0]) < 1e-6)
     capped = (not converged and at_bound and residual is not None
               and abs(residual) <= _CAP_TOL)
     bound_side = None
     if capped:
-        bound_side = "ceiling" if drivers["g0"] >= _BOUNDS["g0"][1] - 1e-6 else "floor"
+        bound_side = "ceiling" if drivers["g0"] >= bounds["g0"][1] - 1e-6 else "floor"
 
     # Convergence gate (finding #1): a solve that reproduces spot neither within
     # ±_PRICE_TOL nor as a bounded cap is NOT a valid read — return
@@ -1231,7 +1361,12 @@ def _invert(sym: str, region: str, conn, anchor_date: str | None,
             "implied_5y_cagr": implied_5y,
             "margin_start": margin_now,
         },
-        "frontier": _frontier_from_solve(ctx, spot, drivers, margin_now, implied_5y),
+        "frontier": _frontier_from_solve(ctx, spot, drivers, margin_now, implied_5y,
+                                         margin_band=margin_band),
+        # The band that bounded this solve, carried with the result. A stored
+        # inversion whose box is not recorded is not interpretable — the same
+        # reason `kernel_id` exists.
+        "margin_band": margin_band,
         # The year-by-year requirement the price carries. A rate ("15.2% for five
         # years") cannot be checked against a printed quarter; a path can, which
         # is what makes the falsifier proportionate — one miss updates the rate

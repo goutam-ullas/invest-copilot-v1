@@ -151,32 +151,40 @@ def test_returns_none_when_nothing_on_the_grid_solves():
     assert out is None
 
 
-def test_a_degenerate_one_point_grid_is_not_published_as_a_frontier():
-    """MEASURED on prod: a 61.7%-margin name (NVDA) has every offset at or above
-    0pp clipped by the mstar bound, leaving ONE solved point — which `_describe`
-    then rendered as "consistent with 21.1%-21.1% depending on the terminal
-    margin". A range of one is a point with extra words, so it must come back as
-    None."""
+def test_a_degenerate_grid_is_not_published_as_a_frontier():
+    """A range of one is a point with extra words, so it must come back as None.
+
+    The ORIGINAL case for this guard is gone: it was a 61.7%-margin name (NVDA)
+    whose every offset at or above 0pp was clipped by a GLOBAL 60% ceiling,
+    leaving one solved point that `_describe` rendered as "consistent with
+    21.1%-21.1% depending on the terminal margin". The band is cohort-relative
+    now and the ceiling that did the clipping no longer exists — see
+    `test_terminal_margin_band.py`. The guard itself is still live on the
+    fallback grid, so it is tested where it still applies rather than deleted
+    along with its old trigger.
+    """
     import app.engines.expectations.implied_frontier as mod
 
-    # NVDA's actual margin. Above `_MSTAR_HI`, so every offset from 0pp up is
-    # clipped and only −5pp (0.567) stays in bounds.
-    ctx = _ctx(margin_start=0.617)
-    drivers = _drivers(mstar=0.617)
+    ctx = _ctx(margin_start=0.25)
+    drivers = _drivers(mstar=0.25)
     spot = _spot_for(ctx, drivers)
-    out = implied_frontier(_kernel(ctx, drivers, spot))
-    assert out is None, out
 
-    # …and the guard is what does it, not an unrelated failure: drop the minimum
-    # to 1 and the same call returns a one-point "frontier".
-    prev = mod._MIN_POINTS
-    mod._MIN_POINTS = 1
+    # A starved fallback ladder: two offsets, one of which collides with the
+    # point solution's own margin, so at most two distinct points can solve.
+    prev = mod._MARGIN_OFFSETS_PP
+    mod._MARGIN_OFFSETS_PP = (0.0, 5.0)
     try:
-        loose = implied_frontier(_kernel(ctx, drivers, spot))
+        assert implied_frontier(_kernel(ctx, drivers, spot)) is None
+        # …and the guard is what does it, not an unrelated failure.
+        prev_min = mod._MIN_POINTS
+        mod._MIN_POINTS = 1
+        try:
+            loose = implied_frontier(_kernel(ctx, drivers, spot))
+        finally:
+            mod._MIN_POINTS = prev_min
+        assert loose is not None and len(loose["points"]) < 3
     finally:
-        mod._MIN_POINTS = prev
-    assert loose is not None and len(loose["points"]) == 1
-    assert loose["cagr_range"][0] == loose["cagr_range"][1]
+        mod._MARGIN_OFFSETS_PP = prev
 
 
 def test_missing_inputs_return_none_and_never_raise():

@@ -192,6 +192,11 @@ def build_card(symbol: str, region: str = "us", *, conn: Any = None,
                        "T": implied.get("fade_horizon")},
             "is_slice_not_manifold": True,
         }
+        # The terminal-margin box this solve ran in, and whether it was
+        # measured from a reference class or fallen back to the global one.
+        # Without it the frontier's span cannot be read: the same range means
+        # different things inside a cohort band and inside a 2%-60% constant.
+        card["margin_band"] = inv.get("margin_band")
         card["required_path"] = inv.get("required_path")
         card["prior"] = _prior_block(inv.get("cohort"), conn)
         card["cohort_key"] = inv.get("cohort_key")

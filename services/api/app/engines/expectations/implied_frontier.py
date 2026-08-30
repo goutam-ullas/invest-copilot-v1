@@ -28,6 +28,13 @@ that BY CONSTRUCTION — manufacturing agreement and then reporting it as a find
 The frontier is derived from the deterministic kernel and the price alone, so it
 imports nothing and stays non-circular with respect to the LLM arms measured against it.
 
+THE BAND IS COHORT-RELATIVE (2026-08-30). The margin grid used to be a fixed
+-5..+20pp ladder inside a global 2%-60% box while the growth leg was scored
+against a per-company reference class. Both now come from the same place: the
+`margin_delta` cohort prior at 5y, anchored on today's margin. See
+`expectations_inversion.terminal_margin_band` for the band and `margin_grid_for`
+below for the grid.
+
 Zero LLM. Never raises; returns None when the name is not invertible.
 """
 from __future__ import annotations
@@ -46,6 +53,11 @@ _MARGIN_OFFSETS_PP = tuple(
     float(x) for x in os.getenv(
         "XE_FRONTIER_MARGIN_OFFSETS_PP", "-5,0,5,10,15,20").split(",")
 )
+# The GLOBAL FALLBACK band, used only when the company's reference class does
+# not resolve. The live band is cohort-relative and comes in on the kernel as
+# `margin_band` — see expectations_inversion.terminal_margin_band. A global
+# ceiling is not expressed in the units this engine reasons in: 60% is absurd
+# for a retailer and unremarkable for semis, so it says nothing about either.
 _MSTAR_LO, _MSTAR_HI = 0.02, 0.60
 _MAX_BISECT = 48
 # Minimum grid points before this is a FRONTIER rather than a point with extra
@@ -58,6 +70,21 @@ _MAX_BISECT = 48
 # partially-filled frontier presented as complete"), so it returns None instead.
 # Cost of the guard, stated: frontier coverage 87 → 74 of 122.
 _MIN_POINTS = int(os.getenv("XE_FRONTIER_MIN_POINTS", "3"))
+# The cohort percentiles the GRID is placed at — deliberately NOT the same as
+# the band's p5/p95.
+#
+# The band is a box the solver may not leave, and being generous there costs
+# nothing (measured 2026-07-31, n=86: `capped_at_bound` was False for 20 of 20
+# names). A grid point is different: it becomes a PUBLISHED endpoint of
+# "the price is consistent with X%-Y% growth". On the cohorts these names
+# actually resolve to — `size` level, n≈41-56 — p5 is about two observations,
+# so an endpoint drawn from it is one company's margin collapse rendered as a
+# claim about this one. p10..p90 is the same distribution read where it has
+# support, and it is symmetric, so neither tail alone sets the range.
+_GRID_PERCENTILES = tuple(
+    float(x) for x in os.getenv(
+        "XE_FRONTIER_GRID_PERCENTILES", "0.10,0.25,0.50,0.75,0.90").split(",")
+)
 # NO hardcoded CAGR search range. The first version used a fixed [-0.30, 0.80] on
 # the reasoning that the compound rate spans wider than the g0 driver bound — and
 # it returned None for 18 of 18 names, because both endpoints lie OUTSIDE what the
@@ -144,7 +171,12 @@ def _solve_cagr_for_margin(ctx, spot: float, base_drivers: dict,
 
 
 def margin_offsets_for(margin_now: float) -> list[float]:
-    """The margin grid to scan around today's margin, in percentage points.
+    """The FALLBACK margin grid, in percentage points around today's margin.
+
+    Reachable only when the company's reference class does not resolve — see
+    `margin_grid_for`. Kept rather than deleted because a grid with no cohort
+    behind it still has to come from somewhere, and this is the contained
+    workaround that was shipped for the starved-grid case.
 
     `_MARGIN_OFFSETS_PP` runs UPWARD (-5, 0, +5 ... +20) against `_MSTAR_HI`, so a
     business already near the ceiling has every upward offset clipped and the
@@ -180,6 +212,86 @@ def margin_offsets_for(margin_now: float) -> list[float]:
     return sorted(set(offsets + reflected)) if reflected else sorted(offsets)
 
 
+def _percentile_of_delta(delta: float, band: dict | None) -> float | None:
+    """Where a margin change sits in the cohort's forward distribution."""
+    q = (band or {}).get("quantiles")
+    if not isinstance(q, dict) or (band or {}).get("basis") != "cohort":
+        return None
+    try:
+        from . import base_rate_engine as bre
+        return bre.percentile_of(float(delta), q)
+    except Exception:
+        return None
+
+
+def _value_at(p: float, quantiles: dict | None) -> float | None:
+    """The margin delta at percentile `p`. Delegates to `base_rate_engine`
+    rather than re-deriving the interpolation — which matters because that one
+    CLAMPS at the stored ends instead of extrapolating, so a grid percentile
+    outside p5..p95 returns the stored tail rather than an invented one."""
+    try:
+        from . import base_rate_engine as bre
+        return bre.value_at_percentile(float(p), quantiles)
+    except Exception:
+        return None
+
+
+def margin_grid_for(margin_now: float,
+                    band: dict | None = None) -> list[tuple[float, float | None]]:
+    """`[(offset_pp, cohort_percentile)]` — the margins to solve growth against.
+
+    COHORT PATH. The offsets ARE the company's reference class: the stored
+    quantiles of `margin_delta` at 5y, laid on top of today's margin. Three
+    things follow, and each was a defect before:
+
+      * nothing clips. The grid is derived from the band, so every point is
+        in-band by construction and a high-margin name cannot starve below
+        `_MIN_POINTS` the way NVDA did against a global 60% ceiling.
+      * the grid is company-shaped in the dimension that matters. A fixed
+        -5..+20pp ladder asks a 20%-margin retailer and a 62%-margin
+        semiconductor company the same question; their cohorts do not give the
+        same answer, and now neither does the grid.
+      * every point carries a PERCENTILE, so the margin leg is scored rather
+        than merely varied. bear/base/bull differ by margin; with an unscored
+        margin leg they carried identical falsifiers.
+
+    FALLBACK PATH (no cohort prior): the fixed ladder plus the reflection
+    workaround, which is exactly where it still earns its keep — the principled
+    grid cannot be built without a reference class.
+    """
+    q = (band or {}).get("quantiles")
+    if not q or (band or {}).get("basis") != "cohort":
+        return [(o, None) for o in margin_offsets_for(margin_now)]
+    lo = float(band.get("lo"))
+    hi = float(band.get("hi"))
+    out: list[tuple[float, float | None]] = []
+    for lvl in sorted(_GRID_PERCENTILES):
+        delta = _value_at(lvl, q)
+        if delta is None:
+            continue
+        m = margin_now + delta
+        # CLAMPED to the band edge, never dropped. Dropping is what the global
+        # ceiling did to NVDA, and doing it at the floor instead is the same
+        # defect wearing the other sign: WMT starts at a 6.2% margin, so its
+        # cohort's p10 and p25 both land under the absolute floor and the grid
+        # came back UPWARD-ONLY -- a published range that never asks what the
+        # price needs if margins fall, for a supermarket. The clamped point is
+        # relabelled with the percentile it ACTUALLY sits at, so the reading
+        # stays true even though the level was moved.
+        m_c = min(max(m, lo), hi)
+        off = round((m_c - margin_now) * 100.0, 1)
+        pctl = (lvl if abs(m_c - m) < 1e-12
+                else _percentile_of_delta(m_c - margin_now, band))
+        if any(abs(off - o) <= 0.05 for o, _ in out):
+            continue                      # a flat cohort tail, not two points
+        out.append((off, pctl))
+    if len(out) < _MIN_POINTS:
+        # A degenerate cohort is not a reason to publish a point with extra
+        # words; fall back rather than pad the grid with duplicates.
+        return [(o, None) for o in margin_offsets_for(margin_now)]
+    return sorted(out)
+
+
 def implied_frontier(kernel: dict, *, point_cagr: float | None = None) -> dict | None:
     """(growth, margin) pairs consistent with `kernel["spot"]`.
 
@@ -196,33 +308,49 @@ def implied_frontier(kernel: dict, *, point_cagr: float | None = None) -> dict |
             return None
         margin_now = float(margin_now)
 
-        # The grid runs from a fixed offset band around today's margin, but the
-        # point solution is free to land outside it — AAPL solves to a terminal
-        # margin of 29.5% against a 34.8% start, below the -5pp floor, so its
-        # 15.2% CAGR sat just above the frontier's 14.9% maximum. Publishing a
-        # point that is not on its own curve is the one incoherence this module
-        # exists to prevent, so the solved margin is always a grid point.
-        offsets = margin_offsets_for(margin_now)
+        # The band the SOLVE was bounded by, so the frontier and the point
+        # solution describe the same admissible set. Absent (a caller that
+        # predates the band) → the global fallback, exactly as before.
+        band = kernel.get("margin_band")
+        m_lo, m_hi = ((float(band["lo"]), float(band["hi"]))
+                      if band and band.get("lo") is not None
+                      else (_MSTAR_LO, _MSTAR_HI))
+
+        # The grid is the company's own reference class where one resolves, and
+        # a fixed offset ladder where it does not. Either way the point solution
+        # is free to land between grid points — AAPL solves to a terminal margin
+        # of 29.5% against a 34.8% start, so its 15.2% CAGR sat just above the
+        # frontier's 14.9% maximum. Publishing a point that is not on its own
+        # curve is the one incoherence this module exists to prevent, so the
+        # solved margin is always a grid point.
+        grid = margin_grid_for(margin_now, band)
 
         try:
             m_point = float(base.get("mstar"))
             off_point = round((m_point - margin_now) * 100.0, 4)
-            if all(abs(off_point - o) > 0.05 for o in offsets):
-                offsets.append(off_point)
-                offsets.sort()
+            if all(abs(off_point - o) > 0.05 for o, _ in grid):
+                grid.append((off_point,
+                             _percentile_of_delta(m_point - margin_now, band)))
+                grid.sort()
         except (TypeError, ValueError):
             pass
 
         points = []
-        for off in offsets:
+        for off, pctl in grid:
             m = margin_now + off / 100.0
-            if not (_MSTAR_LO <= m <= _MSTAR_HI):
+            if not (m_lo <= m <= m_hi):
                 continue
             g = _solve_cagr_for_margin(ctx, float(spot), base, m)
             if g is None:
                 continue
             points.append({"terminal_margin": round(m, 4),
                            "margin_delta_pp": round(off, 1),
+                           # The margin leg's position in its own reference
+                           # class. None on the fallback grid, where there is no
+                           # reference class to be positioned in — stated, not
+                           # defaulted to a middling number.
+                           "margin_percentile": (round(pctl, 4)
+                                                 if pctl is not None else None),
                            "implied_5y_cagr": round(g, 4)})
         if len(points) < _MIN_POINTS:
             return None
@@ -232,6 +360,12 @@ def implied_frontier(kernel: dict, *, point_cagr: float | None = None) -> dict |
             "ok": True,
             "margin_start": round(margin_now, 4),
             "spot": float(spot),
+            # WHICH band this frontier spans, and whether it was measured or
+            # fallen back to. A reader cannot interpret the range without it.
+            "margin_band": ({"lo": round(m_lo, 4), "hi": round(m_hi, 4),
+                             "basis": (band or {}).get("basis", "global"),
+                             "cohort_level": (band or {}).get("cohort_level"),
+                             "n": (band or {}).get("n")}),
             "points": points,
             # The headline the point solve would have published, kept alongside so
             # the frontier can be read as a widening of it rather than a
@@ -283,6 +417,9 @@ def frontier_for_symbol(symbol: str, conn, anchor: str, region: str = "us") -> d
         k = build_pit_kernel(symbol, conn, anchor, region=region, apply_fix=True)
         if not k:
             return None
+        # `k` carries `margin_band` (apply_fix path), so this route and the
+        # in-engine `_frontier_from_solve` route span the SAME band. They used
+        # to agree only because both were hardcoded to the same two numbers.
         return implied_frontier(k, point_cagr=k.get("implied_5y_cagr"))
     except Exception as e:
         log.warning("frontier_for_symbol(%s) failed: %s", symbol, e)

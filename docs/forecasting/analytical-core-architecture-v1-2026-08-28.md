@@ -1,9 +1,76 @@
 # Dawo analytical core — target architecture and migration
 
-**Version:** v1.3
+**Version:** v1.4
 **Date:** 2026-08-30
 **Status:** design. Phase 2.1 has returned (§7). Build proceeds; the measurements
 that need calendar time are pre-registered and sealed forward, not waited on.
+
+## Revision note — v1.3 → v1.4
+
+**U5 is closed: the terminal-margin band is cohort-relative.** `_MSTAR_LO/_MSTAR_HI`
+and `_BOUNDS["mstar"]` were a global `(0.02, 0.60)` while the growth leg was scored
+against a per-company reference class. §1 says the deterministic layer is
+"cohort priors, percentiles, `cohort_snapshot_id`"; one leg of it was a pair of
+literals. Both now read `margin_delta` at 5y — the prior `feasibility.assess`
+already used, and the same construction `_driver_priors` already used for
+`mstar_mu` — anchored on today's margin: `band = margin_now + [p5, p95]`.
+
+The anchoring is what carries the semis-vs-retailer distinction, not the cohort
+key. WMT's band is (2.0%, 23.2%) and APP's is (56.1%, 95.0%) off the *same* kind
+of cell, because the CHANGE is the cohort's statement and the LEVEL is the
+company's own.
+
+Measured on ru:v2, flag off vs on
+(`services/api/docs/forecasting/artifacts/xe_cohort_margin_band_2026-08-30.json`):
+
+| | off | on |
+|---|---|---|
+| invertible | 90/122 | 90/122 |
+| frontier | 83/122 | **88/122** |
+| median span | 16.71pp | 15.34pp |
+| span <2pp | 1 | 0 |
+
+No name lost invertibility and no name lost a frontier. Five gained one — AAL,
+APP, APTV, CTSH, RGLD — the NVDA defect, which was never one symbol.
+
+**The old ceiling was saturating, and the check that said otherwise was looking
+at a different driver.** §0 carries "MEASURED 2026-07-31 (n=86): `capped_at_bound`
+was False for 20 of 20 names checked, so no channel is saturated". That flag
+reads `g0`. On `mstar`, APP and RGLD were pinned at exactly 60.00% — both ~79%
+margin businesses — and the solve put the difference into revenue growth: 20.9%
+and 34.0% implied, falling to 13.5% and 26.6% once the bound stopped binding.
+That is the over-attribution §0 attributes to relative prior tightness, arriving
+by a second route nobody was watching.
+
+**The published range moved for 82 of 83 names, and the direction is the
+finding.** 51 narrowed, 31 widened. The old grid ran −5..+20pp — an *upward*
+ladder — while the measured 5y margin-change distribution is roughly symmetric
+(global cell n=2,424: p5 −23.9pp, p95 +28.1pp). So the old frontier asked what
+growth WMT needs at a 40% terminal margin, and published the answer (−7.3%) as
+the bottom of its range; and it never asked what MSFT needs if margins compress,
+so its range topped out at 18.4%. Both are now bounded by the reference class:
+WMT 6.4–21.5%, MSFT 14.4–33.5%.
+
+**Two things this deliberately does NOT do.** The band is p5..p95 but the
+frontier grid is p10..p90: a band is a box the solve may not leave and being
+generous costs nothing, while a grid point becomes a published endpoint, and on
+the cells these names resolve to (n≈31–92) p5 is about two observations. And an
+out-of-band grid point is CLAMPED to the band edge and relabelled with the
+percentile it actually sits at, never dropped — dropping is what the global
+ceiling did to NVDA, and doing it at the floor instead is the same one-sidedness
+wearing the other sign (WMT's p10 and p25 both land under the absolute floor).
+
+**Stated limitation.** For three names — APP, OXY, RGLD — the band's upper edge
+is the absolute 95% guard, not a measurement: a very high margin today plus a
+fat-tailed sector cell puts `margin_now + p95` past it. OXY's p90 grid point is
+an 88.2% terminal margin, which is a cyclical swing read as a steady state. The
+point is labelled p90 and the band records `basis`, `cohort_level` and `n`, so
+the claim is legible; it is not yet corrected.
+
+`kernel_config` gains `mstar_band` (the policy, not the per-symbol band) so a
+cohort-banded row and a globally-banded row cannot share a `kernel_id`. That
+moves every `card_id`, which drops the narration cache — measured 6/8 serving
+before, 0/8 after, 7/8 once regenerated (TSM abstains by design).
 
 ## Revision note — v1.2 → v1.3
 
@@ -1069,24 +1136,17 @@ judged by hand before it is run at scale.
    off the lead. `view` is retained in the record for measurement (§8) and
    `view_basis` versions its meaning; it stops being the headline.
 
-5. **U5 — the cohort-relative margin band. OPEN, deliberately deferred.**
-   `_MSTAR_LO/_MSTAR_HI = 0.02, 0.60` (implied_frontier.py, and the same pair as
-   `_BOUNDS["mstar"]` in expectations_inversion.py:331) is a GLOBAL constant while
-   the growth leg is scored per cohort. That asymmetry is the root cause of both
-   defects U1 surfaced: high-margin names got no frontier at all (NVDA clipped a
-   ceiling that says nothing about semiconductors), and bear/base/bull carried
-   identical falsifiers because the positions differ by margin and nothing tested
-   the margin leg. A `margin_delta` cohort prior already exists and resolves for
-   every symbol (1,641 cohorts at 5y, n up to 2,424); U2 reads it, the bounds do
-   not.
-
-   Shipped instead: `margin_offsets_for()` reflects clipped offsets below today's
-   margin, but only when the grid is starved — contained, and it rescues NVDA
-   without moving anyone else's published range. That is a workaround.
-
-   Deferred because it touches the SOLVER's bounds, so it moves inversions
-   universe-wide and every `card_id` with them — which silently drops the whole
-   narration cache. It needs its own before/after measurement, not a fold-in.
+5. **U5 — the cohort-relative margin band. CLOSED 2026-08-30.**
+   `_MSTAR_LO/_MSTAR_HI` and `_BOUNDS["mstar"]` now come from the company's own
+   `margin_delta` cohort, anchored on today's margin; the frontier grid is
+   placed at that cohort's p10..p90 and every point carries its percentile, so
+   the margin leg is scored rather than merely varied. The workaround
+   (`margin_offsets_for`'s starved-grid reflection) is retained and now scoped
+   to the fallback path, which is the only place it can still be reached — a
+   grid with no reference class behind it. Result, measurement and the two
+   deliberate asymmetries (band p5..p95 vs grid p10..p90; clamp-not-drop at the
+   band edge) are in the v1.3 → v1.4 note above; numbers in
+   `services/api/docs/forecasting/artifacts/xe_cohort_margin_band_2026-08-30.json`.
 
 R1 does not start until U1 ships: the trigger writer lives in
 `expectations_pipeline`'s persist path and nothing user-facing calls it.
