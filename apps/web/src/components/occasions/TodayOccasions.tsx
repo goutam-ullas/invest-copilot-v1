@@ -12,7 +12,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { getOccasions, type Occasion } from "@/lib/client";
+import { getOccasions, type Occasion, type TriageCheck } from "@/lib/client";
 import { trackEvent } from "@/providers/PostHogProvider";
 import { OccasionCard } from "./OccasionCard";
 
@@ -29,6 +29,10 @@ export function TodayOccasions({
   onOpen, onAsk, questionFor, priceLineFor,
 }: TodayOccasionsProps) {
   const [items, setItems] = useState<Occasion[] | null>(null);
+  // The audit. An all-clear that examined nothing is not an all-clear, and to
+  // a reader the two are the same sentence unless we print what was checked.
+  const [checked, setChecked] = useState<TriageCheck[]>([]);
+  const [examinedNothing, setExaminedNothing] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -36,6 +40,8 @@ export function TodayOccasions({
       if (!live) return;
       const list = r?.occasions ?? [];
       setItems(list);
+      setChecked(r?.checked ?? []);
+      setExaminedNothing(!!r?.nothing_examined);
       // Surfacing is a signal in its own right: it is the denominator of
       // return-on-trigger, and without it an unopened card is indistinguishable
       // from a card that was never shown.
@@ -48,20 +54,21 @@ export function TodayOccasions({
     return () => { live = false; };
   }, []);
 
-  const onResolved = useCallback((id: number) => {
+  const onResolved = useCallback((id: number | string) => {
     setItems((prev) => (prev ?? []).filter((o) => o.id !== id));
   }, []);
 
   if (items === null) return null;
 
   if (items.length === 0) {
+    const ran = checked.filter((c) => c.ran);
     return (
       <section
         style={{
           border: "1px solid var(--border)", background: "var(--card)",
           borderRadius: 12, padding: "20px 22px", marginBottom: 16,
         }}
-        aria-label="Nothing needs you today"
+        aria-label={examinedNothing ? "Nothing was checked" : "Nothing needs you today"}
       >
         <div style={{
           fontSize: 10.5, letterSpacing: "0.09em", textTransform: "uppercase",
@@ -69,13 +76,33 @@ export function TodayOccasions({
         }}>
           Today
         </div>
-        <p style={{ fontSize: 16, color: "var(--text)", margin: "0 0 4px" }}>
-          Nothing needs you today.
-        </p>
-        <p style={{ fontSize: 13.5, color: "var(--muted)", margin: 0, lineHeight: 1.55 }}>
-          We&apos;re watching your holdings. You&apos;ll hear from us when
-          something changes what one of them requires — not before.
-        </p>
+        {examinedNothing ? (
+          <>
+            {/* NOT an all-clear. A screen that says nothing needs you because
+                it looked at nothing has told a lie with a reassuring face, and
+                the reader cannot tell the two apart. */}
+            <p style={{ fontSize: 16, color: "var(--text)", margin: "0 0 4px" }}>
+              We couldn&apos;t check your holdings just now.
+            </p>
+            <p style={{ fontSize: 13.5, color: "var(--muted)", margin: 0, lineHeight: 1.55 }}>
+              This is not an all-clear — it means the checks did not run. Try
+              again shortly.
+            </p>
+          </>
+        ) : (
+          <>
+            <p style={{ fontSize: 16, color: "var(--text)", margin: "0 0 4px" }}>
+              Nothing needs you today.
+            </p>
+            <p style={{ fontSize: 13.5, color: "var(--muted)", margin: 0, lineHeight: 1.55 }}>
+              Checked:{" "}
+              {ran.length
+                ? ran.map((c) => c.detail || c.name.replace(/_/g, " ")).join(" · ")
+                : "nothing"}
+              .
+            </p>
+          </>
+        )}
       </section>
     );
   }

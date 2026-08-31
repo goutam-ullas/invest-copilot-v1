@@ -11936,16 +11936,30 @@ async def get_occasions(
 ):
     """The two or three things on this user's money that changed.
 
-    Held names only, dollar-ranked, capped. "Nothing needs you today" is a
-    first-class answer rather than an empty list to apologise for — the advisor
-    who does not call is doing their job.
+    BOTH altitudes, one ranked and capped list: policy-band drift on the shape
+    of the book alongside earnings and price moves on individual holdings.
+    Two engines were answering this question separately, unaware of each other.
+
+    The response carries `checked`. An all-clear that examined nothing is not
+    an all-clear, and without the audit the quietest possible answer and the
+    most broken one are the same string.
     """
-    from ..engines.occasions import open_for_user, MAX_OCCASIONS
+    from ..engines.triage import surface
 
     with get_engine().connect() as conn:
-        items = open_for_user(conn, user_id)
-    return {"ok": True, "occasions": items, "cap": MAX_OCCASIONS,
-            "nothing_needs_you": len(items) == 0}
+        out = surface(conn, user_id, region=region)
+    return {
+        "ok": out.get("ok", False),
+        # `occasions` is kept as the key so existing readers do not break; the
+        # cards now carry an `altitude`.
+        "occasions": out.get("cards") or [],
+        "cap": out.get("cap"),
+        "checked": out.get("checked") or [],
+        "all_clear": out.get("all_clear", False),
+        "nothing_examined": out.get("nothing_examined", True),
+        "held_over": out.get("held_over", 0),
+        "nothing_needs_you": bool(out.get("all_clear")),
+    }
 
 
 @router.post("/occasions/{occasion_id}/opened")
@@ -11974,6 +11988,13 @@ async def post_occasion_resolve(
     asked | adjusted | traded | exported."""
     from ..engines.occasions import resolve, mark_opened
 
+    # Portfolio-altitude cards are computed per request from policy drift and
+    # have no row to resolve — they clear when the drift clears. Accepting the
+    # call and doing nothing would silently drop the signal, so it is refused
+    # with a reason a surface can read.
+    if occasion_id <= 0:
+        raise HTTPException(status_code=409,
+                            detail="policy_card_resolves_when_the_drift_does")
     if how not in ("unchanged", "recorded", "asked", "adjusted", "traded", "exported"):
         raise HTTPException(status_code=400, detail=f"unknown resolution: {how}")
     with get_engine().connect() as conn:

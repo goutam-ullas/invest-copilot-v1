@@ -35,7 +35,7 @@ export type OccasionCardProps = {
   priceLine?: string | null;
   onOpen?: (symbol: string, section?: string) => void;
   onAsk?: (symbol: string, prompt: string) => void;
-  onResolved?: (id: number) => void;
+  onResolved?: (id: number | string) => void;
 };
 
 const hoursSince = (iso?: string | null): number | null => {
@@ -48,7 +48,11 @@ const hoursSince = (iso?: string | null): number | null => {
 export function OccasionCard({
   occasion, question, priceLine, onOpen, onAsk, onResolved,
 }: OccasionCardProps) {
-  const { id, symbol, exposure_pct, headline, kind } = occasion;
+  const { id, symbol, exposure_pct, headline, kind, altitude } = occasion;
+  // A portfolio card is computed per request from policy drift; it has no row
+  // to resolve and clears when the drift clears. Offering "nothing's changed
+  // for me" on it would be a button that cannot do what it says.
+  const isPortfolio = altitude === "portfolio";
 
   // The card fetches its OWN context rather than taking it from the list.
   // Enriching server-side would make the front door wait on three DCF builds
@@ -60,6 +64,7 @@ export function OccasionCard({
   );
   useEffect(() => {
     if (priceLine && question) return;      // caller supplied both
+    if (isPortfolio || !symbol) return;     // no single symbol to price
     let live = true;
     Promise.all([getImpliedExpectations(symbol), getSymbolCase(symbol)])
       .then(([xe, kase]) => {
@@ -79,7 +84,7 @@ export function OccasionCard({
       })
       .catch(() => { /* the card stands without them */ });
     return () => { live = false; };
-  }, [symbol, priceLine, question]);
+  }, [symbol, priceLine, question, isPortfolio]);
 
   const shownLine = priceLine ?? derived.line;
   const shownQuestion = question ?? derived.q;
@@ -88,7 +93,7 @@ export function OccasionCard({
     // Symbol and exposure on every event, or the metric cannot be
     // dollar-weighted downstream.
     trackEvent(event, {
-      symbol, kind, exposure_pct: exposure_pct ?? null,
+      symbol, kind, altitude: altitude ?? "holding", exposure_pct: exposure_pct ?? null,
       hours_since_surfaced: hoursSince(occasion.surfaced_at), ...extra,
     });
   }, [symbol, kind, exposure_pct, occasion.surfaced_at]);
@@ -188,6 +193,7 @@ export function OccasionCard({
               Ask: {shownQuestion}
             </button>
           ) : null}
+          {!isPortfolio ? (
           <button
             type="button"
             onClick={dismiss}
@@ -199,6 +205,7 @@ export function OccasionCard({
           >
             Nothing&apos;s changed for me
           </button>
+          ) : null}
         </div>
       </div>
     </article>
