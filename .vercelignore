@@ -19,3 +19,13 @@ node_modules
 **/dist
 **/.expo
 **/.turbo
+
+# Agent worktrees and local research runtimes. Each worktree under .claude is a
+# FULL copy of the monorepo, and several carry ML model weights and fund data —
+# together over 2GB, which is what made a CLI deploy fail with "File size is
+# greater than 2 GiB" when the GitHub Action was unavailable. None of it is
+# reachable from the apps/web build.
+/.claude
+/.venv-hf312
+**/.fund-runtime
+**/.fund-account-truth
