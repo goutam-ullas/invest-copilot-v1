@@ -39,6 +39,10 @@ MAX_OCCASIONS = int(os.getenv("OCCASIONS_MAX_PER_USER", "3"))
 # is how a watch surface becomes a ticker.
 PRICE_MOVE_PCT = float(os.getenv("OCCASIONS_PRICE_MOVE_PCT", "7.0"))
 MIN_EXPOSURE_PCT = float(os.getenv("OCCASIONS_MIN_EXPOSURE_PCT", "1.0"))
+# Earnings are the one scheduled event a long-term holder genuinely wants
+# warning of, and the only occasion source that can fire in a quiet market. A
+# week is enough notice to think and not so much that it is noise.
+EARNINGS_WITHIN_DAYS = int(os.getenv("OCCASIONS_EARNINGS_DAYS", "7"))
 
 
 # ---------------------------------------------------------------------------
@@ -199,6 +203,22 @@ def build_for_user(conn, user_id: str, positions: list[dict],
             if pct < MIN_EXPOSURE_PCT:
                 continue
 
+            # Earnings first: a scheduled event beats a price wobble for the
+            # same name, and without this source a calm market produces an
+            # empty surface — measured on the demo portfolio, whose eight
+            # mega-caps all moved under 5% while one of them reported in two
+            # days.
+            days = _days_to_earnings(conn, sym, region)
+            if days is not None and 0 <= days <= EARNINGS_WITHIN_DAYS:
+                when = "tomorrow" if days == 1 else (
+                    "today" if days == 0 else f"in {days} days")
+                if record(conn, user_id, sym, region, "earnings",
+                          f"{sym} reports {when}",
+                          {"period": _next_earnings_date(conn, sym, region),
+                           "days_away": days},
+                          pct, 2.0 if days <= 2 else 1.4):
+                    created += 1
+
             move = _recent_move(conn, sym, region)
             if move and abs(move["pct"]) >= PRICE_MOVE_PCT:
                 headline = (f"{sym} is {'down' if move['pct'] < 0 else 'up'} "
@@ -235,4 +255,32 @@ def _recent_move(conn, symbol: str, region: str, days: int = 7) -> dict | None:
         return {"pct": (now / then - 1.0) * 100.0, "window": f"{len(rows)-1}d"}
     except Exception as e:
         log.debug("_recent_move(%s) failed: %s", symbol, e)
+        return None
+
+
+def _next_earnings_date(conn, symbol: str, region: str) -> str | None:
+    """The next confirmed-or-estimated report date, or None. Never raises."""
+    try:
+        row = conn.execute(text("""
+            SELECT MIN(report_date) FROM earnings_calendar
+            WHERE symbol = :s AND region = :r AND report_date >= CURRENT_DATE::text
+        """), {"s": symbol, "r": region}).fetchone()
+        return str(row[0]) if row and row[0] else None
+    except Exception as e:
+        log.debug("_next_earnings_date(%s) failed: %s", symbol, e)
+        return None
+
+
+def _days_to_earnings(conn, symbol: str, region: str) -> int | None:
+    """Days until the next report. None when unknown — an absent calendar entry
+    is not a distant one, and treating it as such would surface nothing for
+    exactly the names we hold least data on."""
+    d = _next_earnings_date(conn, symbol, region)
+    if not d:
+        return None
+    try:
+        from datetime import date
+        y, m, dd = (int(x) for x in d[:10].split("-"))
+        return (date(y, m, dd) - date.today()).days
+    except Exception:
         return None
