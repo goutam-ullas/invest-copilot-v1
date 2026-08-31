@@ -36,6 +36,7 @@ import { MorningBriefCard } from "@/components/brief/MorningBriefCard";
 import { OpportunityCard } from "@/components/opportunities/OpportunityCard";
 import { OpenQuestionsBlock } from "@/components/insights/OpenQuestionsBlock";
 import { TodayCheckBanner } from "@/components/insights/TodayCheckBanner";
+import { TodayOccasions } from "@/components/occasions/TodayOccasions";
 import { DecisionRecord } from "@/components/insights/DecisionRecord";
 import { useWatchlist } from "@/providers/WatchlistProvider";
 import { useChat } from "@/providers/ChatProvider";
@@ -250,6 +251,28 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
           touches this person's money goes above the feed, with the list of what
           was checked beside it. An all-clear nobody can audit is not comfort,
           it is a claim. */}
+      {/* Occasions lead. At most three, held names only, dollar-ranked — the
+          two or three things on this user's money that actually changed.
+          Everything below is context for a reader who wants it; this is the
+          part the product is measured on, so it goes first and nothing is
+          allowed above it.
+
+          When there are none it says so plainly rather than rendering an empty
+          slot: the advisor who does not call is doing their job. */}
+      <TodayOccasions
+        onOpen={(sym) => onOpenResearch(sym)}
+        onAsk={(sym, prompt) => {
+          // `sendMessage` is the app's own ask-Dawo path and surfaces the
+          // panel itself. Toggling the drawer here would CLOSE it for a user
+          // who already had it open — a toggle is not a setter.
+          try {
+            _chatSend?.(prompt);
+          } catch {
+            onOpenResearch(sym);
+          }
+        }}
+      />
+
       <TodayCheckBanner />
 
       {/* The mirror. Today already asks whether anything you decided has stopped

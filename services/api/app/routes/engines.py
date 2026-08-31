@@ -11926,6 +11926,76 @@ async def get_valuation_by_method(
     return matrix
 
 
+@router.get("/occasions")
+async def get_occasions(
+    region: str = "us",
+    user_id: str = Depends(get_request_user_id),
+):
+    """The two or three things on this user's money that changed.
+
+    Held names only, dollar-ranked, capped. "Nothing needs you today" is a
+    first-class answer rather than an empty list to apologise for — the advisor
+    who does not call is doing their job.
+    """
+    from ..engines.occasions import open_for_user, MAX_OCCASIONS
+
+    with get_engine().connect() as conn:
+        items = open_for_user(conn, user_id)
+    return {"ok": True, "occasions": items, "cap": MAX_OCCASIONS,
+            "nothing_needs_you": len(items) == 0}
+
+
+@router.post("/occasions/{occasion_id}/opened")
+async def post_occasion_opened(
+    occasion_id: int,
+    user_id: str = Depends(get_request_user_id),
+):
+    """Records the FIRST open only. Opening is not resolving, and it is not
+    consultation either — it is the numerator of return-on-trigger and nothing
+    more."""
+    from ..engines.occasions import mark_opened
+
+    with get_engine().connect() as conn:
+        ok = mark_opened(conn, occasion_id, user_id)
+        conn.commit()
+    return {"ok": ok}
+
+
+@router.post("/occasions/{occasion_id}/resolve")
+async def post_occasion_resolve(
+    occasion_id: int,
+    how: str,
+    user_id: str = Depends(get_request_user_id),
+):
+    """Close an occasion. `how` carries the evidence: unchanged | recorded |
+    asked | adjusted | traded | exported."""
+    from ..engines.occasions import resolve, mark_opened
+
+    if how not in ("unchanged", "recorded", "asked", "adjusted", "traded", "exported"):
+        raise HTTPException(status_code=400, detail=f"unknown resolution: {how}")
+    with get_engine().connect() as conn:
+        # Resolving implies having opened it. Without this a one-tap dismissal
+        # from the card would resolve an occasion that never counts as
+        # consulted, because consultation requires both.
+        mark_opened(conn, occasion_id, user_id)
+        ok = resolve(conn, occasion_id, user_id, how)
+        conn.commit()
+    return {"ok": ok}
+
+
+@router.get("/metrics/consulted-decisions")
+async def get_consulted_decisions(
+    user_id: str = Depends(get_request_user_id),
+):
+    """The north star, with the diagnostics that say why it moved."""
+    from ..engines.consulted_decisions import compute, diagnostics
+
+    with get_engine().connect() as conn:
+        score = compute(conn, user_id)
+        diag = diagnostics(conn, user_id)
+    return {**score, "diagnostics": diag}
+
+
 @router.get("/research/valuation/{symbol}")
 async def get_valuation(
     symbol: str,
@@ -11981,6 +12051,9 @@ async def get_symbol_case(
         raise HTTPException(
             status_code=404,
             detail=f"No case for {symbol.upper()}: {out.get('reason')}")
+    # Questions worth tapping, from the drivers this case already named.
+    from ..engines.expectations.case_layer import suggested_questions
+    out["suggested_questions"] = suggested_questions(out)
     return out
 
 

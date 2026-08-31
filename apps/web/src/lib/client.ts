@@ -6470,6 +6470,55 @@ export async function getSymbolCase(
   }
 }
 
+/** An occasion — something that happened to money the user actually holds.
+ *  Held names only, dollar-ranked, capped, open until resolved. */
+export type Occasion = {
+  id: number;
+  symbol: string;
+  region?: string;
+  kind: string;
+  headline?: string | null;
+  detail?: Record<string, unknown> | null;
+  exposure_pct?: number | null;
+  materiality?: number | null;
+  surfaced_at?: string | null;
+  opened_at?: string | null;
+};
+
+export async function getOccasions(region = "us"): Promise<{
+  ok: boolean; occasions: Occasion[]; cap: number; nothing_needs_you: boolean;
+} | null> {
+  try {
+    return await fetchJson(`/engines/occasions?region=${region}`);
+  } catch {
+    return null;
+  }
+}
+
+/** First open only — the numerator of return-on-trigger, not consultation. */
+export async function markOccasionOpened(id: number): Promise<void> {
+  try {
+    await fetchJson(`/engines/occasions/${id}/opened`, { method: "POST" });
+  } catch {
+    /* a lost signal must never block the user */
+  }
+}
+
+/** `how` carries the evidence, and consultation requires BOTH an open and one
+ *  of these. A dismissal with a reason is the cheapest honest capture there is. */
+export type OccasionResolution =
+  | "unchanged" | "recorded" | "asked" | "adjusted" | "traded" | "exported";
+
+export async function resolveOccasion(
+  id: number, how: OccasionResolution,
+): Promise<void> {
+  try {
+    await fetchJson(`/engines/occasions/${id}/resolve?how=${how}`, { method: "POST" });
+  } catch {
+    /* same */
+  }
+}
+
 export async function getSymbolValuation(
   symbol: string,
   region = "us",
