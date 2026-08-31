@@ -109,3 +109,77 @@ def test_exposure_is_recorded_AT_SURFACE_time(conn):
     _rec(conn, "NVDA", 29.0)
     got = OC.open_for_user(conn, "u1")[0]
     assert got["exposure_pct"] == 29.0
+
+
+# ---------------------------------------------------------------------------
+# Earnings — the source that fires in a quiet market
+# ---------------------------------------------------------------------------
+
+def _positions(conn, rows):
+    return [{"symbol": s, "qty": 10, "mkt_value": v} for s, v in rows]
+
+
+def test_earnings_within_the_window_create_an_occasion(conn, monkeypatch):
+    """Measured on the demo portfolio: eight mega-caps, all moving under 5%,
+    one of them reporting in two days. Without this source a calm market
+    produces an empty surface for a portfolio that genuinely has something
+    coming."""
+    monkeypatch.setattr(OC, "_recent_move", lambda c, s, r, days=7: None)
+    monkeypatch.setattr(OC, "_days_to_earnings",
+                        lambda c, s, r: 2 if s == "AVGO" else None)
+    monkeypatch.setattr(OC, "_next_earnings_date", lambda c, s, r: "2026-09-02")
+    OC.build_for_user(conn, "u9", _positions(conn, [("AVGO", 8000.0), ("AAPL", 2000.0)]))
+    items = OC.open_for_user(conn, "u9")
+    assert [i["symbol"] for i in items] == ["AVGO"]
+    assert "reports in 2 days" in items[0]["headline"]
+
+
+def test_earnings_outside_the_window_do_not(conn, monkeypatch):
+    monkeypatch.setattr(OC, "_recent_move", lambda c, s, r, days=7: None)
+    monkeypatch.setattr(OC, "_days_to_earnings", lambda c, s, r: 40)
+    monkeypatch.setattr(OC, "_next_earnings_date", lambda c, s, r: "2026-10-10")
+    OC.build_for_user(conn, "u10", _positions(conn, [("AVGO", 8000.0)]))
+    assert OC.open_for_user(conn, "u10") == []
+
+
+def test_an_unknown_calendar_is_skipped_CLEANLY(conn, monkeypatch):
+    """None must mean "we do not know", not "imminent" and not "far away".
+
+    The build must also SUCCEED while skipping it. Asserting only that no
+    occasion appeared passed for the wrong reason: a version that treated None
+    as day zero crashed on the comparison instead, the surrounding handler
+    swallowed it, and the empty result looked like the guard working.
+    """
+    monkeypatch.setattr(OC, "_recent_move", lambda c, s, r, days=7: None)
+    monkeypatch.setattr(OC, "_days_to_earnings", lambda c, s, r: None)
+    res = OC.build_for_user(conn, "u11", _positions(conn, [("AVGO", 8000.0)]))
+    assert res["ok"] is True, "an unknown calendar must be skipped, not blow up the build"
+    assert res["created"] == 0
+    assert OC.open_for_user(conn, "u11") == []
+
+
+def test_an_imminent_report_outranks_a_slightly_larger_distant_one(conn, monkeypatch):
+    """Proximity has to do real work in the ranking.
+
+    Written first with equal exposures, where a stable sort preserved insertion
+    order and the test passed whether or not materiality varied at all — a
+    mutation removing the proximity term survived it.
+    """
+    monkeypatch.setattr(OC, "_recent_move", lambda c, s, r, days=7: None)
+    monkeypatch.setattr(OC, "_days_to_earnings",
+                        lambda c, s, r: 1 if s == "AVGO" else 6)
+    monkeypatch.setattr(OC, "_next_earnings_date",
+                        lambda c, s, r: "2026-09-01" if s == "AVGO" else "2026-09-06")
+    # AAPL holds MORE money; only the proximity term can put AVGO first.
+    OC.build_for_user(conn, "u12", _positions(conn, [("AVGO", 4200.0), ("AAPL", 5800.0)]))
+    assert OC.open_for_user(conn, "u12")[0]["symbol"] == "AVGO"
+
+
+def test_earnings_and_a_price_move_are_different_occasions(conn, monkeypatch):
+    monkeypatch.setattr(OC, "_recent_move",
+                        lambda c, s, r, days=7: {"pct": -12.0, "window": "7d"})
+    monkeypatch.setattr(OC, "_days_to_earnings", lambda c, s, r: 2)
+    monkeypatch.setattr(OC, "_next_earnings_date", lambda c, s, r: "2026-09-02")
+    OC.build_for_user(conn, "u13", _positions(conn, [("AVGO", 9000.0)]))
+    kinds = {i["kind"] for i in OC.open_for_user(conn, "u13")}
+    assert kinds == {"earnings", "price_move"}
