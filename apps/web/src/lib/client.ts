@@ -6537,7 +6537,11 @@ export async function getSymbolCase(
 /** An occasion — something that happened to money the user actually holds.
  *  Held names only, dollar-ranked, capped, open until resolved. */
 export type Occasion = {
-  id: number;
+  /** Numeric for a holding occasion (a row that can be resolved); a policy
+   *  card is computed per request and carries a string id. */
+  id: number | string;
+  occasion_id?: number;
+  altitude?: "holding" | "portfolio";
   symbol: string;
   region?: string;
   kind: string;
@@ -6549,8 +6553,17 @@ export type Occasion = {
   opened_at?: string | null;
 };
 
+export type TriageCheck = { name: string; ran: boolean; detail?: string | null; reason?: string | null };
+
 export async function getOccasions(region = "us"): Promise<{
-  ok: boolean; occasions: Occasion[]; cap: number; nothing_needs_you: boolean;
+  ok: boolean; occasions: Occasion[]; cap: number;
+  /** What was actually examined. An all-clear is only worth something beside
+   *  the list of things it covers. */
+  checked: TriageCheck[];
+  all_clear: boolean;
+  nothing_examined: boolean;
+  held_over: number;
+  nothing_needs_you: boolean;
 } | null> {
   try {
     return await fetchJson(`/engines/occasions?region=${region}`);
@@ -6560,7 +6573,7 @@ export async function getOccasions(region = "us"): Promise<{
 }
 
 /** First open only — the numerator of return-on-trigger, not consultation. */
-export async function markOccasionOpened(id: number): Promise<void> {
+export async function markOccasionOpened(id: number | string): Promise<void> {
   try {
     await fetchJson(`/engines/occasions/${id}/opened`, { method: "POST" });
   } catch {
@@ -6574,7 +6587,7 @@ export type OccasionResolution =
   | "unchanged" | "recorded" | "asked" | "adjusted" | "traded" | "exported";
 
 export async function resolveOccasion(
-  id: number, how: OccasionResolution,
+  id: number | string, how: OccasionResolution,
 ): Promise<void> {
   try {
     await fetchJson(`/engines/occasions/${id}/resolve?how=${how}`, { method: "POST" });

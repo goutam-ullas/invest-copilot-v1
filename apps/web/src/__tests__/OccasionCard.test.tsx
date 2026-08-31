@@ -106,7 +106,10 @@ describe("OccasionCard", () => {
 
 describe("TodayOccasions", () => {
   it("says nothing needs you, rather than rendering an empty slot", async () => {
-    getOccasions.mockResolvedValue({ ok: true, occasions: [], cap: 3, nothing_needs_you: true });
+    getOccasions.mockResolvedValue({ ok: true, occasions: [], cap: 3,
+      nothing_needs_you: true, all_clear: true, nothing_examined: false,
+      checked: [{ name: "holdings", ran: true, detail: "8 holdings" },
+                { name: "policy_drift", ran: true, detail: "your mix vs your policy" }] });
     render(<TodayOccasions />);
     expect(await screen.findByText(/Nothing needs you today/)).toBeTruthy();
   });
@@ -115,7 +118,7 @@ describe("TodayOccasions", () => {
     // A "show more" would quietly undo the cap the whole design rests on.
     getOccasions.mockResolvedValue({
       ok: true, cap: 3, nothing_needs_you: false,
-      occasions: [NVDA, { ...NVDA, id: 8, symbol: "AAPL" }],
+      occasions: [NVDA, { ...NVDA, id: 8, symbol: "AAPL" }], checked: [],
     });
     render(<TodayOccasions />);
     await screen.findByText(/2 things on your money/);
@@ -123,7 +126,7 @@ describe("TodayOccasions", () => {
   });
 
   it("emits occasion_surfaced so an unopened card differs from an unshown one", async () => {
-    getOccasions.mockResolvedValue({ ok: true, cap: 3, nothing_needs_you: false, occasions: [NVDA] });
+    getOccasions.mockResolvedValue({ ok: true, cap: 3, nothing_needs_you: false, occasions: [NVDA], checked: [] });
     render(<TodayOccasions />);
     await waitFor(() =>
       expect(trackEvent).toHaveBeenCalledWith("occasion_surfaced",
@@ -132,7 +135,7 @@ describe("TodayOccasions", () => {
   });
 
   it("removes a card once it is resolved", async () => {
-    getOccasions.mockResolvedValue({ ok: true, cap: 3, nothing_needs_you: false, occasions: [NVDA] });
+    getOccasions.mockResolvedValue({ ok: true, cap: 3, nothing_needs_you: false, occasions: [NVDA], checked: [] });
     render(<TodayOccasions />);
     await screen.findByText(/NVDA is down 8\.4%/);
     await userEvent.click(screen.getByText(/Nothing's changed for me/));
@@ -177,5 +180,48 @@ describe("OccasionCard — the card fills in its own analysis", () => {
     render(<OccasionCard occasion={NVDA} priceLine="given line" question="given q" />);
     expect(await screen.findByText("given line")).toBeTruthy();
     expect(getImpliedExpectations).not.toHaveBeenCalled();
+  });
+});
+
+describe("Today — the audited all-clear", () => {
+  it("NAMES what it checked when nothing needs you", async () => {
+    // The property the older policy engine had and mine did not. Without it,
+    // "nothing needs you" and "we looked at nothing" are the same sentence.
+    getOccasions.mockResolvedValue({
+      ok: true, occasions: [], cap: 3, all_clear: true, nothing_examined: false,
+      checked: [{ name: "holdings", ran: true, detail: "8 holdings" },
+                { name: "policy_drift", ran: true, detail: "your mix vs your policy" }],
+    });
+    render(<TodayOccasions />);
+    expect(await screen.findByText(/Nothing needs you today/)).toBeTruthy();
+    expect(screen.getByText(/8 holdings · your mix vs your policy/)).toBeTruthy();
+  });
+
+  it("refuses to call it an all-clear when nothing ran", async () => {
+    getOccasions.mockResolvedValue({
+      ok: true, occasions: [], cap: 3, all_clear: false, nothing_examined: true,
+      checked: [{ name: "holdings", ran: false, reason: "engine down" }],
+    });
+    render(<TodayOccasions />);
+    expect(await screen.findByText(/couldn't check your holdings/i)).toBeTruthy();
+    expect(screen.getByText(/not an all-clear/)).toBeTruthy();
+    expect(screen.queryByText(/Nothing needs you today/)).toBeNull();
+  });
+
+  it("omits the dismiss button on a portfolio card", async () => {
+    // A policy card is computed per request and clears when the drift clears.
+    // "Nothing's changed for me" on it would be a button that cannot do what
+    // it says.
+    getOccasions.mockResolvedValue({
+      ok: true, cap: 3, checked: [], occasions: [{
+        id: "policy:tech", altitude: "portfolio", symbol: "tech",
+        kind: "policy_drift", headline: "Tech is 78% of your portfolio",
+        exposure_pct: 78, materiality: 2,
+      }],
+    });
+    render(<TodayOccasions />);
+    await screen.findByText(/Tech is 78%/);
+    expect(screen.queryByText(/Nothing's changed for me/)).toBeNull();
+    expect(screen.getByText(/Show me why/)).toBeTruthy();
   });
 });

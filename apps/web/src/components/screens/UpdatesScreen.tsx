@@ -34,8 +34,6 @@ import { InsightCard } from "@/components/insights/InsightCard";
 import { ViewHeader } from "@/components/views/ViewHeader";
 import { MorningBriefCard } from "@/components/brief/MorningBriefCard";
 import { OpportunityCard } from "@/components/opportunities/OpportunityCard";
-import { OpenQuestionsBlock } from "@/components/insights/OpenQuestionsBlock";
-import { TodayCheckBanner } from "@/components/insights/TodayCheckBanner";
 import { TodayOccasions } from "@/components/occasions/TodayOccasions";
 import { DecisionRecord } from "@/components/insights/DecisionRecord";
 import { useWatchlist } from "@/providers/WatchlistProvider";
@@ -273,31 +271,49 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
         }}
       />
 
-      <TodayCheckBanner />
+      {/* TodayCheckBanner is GONE from here: its policy-drift checks are now a
+          source inside the merged triage surface above, and its audit — "an
+          all-clear must name what it checked" — became that surface's. Two
+          engines answering the same question in two boxes was the problem.
 
-      {/* The mirror. Today already asks whether anything you decided has stopped
-          being true — answering that honestly means showing what you decided and
-          how it has gone. The daily reassurance and the long-run record are the
-          same surface read at two speeds. */}
-      <DecisionRecord onOpenSymbol={onOpenResearch} />
-      {/* The daily morning brief leads the surface — thesis health,
-          calendar, and the one suggested action. De-gamified (no streak,
-          no price-first chrome). The insights feed below is "what changed". */}
-      <MorningBriefCard
-        onOpenSymbol={onOpenResearch}
-        updatesCount={items.length}
-        onNavigate={(screen) => {
-          if (screen.startsWith("symbol/")) onOpenResearch(screen.replace("symbol/", ""));
-          else window.location.hash = screen;
+          OpenQuestionsBlock is RETIRED. It asked for the same act as the
+          occasion card, the decision record and the morning brief's nudge —
+          four phrasings of "write down what you think" on one screen. The
+          occasion card is the one that survives.
+
+          The record moved below, into the disclosure, because it is a thing
+          you consult rather than a thing that needs you today. */}
+
+      {/* Everything else that changed. Closed by default: volume is what
+          destroys the licence to interrupt, and a surface whose job is
+          subtraction cannot lead with a digest. */}
+      <details
+        style={{
+          border: "1px solid var(--border)", background: "var(--card)",
+          borderRadius: 12, marginBottom: 16,
         }}
-      />
-
-      {/* ACC M1.B — "your open questions": held positions with no fresh
-          authored conviction (biggest-first), one tap to the Brief to weigh
-          in. A passive LIST (no push/badge/streak) — the reason to return that
-          isn't a price-check. Under the redesign only; renders nothing while
-          loading / on failure / on an empty portfolio. */}
-      {rd && <OpenQuestionsBlock onOpenSymbol={onOpenResearch} />}
+      >
+        <summary
+          style={{
+            padding: "13px 18px", cursor: "pointer", fontSize: 13.5,
+            color: "var(--text-2)", listStyle: "none",
+          }}
+        >
+          Everything else that changed
+          {items.length ? (
+            <span style={{ color: "var(--muted)" }}> · {items.length}</span>
+          ) : null}
+        </summary>
+        <div style={{ padding: "0 18px 16px" }}>
+          <DecisionRecord onOpenSymbol={onOpenResearch} />
+          <MorningBriefCard
+            onOpenSymbol={onOpenResearch}
+            updatesCount={items.length}
+            onNavigate={(screen) => {
+              if (screen.startsWith("symbol/")) onOpenResearch(screen.replace("symbol/", ""));
+              else window.location.hash = screen;
+            }}
+          />
 
       {gated && (
         <div
@@ -438,6 +454,8 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
           })}
         </div>
       )}
+        </div>
+      </details>
     </div>
     </>
   );
