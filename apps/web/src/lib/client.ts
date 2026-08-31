@@ -6463,6 +6463,10 @@ export type RepricedValuation = {
   ok: boolean;
   spot?: number | null;
   applied?: Record<string, number>;
+  /** The model caps growth. Above the cap the handle stops responding, so the
+   *  clamp is reported rather than swallowed — a control that silently stops
+   *  working reads as broken. */
+  clamped?: Record<string, { requested: number; applied: number; limit: number }> | null;
   user_anchor?: number | null;
   our_anchor?: number | null;
   delta_vs_ours_pct?: number | null;

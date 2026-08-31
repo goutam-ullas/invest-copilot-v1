@@ -141,6 +141,16 @@ export function AssumptionHandles({
         </p>
       ) : null}
 
+      {/* Above the model's cap the anchor stops moving. Saying so is the
+          difference between a limit and a broken slider. */}
+      {result?.ok && result.clamped?.base_growth ? (
+        <p style={{ marginTop: 12, fontSize: 12.5, color: "var(--muted)", lineHeight: 1.5 }}>
+          The model caps growth at{" "}
+          <span className="tnum">{pct(result.clamped.base_growth.limit)}</span> for
+          this projection, so anything above that prices the same.
+        </p>
+      ) : null}
+
       {result?.ok && rows.length ? (
         <div style={{ marginTop: 16 }}>
           {/* Ours beside theirs, always. */}

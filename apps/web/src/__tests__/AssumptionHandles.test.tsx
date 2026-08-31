@@ -145,3 +145,27 @@ describe("ConvictionPayback", () => {
     expect(container.querySelector("section")).toBeNull();
   });
 });
+
+describe("AssumptionHandles — the model's own limits", () => {
+  it("says when an assumption is CAPPED rather than going quiet", async () => {
+    // Measured on production: at 45%, 50%, 60% and 80% the anchor returned an
+    // identical $338.87. The handle was inert above the cap with nothing on
+    // screen to explain it, which reads as a broken slider rather than a limit.
+    repriceValuation.mockResolvedValue({
+      ...REPRICED,
+      clamped: { base_growth: { requested: 0.8, applied: 0.4, limit: 0.4 } },
+    });
+    render(<AssumptionHandles symbol="NVDA" valuation={VAL as never} />);
+    fireEvent.change(screen.getByLabelText("Revenue growth"), { target: { value: "0.80" } });
+    await waitFor(() => expect(screen.getByText(/caps growth at/)).toBeTruthy(),
+                   { timeout: 2000 });
+  });
+
+  it("stays quiet when the assumption is within range", async () => {
+    repriceValuation.mockResolvedValue({ ...REPRICED, clamped: null });
+    render(<AssumptionHandles symbol="NVDA" valuation={VAL as never} />);
+    fireEvent.change(screen.getByLabelText("Revenue growth"), { target: { value: "0.30" } });
+    await waitFor(() => expect(screen.getByText(/\$320\.00/)).toBeTruthy(), { timeout: 2000 });
+    expect(screen.queryByText(/caps growth at/)).toBeNull();
+  });
+});
