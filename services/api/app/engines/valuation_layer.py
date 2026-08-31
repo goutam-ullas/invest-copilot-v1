@@ -311,3 +311,121 @@ class _NullCtx:
 
     def __exit__(self, *a):
         return False
+
+
+# ---------------------------------------------------------------------------
+# The user's own assumptions
+# ---------------------------------------------------------------------------
+
+# What a handle may move. Deliberately the SAME inputs the tornado shocks, so
+# the user's number and the engine's spans are measured against one model
+# rather than two that happen to look alike.
+USER_INPUTS = ("base_growth", "margin_y5", "wacc")
+
+
+def reprice_with(symbol: str, overrides: dict, region: str = "us", *,
+                 conn: Any = None) -> dict:
+    """Re-anchor the cases on the user's assumptions.
+
+    This is the moment the analysis becomes theirs, and it is the only place in
+    the product where a number does not come from us. The layer contract still
+    holds: the user supplies an ASSUMPTION, the engine supplies every price that
+    follows from it. Nothing here is authored by a model.
+
+    The overrides are applied exactly as the tornado applies its shocks — the
+    same history mutation, the same projection, the same WACC path — so "what
+    the model says at your growth rate" is the same model, not a parallel one.
+
+    Returns the L2 shape plus `user_anchor` and `delta_vs_ours`, so a surface
+    can always show both and never silently swap one for the other.
+    """
+    sym = symbol.strip().upper()
+    out: dict[str, Any] = {"ok": False, "symbol": sym}
+    try:
+        clean = {k: float(v) for k, v in (overrides or {}).items()
+                 if k in USER_INPUTS and v is not None}
+        if not clean:
+            return {"ok": False, "reason": "no_overrides"}
+
+        from ..db import get_engine
+        own = conn is None
+        ctx = get_engine().connect() if own else _NullCtx(conn)
+        with ctx as c:
+            ours = price_symbol(sym, region=region, conn=c, use_case_layer=True)
+            if not ours.get("ok"):
+                return {"ok": False, "reason": ours.get("reason") or "no_valuation"}
+
+            from .forward_model import _extract_historical, _compute_wacc, _project_scenario
+            from .analyst_tools import _fetch_market_cap
+
+            hist = _extract_historical(sym, c)
+            if not hist:
+                return {"ok": False, "reason": "no_dcf_inputs"}
+            hist = dict(hist)
+
+            if "base_growth" in clean:
+                hist["rev_cagr_5y"] = clean["base_growth"]
+            if "margin_y5" in clean:
+                hist["ebitda_margin_latest"] = clean["margin_y5"]
+                hist["ebitda_margin_avg"] = clean["margin_y5"]
+
+            mcap = _fetch_market_cap(sym, c)
+            wacc = clean.get("wacc") or (
+                _compute_wacc(sym, c, mcap, historical=hist) or {}).get("wacc")
+            if not wacc:
+                return {"ok": False, "reason": "no_wacc"}
+
+            base = _project_scenario(hist, "base", None, wacc=float(wacc))
+            price = base.get("implied_price")
+            if not price or price <= 0:
+                return {"ok": False, "reason": "user_assumptions_break_the_model"}
+
+            # The SPANS stay ours. A user moving growth does not get to move how
+            # sensitive the model is to growth — that is measurement, not
+            # assumption, and letting a handle change it would let the user
+            # author a magnitude by the back door.
+            rows = ours.get("sensitivity_rows") or []
+            drivers = None
+            try:
+                from .expectations.case_layer import case_for_symbol
+                l4 = case_for_symbol(sym, region=region, conn=c)
+                drivers = l4.get("drivers") if l4.get("ok") else None
+            except Exception:
+                drivers = None
+
+            cases = None
+            if rows:
+                from .narrative_sensitivity import attach_measured_impact
+                from .expectations.scenario_composer import compose
+                repriced = attach_measured_impact(
+                    {"sensitivity_analysis": {"rows": rows}}, drivers,
+                    spot=ours.get("spot")) or []
+                composed = compose({"narrative_sensitivity_priced": repriced},
+                                   round(float(price), 2))
+                if composed.get("ok"):
+                    cases = composed
+                    spot = ours.get("spot")
+                    if spot:
+                        for s in cases.get("scenarios") or []:
+                            s["vs_spot_pct"] = round((s["price"] / spot - 1.0) * 100.0, 1)
+
+            ours_anchor = (ours.get("baseline") or {}).get("price")
+            out.update({
+                "ok": True,
+                "symbol": sym,
+                "spot": ours.get("spot"),
+                "applied": clean,
+                "user_anchor": round(float(price), 2),
+                "our_anchor": ours_anchor,
+                "delta_vs_ours_pct": (
+                    round((float(price) / float(ours_anchor) - 1.0) * 100.0, 1)
+                    if ours_anchor else None),
+                "cases": cases,
+                "is_conditional_not_a_target": True,
+                "basis": ("your assumption, our model — the same projection and "
+                          "the same measured spans, re-anchored"),
+            })
+            return out
+    except Exception as e:
+        log.warning("valuation_layer.reprice_with(%s) failed: %s", sym, e)
+        return {"ok": False, "reason": "error", "error": str(e)}

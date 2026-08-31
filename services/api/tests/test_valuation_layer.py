@@ -357,3 +357,91 @@ def test_use_case_layer_False_skips_the_L4_read_entirely(monkeypatch, wired):
     out = VL.price_symbol("NVDA", conn=wired, use_case_layer=False)
     assert out["ok"] is True
     assert out["drivers_source"] == "lead_analyst_row"
+
+
+# ---------------------------------------------------------------------------
+# The user's own assumptions
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def repriceable(monkeypatch, wired):
+    """A symbol whose model responds to assumptions, with the engine's spans
+    held fixed."""
+    monkeypatch.setattr(VL, "price_symbol",
+                        lambda s, region="us", conn=None, **k: {
+                            "ok": True, "spot": 217.55,
+                            "baseline": {"price": 338.87},
+                            "sensitivity_rows": [
+                                {"assumption": "base_growth", "delta_up_pct": 12.0,
+                                 "delta_down_pct": -9.0, "span_pct": 21.0},
+                                {"assumption": "wacc", "delta_up_pct": -18.0,
+                                 "delta_down_pct": 22.0, "span_pct": 40.0},
+                            ]})
+    monkeypatch.setattr("app.engines.forward_model._extract_historical",
+                        lambda s, c=None: {"rev_cagr_5y": 0.683, "years_available": 5,
+                                           "ebitda_margin_latest": 0.617,
+                                           "ebitda_margin_avg": 0.541})
+    monkeypatch.setattr("app.engines.analyst_tools._fetch_market_cap", lambda s, c: 4.4e12)
+    monkeypatch.setattr("app.engines.forward_model._compute_wacc",
+                        lambda s, c, m, **k: {"wacc": 0.093})
+    # Price responds to the growth assumption, so a moved handle can be seen.
+    monkeypatch.setattr("app.engines.forward_model._project_scenario",
+                        lambda h, sc, ca, wacc=None, **k: {
+                            "implied_price": 200.0 + 400.0 * float(h.get("rev_cagr_5y") or 0)})
+    monkeypatch.setattr("app.engines.expectations.case_layer.case_for_symbol",
+                        lambda s, region="us", conn=None, **k: {
+                            "ok": True, "drivers": [
+                                {"name": "datacenter growth", "direction": "up",
+                                 "maps_to": "base_growth", "probability_band": "high"}]})
+    return wired
+
+
+def test_the_users_assumption_moves_the_anchor(repriceable):
+    # The moment the analysis becomes theirs.
+    out = VL.reprice_with("NVDA", {"base_growth": 0.30}, conn=repriceable)
+    assert out["ok"] is True
+    assert out["user_anchor"] == pytest.approx(320.0, abs=0.01)   # 200 + 400*0.30
+    assert out["applied"] == {"base_growth": 0.30}
+
+
+def test_BOTH_anchors_are_returned_always(repriceable):
+    """A surface must be able to show ours beside theirs.
+
+    Returning only the user's number would let the page silently replace our
+    read with theirs, and the disagreement is the informative part.
+    """
+    out = VL.reprice_with("NVDA", {"base_growth": 0.30}, conn=repriceable)
+    assert out["our_anchor"] == 338.87
+    assert out["delta_vs_ours_pct"] == pytest.approx(-5.6, abs=0.2)
+
+
+def test_the_measured_SPANS_stay_ours(repriceable):
+    """A user may move an assumption. They may not move how sensitive the model
+    is to it — that is measurement, and a handle that changed it would let them
+    author a magnitude by the back door."""
+    out = VL.reprice_with("NVDA", {"base_growth": 0.30}, conn=repriceable)
+    bull = [s for s in out["cases"]["scenarios"] if s["kind"] == "bull"][0]
+    # Anchor 320 x the engine's own +12% span for base_growth.
+    assert bull["price"] == pytest.approx(358.4, abs=0.1)
+
+
+def test_only_the_three_real_inputs_are_accepted(repriceable):
+    # An arbitrary key must not reach the projection.
+    out = VL.reprice_with("NVDA", {"terminal_growth": 0.9, "vibes": 1.0},
+                          conn=repriceable)
+    assert out["ok"] is False and out["reason"] == "no_overrides"
+
+
+def test_assumptions_that_break_the_model_are_REFUSED_not_rendered(monkeypatch, repriceable):
+    # A negative or zero fair value is not a bear case, it is a broken model,
+    # and showing it as a price would be worse than showing nothing.
+    monkeypatch.setattr("app.engines.forward_model._project_scenario",
+                        lambda h, sc, ca, wacc=None, **k: {"implied_price": -12.0})
+    out = VL.reprice_with("NVDA", {"base_growth": -0.9}, conn=repriceable)
+    assert out["ok"] is False
+    assert out["reason"] == "user_assumptions_break_the_model"
+
+
+def test_the_result_is_marked_CONDITIONAL_not_a_target(repriceable):
+    out = VL.reprice_with("NVDA", {"base_growth": 0.30}, conn=repriceable)
+    assert out["is_conditional_not_a_target"] is True

@@ -33,6 +33,7 @@ import { CoherentThesisNarrative } from "../thesis/CoherentThesisNarrative";
 import { ConvictionTimeline } from "../ConvictionTimeline";
 import { EarningsRecap } from "../EarningsRecap";
 import { EquityGrantsSection } from "../PositionBlock";
+import { AssumptionHandlesForSymbol } from "../scenarios/AssumptionHandlesForSymbol";
 import { ComposedCases } from "../scenarios/ComposedCases";
 import { ScenarioWalkthrough } from "../scenarios/ScenarioWalkthrough";
 import { ViewPosture } from "../scenarios/ViewPosture";
@@ -242,6 +243,12 @@ export function ScenariosTab({ data, held, symbol, onAskDawo }: ScenariosTabProp
           shown, in that order, rather than one silently overwriting the
           other. */}
       <ComposedCases symbol={symbol} />
+
+      {/* Handles on the assumptions those cases are built from. Directly
+          beneath them, because the whole value is watching the three numbers
+          above move when you change what you believe — put in a separate tab
+          it becomes a feature nobody finds. */}
+      <AssumptionHandlesForSymbol symbol={symbol} />
 
       {/* Scenarios in depth — the centerpiece. */}
       {hasScenarios && (
