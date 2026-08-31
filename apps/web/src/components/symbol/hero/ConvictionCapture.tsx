@@ -27,6 +27,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ReasonChips, buildChips, chipsToReason, type ReasonSource } from "./ReasonChips";
+import { CallConsequence } from "./CallConsequence";
 import { recordExaminedConviction, getSuggestedRevisit, getImpliedExpectations, type SuggestedRevisit } from "@/lib/client";
 import { isXeBriefOn } from "@/lib/useXeBrief";
 import { trackEvent } from "@/providers/PostHogProvider";
@@ -125,6 +126,10 @@ export function ConvictionCapture({
   // more specific record AND a machine-readable one, which is what lets a
   // revisit condition fire on it later.
   const [picked, setPicked] = useState<string[]>([]);
+  // A trim has to trim TO something. Until the surface offers a slider this is
+  // a stated default rather than a hidden one: two-thirds of what is held.
+  // `null` lets the engine answer for a full exit.
+  const [trimToWeight] = useState<number | null>(null);
   const [showFreeText, setShowFreeText] = useState(false);
   const chips = useMemo(
     () => (action ? buildChips(reasonSource || {}, action) : []),
@@ -410,6 +415,18 @@ export function ConvictionCapture({
           for you to be wrong? You can still log it.
         </div>
       )}
+
+      {/* THE SEAM. What this call does to the portfolio, before it is recorded
+          — the tax bill lot by lot for a trim, the resulting weight for an add.
+          Both come from engines the Plan surface has had all along; the symbol
+          page simply never asked them. A hold prices nothing. */}
+      {action ? (
+        <CallConsequence
+          symbol={symbol}
+          action={action}
+          toWeight={action === "trim" ? trimToWeight : null}
+        />
+      ) : null}
 
       {/* "because →", as selection rather than composition.
           The chips are the drivers this page just named. Tapping two produces
