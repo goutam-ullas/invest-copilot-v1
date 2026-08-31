@@ -58,8 +58,38 @@ def latest(conn, user_id: str, symbol: str, region: str = "us") -> dict | None:
 
 
 def build(conn, user_id: str, symbol: str, region: str = "us") -> dict:
-    """The payback block for this symbol. Never raises."""
+    """The payback block for one subject — a symbol, or "portfolio".
+
+    Reads through the decision-record union, so the same block works at both
+    altitudes: "in May you held NVDA because…" and "in May you set equity at
+    60% because…" are the same shape of sentence and deserve the same surface.
+    """
     try:
+        if symbol.strip().lower() == "portfolio":
+            from .decision_record import latest as _latest_any
+            row = _latest_any(conn, user_id, "portfolio")
+            if not row:
+                return {"ok": False, "reason": "no_prior_conviction"}
+            # A policy has no per-symbol price to compare against; what changed
+            # is the drift away from the mix that was chosen, which the policy
+            # engine already measures. Nothing here re-derives it.
+            return {
+                "ok": True,
+                "symbol": "portfolio",
+                "altitude": "portfolio",
+                "prior": {
+                    "action": row.get("call"),
+                    "reason": row.get("because"),
+                    "revisit_condition": row.get("revisit"),
+                    "recorded_at": row.get("recorded_at"),
+                },
+                "then_required_cagr": None,
+                "now_required_cagr": None,
+                "bar_moved_pp": None,
+                "reasons_under_pressure": [],
+                "verdict_on_the_call": None,
+            }
+
         prior = latest(conn, user_id, symbol, region)
         if not prior:
             return {"ok": False, "reason": "no_prior_conviction"}
@@ -105,6 +135,7 @@ def build(conn, user_id: str, symbol: str, region: str = "us") -> dict:
         return {
             "ok": True,
             "symbol": symbol.upper(),
+            "altitude": "holding",
             "prior": {
                 "action": prior["action"],
                 "reason": prior["reason"],

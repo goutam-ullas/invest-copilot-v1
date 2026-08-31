@@ -110,3 +110,91 @@ def test_an_unknown_size_is_not_ranked_as_zero(monkeypatch):
                    "current_weight": None}])
     out = T.surface(None, "u1")
     assert out["cards"][0]["altitude"] == "portfolio"
+
+
+# ---------------------------------------------------------------------------
+# The downward seam
+# ---------------------------------------------------------------------------
+
+import pytest as _pytest
+from sqlalchemy import create_engine as _ce, text as _t
+from app.migrations.runner import run_migrations as _rm
+
+
+@_pytest.fixture
+def db():
+    eng = _ce("sqlite://")
+    _rm(engine=eng)
+    c = eng.connect()
+    c.execute(_t("""INSERT INTO portfolio_positions
+        (account_id, symbol, user_id, qty, avg_cost, mkt_value)
+        VALUES ('MAIN','NVDA','u1',10,100,30000),
+               ('MAIN','MSFT','u1',10,100,15000),
+               ('MAIN','KO','u1',10,100,5000)"""))
+    yield c
+    c.close()
+
+
+def _meta(monkeypatch, mapping):
+    # Patched at the real name. The first version of this file patched
+    # `get_symbol_meta`, which does not exist — and the engine's own except
+    # would have swallowed the ImportError and returned EVERY holding forever,
+    # a fallback that looks like a working attribution.
+    monkeypatch.setattr("app.engines.symbol_enrichment.get_enriched_symbols",
+                        lambda syms, region="us", skip_cache=False:
+                        {s.upper(): mapping.get(s.upper(), {}) for s in syms})
+
+
+def test_a_portfolio_card_opens_into_the_holdings_that_cause_it(db, monkeypatch):
+    # "78% of your money is one sector" is true and unactionable alone.
+    _meta(monkeypatch, {"NVDA": {"sector": "Technology"},
+                        "MSFT": {"sector": "Technology"},
+                        "KO": {"sector": "Consumer Staples"}})
+    out = T.contributors(db, "u1", "policy:technology")
+    assert out["ok"] is True
+    assert [c["symbol"] for c in out["contributors"]] == ["NVDA", "MSFT"]
+
+
+def test_contribution_is_share_of_the_BREACH_not_of_the_portfolio(db, monkeypatch):
+    """Within a sector breach the question is which names carry the sector.
+
+    Ranking on portfolio weight would put a large holding outside the sector
+    above a small one inside it, which answers a different question.
+    """
+    _meta(monkeypatch, {"NVDA": {"sector": "Technology"},
+                        "MSFT": {"sector": "Technology"},
+                        "KO": {"sector": "Consumer Staples"}})
+    out = T.contributors(db, "u1", "policy:technology")
+    shares = {c["symbol"]: c["share_of_breach"] for c in out["contributors"]}
+    assert shares["NVDA"] == _pytest.approx(30000 / 45000, abs=0.001)
+    assert sum(shares.values()) == _pytest.approx(1.0, abs=0.001)
+
+
+def test_an_unattributable_card_returns_everything_rather_than_a_confident_subset(db, monkeypatch):
+    # A wrong shortlist is worse than a long one, because it looks
+    # authoritative.
+    _meta(monkeypatch, {})
+    out = T.contributors(db, "u1", "policy:some_unknown_dimension")
+    assert {c["symbol"] for c in out["contributors"]} == {"NVDA", "MSFT", "KO"}
+
+
+def test_a_holding_card_has_no_contributors(db, monkeypatch):
+    _meta(monkeypatch, {})
+    assert T.contributors(db, "u1", "occasion:7")["ok"] is False
+
+
+def test_enrichment_is_fetched_ONCE_for_the_whole_book(db, monkeypatch):
+    """A per-symbol loop turns a page load into dozens of queries.
+
+    `get_enriched_symbols` is batch by design — at most three queries for any
+    number of symbols — and calling it per holding would throw that away.
+    """
+    calls = {"n": 0}
+
+    def _batch(syms, region="us", skip_cache=False):
+        calls["n"] += 1
+        return {s.upper(): {"sector": "Technology"} for s in syms}
+
+    monkeypatch.setattr("app.engines.symbol_enrichment.get_enriched_symbols", _batch)
+    T.contributors(db, "u1", "policy:technology")
+    assert calls["n"] == 1
