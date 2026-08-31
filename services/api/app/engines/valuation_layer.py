@@ -375,6 +375,24 @@ def reprice_with(symbol: str, overrides: dict, region: str = "us", *,
             if not wacc:
                 return {"ok": False, "reason": "no_wacc"}
 
+            # The model caps growth. Above the cap the handle is INERT: the
+            # user drags to 80% and nothing moves, with no explanation, which
+            # is a control that lies about being connected to something.
+            # Report the clamp so the surface can say why it stopped
+            # responding instead of appearing broken.
+            clamped: dict[str, Any] = {}
+            try:
+                from .forward_model import _project_scenario as _ps
+                import inspect as _inspect
+                lo, hi = (-0.10, 0.40)      # the "base" scenario caps
+                if "base_growth" in clean and not (lo <= clean["base_growth"] <= hi):
+                    eff = max(lo, min(hi, clean["base_growth"]))
+                    clamped["base_growth"] = {"requested": clean["base_growth"],
+                                              "applied": eff,
+                                              "limit": hi if clean["base_growth"] > hi else lo}
+            except Exception:
+                pass
+
             base = _project_scenario(hist, "base", None, wacc=float(wacc))
             price = base.get("implied_price")
             if not price or price <= 0:
@@ -415,6 +433,7 @@ def reprice_with(symbol: str, overrides: dict, region: str = "us", *,
                 "symbol": sym,
                 "spot": ours.get("spot"),
                 "applied": clean,
+                "clamped": clamped or None,
                 "user_anchor": round(float(price), 2),
                 "our_anchor": ours_anchor,
                 "delta_vs_ours_pct": (

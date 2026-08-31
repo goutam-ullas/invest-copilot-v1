@@ -445,3 +445,24 @@ def test_assumptions_that_break_the_model_are_REFUSED_not_rendered(monkeypatch, 
 def test_the_result_is_marked_CONDITIONAL_not_a_target(repriceable):
     out = VL.reprice_with("NVDA", {"base_growth": 0.30}, conn=repriceable)
     assert out["is_conditional_not_a_target"] is True
+
+
+def test_a_clamped_assumption_is_REPORTED_not_silently_swallowed(repriceable):
+    """The model caps growth at 40% for the base projection.
+
+    Measured on production: at 45%, 50%, 60% and 80% the anchor returned the
+    identical $338.87. The handle was completely inert above the cap, with
+    nothing on screen to say why — a control that lies about being connected to
+    something. The clamp is now part of the payload so the surface can say what
+    happened.
+    """
+    out = VL.reprice_with("NVDA", {"base_growth": 0.80}, conn=repriceable)
+    assert out["ok"] is True
+    assert out["clamped"]["base_growth"]["requested"] == 0.80
+    assert out["clamped"]["base_growth"]["applied"] == 0.40
+    assert out["clamped"]["base_growth"]["limit"] == 0.40
+
+
+def test_an_assumption_inside_the_range_reports_no_clamp(repriceable):
+    out = VL.reprice_with("NVDA", {"base_growth": 0.30}, conn=repriceable)
+    assert out["clamped"] is None
