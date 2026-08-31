@@ -866,7 +866,45 @@ def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
         except Exception as e:
             log.debug("demo note seed: %s", e)
 
-        return {"ok": True, "positions": len(holdings), "theses": len(_DEMO_THESES), "insights": len(_DEMO_INSIGHTS), "template": template}
+        # Occasions for the seeded holdings.
+        #
+        # A demo session mints a FRESH ephemeral user, so nothing that runs on a
+        # schedule can ever have produced occasions for it — Today would greet
+        # every visitor with "nothing needs you", which is a true statement
+        # about an account that is thirty seconds old and a poor advertisement
+        # for the surface it is meant to demonstrate.
+        #
+        # Deterministic and free: price moves read from `market_price_daily`,
+        # no model call. Best-effort — a demo without occasions is worse than
+        # one with them, but far better than a demo that fails to seed.
+        occasions_built = 0
+        try:
+            from .occasions import build_for_user
+            from .position_history import snapshot as _pos_snapshot
+            with eng.connect() as conn:
+                # Read the positions BACK rather than reusing the template.
+                # The template carries qty and avg_cost and no market value, so
+                # composing from it gives every holding zero exposure — and
+                # occasions are ranked by exposure, so the whole thing would
+                # silently build nothing. This is also what the nightly job
+                # reads, so the demo and a real account rank identically.
+                rows = conn.execute(text(
+                    "SELECT symbol, qty, mkt_value FROM portfolio_positions "
+                    "WHERE user_id = :u"), {"u": user_id}).fetchall()
+                positions = [{"symbol": r[0], "qty": r[1], "mkt_value": r[2]}
+                             for r in rows]
+                # Snapshot first, so the exposure an occasion carries is the one
+                # that was true when it was surfaced.
+                _pos_snapshot(conn, user_id, positions)
+                res = build_for_user(conn, user_id, positions)
+                conn.commit()
+                occasions_built = int(res.get("created") or 0)
+        except Exception as e:
+            log.debug("demo occasions seed: %s", e)
+
+        return {"ok": True, "positions": len(holdings), "theses": len(_DEMO_THESES),
+                "insights": len(_DEMO_INSIGHTS), "template": template,
+                "occasions": occasions_built}
 
     except Exception as e:
         log.exception("seed_demo_portfolio failed for user %s: %s", user_id, e)
