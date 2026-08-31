@@ -13,6 +13,8 @@ import { OccasionCard } from "@/components/occasions/OccasionCard";
 import { TodayOccasions } from "@/components/occasions/TodayOccasions";
 
 const getOccasions = vi.fn();
+const getImpliedExpectations = vi.fn();
+const getSymbolCase = vi.fn();
 const markOccasionOpened = vi.fn();
 const resolveOccasion = vi.fn();
 const trackEvent = vi.fn();
@@ -21,6 +23,8 @@ vi.mock("@/lib/client", () => ({
   getOccasions: (...a: unknown[]) => getOccasions(...a),
   markOccasionOpened: (...a: unknown[]) => markOccasionOpened(...a),
   resolveOccasion: (...a: unknown[]) => resolveOccasion(...a),
+  getImpliedExpectations: (...a: unknown[]) => getImpliedExpectations(...a),
+  getSymbolCase: (...a: unknown[]) => getSymbolCase(...a),
 }));
 vi.mock("@/providers/PostHogProvider", () => ({
   trackEvent: (...a: unknown[]) => trackEvent(...a),
@@ -38,6 +42,9 @@ beforeEach(() => {
   resolveOccasion.mockReset(); trackEvent.mockReset();
   markOccasionOpened.mockResolvedValue(undefined);
   resolveOccasion.mockResolvedValue(undefined);
+  getImpliedExpectations.mockReset(); getSymbolCase.mockReset();
+  getImpliedExpectations.mockResolvedValue(null);
+  getSymbolCase.mockResolvedValue(null);
 });
 
 describe("OccasionCard", () => {
@@ -130,5 +137,45 @@ describe("TodayOccasions", () => {
     await screen.findByText(/NVDA is down 8\.4%/);
     await userEvent.click(screen.getByText(/Nothing's changed for me/));
     await waitFor(() => expect(screen.queryByText(/NVDA is down 8\.4%/)).toBeNull());
+  });
+});
+
+describe("OccasionCard — the card fills in its own analysis", () => {
+  it("derives the price line from the inversion when the caller supplies none", async () => {
+    // The card was shipped mounted WITHOUT this prop, so the distinctive half
+    // of it — what today's price actually requires — never rendered. The card
+    // now fetches its own rather than depending on a caller to remember.
+    getImpliedExpectations.mockResolvedValue({
+      symbol: "NVDA", invertible: true, implied_5y_cagr: 0.221,
+      own_history: { required_vs_own_ratio: 0.32, reading: "undemanding" },
+    });
+    render(<OccasionCard occasion={NVDA} />);
+    expect(await screen.findByText(/has to grow revenue 22\.1% a year for five years/))
+      .toBeTruthy();
+    expect(screen.getByText(/0\.32× its own pace, which is undemanding/)).toBeTruthy();
+  });
+
+  it("derives the Ask affordance from the case's suggested questions", async () => {
+    getSymbolCase.mockResolvedValue({
+      ok: true, suggested_questions: ["How much of the case rests on datacenter growth?"],
+    });
+    render(<OccasionCard occasion={NVDA} />);
+    expect(await screen.findByText(/Ask: How much of the case rests on datacenter growth\?/))
+      .toBeTruthy();
+  });
+
+  it("still stands when neither is available", async () => {
+    // A name with no inversion and no case must not produce a broken card.
+    getImpliedExpectations.mockResolvedValue(null);
+    getSymbolCase.mockResolvedValue(null);
+    render(<OccasionCard occasion={NVDA} />);
+    expect(await screen.findByText(/NVDA is down 8\.4%/)).toBeTruthy();
+    expect(screen.getByText(/Nothing's changed for me/)).toBeTruthy();
+  });
+
+  it("does not refetch when the caller already supplied both", async () => {
+    render(<OccasionCard occasion={NVDA} priceLine="given line" question="given q" />);
+    expect(await screen.findByText("given line")).toBeTruthy();
+    expect(getImpliedExpectations).not.toHaveBeenCalled();
   });
 });

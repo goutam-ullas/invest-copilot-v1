@@ -20,9 +20,9 @@
  * not understood the occasion well enough to have interrupted them.
  */
 
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
-  markOccasionOpened, resolveOccasion,
+  markOccasionOpened, resolveOccasion, getImpliedExpectations, getSymbolCase,
   type Occasion, type OccasionResolution,
 } from "@/lib/client";
 import { trackEvent } from "@/providers/PostHogProvider";
@@ -50,6 +50,40 @@ export function OccasionCard({
 }: OccasionCardProps) {
   const { id, symbol, exposure_pct, headline, kind } = occasion;
 
+  // The card fetches its OWN context rather than taking it from the list.
+  // Enriching server-side would make the front door wait on three DCF builds
+  // before it could paint anything; this way the headlines land immediately
+  // and the analysis fills in behind them. A card that never gets its line is
+  // still a usable card.
+  const [derived, setDerived] = useState<{ line: string | null; q: string | null }>(
+    { line: null, q: null },
+  );
+  useEffect(() => {
+    if (priceLine && question) return;      // caller supplied both
+    let live = true;
+    Promise.all([getImpliedExpectations(symbol), getSymbolCase(symbol)])
+      .then(([xe, kase]) => {
+        if (!live) return;
+        let line: string | null = null;
+        if (xe && xe.invertible && xe.implied_5y_cagr != null) {
+          const need = `${(xe.implied_5y_cagr * 100).toFixed(1)}%`;
+          const own = xe.own_history?.required_vs_own_ratio;
+          const reading = xe.own_history?.reading;
+          line = own != null && reading
+            ? `At this price ${symbol} has to grow revenue ${need} a year for five years — ${own.toFixed(2)}× its own pace, which is ${reading}.`
+            : `At this price ${symbol} has to grow revenue ${need} a year for five years.`;
+        }
+        const q = (kase as { suggested_questions?: string[] } | null)
+          ?.suggested_questions?.[0] ?? null;
+        setDerived({ line, q });
+      })
+      .catch(() => { /* the card stands without them */ });
+    return () => { live = false; };
+  }, [symbol, priceLine, question]);
+
+  const shownLine = priceLine ?? derived.line;
+  const shownQuestion = question ?? derived.q;
+
   const emit = useCallback((event: string, extra: Record<string, unknown> = {}) => {
     // Symbol and exposure on every event, or the metric cannot be
     // dollar-weighted downstream.
@@ -62,15 +96,15 @@ export function OccasionCard({
   const open = useCallback((how: OccasionResolution, section?: string) => {
     void markOccasionOpened(id);
     emit("occasion_opened", { how });
-    if (how === "asked" && question) {
-      onAsk?.(symbol, question);
+    if (how === "asked" && shownQuestion) {
+      onAsk?.(symbol, shownQuestion);
     } else {
       onOpen?.(symbol, section);
     }
     void resolveOccasion(id, how);
     emit("occasion_resolved", { how });
     onResolved?.(id);
-  }, [id, question, symbol, emit, onAsk, onOpen, onResolved]);
+  }, [id, shownQuestion, symbol, emit, onAsk, onOpen, onResolved]);
 
   const dismiss = useCallback(() => {
     void markOccasionOpened(id);
@@ -119,13 +153,13 @@ export function OccasionCard({
 
         {/* The distinctive half: not that it moved, but what that changed
             about what the price requires of the business. */}
-        {priceLine ? (
+        {shownLine ? (
           <p style={{
             fontSize: 14, lineHeight: 1.55, color: "var(--text-2)",
             background: "var(--card2)", borderLeft: "2px solid var(--accent)",
             padding: "10px 13px", borderRadius: "0 6px 6px 0", margin: "0 0 14px",
           }}>
-            {priceLine}
+            {shownLine}
           </p>
         ) : null}
 
@@ -141,7 +175,7 @@ export function OccasionCard({
           >
             Show me why →
           </button>
-          {question ? (
+          {shownQuestion ? (
             <button
               type="button"
               onClick={() => open("asked")}
@@ -151,7 +185,7 @@ export function OccasionCard({
                 color: "var(--text-2)", cursor: "pointer", textAlign: "left",
               }}
             >
-              Ask: {question}
+              Ask: {shownQuestion}
             </button>
           ) : null}
           <button
