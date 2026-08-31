@@ -25,7 +25,8 @@
  * strengthen your record — what would have to be true for you to be wrong?").
  */
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ReasonChips, buildChips, chipsToReason, type ReasonSource } from "./ReasonChips";
 import { recordExaminedConviction, getSuggestedRevisit, type SuggestedRevisit } from "@/lib/client";
 import { isXeBriefOn } from "@/lib/useXeBrief";
 import { trackEvent } from "@/providers/PostHogProvider";
@@ -77,8 +78,13 @@ export function ConvictionCapture({
   region = "us",
   sourceArtifact = "stance",
   mode = "held",
+  reasonSource,
   onSaved,
 }: {
+  /** Drivers and the street assumption the page already showed. Absent on
+   *  mounts that have no analysis behind them — the free-text path still
+   *  works there, so no existing caller changes. */
+  reasonSource?: ReasonSource;
   symbol: string;
   /**
    * "held" (default) = the Hold/Add/Trim/Exit ACC vocabulary for a name the
@@ -114,6 +120,23 @@ export function ConvictionCapture({
   const actions = isCandidate ? CANDIDATE_ACTIONS : HELD_ACTIONS;
   const [action, setAction] = useState<StanceAction | null>(null);
   const [reason, setReason] = useState("");
+  // Selection, not composition. The blank box asked for the rarest behaviour
+  // in consumer software; two taps on reasons we already showed them produce a
+  // more specific record AND a machine-readable one, which is what lets a
+  // revisit condition fire on it later.
+  const [picked, setPicked] = useState<string[]>([]);
+  const [showFreeText, setShowFreeText] = useState(false);
+  const chips = useMemo(
+    () => (action ? buildChips(reasonSource || {}, action) : []),
+    [action, reasonSource],
+  );
+  const togglePick = useCallback((id: string) => {
+    setPicked((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
+  }, []);
+  const composedReason = useMemo(
+    () => chipsToReason(chips, picked, reason),
+    [chips, picked, reason],
+  );
   const [showRevisit, setShowRevisit] = useState(false);
   const [revisitCondition, setRevisitCondition] = useState("");
   const [revisitBy, setRevisitBy] = useState("");
@@ -178,17 +201,19 @@ export function ConvictionCapture({
   const showPriceTrimNudge =
     !isCandidate && triggerProvenance === "price" && (action === "trim" || action === "exit");
 
-  const canSubmit = !!action && reason.trim().length > 0 && !submitting;
+  // A tap is a complete conviction. Requiring prose here is what made the
+  // previous metric measure willingness to write rather than reliance.
+  const canSubmit = !!action && composedReason.trim().length > 0 && !submitting;
 
   const handleSubmit = async () => {
-    if (!action || reason.trim().length === 0) return;
+    if (!action || composedReason.trim().length === 0) return;
     setSubmitting(true);
     setError(null);
     try {
       const body: ExaminedConviction = {
         symbol,
         stance_action: action,
-        reason: reason.trim(),
+        reason: composedReason.trim(),
         trigger_provenance: triggerProvenance,
         grounded_signals: groundedSignals,
         region,
@@ -366,15 +391,47 @@ export function ConvictionCapture({
         </div>
       )}
 
-      {/* Required "because →" */}
-      {action && (
+      {/* "because →", as selection rather than composition.
+          The chips are the drivers this page just named. Tapping two produces
+          a more specific record than most people would type, and a
+          machine-readable one — which is what lets a revisit condition fire on
+          it and lets calibration group like reasons together. Free text is
+          still here, behind a link, for the people who want it. */}
+      {action && chips.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <span
+            className="rd-sechead"
+            style={{ fontSize: "0.72rem", color: "var(--text-2)", fontWeight: 600 }}
+          >
+            because → tap what&apos;s doing the work
+          </span>
+          <ReasonChips chips={chips} selected={picked} onToggle={togglePick} />
+          {!showFreeText ? (
+            <button
+              type="button"
+              onClick={() => setShowFreeText(true)}
+              style={{
+                alignSelf: "flex-start", background: "none", border: "none",
+                padding: 0, fontSize: "0.78rem", color: "var(--muted)",
+                cursor: "pointer", textDecoration: "underline",
+              }}
+            >
+              + add my own reason
+            </button>
+          ) : null}
+        </div>
+      )}
+
+      {/* Free text: optional when chips exist, and the only path when they do
+          not (a symbol with no analysis behind it still has to be recordable). */}
+      {action && (chips.length === 0 || showFreeText) && (
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <label
             htmlFor={`conviction-reason-${symbol}`}
             className="rd-sechead"
             style={{ fontSize: "0.72rem", color: "var(--text-2)", fontWeight: 600 }}
           >
-            because →
+            {chips.length === 0 ? "because →" : "in your own words (optional)"}
           </label>
           <textarea
             id={`conviction-reason-${symbol}`}

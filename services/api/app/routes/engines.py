@@ -12051,6 +12051,9 @@ async def get_symbol_case(
         raise HTTPException(
             status_code=404,
             detail=f"No case for {symbol.upper()}: {out.get('reason')}")
+    # Questions worth tapping, from the drivers this case already named.
+    from ..engines.expectations.case_layer import suggested_questions
+    out["suggested_questions"] = suggested_questions(out)
     return out
 
 

@@ -482,3 +482,38 @@ def case_for_symbol(symbol: str, region: str = "us", *, conn: Any = None,
     except Exception as e:
         log.warning("case_for_symbol(%s) failed: %s", symbol, e)
         return {"ok": False, "reason": "error", "error": str(e)}
+
+
+# ---------------------------------------------------------------------------
+# Questions worth tapping
+# ---------------------------------------------------------------------------
+
+def suggested_questions(case: dict | None, limit: int = 3) -> list[str]:
+    """Specific questions built from the drivers this case named.
+
+    "Learn more" is not an affordance — if we cannot name the question we have
+    not understood the symbol well enough to have interrupted anyone about it.
+    A driver the model already named and gave a mechanism to is exactly the
+    material a real question is made of.
+
+    Priceable drivers first: a question about something the engine can size is
+    one we can answer with a number rather than an opinion.
+    """
+    if not isinstance(case, dict) or not case.get("ok"):
+        return []
+    out: list[str] = []
+    drivers = [d for d in (case.get("drivers") or []) if isinstance(d, dict) and d.get("name")]
+    drivers.sort(key=lambda d: (0 if d.get("maps_to") else 1))
+    for d in drivers:
+        name = str(d["name"]).strip()
+        if not name:
+            continue
+        adverse = str(d.get("direction") or "").lower() == "down"
+        out.append(f"How much of the case rests on {name.lower()}?" if not adverse
+                   else f"What happens if {name.lower()} plays out?")
+        if len(out) >= limit:
+            break
+    if len(out) < limit and case.get("street_driving_assumption"):
+        out.append(f"Why do we differ from the street on "
+                   f"{str(case['street_driving_assumption']).lower()}?")
+    return out[:limit]

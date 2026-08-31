@@ -3361,6 +3361,41 @@ def job_amfi_nav_refresh():
         log.exception("scheduler: amfi_nav_refresh failed: %s", e)
 
 
+def job_consulted_decisions_snapshot():
+    """Nightly: build occasions, snapshot positions, roll up the north star.
+
+    Ordered deliberately. Positions are snapshotted BEFORE occasions are built,
+    so an occasion carries the exposure that was true when it was surfaced —
+    a position sold afterwards must not retroactively shrink the moment that
+    caused the sale.
+    """
+    log.info("scheduler: starting consulted_decisions snapshot")
+    try:
+        from sqlalchemy import text as _t
+        from app.db import get_engine
+        from app.engines.position_history import snapshot as _snap
+        from app.engines.occasions import build_for_user
+        from app.engines.consulted_decisions import snapshot as _score
+
+        with get_engine().connect() as conn:
+            users = [r[0] for r in conn.execute(_t(
+                "SELECT DISTINCT user_id FROM portfolio_positions "
+                "WHERE user_id IS NOT NULL")).fetchall()]
+            for uid in users:
+                rows = conn.execute(_t(
+                    "SELECT symbol, qty, mkt_value FROM portfolio_positions "
+                    "WHERE user_id = :u"), {"u": uid}).fetchall()
+                positions = [{"symbol": r[0], "qty": r[1], "mkt_value": r[2]}
+                             for r in rows]
+                _snap(conn, uid, positions)
+                build_for_user(conn, uid, positions)
+                _score(conn, uid)
+            conn.commit()
+        log.info("scheduler: consulted_decisions done for %d users", len(users))
+    except Exception as e:
+        log.exception("scheduler: consulted_decisions failed: %s", e)
+
+
 def start_scheduler():
     global _scheduler
     if _scheduler is not None:
@@ -3392,6 +3427,13 @@ def start_scheduler():
         coalesce=True,
         misfire_grace_time=3600,
     )
+
+    # Nightly, after the close. Deliberately NOT intraday: an occasion that
+    # appears while the user is watching is a ticker, and the cap exists to
+    # stop this surface becoming one.
+    sched.add_job(job_consulted_decisions_snapshot, CronTrigger(hour=23, minute=10),
+                  id="consulted_decisions", replace_existing=True,
+                  max_instances=1, coalesce=True)
 
     sched.add_job(
         job_doc_loader,

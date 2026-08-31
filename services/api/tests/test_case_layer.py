@@ -340,3 +340,40 @@ def test_a_supplied_card_id_skips_the_card_BUILD(monkeypatch):
     monkeypatch.setattr(CL, "fetch_cached", lambda *a, **k: {"ok": True, "story": "s"})
     CL.case_for_symbol("NVDA", card_id="given")
     assert built["n"] == 0
+
+
+def test_suggested_questions_are_SPECIFIC_not_generic():
+    """"Learn more" is not an affordance.
+
+    If we cannot name the question we have not understood the symbol well
+    enough to have interrupted anyone about it.
+    """
+    case = {"ok": True, "drivers": [
+        {"name": "Datacenter growth", "direction": "up", "maps_to": "base_growth"},
+        {"name": "Custom silicon displacement", "direction": "down", "maps_to": "margin_y5"},
+    ], "street_driving_assumption": "the discount rate"}
+    qs = CL.suggested_questions(case)
+    assert len(qs) == 3
+    assert any("datacenter growth" in q.lower() for q in qs)
+    assert not any("learn more" in q.lower() or q.strip() == "Tell me more" for q in qs)
+
+
+def test_a_priceable_driver_is_asked_about_FIRST():
+    # A question about something the engine can size gets answered with a
+    # number rather than an opinion.
+    case = {"ok": True, "drivers": [
+        {"name": "Regulatory mood", "direction": "down", "maps_to": None},
+        {"name": "Datacenter growth", "direction": "up", "maps_to": "base_growth"},
+    ]}
+    assert "datacenter growth" in CL.suggested_questions(case, limit=1)[0].lower()
+
+
+def test_an_adverse_driver_is_asked_about_as_a_RISK():
+    case = {"ok": True, "drivers": [
+        {"name": "Export controls", "direction": "down", "maps_to": "terminal_growth"}]}
+    assert CL.suggested_questions(case, limit=1)[0].startswith("What happens if")
+
+
+def test_no_case_means_no_questions_rather_than_filler():
+    assert CL.suggested_questions(None) == []
+    assert CL.suggested_questions({"ok": False}) == []
