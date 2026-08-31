@@ -11962,6 +11962,29 @@ async def get_occasions(
     }
 
 
+@router.get("/occasions/{card_id}/contributors")
+async def get_occasion_contributors(
+    card_id: str,
+    region: str = "us",
+    user_id: str = Depends(get_request_user_id),
+):
+    """The holdings behind a portfolio-altitude card.
+
+    "78% of your money is one sector" is true and unactionable on its own; the
+    names carrying it are what a person can decide about. Contribution is share
+    of the breached exposure rather than of the whole portfolio, because within
+    a sector breach the question is which names carry the sector.
+    """
+    from ..engines.triage import contributors
+
+    with get_engine().connect() as conn:
+        out = contributors(conn, user_id, card_id, region=region)
+    if not out.get("ok"):
+        raise HTTPException(status_code=404,
+                            detail=out.get("reason") or "no_contributors")
+    return out
+
+
 @router.post("/occasions/{occasion_id}/opened")
 async def post_occasion_opened(
     occasion_id: int,

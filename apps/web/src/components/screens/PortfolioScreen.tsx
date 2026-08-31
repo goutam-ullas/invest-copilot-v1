@@ -83,7 +83,14 @@ function isSampleHoldings(holdings: { symbol: string }[]): boolean {
 // block that is mostly the performance chart; "Exposure" is a term this
 // customer has heard without necessarily knowing, and "Breakdown" is the same
 // idea in a word nobody has to be taught.
+// FINDINGS LEADS (2026-08-31). The screen opened on a wall of quant readouts —
+// Sharpe, Sortino, beta, alpha, drawdown — with no "so what". Those are what a
+// professional interprets and a self-directed investor stares at, and nothing
+// among them can become a decision. What can is a finding: a sentence with a
+// size. So the findings come first and the metrics follow as the evidence
+// behind them. Nothing is deleted; the order changes.
 const SECTIONS: { id: SectionId; label: string }[] = [
+  { id: "findings", label: "Findings" },
   { id: "overview", label: "Performance" },
   { id: "health", label: "Health" },
   // 2026-05-19 — "Performance" jump-bar entry retired. The chart +
@@ -91,7 +98,6 @@ const SECTIONS: { id: SectionId; label: string }[] = [
   // continuous block (PerformanceChart + PerformanceSection).
   { id: "exposure", label: "Breakdown" },
   { id: "risk", label: "Risk" },
-  { id: "findings", label: "Findings" },
   // Holdings section moved to dedicated Positions view in the right panel
 ];
 

@@ -1850,9 +1850,12 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
     // tiles sit together as one continuous "Overview" surface.
     return (
       <>
+        {/* Findings first. The metrics below are the evidence behind them,
+            not the answer — a Sharpe ratio is what a professional interprets
+            and a self-directed investor stares at. */}
+        <div id="findings" ref={setSectionRef("findings")}>{renderFindings()}</div>
         <div id="exposure" ref={setSectionRef("exposure")}>{renderExposure()}</div>
         <div id="risk" ref={setSectionRef("risk")}>{renderRiskSection()}</div>
-        <div id="findings" ref={setSectionRef("findings")}>{renderFindings()}</div>
       </>
     );
   }
@@ -1889,10 +1892,10 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
                 portfolio diagnostics. */}
             {/* These render functions return JSX for each section */}
             <div id="snapshot" ref={setSectionRef("snapshot")}>{renderSnapshot()}</div>
+            <div id="findings" ref={setSectionRef("findings")}>{renderFindings()}</div>
             <div id="performance" ref={setSectionRef("performance")}>{renderPerformanceSection()}</div>
             <div id="exposure" ref={setSectionRef("exposure")}>{renderExposure()}</div>
             <div id="risk" ref={setSectionRef("risk")}>{renderRiskSection()}</div>
-            <div id="findings" ref={setSectionRef("findings")}>{renderFindings()}</div>
           </div>
         )}
       </div>

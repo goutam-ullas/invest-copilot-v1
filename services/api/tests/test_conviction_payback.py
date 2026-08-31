@@ -167,3 +167,43 @@ def test_a_conviction_is_still_recorded_when_the_context_cannot_be(tmp_path, mon
     with eng.connect() as c:
         n = c.execute(_t("SELECT count(*) FROM examined_conviction")).scalar()
     assert n == 1
+
+
+def test_the_payback_block_works_at_the_PORTFOLIO_altitude(conn):
+    """"In May you set equity at 60% because…" is the same shape of sentence as
+    "in May you held NVDA because…", and deserves the same surface. Before the
+    union it had none."""
+    import json as _json
+    conn.execute(text("""
+        INSERT INTO transition_ips (plan_id, user_id, version, target_json,
+            rationale, drift_band_pct, review_cadence, revisit_json, created_at)
+        VALUES (1, 'u1', 1, :tg, '60/40 suits my horizon', 5.0, 'annual', :rv,
+                '2026-05-01 09:00:00')
+    """), {"tg": _json.dumps({"weights": {"equity": 0.6}}),
+           "rv": _json.dumps(["equity above 70%"])})
+    out = CP.build(conn, "u1", "portfolio")
+    assert out["ok"] is True
+    assert out["altitude"] == "portfolio"
+    assert out["prior"]["reason"] == "60/40 suits my horizon"
+    assert out["prior"]["revisit_condition"] == "equity above 70%"
+
+
+def test_the_portfolio_payback_invents_no_per_symbol_numbers(conn):
+    # A policy has no required CAGR. Filling those fields to keep the shape
+    # uniform would put a fabricated comparison on screen.
+    import json as _json
+    conn.execute(text("""
+        INSERT INTO transition_ips (plan_id, user_id, version, target_json,
+            rationale, created_at)
+        VALUES (1, 'u1', 1, '{}', 'because', '2026-05-01 09:00:00')
+    """))
+    out = CP.build(conn, "u1", "portfolio")
+    assert out["then_required_cagr"] is None
+    assert out["bar_moved_pp"] is None
+    assert out["verdict_on_the_call"] is None
+
+
+def test_a_holding_payback_still_carries_its_altitude(conn, monkeypatch):
+    _prior(conn, {"required_5y_cagr": 0.31})
+    _wire(monkeypatch, [], now_cagr=0.221)
+    assert CP.build(conn, "u1", "NVDA")["altitude"] == "holding"

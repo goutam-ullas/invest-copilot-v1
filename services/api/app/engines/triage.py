@@ -30,6 +30,8 @@ import logging
 import os
 from typing import Any
 
+from sqlalchemy import text
+
 log = logging.getLogger(__name__)
 
 MAX_CARDS = int(os.getenv("TRIAGE_MAX_CARDS", "3"))
@@ -135,3 +137,78 @@ def surface(conn, user_id: str, region: str = "us") -> dict:
         log.warning("triage.surface(%s) failed: %s", user_id, e)
         return {"ok": False, "error": str(e), "cards": [], "checked": [],
                 "all_clear": False, "nothing_examined": True}
+
+
+# ---------------------------------------------------------------------------
+# The downward seam
+# ---------------------------------------------------------------------------
+
+def contributors(conn, user_id: str, card_id: str, region: str = "us",
+                 limit: int = 8) -> dict:
+    """The holdings that CAUSE a portfolio-altitude card, largest first.
+
+    "78% of your money is one sector" is true and unactionable on its own. The
+    seven names behind it are what a person can actually decide about, so a
+    portfolio card has to be able to open into them.
+
+    Contribution is share of the breached exposure, not share of the portfolio:
+    within a sector breach the question is which names are carrying the sector,
+    and portfolio weight would rank a large holding outside the sector above a
+    small one inside it.
+
+    Never raises.
+    """
+    try:
+        if not card_id.startswith("policy:"):
+            return {"ok": False, "reason": "not_a_portfolio_card"}
+
+        rows = conn.execute(text("""
+            SELECT symbol, mkt_value FROM portfolio_positions
+            WHERE user_id = :u AND mkt_value IS NOT NULL
+        """), {"u": user_id}).fetchall()
+        if not rows:
+            return {"ok": False, "reason": "no_positions"}
+
+        # Batch enrichment: one call for the whole book rather than one per
+        # holding. `get_enriched_symbols` issues at most three queries for any
+        # number of symbols, and a per-symbol loop would turn a page load into
+        # dozens.
+        from .symbol_enrichment import get_enriched_symbols
+        key = card_id.split(":", 1)[1].strip().lower()
+        held = [str(sym) for sym, _ in rows if sym]
+        meta_by_symbol = get_enriched_symbols(held, region=region) or {}
+
+        members: list[tuple[str, float]] = []
+        for sym, val in rows:
+            v = float(val or 0.0)
+            if v <= 0:
+                continue
+            meta = meta_by_symbol.get(str(sym).upper()) or {}
+            sector = str(meta.get("sector") or "").lower()
+            asset = str(meta.get("asset_class") or "").lower()
+            # A card keyed on something we cannot attribute returns every
+            # holding rather than a confident subset — a wrong shortlist is
+            # worse than a long one, because it looks authoritative.
+            if key in ("drift", "policy_drift", "") or key in sector or key in asset:
+                members.append((sym, v))
+
+        if not members:
+            members = [(s, float(v or 0.0)) for s, v in rows if float(v or 0.0) > 0]
+
+        breached_total = sum(v for _, v in members) or 0.0
+        members.sort(key=lambda t: t[1], reverse=True)
+        return {
+            "ok": True,
+            "card_id": card_id,
+            "basis": ("share of the exposure that breached, not of the whole "
+                      "portfolio — the question is which names carry it"),
+            "contributors": [{
+                "symbol": s,
+                "value": round(v, 2),
+                "share_of_breach": round(v / breached_total, 4) if breached_total else None,
+            } for s, v in members[:limit]],
+            "count": len(members),
+        }
+    except Exception as e:
+        log.warning("triage.contributors(%s/%s) failed: %s", user_id, card_id, e)
+        return {"ok": False, "error": str(e)}
