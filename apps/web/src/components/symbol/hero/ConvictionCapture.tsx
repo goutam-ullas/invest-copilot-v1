@@ -27,7 +27,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ReasonChips, buildChips, chipsToReason, type ReasonSource } from "./ReasonChips";
-import { recordExaminedConviction, getSuggestedRevisit, type SuggestedRevisit } from "@/lib/client";
+import { recordExaminedConviction, getSuggestedRevisit, getImpliedExpectations, type SuggestedRevisit } from "@/lib/client";
 import { isXeBriefOn } from "@/lib/useXeBrief";
 import { trackEvent } from "@/providers/PostHogProvider";
 import type { ExaminedConviction } from "@/lib/types";
@@ -219,6 +219,26 @@ export function ConvictionCapture({
         region,
         source_artifact: sourceArtifact,
       };
+      // Snapshot what was on screen. Without this the payback block can only
+      // restate their own sentence back at them, which is the journaling trap
+      // with better typography.
+      try {
+        const xe = await getImpliedExpectations(symbol);
+        if (xe && xe.invertible) {
+          body.context = {
+            reason_ids: picked,
+            required_5y_cagr: xe.implied_5y_cagr ?? null,
+            spot: xe.spot ?? null,
+            card_id: xe.kernel_id ?? null,
+          };
+        } else {
+          body.context = { reason_ids: picked };
+        }
+      } catch {
+        // A missing snapshot must never block the call itself.
+        body.context = { reason_ids: picked };
+      }
+
       const rc = revisitCondition.trim();
       const rb = revisitBy.trim();
       if (rc) body.revisit_condition = rc;

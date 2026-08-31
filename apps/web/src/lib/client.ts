@@ -6456,6 +6456,66 @@ export type SymbolCase = {
   cached?: boolean;
 };
 
+/** The cases re-anchored on the user's own assumptions.
+ *  Both anchors always come back — a surface must show ours beside theirs and
+ *  never silently replace one with the other. */
+export type RepricedValuation = {
+  ok: boolean;
+  spot?: number | null;
+  applied?: Record<string, number>;
+  user_anchor?: number | null;
+  our_anchor?: number | null;
+  delta_vs_ours_pct?: number | null;
+  cases?: { base_price: number; scenarios: ValuationCase[] } | null;
+  is_conditional_not_a_target?: boolean;
+};
+
+export async function repriceValuation(
+  symbol: string,
+  assumptions: { base_growth?: number; margin_y5?: number; wacc?: number },
+  region = "us",
+): Promise<RepricedValuation | null> {
+  try {
+    return await fetchJson<RepricedValuation>(
+      `/engines/research/valuation/${encodeURIComponent(symbol)}/reprice?region=${region}`,
+      { method: "POST", body: JSON.stringify(assumptions) },
+    );
+  } catch {
+    // An assumption that breaks the model is a 422, and refusing is correct —
+    // a negative fair value is not a bear case.
+    return null;
+  }
+}
+
+/** What you said, and what has changed since. */
+export type ConvictionPayback = {
+  ok: boolean;
+  symbol: string;
+  prior: {
+    action: string; reason: string;
+    revisit_condition?: string | null; recorded_at: string;
+  };
+  then_required_cagr?: number | null;
+  now_required_cagr?: number | null;
+  bar_moved_pp?: number | null;
+  reasons_under_pressure?: string[];
+  spot?: number | null;
+  then_spot?: number | null;
+  verdict_on_the_call?: null;
+};
+
+export async function getConvictionPayback(
+  symbol: string, region = "us",
+): Promise<ConvictionPayback | null> {
+  try {
+    return await fetchJson<ConvictionPayback>(
+      `/engines/conviction/${encodeURIComponent(symbol)}/payback?region=${region}`,
+    );
+  } catch {
+    return null;   // no prior conviction is the normal case
+  }
+}
+
 export async function getSymbolCase(
   symbol: string,
   region = "us",

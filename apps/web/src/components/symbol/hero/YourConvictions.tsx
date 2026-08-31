@@ -26,6 +26,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ConvictionPayback } from "./ConvictionPayback";
 import { getExaminedConvictions } from "@/lib/client";
 import type { ExaminedConvictionRow } from "@/lib/types";
 import type { ExaminedConviction } from "@/lib/types";
@@ -379,6 +380,11 @@ export function YourConvictions({
           )}
         </div>
       )}
+
+      {/* What you said last time, and what has changed about the reasons YOU
+          gave — above the form, because the point of the record is to inform
+          the next call rather than to sit in a history nobody opens. */}
+      <ConvictionPayback symbol={symbol} />
 
       {/* The capture form. Primary affordance when there's no call yet; an
           opt-in "update" surface once a record exists. Its own internal

@@ -2310,6 +2310,15 @@ export type ExaminedConviction = {
   revisit_threshold?: number | null;
   revisit_unit?: string | null;
   revisit_source_run_ts?: string | null;
+  /** What was on screen when this was written — the THEN the payback block
+   *  compares against. Absent on convictions recorded before it existed, and
+   *  the block degrades to "here is what you said" rather than inventing one. */
+  context?: {
+    reason_ids?: string[];
+    required_5y_cagr?: number | null;
+    spot?: number | null;
+    card_id?: string | null;
+  };
 };
 
 // GET /engines/thesis/acc — the user's current Authored-Conviction Coverage.

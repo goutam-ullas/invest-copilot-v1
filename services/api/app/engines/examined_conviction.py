@@ -62,6 +62,28 @@ _IS_EXAMINED_SQL = """
 """
 
 
+def _store_context(conn, base_params: dict, context: dict | None) -> None:
+    """The state of the world when the conviction was written.
+
+    Stored as a separate statement, savepoint-wrapped, so a database predating
+    the column still records the CONVICTION rather than losing it: the call
+    matters more than the context that explains it later.
+    """
+    if not context:
+        return
+    import json as _json
+    try:
+        with conn.begin_nested():
+            conn.execute(text("""
+                UPDATE examined_conviction SET context_json = :cj
+                WHERE id = (SELECT MAX(id) FROM examined_conviction
+                            WHERE user_id = :u AND symbol = :s)
+            """), {"cj": _json.dumps(context, default=str),
+                   "u": base_params["u"], "s": base_params["s"]})
+    except Exception as e:
+        log.debug("conviction context not stored: %s", e)
+
+
 def record_examined_conviction(user_id, symbol, *, stance_action, reason,
                                stance=None, conviction=None, revisit_condition=None,
                                revisit_by=None, trigger_provenance="pull",
@@ -69,7 +91,8 @@ def record_examined_conviction(user_id, symbol, *, stance_action, reason,
                                region="us", allocation_batch_id=None,
                                allocation_pct=None, revisit_metric=None,
                                revisit_comparator=None, revisit_threshold=None,
-                               revisit_unit=None, revisit_source_run_ts=None) -> dict:
+                               revisit_unit=None, revisit_source_run_ts=None,
+                               context=None) -> dict:
     """Append a user-authored conviction artifact. Validates non-empty reason +
     enum fields at the engine boundary. Returns {ok}. Never raises.
 
@@ -128,6 +151,7 @@ def record_examined_conviction(user_id, symbol, *, stance_action, reason,
                         VALUES (:u,:s,:r,:st,:sa,:c,:rs,:rc,:rb,:tp,:src,:gs,:abid,:apct,
                                 :rk,:rm,:rcp,:rt,:ru,:rsr)
                     """), {**base_params, **struct_params})
+                _store_context(conn, base_params, context)
             except Exception as e:
                 # DB predates the structured-revisit columns → legacy INSERT.
                 log.debug("record_examined_conviction structured insert fell back: %s", e)
@@ -138,6 +162,7 @@ def record_examined_conviction(user_id, symbol, *, stance_action, reason,
                        grounded_signals, allocation_batch_id, allocation_pct)
                     VALUES (:u,:s,:r,:st,:sa,:c,:rs,:rc,:rb,:tp,:src,:gs,:abid,:apct)
                 """), base_params)
+                _store_context(conn, base_params, context)
             conn.commit()
         return {"ok": True, "symbol": sym}
     except Exception as e:

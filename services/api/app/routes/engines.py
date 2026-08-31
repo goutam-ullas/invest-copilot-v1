@@ -11444,6 +11444,9 @@ def record_examined_conviction_route(
         user_id, sym,
         stance_action=body.get("stance_action"),
         reason=body.get("reason"),
+        # What was on screen when they wrote it, so the payback block has a
+        # THEN to compare the now against.
+        context=body.get("context"),
         stance=body.get("stance"),
         conviction=body.get("conviction"),
         revisit_condition=body.get("revisit_condition"),
@@ -12025,6 +12028,64 @@ async def get_valuation(
         raise HTTPException(
             status_code=404,
             detail=f"No valuation for {symbol.upper()}: {out.get('reason')}")
+    return out
+
+
+class RepriceAssumptions(BaseModel):
+    """What a handle may move: growth, margin, cost of capital. Nothing else,
+    because these are the inputs the tornado measures against."""
+    base_growth: float | None = None
+    margin_y5: float | None = None
+    wacc: float | None = None
+
+
+@router.post("/research/valuation/{symbol}/reprice")
+async def post_valuation_reprice(
+    symbol: str,
+    body: RepriceAssumptions,
+    region: str = "us",
+    user_id: str = Depends(get_request_user_id),
+):
+    """The cases, re-anchored on the user's own assumptions.
+
+    The one place in the product where a number does not originate with us —
+    and the contract still holds: the user supplies the ASSUMPTION, the engine
+    supplies every price that follows. The measured spans stay ours, because a
+    handle that moved them would let a user author a magnitude by the back door.
+
+    Returns both anchors, always. A surface must be able to show "ours" beside
+    "yours" and never silently replace one with the other.
+    """
+    from ..engines.valuation_layer import reprice_with
+
+    out = reprice_with(symbol, body.model_dump(exclude_none=True), region=region)
+    if not out.get("ok"):
+        raise HTTPException(status_code=422,
+                            detail=out.get("reason") or "reprice_failed")
+    return out
+
+
+@router.get("/conviction/{symbol}/payback")
+async def get_conviction_payback(
+    symbol: str,
+    region: str = "us",
+    user_id: str = Depends(get_request_user_id),
+):
+    """What you said about this name, and what has changed since.
+
+    The answer to "what do I do with this journal". It returns the prior call,
+    how far the required path has moved since it was written, and which of the
+    user's OWN stated reasons is now on the adverse side.
+
+    It does not say whether they were right. That needs an outcome, and
+    asserting it early is how a record stops being trusted.
+    """
+    from ..engines.conviction_payback import build
+
+    with get_engine().connect() as conn:
+        out = build(conn, user_id, symbol, region=region)
+    if not out.get("ok"):
+        raise HTTPException(status_code=404, detail=out.get("reason") or "no_payback")
     return out
 
 
