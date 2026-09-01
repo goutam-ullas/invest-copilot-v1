@@ -17,9 +17,28 @@ Two responsibilities:
       fwd_rel_return — forward h-yr sector-relative price return
     Coarser fallback levels (sector×size, sector, global) are stored as their
     own rows so a sparse full cohort falls back to a populated parent with a
-    widened SD. Survivorship-aware: delisted CIKs already in company_facts are
-    included, and a missing forward price simply drops that observation (it
-    never silently becomes a survivor).
+    widened SD.
+
+    SURVIVORSHIP — read this before trusting a rate (corrected 2026-09-01).
+    Every rate here is CONDITIONAL ON SURVIVING THE HORIZON. `_harvest_
+    observations` pairs year y with year y+h and does `if not fut: continue`,
+    so a company that stopped filing — delisted, acquired, bankrupt —
+    contributes no forward observation at all.
+
+    Delisted CIKs are present in company_facts, and nothing is forward-filled,
+    so a stale value never masquerades as a live one. That is what the earlier
+    wording here meant by "never silently becomes a survivor", and it is true.
+    It is NOT the same as the sample being survivorship-free, and the previous
+    phrasing was read as though it were.
+
+    The bias runs one way: survivors are disproportionately the companies that
+    kept growing, so forward rates are biased UP and persistence is biased up
+    hardest in the tail. Measured on the live table, only 16 of 104 company-
+    years that reached >=60% trailing growth were still filing five years
+    later — so the high-growth cells rest on the 15% that made it.
+
+    Use these as a reference class, not as an expected value for a specific
+    company, and treat the tail cells as indicative at best.
 
   READ API (light; used by expectations_inversion + shrinkage):
     get_prior(cohort, metric, horizon)      -> dict | None
