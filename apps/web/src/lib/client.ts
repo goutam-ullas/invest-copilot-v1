@@ -6387,11 +6387,25 @@ export type ValuationCaseDriver = {
   probability_band?: string | null;
 };
 
+/** A lever's contribution to one side. The number belongs to the lever; the
+ *  named drivers are what the model says act through it. */
+export type CaseLever = {
+  lever: string;
+  label?: string | null;
+  move_pct: number;
+  /** Why the shock was that size — "one standard deviation of its own growth". */
+  shock?: string | null;
+  drivers?: (string | null)[] | null;
+};
+
 export type ValuationCase = {
   kind: "bear" | "base" | "bull";
   price: number;
   vs_base_price_pct?: number | null;
   vs_spot_pct?: number | null;
+  /** Present on the lever composition. */
+  levers?: CaseLever[] | null;
+  /** Present only on the legacy per-driver fallback. */
   drivers?: ValuationCaseDriver[] | null;
 };
 
@@ -6412,6 +6426,9 @@ export type SymbolValuation = {
   cases?: {
     base_price: number;
     scenarios: ValuationCase[];
+    levers_used?: number | null;
+    /** Levers the model could not respond to, with the bound named. */
+    at_bound?: Array<{ lever: string; detail?: string | null }> | null;
     drivers_used?: number | null;
     drivers_unpriced?: (string | null)[] | null;
     basis?: string | null;

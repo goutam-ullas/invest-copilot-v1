@@ -161,7 +161,36 @@ export function ComposedCases({ symbol }: { symbol: string }) {
                 {mechanism(s.kind)}
               </div>
             ) : null}
-            {s.drivers && s.drivers.length ? (
+            {/* LEVERS carry the number; the drivers are what the model says
+                acts through them. Attaching the figure to each driver made
+                every driver sharing an input look separately sized — export
+                controls and an inference wave both at 1.8%, because both map
+                to terminal growth. */}
+            {s.levers && s.levers.length ? (
+              <ul style={{
+                margin: "8px 0 0", padding: 0, listStyle: "none",
+                fontSize: 11.5, lineHeight: 1.5, color: "var(--text-2)",
+              }}>
+                {s.levers.slice(0, 5).map((L, i) => (
+                  <li key={i} style={{ marginBottom: 5 }}>
+                    <span style={{ display: "flex", gap: 6 }}>
+                      <span className="tnum" style={{
+                        color: (L.move_pct ?? 0) >= 0 ? "var(--tone-good)" : "var(--tone-bad)",
+                        fontWeight: 600, flex: "0 0 auto",
+                      }}>
+                        {signed(L.move_pct)}
+                      </span>
+                      <span style={{ minWidth: 0, color: "var(--text)" }}>{L.label ?? L.lever}</span>
+                    </span>
+                    {L.drivers && L.drivers.length ? (
+                      <span style={{ display: "block", paddingLeft: 44, color: "var(--muted)" }}>
+                        via {L.drivers.filter(Boolean).join(" · ")}
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : s.drivers && s.drivers.length ? (
               <ul style={{
                 margin: "8px 0 0", padding: 0, listStyle: "none",
                 fontSize: 11.5, lineHeight: 1.5, color: "var(--text-2)",
@@ -213,10 +242,9 @@ export function ComposedCases({ symbol }: { symbol: string }) {
       ) : null}
 
       <div style={{ marginTop: 10, fontSize: 12, lineHeight: 1.55, color: "var(--muted)" }}>
-        Each move is measured, not chosen: the engine shocks one model input and
-        records what the cash-flow model does. Bull is every favourable driver
-        landing at once, bear every adverse one, base the probability-weighted
-        expectation.
+        Each move is what this model does when one of its inputs is shocked by a
+        stated amount — recomputed, not observed, and not chosen by anyone. A
+        lever moves at most once per side, however many drivers act through it.
         {anchor?.cases_anchored_on != null ? (
           <>
             {" "}All three start from{" "}
@@ -241,6 +269,15 @@ export function ComposedCases({ symbol }: { symbol: string }) {
           </>
         ) : null}
       </div>
+
+      {/* A lever the model cannot respond to. Reporting 0% here is what made
+          NVDA's growth read as irrelevant when the truth is that the model
+          caps growth below where NVDA actually sits. */}
+      {cases.at_bound && cases.at_bound.length ? (
+        <div style={{ marginTop: 6, fontSize: 11.5, color: "var(--tone-warn)", lineHeight: 1.5 }}>
+          {cases.at_bound.map((b) => b.detail || b.lever).filter(Boolean).join(" · ")}
+        </div>
+      ) : null}
 
       {cases.drivers_unpriced && cases.drivers_unpriced.length ? (
         <div style={{ marginTop: 6, fontSize: 11.5, color: "var(--muted)" }}>
