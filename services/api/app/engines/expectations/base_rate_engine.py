@@ -19,26 +19,42 @@ Two responsibilities:
     own rows so a sparse full cohort falls back to a populated parent with a
     widened SD.
 
-    SURVIVORSHIP — read this before trusting a rate (corrected 2026-09-01).
-    Every rate here is CONDITIONAL ON SURVIVING THE HORIZON. `_harvest_
-    observations` pairs year y with year y+h and does `if not fut: continue`,
-    so a company that stopped filing — delisted, acquired, bankrupt —
-    contributes no forward observation at all.
+    WHAT THESE RATES ARE CONDITIONAL ON (measured 2026-09-01; an earlier
+    version of this note got the mechanism wrong, twice).
 
-    Delisted CIKs are present in company_facts, and nothing is forward-filled,
-    so a stale value never masquerades as a live one. That is what the earlier
-    wording here meant by "never silently becomes a survivor", and it is true.
-    It is NOT the same as the sample being survivorship-free, and the previous
-    phrasing was read as though it were.
+    `_harvest_observations` pairs year y with year y+h and does
+    `if not fut: continue`, so any company-year without a forward observation
+    is dropped. Measured on the live table, for company-years with trailing
+    growth >= 60%:
 
-    The bias runs one way: survivors are disproportionately the companies that
-    kept growing, so forward rates are biased UP and persistence is biased up
-    hardest in the tail. Measured on the live table, only 16 of 104 company-
-    years that reached >=60% trailing growth were still filing five years
-    later — so the high-growth cells rest on the 15% that made it.
+        67 of 107   y+h HAS NOT HAPPENED YET (right-censored by the calendar)
+        23 of 107   a gap in our own filings
+        17 of 107   have a forward observation
 
-    Use these as a reference class, not as an expected value for a specific
-    company, and treat the tail cells as indicative at best.
+    The dominant exclusion is the calendar, not company death. AHR 2021-2023,
+    AEVA 2025 and ALNY 2022 are all alive; their fifth years are in the future.
+
+    The consequence is an ERA BIAS: a 5-year forward rate can only be built
+    from company-years old enough to have one, so the distribution describes an
+    earlier period and excludes every recent high-growth episode by
+    construction.
+
+    The classic survivorship concern is real but sits in the UNIVERSE, not the
+    pairing, and it is worse than a filter. company_facts holds 2,172 symbols
+    and ZERO stopped filing before FY2023; across the 10,132-symbol price
+    universe only 2 series ended more than two years ago, neither of them in
+    company_facts. Ingestion is seeded from currently-listed names, so
+    historical failures were never collected. They cannot be dropped because
+    they were never here, and no change to this file can recover them.
+
+    Two consequences. Treating delisting as an outcome is NOT implementable on
+    this data — there are no delistings in it. And every rate is conditional on
+    the company still existing today, which flatters all of them by an unknown
+    amount.
+
+    Use as a reference class, not as an expected value for a specific company,
+    and treat the high-growth cells (n=17 at the 5-year horizon) as indicative
+    at best.
 
   READ API (light; used by expectations_inversion + shrinkage):
     get_prior(cohort, metric, horizon)      -> dict | None
