@@ -149,3 +149,104 @@ def compose(checklist: Any, base_price: float | None) -> dict:
     except Exception as e:
         log.warning("scenario_composer.compose failed: %s", e)
         return {"ok": False, "reason": str(e)}
+
+
+# ---------------------------------------------------------------------------
+# Composition over LEVERS
+# ---------------------------------------------------------------------------
+
+def compose_levers(levers: list[dict], base_price: float | None) -> dict:
+    """Bull and bear from the levers, not from the drivers.
+
+    Composing over drivers double-counts: two favourable drivers acting through
+    one input multiply that input's move twice, as though the model responded
+    to each of them separately. It does not — it has one growth input, and
+    moving it once is the whole of what the model can say.
+
+    So each lever contributes AT MOST ONCE per side: its favourable leg to
+    bull if any driver on it is favourable, its adverse leg to bear if any is
+    adverse. A lever carrying drivers in both directions appears on both sides,
+    which is correct — it can help or hurt, and which one happens is exactly
+    what the reader is being asked to judge.
+
+    A lever at a model bound contributes nothing and is reported, not silently
+    treated as neutral.
+    """
+    try:
+        if not base_price or base_price <= 0:
+            return {"ok": False, "reason": "no_base_price"}
+        usable = [L for L in (levers or [])
+                  if isinstance(L, dict) and not L.get("unavailable")
+                  and L.get("drivers")]
+        if not usable:
+            return {"ok": False, "reason": "no_priced_levers",
+                    "at_bound": [L.get("lever") for L in (levers or [])
+                                 if isinstance(L, dict) and L.get("unavailable")]}
+
+        def _legs(side: str) -> list[tuple[dict, float]]:
+            out = []
+            for L in usable:
+                want = "up" if side == "bull" else "down"
+                # A driver's direction is favourable-or-adverse TO VALUE, so the
+                # leg that helps is not always the leg where the input rose:
+                # shocking WACC up takes the price down.
+                has = any(str(d.get("direction") or "").lower()
+                          == ("up" if side == "bull" else "down")
+                          for d in L.get("drivers") or [])
+                if not has:
+                    continue
+                up, dn = L.get("up_pct"), L.get("down_pct")
+                if up is None or dn is None:
+                    continue
+                move = max(up, dn) if want == "up" else min(up, dn)
+                out.append((L, move))
+            return out
+
+        def _apply(base: float, moves: list[float]) -> float:
+            out = base
+            for m in moves:
+                out *= (1.0 + m / 100.0)
+            return out
+
+        bull_legs, bear_legs = _legs("bull"), _legs("bear")
+        bull = _apply(base_price, [m for _, m in bull_legs])
+        bear = _apply(base_price, [m for _, m in bear_legs])
+
+        weighted = []
+        for L, m in bull_legs + bear_legs:
+            bands = [str(d.get("probability_band") or "").lower()
+                     for d in L.get("drivers") or []]
+            p = max([{"high": 0.75, "medium": 0.5, "low": 0.25}.get(b, 0.5)
+                     for b in bands] or [0.5])
+            weighted.append(m * p)
+        base = _apply(base_price, weighted)
+
+        def _side(kind, price, legs):
+            return {
+                "kind": kind,
+                "price": round(price, 2),
+                "vs_base_price_pct": round((price / base_price - 1.0) * 100.0, 1),
+                "levers": [{
+                    "lever": L.get("lever"), "label": L.get("label"),
+                    "move_pct": m, "shock": (L.get("shock") or {}).get("basis"),
+                    "drivers": [d.get("name") for d in (L.get("drivers") or [])],
+                } for L, m in legs],
+            }
+
+        return {
+            "ok": True,
+            "base_price": round(base_price, 2),
+            "scenarios": [_side("bear", bear, bear_legs),
+                          _side("base", base, bull_legs + bear_legs),
+                          _side("bull", bull, bull_legs)],
+            "levers_used": len({L.get("lever") for L, _ in bull_legs + bear_legs}),
+            "at_bound": [{"lever": L.get("lever"),
+                          "detail": (L.get("unavailable") or {}).get("detail")}
+                         for L in (levers or [])
+                         if isinstance(L, dict) and L.get("unavailable")],
+            "basis": ("each lever moves at most once per side, by the amount the "
+                      "model actually responds to a stated shock of that input"),
+        }
+    except Exception as e:
+        log.warning("scenario_composer.compose_levers failed: %s", e)
+        return {"ok": False, "reason": str(e)}

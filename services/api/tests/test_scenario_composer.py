@@ -119,3 +119,87 @@ def test_composition_compounds_rather_than_adds():
     bear = next(s for s in SC.compose({"narrative_sensitivity_priced": deep}, 100.0)["scenarios"]
                 if s["kind"] == "bear")
     assert bear["price"] > 0
+
+
+# ---------------------------------------------------------------------------
+# Composition over LEVERS
+# ---------------------------------------------------------------------------
+
+from app.engines.expectations.scenario_composer import compose_levers as _cl
+
+
+def _lever(name, up, down, drivers, **kw):
+    return {"lever": name, "label": name, "up_pct": up, "down_pct": down,
+            "shock": {"basis": "a stated shock"}, "drivers": drivers, **kw}
+
+
+def test_a_lever_moves_AT_MOST_ONCE_per_side():
+    """The defect this replaces.
+
+    Two favourable drivers on one input used to multiply that input's move
+    twice, as though the model responded to each separately. It does not — it
+    has one growth input, and moving it once is the whole of what it can say.
+    """
+    levers = [_lever("base_growth", 12.0, -9.0, [
+        {"name": "datacenter demand", "direction": "up", "probability_band": "high"},
+        {"name": "CoWoS capacity", "direction": "up", "probability_band": "high"},
+    ])]
+    out = _cl(levers, 100.0)
+    bull = [s for s in out["scenarios"] if s["kind"] == "bull"][0]
+    assert bull["price"] == pytest.approx(112.0, abs=0.01)      # not 125.44
+    assert len(bull["levers"]) == 1
+
+
+def test_a_lever_with_drivers_BOTH_ways_appears_on_both_sides():
+    # It can help or hurt, and which one happens is exactly what the reader is
+    # being asked to judge.
+    levers = [_lever("margin_y5", 7.9, -8.1, [
+        {"name": "software monetisation", "direction": "up"},
+        {"name": "custom silicon", "direction": "down"},
+    ])]
+    out = _cl(levers, 100.0)
+    prices = {s["kind"]: s["price"] for s in out["scenarios"]}
+    assert prices["bull"] == pytest.approx(107.9, abs=0.01)
+    assert prices["bear"] == pytest.approx(91.9, abs=0.01)
+
+
+def test_the_helping_leg_is_not_always_the_UP_leg():
+    """Shocking WACC up takes the price down. Reading the leg that matches the
+    shock rather than the one that matches the driver's direction would report
+    a rate rise as upside."""
+    levers = [_lever("wacc", -8.6, 9.9,
+                     [{"name": "rates fall", "direction": "up"}])]
+    out = _cl(levers, 100.0)
+    bull = [s for s in out["scenarios"] if s["kind"] == "bull"][0]
+    assert bull["price"] == pytest.approx(109.9, abs=0.01)
+
+
+def test_a_lever_at_a_BOUND_contributes_nothing_and_is_reported():
+    levers = [
+        _lever("margin_y5", 7.9, -8.1, [{"name": "mix", "direction": "up"}]),
+        {"lever": "base_growth", "label": "Revenue growth", "drivers": [
+            {"name": "datacenter demand", "direction": "up"}],
+         "unavailable": {"reason": "at_model_bound", "detail": "caps growth at 40%"}},
+    ]
+    out = _cl(levers, 100.0)
+    bull = [s for s in out["scenarios"] if s["kind"] == "bull"][0]
+    assert [l["lever"] for l in bull["levers"]] == ["margin_y5"]
+    assert out["at_bound"][0]["lever"] == "base_growth"
+
+
+def test_every_lever_at_a_bound_is_a_refusal_not_a_flat_line():
+    # Silently treating an unavailable lever as neutral would publish three
+    # identical prices as a scenario analysis.
+    levers = [{"lever": "base_growth", "drivers": [{"name": "x", "direction": "up"}],
+               "unavailable": {"reason": "at_model_bound", "detail": "d"}}]
+    out = _cl(levers, 100.0)
+    assert out["ok"] is False and out["reason"] == "no_priced_levers"
+    assert out["at_bound"] == ["base_growth"]
+
+
+def test_each_side_carries_the_shock_that_produced_it():
+    levers = [_lever("base_growth", 12.0, -9.0, [{"name": "d", "direction": "up"}])]
+    out = _cl(levers, 100.0)
+    bull = [s for s in out["scenarios"] if s["kind"] == "bull"][0]
+    assert bull["levers"][0]["shock"] == "a stated shock"
+    assert bull["levers"][0]["drivers"] == ["d"]

@@ -200,3 +200,62 @@ describe("ComposedCases — the words beside the numbers", () => {
     expect(tiles[0]).not.toContain("sovereign AI");
   });
 });
+
+describe("ComposedCases — levers carry the number", () => {
+  const LEVERED = {
+    ...NVDA,
+    cases: {
+      base_price: 338.87, levers_used: 3,
+      at_bound: [{ lever: "base_growth",
+                   detail: "this model caps base-case growth at 40%, and 68.3% is above it" }],
+      scenarios: [
+        { kind: "bull", price: 372.0, vs_spot_pct: 71.0, levers: [
+          { lever: "margin_y5", label: "Margin", move_pct: 7.9,
+            drivers: ["Software and ecosystem monetisation"] },
+          { lever: "terminal_growth", label: "Terminal growth", move_pct: 1.8,
+            drivers: ["Inference demand wave"] },
+        ] },
+        { kind: "bear", price: 258.0, vs_spot_pct: 18.6, levers: [
+          { lever: "margin_y5", label: "Margin", move_pct: -8.1,
+            drivers: ["Custom silicon displacement"] },
+        ] },
+        { kind: "base", price: 311.0, vs_spot_pct: 43.0, levers: [] },
+      ],
+    },
+  };
+
+  it("shows one number per LEVER, with its drivers underneath", async () => {
+    // Not one number per driver. Export controls and an inference wave were
+    // both 1.8% because both map to terminal growth; showing them as separately
+    // sized lines implied a precision that never existed.
+    getSymbolValuation.mockResolvedValue(LEVERED);
+    render(<ComposedCases symbol="NVDA" />);
+    await screen.findByText("$372.00");
+    expect(screen.getByText(/via Software and ecosystem monetisation/)).toBeTruthy();
+    expect(screen.getAllByText("Margin").length).toBeGreaterThan(0);
+  });
+
+  it("names the lever the model cannot respond to", async () => {
+    getSymbolValuation.mockResolvedValue(LEVERED);
+    render(<ComposedCases symbol="NVDA" />);
+    expect(await screen.findByText(/caps base-case growth at 40%/)).toBeTruthy();
+  });
+
+  it("no longer claims the moves are 'measured'", async () => {
+    // Measured meant "recomputed by our own model", not observed. The copy was
+    // borrowing the authority of an empirical measurement.
+    getSymbolValuation.mockResolvedValue(LEVERED);
+    render(<ComposedCases symbol="NVDA" />);
+    await screen.findByText("$372.00");
+    const txt = screen.getByLabelText("The three cases").textContent || "";
+    expect(txt).toMatch(/recomputed, not observed/);
+    expect(txt).not.toMatch(/measured, not chosen/);
+  });
+
+  it("falls back to per-driver display where levers are absent", async () => {
+    // Nothing loses its cases while the new path proves itself.
+    getSymbolValuation.mockResolvedValue(NVDA);
+    render(<ComposedCases symbol="NVDA" />);
+    expect(await screen.findByText("datacenter growth FY27")).toBeTruthy();
+  });
+});

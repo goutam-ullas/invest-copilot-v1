@@ -57,6 +57,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from typing import Any
 
 from sqlalchemy import text
@@ -201,6 +202,25 @@ def price_symbol(symbol: str, region: str = "us", *, conn: Any = None,
                     drivers = drivers.get("drivers")
                 drivers_source = "lead_analyst_row"
 
+            # LEVERS, not drivers. The number belongs to the model input; the
+            # named drivers are listed as acting through it. Composing per
+            # driver attributed one input's elasticity to each of several
+            # unrelated business events, and double-counted when two of them
+            # pushed the same way.
+            levers_out = None
+            try:
+                from .levers import measure as _measure, attach_drivers, unmapped
+                lv = _measure(sym, c, profile=LEVER_PROFILE)
+                if lv.get("ok"):
+                    levers_out = {
+                        "baseline_price": lv.get("baseline_price"),
+                        "profile": lv.get("profile"),
+                        "levers": attach_drivers(lv["levers"], drivers),
+                        "named_but_unpriceable": unmapped(drivers),
+                    }
+            except Exception as _le:
+                log.debug("valuation_layer(%s): levers unavailable: %s", sym, _le)
+
             cases, cases_reason, cases_detail = None, None, None
             if not baseline or baseline.get("unavailable"):
                 cases_reason = (baseline or {}).get("reason") or "no_dcf_inputs"
@@ -211,9 +231,16 @@ def price_symbol(symbol: str, region: str = "us", *, conn: Any = None,
                 repriced = attach_measured_impact(
                     {"sensitivity_analysis": {"rows": baseline["rows"]}},
                     drivers, spot=spot) or []
-                from .expectations.scenario_composer import compose
-                composed = compose({"narrative_sensitivity_priced": repriced},
-                                   baseline["price"])
+                from .expectations.scenario_composer import compose, compose_levers
+                # Prefer the lever composition; fall back to the per-driver one
+                # only where levers could not be measured, so nothing loses its
+                # cases while the new path proves itself.
+                composed = {"ok": False}
+                if levers_out and levers_out.get("levers"):
+                    composed = compose_levers(levers_out["levers"], baseline["price"])
+                if not composed.get("ok"):
+                    composed = compose({"narrative_sensitivity_priced": repriced},
+                                       baseline["price"])
                 if composed.get("ok"):
                     cases = composed
                     # The reader compares cases to the PRICE, so carry that
@@ -241,6 +268,7 @@ def price_symbol(symbol: str, region: str = "us", *, conn: Any = None,
                 "drivers_source": drivers_source,
                 "cases_unavailable_reason": cases_reason,
                 "cases_unavailable_detail": cases_detail,
+                "levers": levers_out,
                 "anchor": _anchor_note(baseline, matrix, spot),
             })
             return out
@@ -321,6 +349,12 @@ class _NullCtx:
 # the user's number and the engine's spans are measured against one model
 # rather than two that happen to look alike.
 USER_INPUTS = ("base_growth", "margin_y5", "wacc")
+
+# Calibrated by default HERE only. `run_tornado_analysis` is a registered Lead
+# Analyst tool whose published schema carries shock_pct, so its behaviour is
+# untouched; the expectations path opts in and the analyst keeps the uniform
+# +/-10% until that is a decision someone makes deliberately.
+LEVER_PROFILE = os.getenv("XE_LEVER_PROFILE", "calibrated")
 
 
 def reprice_with(symbol: str, overrides: dict, region: str = "us", *,

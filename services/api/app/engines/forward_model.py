@@ -739,6 +739,16 @@ def _extract_historical(symbol: str, conn, anchor_date: str | None = None) -> di
     else:
         ebitda_margin_avg = None
     ebitda_margin_trend = (ebitda_margins[-1] - ebitda_margins[0]) if len(ebitda_margins) >= 2 else 0.0
+    # Dispersion of the company's OWN margin, alongside the revenue-growth
+    # dispersion computed above. A sensitivity shock sized to one standard
+    # deviation of the thing being shocked is defensible; a flat 10% of it is
+    # only arbitrary in a way that happens to look tidy. None when there is not
+    # enough history to have a spread — absent, never a made-up default.
+    ebitda_margin_std_dev = (
+        (sum((m - (sum(ebitda_margins) / len(ebitda_margins))) ** 2
+             for m in ebitda_margins) / len(ebitda_margins)) ** 0.5
+        if len(ebitda_margins) >= 2 else None
+    )
     # Track latest margin separately for scenario starting point; None when no data.
     ebitda_margin_latest = ebitda_margins[-1] if ebitda_margins else None
 
@@ -945,6 +955,7 @@ def _extract_historical(symbol: str, conn, anchor_date: str | None = None) -> di
         "latest_revenue": latest_revenue,
         "rev_cagr_5y": rev_cagr,
         "ebitda_margin_avg": ebitda_margin_avg,
+        "ebitda_margin_std_dev": ebitda_margin_std_dev,
         "ebitda_margin_latest": ebitda_margin_latest,
         "ebitda_margin_trend": ebitda_margin_trend,
         # Phase 7.9a — provenance of the operating income value. Set to
@@ -1211,6 +1222,21 @@ def _compute_wacc(
 # Scenario projection
 # ---------------------------------------------------------------------------
 
+# Growth caps, lifted to module scope (2026-09-01) so a caller can NAME the
+# bound a sensitivity ran into rather than inferring one from a price that
+# did not move. Values unchanged; `_project_scenario` still reads these.
+GROWTH_CAPS = {
+    "bull": (-0.05, 0.55),   # Bull: up to 55% (NVDA grew 126%)
+    "base": (-0.10, 0.40),   # Base: up to 40% (AMD grew 43%)
+    # Phase 7.3: floor tightened from -0.25 to -0.12. The old -25% floor
+    # modeled a near-bankruptcy scenario (5-year revenue collapse of
+    # ~76%), which is structurally wrong for most coverage. The
+    # calibrator's evidence-based `growth_bear` now floors at -0.10;
+    # we leave 2pp headroom here for explicit agent overrides.
+    "bear": (-0.12, 0.20),
+}
+
+
 def _project_scenario(
     historical: dict,
     scenario: str,
@@ -1394,16 +1420,7 @@ def _project_scenario(
 
     # Cap growth rates to sane ranges — scenario-dependent caps
     # Bull can go higher to differentiate from base for high-growth companies
-    _GROWTH_CAPS = {
-        "bull": (-0.05, 0.55),   # Bull: up to 55% (NVDA grew 126%)
-        "base": (-0.10, 0.40),   # Base: up to 40% (AMD grew 43%)
-        # Phase 7.3: floor tightened from -0.25 to -0.12. The old -25% floor
-        # modeled a near-bankruptcy scenario (5-year revenue collapse of
-        # ~76%), which is structurally wrong for most coverage. The
-        # calibrator's evidence-based `growth_bear` now floors at -0.10;
-        # we leave 2pp headroom here for explicit agent overrides.
-        "bear": (-0.12, 0.20),
-    }
+    _GROWTH_CAPS = GROWTH_CAPS
     _lo, _hi = _GROWTH_CAPS.get(scenario, (-0.10, 0.40))
     rev_cagr = _clamp(rev_cagr, _lo, _hi)
 
