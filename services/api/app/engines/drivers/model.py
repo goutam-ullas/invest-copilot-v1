@@ -485,8 +485,12 @@ def segment_layer_from_data(symbol: str, conn) -> dict[str, Any]:
                      if isinstance(r.get("revenue"), (int, float)) and r["revenue"] > 0}
             present = names if present is None else (present & names)
         latest_rows = [r for r in hist[aligned[latest_fy]] if _canon_seg(r.get("name") or "") in (present or set())]
+        # Screen at the partition tolerance, but VALIDATE across years at the
+        # identity tolerance: a cut that sums within 5% every year and 2% in
+        # none of them will only be rejected downstream (MSFT's mixed cut sat at
+        # 3.9% in every year while the three reportable segments sat at 0%).
         for cand in partition_candidates(latest_rows, rev[latest_fy]):
-            if _sums_in_every_period(cand, hist, aligned, rev, recent, PARTITION_TOLERANCE):
+            if _sums_in_every_period(cand, hist, aligned, rev, recent, IDENTITY_TOLERANCE):
                 part = cand
                 break
         if part:
