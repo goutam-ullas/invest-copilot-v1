@@ -67,22 +67,53 @@ def _prior(*, rev0=1000.0, margin=0.30, shares=100.0, spot=0.0, net_debt=0.0,
 
 
 def _clear_env(monkeypatch):
+    """No sector scaling in force. Since Phase 0 (2026-09-05) an UNSET map means
+    the fit committed in the repo, so "nothing in force" is the explicit
+    sentinel, and the global knob is cleared as before."""
     monkeypatch.delenv("XE_FV_EXIT_MULT_SCALE", raising=False)
-    monkeypatch.delenv("XE_FV_EXIT_MULT_SCALE_BY_SECTOR", raising=False)
+    monkeypatch.setenv("XE_FV_EXIT_MULT_SCALE_BY_SECTOR", "none")
 
 
 # ---------------------------------------------------------------------------
 # _parse_exit_mult_scale_by_sector() — format parse, normalization, clamp
 # ---------------------------------------------------------------------------
 
-def test_parse_unset_is_empty(monkeypatch):
+def test_parse_sentinel_is_empty(monkeypatch):
     _clear_env(monkeypatch)
     assert fm._parse_exit_mult_scale_by_sector() == {}
 
 
-def test_parse_blank_is_empty(monkeypatch):
+def test_parse_unset_uses_the_committed_fit(monkeypatch):
+    """Unset -> the scales committed beside the code, exactly as the JSON says
+    (normalised keys, clamped values). The env var is the override, not the
+    source of truth."""
+    import json
+    monkeypatch.delenv("XE_FV_EXIT_MULT_SCALE_BY_SECTOR", raising=False)
+    fm._committed_scales_cache = None
+    with open(fm._COMMITTED_SCALES_PATH) as fh:
+        raw = (json.load(fh).get("fitted_scales") or {})
+    from app.engines.expectations.sector_taxonomy import normalize_sector
+    expected = {normalize_sector(k): fm._clamp(float(v), 0.2, 1.5) for k, v in raw.items()}
+    assert fm._parse_exit_mult_scale_by_sector() == expected
+    for sec, v in expected.items():
+        assert fm._exit_mult_scale_for_sector(sec) == pytest.approx(v)
+
+
+def test_committed_fit_is_unreadable_means_no_scaling(monkeypatch):
+    monkeypatch.setattr(fm, "_COMMITTED_SCALES_PATH", "/nonexistent/scales.json")
+    fm._committed_scales_cache = None
+    try:
+        assert fm._committed_exit_mult_scales() == {}
+    finally:
+        fm._committed_scales_cache = None
+
+
+def test_parse_blank_means_unset(monkeypatch):
+    """Whitespace is unset, and unset is the committed fit (not empty)."""
     monkeypatch.setenv("XE_FV_EXIT_MULT_SCALE_BY_SECTOR", "   ")
-    assert fm._parse_exit_mult_scale_by_sector() == {}
+    fm._committed_scales_cache = None
+    assert fm._parse_exit_mult_scale_by_sector() == fm._committed_exit_mult_scales()
+    assert fm._parse_exit_mult_scale_by_sector() != {}
 
 
 def test_parse_basic(monkeypatch):
@@ -162,8 +193,8 @@ def test_for_sector_map_unset_falls_back_to_global_default(monkeypatch):
 
 
 def test_for_sector_map_unset_uses_global(monkeypatch):
-    """Map unset but global set → the global scale for every sector."""
-    monkeypatch.delenv("XE_FV_EXIT_MULT_SCALE_BY_SECTOR", raising=False)
+    """No sector map in force but global set → the global scale for every sector."""
+    monkeypatch.setenv("XE_FV_EXIT_MULT_SCALE_BY_SECTOR", "none")
     monkeypatch.setenv("XE_FV_EXIT_MULT_SCALE", "0.5")
     assert fm._exit_mult_scale_for_sector("Technology") == pytest.approx(0.5)
     assert fm._exit_mult_scale_for_sector("Energy") == pytest.approx(0.5)
@@ -243,7 +274,7 @@ def test_dist_global_still_works_when_map_unset(monkeypatch):
     p = _prior(sector="Technology", is_high_growth=True)
     _clear_env(monkeypatch)
     full = fm.run_dcf_distribution(p, n=4000, seed=13)
-    monkeypatch.delenv("XE_FV_EXIT_MULT_SCALE_BY_SECTOR", raising=False)
+    monkeypatch.setenv("XE_FV_EXIT_MULT_SCALE_BY_SECTOR", "none")
     monkeypatch.setenv("XE_FV_EXIT_MULT_SCALE", "0.6")
     scaled = fm.run_dcf_distribution(p, n=4000, seed=13)
     assert scaled["quantiles"]["p50"] < full["quantiles"]["p50"]

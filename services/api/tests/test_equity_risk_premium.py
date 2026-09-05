@@ -113,3 +113,28 @@ def test_get_erp_with_fallback_uses_persisted_when_fresh(db_engine, monkeypatch)
     # Should NOT be the 5.5% fallback — should be the live computed value.
     assert val != pytest.approx(0.055)
     assert 0.03 <= val <= 0.07
+
+
+def test_get_erp_with_fallback_uses_last_persisted_when_stale(db_engine, monkeypatch, caplog):
+    """Phase 0 (2026-09-05): a stale row beats the historical constant. The
+    scheduler being off must not silently move every valuation to 5.5%."""
+    import logging
+    old = (datetime.now(timezone.utc) - timedelta(days=70)).isoformat()
+    with db_engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO equity_risk_premium "
+            "  (computed_at, region, erp, rf_10y, cash_yield, lt_growth) "
+            "VALUES (:ts, 'us', 0.0336, 0.042, 0.036, 0.044)"
+        ), {"ts": old})
+    from app.engines.equity_risk_premium import get_erp_with_fallback, latest_implied_erp
+    assert latest_implied_erp(max_age_days=14) is None          # still stale by the strict reader
+    with caplog.at_level(logging.WARNING):
+        val = get_erp_with_fallback()
+    assert val == pytest.approx(0.0336)
+    assert "last persisted ERP" in caplog.text and "days old" in caplog.text
+
+
+def test_get_erp_with_fallback_constant_only_when_table_empty(db_engine):
+    from app.engines.equity_risk_premium import get_erp_with_fallback, latest_persisted_erp
+    assert latest_persisted_erp() == (None, None)
+    assert get_erp_with_fallback() == pytest.approx(0.055)

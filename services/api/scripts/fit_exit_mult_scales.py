@@ -98,6 +98,15 @@ def fit(symbols=None, dry_run=False) -> dict:
     from app.db import get_engine
     from app.evals import research_universe as ru
 
+    # NETWORK-FREE. The only live call inside an engine run is the sell-side
+    # price-target lookup, which the DCF fair value never uses; the first
+    # measurement pass (2026-09-05) leaked ~60 FMP calls into a rate limit.
+    try:
+        from app.integrations import fmp as _fmp, finnhub as _fh
+        _fmp._get = lambda *a, **k: None
+        _fh.get_price_target = lambda *a, **k: None
+    except Exception:
+        pass
     eng = get_engine()
     syms = list(symbols) if symbols else list(ru.xe_coverable())
 
@@ -214,6 +223,16 @@ def main() -> int:
             symbols = [x.strip().upper() for x in a.split("=", 1)[1].split(",") if x.strip()]
     res = fit(symbols=symbols, dry_run=dry)
     _log("\n" + json.dumps(res, indent=1))
+    if res.get("ok") and not res.get("dry_run") and "--write" in sys.argv:
+        path = os.path.join(os.path.dirname(__file__), "..", "app", "engines", "expectations", "exit_mult_scales.json")
+        try:
+            cur = json.load(open(path))
+        except Exception:
+            cur = {}
+        cur.update({k: res[k] for k in ("fitted_at", "n_symbols", "fitted_scales", "median_gap_before",
+                                         "median_gap_after", "rho_before", "rho_after")})
+        json.dump(cur, open(path, "w"), indent=2)
+        _log(f"\nwrote {os.path.normpath(path)}")
     if res.get("ok") and not res.get("dry_run"):
         _log("\nCOMMIT THIS with the artifact — the point of the exercise is that the "
              "next reader can re-run it:\n  XE_FV_EXIT_MULT_SCALE_BY_SECTOR="

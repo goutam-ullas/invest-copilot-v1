@@ -66,6 +66,15 @@ def _prior(*, rev0=1000.0, margin=0.30, shares=100.0, spot=0.0, net_debt=0.0,
 # _exit_mult_scale() — env parsing, clamp, safe default
 # ---------------------------------------------------------------------------
 
+@pytest.fixture(autouse=True)
+def _no_sector_scales(monkeypatch):
+    """These tests exercise the GLOBAL knob. Since Phase 0 (2026-09-05) an unset
+    per-sector map means the fit committed in the repo, so take it out of force
+    explicitly; otherwise every 'byte-identical' assertion here would compare
+    against a scaled Technology row."""
+    monkeypatch.setenv("XE_FV_EXIT_MULT_SCALE_BY_SECTOR", "none")
+
+
 def test_scale_default_unset(monkeypatch):
     monkeypatch.delenv("XE_FV_EXIT_MULT_SCALE", raising=False)
     assert fm._exit_mult_scale() == 1.0

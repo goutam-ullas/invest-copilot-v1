@@ -177,11 +177,61 @@ def latest_implied_erp(region: str = "us", max_age_days: int = 14) -> Optional[f
         return None
 
 
-def get_erp_with_fallback(region: str = "us", max_age_days: int = 14) -> float:
-    """Convenience wrapper: live ERP if fresh, else hardcoded fallback.
+def latest_persisted_erp(region: str = "us") -> tuple[Optional[float], Optional[datetime]]:
+    """Freshest persisted ERP for `region` at ANY age, with its timestamp.
+    None when the table is empty. Never raises."""
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            row = conn.execute(text(
+                "SELECT erp, computed_at FROM equity_risk_premium "
+                "WHERE region = :r ORDER BY computed_at DESC LIMIT 1"
+            ), {"r": region}).fetchone()
+        if not row:
+            return None, None
+        ts = row[1]
+        if isinstance(ts, str):
+            try:
+                ts = datetime.fromisoformat(ts)
+            except Exception:
+                ts = None
+        return float(row[0]), ts
+    except Exception as e:
+        log.warning("latest_persisted_erp(%s) failed: %s", region, e)
+        return None, None
 
-    This is the function `forward_model._compute_wacc` calls; keeps the
-    fallback policy in one place.
+
+def get_erp_with_fallback(region: str = "us", max_age_days: int = 14) -> float:
+    """The ERP `forward_model._compute_wacc` uses; the fallback policy lives here.
+
+    fresh row (<= max_age_days)  -> that value
+    stale row (any age)          -> that value, with a warning naming its age
+    empty table                  -> the historical constant
+
+    Changed 2026-09-05 (driver-model plan, Phase 0). The old policy was
+    fresh-or-constant, and the constant is the historical premium (5.5%).
+    When the scheduler that refreshes this table was switched off, every
+    valuation silently moved from a market-implied ~3.4% to 5.5% -- about
+    +200 bps of discount rate, roughly a third of the published level -- and
+    nothing said so. An ERP measured ten weeks ago is far closer to today's
+    than a long-run average is; a market quantity that moves slowly should
+    degrade to its last reading, loudly, not to a constant, silently.
     """
     erp = latest_implied_erp(region=region, max_age_days=max_age_days)
-    return erp if erp is not None else _ERP_FALLBACK
+    if erp is not None:
+        return erp
+    stale, ts = latest_persisted_erp(region=region)
+    if stale is not None:
+        age = None
+        if ts is not None:
+            try:
+                if ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=timezone.utc)
+                age = (datetime.now(timezone.utc) - ts).days
+            except Exception:
+                age = None
+        log.warning("equity_risk_premium: no row within %dd for %s; using the last "
+                    "persisted ERP %.4f (%s days old) rather than the %.3f constant",
+                    max_age_days, region, stale, age, _ERP_FALLBACK)
+        return stale
+    return _ERP_FALLBACK

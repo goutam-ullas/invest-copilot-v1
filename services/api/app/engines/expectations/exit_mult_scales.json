@@ -1,0 +1,33 @@
+{
+  "_comment": "Per-sector terminal exit-multiple scales applied to tv_exit in forward_model.run_dcf_distribution (spine only). Produced by scripts/fit_exit_mult_scales.py and committed WITH its provenance so the numbers that set every published valuation are versioned beside the code that reads them. Re-run the script to refresh; the env var XE_FV_EXIT_MULT_SCALE_BY_SECTOR overrides these ('none' = no scaling).",
+  "fitted_at": "2026-09-05T22:09:07Z",
+  "method": "scripts/fit_exit_mult_scales.py -- median objective per sector on SCALE_GRID (0.35..1.5), rank-independence guard (Spearman rho vs Street targets may not rise > 0.05), sectors with < 5 names left at 1.0",
+  "universe": "research_universe.xe_coverable(), 79 of 84 with a sector",
+  "run_llm": false,
+  "network": "none -- fmp._get and finnhub.get_price_target patched out; the DCF fair value never uses the price target",
+  "erp_override_removed": "XE_WACC_ERP=0.055 (a Fly secret) was removed from the process env BEFORE fitting; the discount rate is what forward_model._compute_wacc resolves on its own (live 10y, HY-OAS ERP floored at 4%, per-symbol beta). Mechanism first, residual constants last.",
+  "published_before": {"median": -0.400, "mean": -0.333, "below_spot": 0.91, "note": "prod rows with the 2026-07-06 scales and the ERP override, measured 2026-09-05"},
+  "unscaled_no_override": {"median": -0.182, "by_sector_median": {"Technology": -0.195, "Industrials": -0.219, "Consumer Cyclical": -0.060, "Healthcare": 0.023, "Communication Services": -0.052, "Basic Materials": -0.193, "Energy": 0.343, "Consumer Defensive": -0.244, "Utilities": 0.026}},
+  "sweep_pooled_median": {"0.35": -0.424, "0.5": -0.373, "0.65": -0.317, "0.8": -0.245, "1.0": -0.182, "1.2": -0.078, "1.5": 0.046},
+  "n_symbols": 79,
+  "median_gap_before": -0.1821,
+  "median_gap_after": -0.0162,
+  "rho_before": -0.2003,
+  "rho_after": -0.1803,
+  "caveats": [
+    "Technology, Industrials, Basic Materials and Consumer Defensive sit ON the grid and clamp ceiling (1.5); Energy sits near the floor (0.35). The instrument is at its limits: quality sectors still carry model-side bias the terminal multiple cannot absorb, and a per-sector constant is a residual, not a mechanism.",
+    "Single snapshot, the same fragility as the 2026-07-06 fit that went ~78pp wrong; mitigated only by the fit being committed and re-runnable, and by the scales_off variant that keeps running beside it as the outcome arbiter.",
+    "rho is NEGATIVE: our value gaps anti-correlate with the Street's targets. The fit did not change that."
+  ],
+  "fitted_scales": {
+    "Basic Materials": 1.5,
+    "Communication Services": 1.2,
+    "Consumer Cyclical": 1.2,
+    "Consumer Defensive": 1.5,
+    "Energy": 0.35,
+    "Healthcare": 1.0,
+    "Industrials": 1.5,
+    "Technology": 1.5,
+    "Utilities": 1.0
+  }
+}

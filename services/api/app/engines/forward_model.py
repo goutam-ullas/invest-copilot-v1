@@ -175,6 +175,43 @@ def _exit_mult_scale() -> float:
         return 1.0
 
 
+_COMMITTED_SCALES_PATH = os.path.join(os.path.dirname(__file__), "expectations", "exit_mult_scales.json")
+_committed_scales_cache: dict[str, float] | None = None
+
+
+def _committed_exit_mult_scales() -> dict[str, float]:
+    """The per-sector scales committed in the repo, keyed by canonical sector
+    and clamped like the env path. Produced by `scripts/fit_exit_mult_scales.py`
+    and stored beside its provenance in `expectations/exit_mult_scales.json`,
+    so the numbers that set every published valuation are versioned with the
+    code that reads them, not in a Fly secret. Cached per process; an empty
+    or unreadable file means no scaling (1.0 everywhere). Never raises."""
+    global _committed_scales_cache
+    if _committed_scales_cache is not None:
+        return dict(_committed_scales_cache)
+    out: dict[str, float] = {}
+    try:
+        import json as _json
+        with open(_COMMITTED_SCALES_PATH, "r", encoding="utf-8") as fh:
+            data = _json.load(fh) or {}
+        from .expectations.sector_taxonomy import normalize_sector
+        for key, val in (data.get("fitted_scales") or {}).items():
+            try:
+                v = float(val)
+                if v != v:
+                    continue
+                canon = normalize_sector(str(key))
+                if canon:
+                    out[canon] = _clamp(v, 0.2, 1.5)
+            except Exception:
+                continue
+    except Exception as e:
+        log.warning("committed exit-mult scales unreadable (%s); no scaling", e)
+        out = {}
+    _committed_scales_cache = out
+    return dict(out)
+
+
 def _parse_exit_mult_scale_by_sector() -> dict[str, float]:
     """Parse XE_FV_EXIT_MULT_SCALE_BY_SECTOR into a {canonical sector → clamped
     scale} map.
@@ -195,6 +232,11 @@ def _parse_exit_mult_scale_by_sector() -> dict[str, float]:
     raw = os.getenv("XE_FV_EXIT_MULT_SCALE_BY_SECTOR", "") or ""
     out: dict[str, float] = {}
     if not raw.strip():
+        # Unset -> the fit committed in the repo (Phase 0, 2026-09-05). The env
+        # var remains the override for a rollback or an experiment.
+        return _committed_exit_mult_scales()
+    if raw.strip().lower() in ("none", "off"):
+        # Explicit sentinel: no sector scaling in force (the scales_off control).
         return out
     try:
         from .expectations.sector_taxonomy import normalize_sector
@@ -228,45 +270,43 @@ def _parse_exit_mult_scale_by_sector() -> dict[str, float]:
 def _exit_mult_scale_for_sector(sector: str | None) -> float:
     """Per-sector tv_exit calibration scale.
 
-    ── PROVENANCE GAP, recorded 2026-07-31 ────────────────────────────────────
-    The values in production live ONLY as a Fly env var. They appear nowhere in
-    this repo — not in code, not in docs, not in an artifact. Commit a76e2cae
-    added this reader; nothing records what produced the numbers, and the
-    "3-way tuner" its message credits does not exist. Production carries:
+    ── THE FIT, committed 2026-09-05 (driver-model plan, Phase 0) ─────────────
+    The values live in `expectations/exit_mult_scales.json` beside this reader,
+    produced by `scripts/fit_exit_mult_scales.py` (median objective per sector,
+    rank-independence guard). Until 2026-09-05 they lived ONLY as a Fly env var
+    fitted 2026-07-06 against a +50pp BULLISH state; by 2026-07-31 the
+    cross-section read -27.7% and by 2026-09-05 the published median was
+    -40.0% (91% of names below spot). A constant fitted to a transient state,
+    with no mechanism tying it to anything durable, kept compounding.
 
-        Health Care 0.35 · Comm Services 0.60 · Industrials 0.65 · Energy 0.70
-        Financials 0.75 · InfoTech 0.78 · Staples 0.85 · Cons Disc 0.90
-        Utilities 0.95 · Materials 1.00        (plus global XE_FV_EXIT_MULT_SCALE=0.7)
+    Mechanism first, residual constants last. Before fitting, the prod secret
+    XE_WACC_ERP=0.055 was removed: it pinned the ERP to a historical premium
+    ~150bps x beta above the rate `_compute_wacc` resolves on its own (live
+    10y, HY-OAS ERP floored at 4%, per-symbol beta). With the override gone and
+    every scale at 1.0 the median was -18.2% (Technology -19.5%, Industrials
+    -21.9%, Consumer Defensive -24.4%, Basic Materials -19.3%; Healthcare,
+    Utilities, Communication Services within +/-5%; Energy +34.3%).
 
-    So Healthcare's effective terminal multiple is ~15 x 0.35 ~= 5.2x.
+    Fitted on 79 names (run_llm=False, network-free): Basic Materials 1.5,
+    Communication Services 1.2, Consumer Cyclical 1.2, Consumer Defensive 1.5,
+    Energy 0.35, Healthcare 1.0, Industrials 1.5, Technology 1.5; Utilities
+    left at 1.0 (n=4). Pooled median -18.2% -> -1.6%. Spearman rho against the
+    Street's targets -0.200 -> -0.180 (the guard forbids a rise > 0.05).
 
-    MEASURED CONTRIBUTION: ~12pp of a ~36pp below-spot level bias — about a
-    THIRD, not the whole. Forcing every scale to 1.0 still leaves the engine at
-    median -24.0% (n=30) against prod's -35.7% (n=84). Two-thirds is model-side.
-
-    WHY THE FIT WENT STALE, which is the part worth understanding: these were
-    fitted 2026-07-06 to correct a +50pp BULLISH bias, so whichever sectors were
-    most bullish THEN took the heaviest suppression. Industrials is now the most
-    bearish sector even unscaled (-43.1%) and is scaled a further 0.65 — the
-    suppression stopped correcting and began compounding. A constant fitted to a
-    transient state, with no mechanism tying it to anything durable, is the
-    failure; the arithmetic that produced it was fine.
-
-    DELIBERATELY NOT CHANGED. The level is disputed, not obviously wrong: CAPE
-    sits at the 99th percentile of 155 years (40.7 vs a 16.1 median) with ERP at
-    0.05, so a mean-reverting model reading "expensive" may be correct. Three
-    analytical attempts (exit multiple, kernel tornado, config attribution) each
-    answered a different sub-question without resolving it, and the last change
-    to these numbers went ~78pp wrong on a plausible diagnosis. Outcomes are the
-    arbiter; see the plan's 3a conclusion. Re-deriving constants from a single
-    snapshot would reproduce the same fragility with fresher values, and a
-    sector-history reference to condition them on is NOT reconstructible (FY
-    fundamentals coverage runs 278 names in 2010 to ~1,600 in 2023 — a
-    reconstruction would measure ingest, not valuation).
-
-    `scripts/fit_exit_mult_scales.py` exists as the MEASUREMENT harness for this
-    (median objective, rank-independence guard) and deliberately does not ship
-    values.
+    CAVEATS, stated so the next reader does not have to rediscover them:
+      * Four sectors sit ON the 1.5 ceiling and Energy near the floor. The
+        instrument is at its limits -- quality sectors still carry model-side
+        bias the terminal multiple cannot absorb. A per-sector constant is a
+        residual, not a mechanism.
+      * Single snapshot: the same fragility as the 2026-07-06 fit. Mitigated
+        only by the fit being committed and re-runnable, and by the scales_off
+        variant (`_exit_mult_scale_override`) that keeps running beside it as
+        the outcome arbiter.
+      * rho is NEGATIVE: our gaps anti-correlate with the Street. Unchanged.
+    The level was previously recorded as "disputed, not known wrong" (CAPE at
+    the 99th percentile). The user settled the target: an UNBIASED level,
+    with rank independence as the guard, because a second opinion may agree
+    with the market but must not disagree by design.
     ── end note ──────────────────────────────────────────────────────────────
 
 

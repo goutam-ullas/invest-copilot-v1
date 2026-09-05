@@ -1,6 +1,7 @@
 """Read-path preference switch for the Expectations-Engine cutover.
 
-`XE_READ_PREFER_ENGINE` (default OFF) is the single, reversible master switch
+`XE_READ_PREFER_ENGINE` (default ON since 2026-09-05; OFF restores the
+legacy read) is the single, reversible master switch
 that flips every ``analyst_research`` / ``analyst_rankings`` reader between two
 states, at query-build time (so a Fly-secret flip cuts over — and back — with no
 redeploy):
