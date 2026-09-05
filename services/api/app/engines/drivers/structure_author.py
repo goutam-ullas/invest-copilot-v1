@@ -34,6 +34,7 @@ log = logging.getLogger(__name__)
 AUTHOR_MODEL = os.getenv("DRIVER_AUTHOR_MODEL", "claude-opus-5")
 ON_DEMAND = os.getenv("DRIVER_AUTHOR_ON_DEMAND", "0").lower() in ("1", "true", "yes")
 MAX_DRIVERS_PER_SEGMENT = 3
+MAX_DRIVERS_TOTAL = 10
 
 SYSTEM = """You are building the operating model of one company for an equity research engine.
 
@@ -56,6 +57,9 @@ Rules
 7. Prefer drivers the company actually discloses (units, ASP, subscribers, GMV, backlog). If a
    segment has no disclosed decomposition, use a single growth driver for it and say so in
    rationale.
+8. BUDGET: at most 10 drivers in total, margin drivers included. With many segments, decompose
+   only the two or three largest by weight and give every other segment ONE growth driver named
+   <segment_id>_growth. The vocabulary must stay small enough for a person to hold in mind.
 
 The archetype library:
 """
@@ -170,9 +174,33 @@ def _merge(pack: dict, out: dict) -> dict:
         segments.append({"id": s["id"], "label": s["label"], "weight": s["weight"], "source": s.get("source"),
                          "drivers": drivers, "growth_expr": str(m.get("growth_expr") or "")})
     margin_drivers = [d for d in (out.get("margin_drivers") or []) if isinstance(d, dict) and d.get("id")][:2]
+    collapsed = _enforce_budget(segments, len(margin_drivers))
     return {"archetype": str(out.get("archetype") or ""), "segments": segments,
             "margin_drivers": margin_drivers, "margin_expr": str(out.get("margin_expr") or ""),
-            "constants": {}, "rationale": str(out.get("rationale") or "")[:1200]}
+            "constants": {}, "collapsed": collapsed, "rationale": str(out.get("rationale") or "")[:1200]}
+
+
+def _enforce_budget(segments: list[dict], n_margin: int) -> list[str]:
+    """The budget rule, applied deterministically: while the vocabulary exceeds
+    MAX_DRIVERS_TOTAL, the smallest-weight segment that still has a
+    decomposition collapses to a single <segment_id>_growth driver. Returns
+    the ids collapsed, so the structure says what the model wanted and what
+    the budget kept."""
+    collapsed: list[str] = []
+    def count() -> int:
+        return sum(len(s.get("drivers") or []) for s in segments) + n_margin
+    while count() > MAX_DRIVERS_TOTAL:
+        candidates = [s for s in segments if len(s.get("drivers") or []) > 1
+                      or (s.get("drivers") and s["drivers"][0].get("id") != f"{s['id']}_growth")]
+        if not candidates:
+            break
+        s = min(candidates, key=lambda x: float(x.get("weight") or 0))
+        did = f"{s['id']}_growth"
+        s["drivers"] = [{"id": did, "label": f"{s.get('label') or s['id']} revenue growth", "unit": "pct",
+                         "kind": "growth", "history_source": "company_segments"}]
+        s["growth_expr"] = did
+        collapsed.append(s["id"])
+    return collapsed
 
 
 def author_structure(symbol: str, region: str = "us", *, conn=None, force: bool = False,

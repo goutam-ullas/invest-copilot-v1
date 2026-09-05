@@ -432,10 +432,31 @@ def segment_layer_from_data(symbol: str, conn) -> dict[str, Any]:
     if latest_fy not in aligned:
         return {"segments": [], "segment_revenue_by_fy": {}, "revenue_by_fy": rev,
                 "note": "no segment period aligned to the latest fiscal year"}
-    part = choose_partition(hist[aligned[latest_fy]], rev[latest_fy])
+    # The cut must PERSIST across the years the identity check will use. Filers
+    # rename and re-cut segments (MSFT's Office -> Microsoft 365, GOOGL's
+    # YouTube ads -> YouTube advertising revenue), and a partition that only
+    # exists in the latest year cannot be checked against any earlier one.
+    # Prefer the finest cut present in the last IDENTITY_YEARS+1 aligned
+    # periods, then fewer, and report how many years that leaves to check.
+    aligned_fys = [fy for fy in fys if fy in aligned]
+    part: list[dict] = []
+    window_used = 0
+    for window in range(min(IDENTITY_YEARS + 1, len(aligned_fys)), 1, -1):
+        recent = aligned_fys[-window:]
+        present = None
+        for fy in recent:
+            names = {_canon_seg(r.get("name") or "") for r in (hist.get(aligned[fy]) or [])
+                     if isinstance(r.get("revenue"), (int, float)) and r["revenue"] > 0}
+            present = names if present is None else (present & names)
+        latest_rows = [r for r in hist[aligned[latest_fy]] if _canon_seg(r.get("name") or "") in (present or set())]
+        part = choose_partition(latest_rows, rev[latest_fy])
+        if part:
+            window_used = window
+            break
     if not part:
         return {"segments": [], "segment_revenue_by_fy": {}, "revenue_by_fy": rev,
-                "note": "no subset of reported segments sums to consolidated revenue within 5%"}
+                "note": "no subset of reported segments sums to consolidated revenue within 5% "
+                        "in a cut that persists across at least two fiscal years"}
     ids = {r["canon"]: _slug(r["name"]) for r in part}
     seg_rev: dict[str, dict[str, float]] = {}
     for fy, pe in aligned.items():
@@ -449,7 +470,9 @@ def segment_layer_from_data(symbol: str, conn) -> dict[str, Any]:
     segments = [{"id": ids[r["canon"]], "label": r["name"], "weight": round(r["revenue"] / total_latest, 4),
                  "source": "company_segments", "latest_revenue": r["revenue"]} for r in part]
     return {"segments": segments, "segment_revenue_by_fy": seg_rev, "revenue_by_fy": rev,
-            "note": f"{len(segments)} segments sum to {total_latest / rev[latest_fy]:.1%} of FY{latest_fy[:4]} revenue"}
+            "years_checkable": max(0, window_used - 1),
+            "note": f"{len(segments)} segments sum to {total_latest / rev[latest_fy]:.1%} of FY{latest_fy[:4]} "
+                    f"revenue and persist across {window_used} fiscal years ({window_used - 1} checkable)"}
 
 
 def _slug(name: str) -> str:

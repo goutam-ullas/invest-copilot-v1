@@ -175,3 +175,28 @@ def test_migration_creates_the_four_tables(db_engine):
     with db_engine.connect() as c:
         for t in ("company_driver_models", "driver_values", "driver_kpi_observations", "driver_sensitivities"):
             c.execute(text(f"SELECT 1 FROM {t} LIMIT 1"))
+
+
+def test_partition_persists_across_the_identity_window(db_engine, monkeypatch):
+    """A cut that exists only in the latest year cannot be checked against
+    earlier years, so the selector prefers the finest cut present across the
+    window and reports how many years that leaves. Here the filer renames
+    'Cloud' to 'Cloud Services' in the latest year and adds a parent line."""
+    monkeypatch.setattr("app.engines.forward_model.get_engine", lambda: db_engine)
+    rows = [("2022-12-31", 100.0), ("2023-12-31", 120.0), ("2024-12-31", 150.0), ("2025-12-31", 180.0)]
+    with db_engine.begin() as c:
+        c.execute(text("""CREATE TABLE IF NOT EXISTS company_facts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL, concept TEXT NOT NULL, unit TEXT,
+            value REAL, period_end TEXT, fy INTEGER, fp TEXT, form TEXT, filed TEXT)"""))
+        for pe, rev in rows:
+            c.execute(text("INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form) "
+                           "VALUES ('RENM', 'Revenues', 'USD', :v, :pe, :fy, 'FY', '10-K')"), {"v": rev, "pe": pe, "fy": int(pe[:4])})
+            cloud_name = "Cloud Services" if pe.startswith("2025") else "Cloud"
+            for name, share in ((cloud_name, 0.6), ("Devices", 0.4), ("Cloud + Devices", 1.0)):
+                c.execute(text("INSERT INTO company_segments (symbol, period_end, segment_name, revenue, source, fy, fp) "
+                               "VALUES ('RENM', :pe, :n, :r, 'xbrl', :fy, 'FY')"), {"pe": pe, "n": name, "r": rev * share, "fy": int(pe[:4])})
+    with db_engine.connect() as c:
+        layer = M.segment_layer_from_data("RENM", c)
+    # 'Cloud' and 'Cloud Services' do not persist, so the finest persistent cut is the parent line
+    assert [s["id"] for s in layer["segments"]] == ["cloud_devices"]
+    assert layer["years_checkable"] == 3 and "persist across 4 fiscal years" in layer["note"]

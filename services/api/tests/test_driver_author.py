@@ -108,3 +108,29 @@ def test_already_authored_is_not_re_authored_without_force(db_engine, monkeypatc
         SA.author_structure("ACME", "us", conn=c)
         out = SA.author_structure("ACME", "us", conn=c)
         assert out["reasons"] == ["already authored"] and len(calls) == 1
+
+
+def test_budget_collapses_the_smallest_segments_and_says_so(db_engine, monkeypatch):
+    """Six segments x two drivers overflows the ten-driver vocabulary; the
+    budget collapses the smallest segments to one growth driver each and
+    records which, rather than rejecting a sound decomposition."""
+    from app.engines.drivers.structure_author import _merge, MAX_DRIVERS_TOTAL
+    segs = [{"id": f"s{i}", "label": f"S{i}", "weight": w, "source": "company_segments"}
+            for i, w in enumerate([0.40, 0.25, 0.15, 0.10, 0.06, 0.04])]
+    out = {"archetype": "volume_price", "margin_expr": "gm - ox",
+           "margin_drivers": [{"id": "gm", "unit": "ratio"}, {"id": "ox", "unit": "ratio"}],
+           "segments": [{"id": s["id"], "growth_expr": f"(1 + s{i}_units) * (1 + s{i}_asp) - 1",
+                         "drivers": [{"id": f"s{i}_units", "unit": "pct"}, {"id": f"s{i}_asp", "unit": "pct"}]}
+                        for i, s in enumerate(segs)]}
+    structure = _merge({"segment_layer": segs}, out)
+    n = sum(len(s["drivers"]) for s in structure["segments"]) + len(structure["margin_drivers"])
+    assert n <= MAX_DRIVERS_TOTAL
+    # 14 drivers -> 10 needs four collapses, smallest first; each collapse frees one slot
+    assert structure["collapsed"] == ["s5", "s4", "s3", "s2"]
+    s5 = next(s for s in structure["segments"] if s["id"] == "s5")
+    assert s5["drivers"][0]["id"] == "s5_growth" and s5["growth_expr"] == "s5_growth"
+    for big in ("s0", "s1"):                                          # the largest keep their decomposition
+        seg = next(s for s in structure["segments"] if s["id"] == big)
+        assert [d["id"] for d in seg["drivers"]] == [f"{big}_units", f"{big}_asp"]
+    from app.engines.drivers.model import validate_structure
+    assert validate_structure(structure) == []
