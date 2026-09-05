@@ -1476,6 +1476,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260831_0267",
         module="app.migrations.versions.v20260831_0268_conviction_context",
     ),
+    Migration(
+        revision="20260906_0269",
+        down_revision="20260831_0268",
+        module="app.migrations.versions.v20260906_0269_driver_models",
+    ),
 ]
 
 

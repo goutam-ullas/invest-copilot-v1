@@ -12379,3 +12379,58 @@ async def get_implied_expectations(
         # designed to do.
         "narration": narration,
     }
+
+
+# ===========================================================================
+# Driver model (driver-model plan, Phase 1, 2026-09-06): structures
+# ===========================================================================
+class DriverReviewReq(BaseModel):
+    version: int
+    action: str  # activate | reject
+
+
+@router.get("/drivers/structures")
+def driver_structures_list(status: str | None = "draft", limit: int = 100,
+                           user_id: str = Depends(get_authenticated_user_id)):
+    """Structures awaiting review (default), or any status."""
+    from app.engines.drivers.store import list_structures
+    from app.db import get_engine
+    with get_engine().connect() as conn:
+        rows = list_structures(conn, status=status or None, limit=max(1, min(int(limit), 500)))
+    return {"ok": True, "items": [{k: v for k, v in r.items() if k != "id"} for r in rows]}
+
+
+@router.get("/drivers/{symbol}/structure")
+def driver_structure_get(symbol: str, region: str = "us",
+                         user_id: str = Depends(get_authenticated_user_id)):
+    """The structure that serves for a name: active > draft > fallback. Creates
+    the fallback when the name has nothing, so this never 404s for a real symbol."""
+    from app.engines.drivers.structure_author import ensure_structure
+    row = ensure_structure(symbol.upper(), region)
+    if not row:
+        raise HTTPException(status_code=404, detail=f"No structure for {symbol}")
+    return {"ok": True, **{k: v for k, v in row.items() if k != "id"}}
+
+
+@router.post("/drivers/{symbol}/author", dependencies=[Depends(require_plan("pro"))])
+def driver_structure_author(symbol: str, region: str = "us", force: bool = False,
+                            user_id: str = Depends(get_authenticated_user_id)):
+    """Seam A on demand (one model call). The result is a draft or a rejection
+    with reasons; the fallback keeps serving either way."""
+    from app.engines.drivers.structure_author import author_structure
+    return author_structure(symbol.upper(), region, force=force)
+
+
+@router.post("/drivers/{symbol}/review", dependencies=[Depends(require_plan("pro"))])
+def driver_structure_review(symbol: str, req: DriverReviewReq, region: str = "us",
+                            user_id: str = Depends(get_authenticated_user_id)):
+    from app.engines.drivers.store import set_status
+    from app.db import get_engine
+    status = {"activate": "active", "reject": "rejected"}.get(req.action)
+    if not status:
+        raise HTTPException(status_code=400, detail="action must be activate or reject")
+    with get_engine().connect() as conn:
+        ok = set_status(conn, symbol.upper(), region, req.version, status, reviewed_by=user_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="no such structure version")
+    return {"ok": True, "symbol": symbol.upper(), "version": req.version, "status": status}

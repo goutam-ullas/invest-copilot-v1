@@ -1,0 +1,251 @@
+"""Seam A: structure authoring. Once per company, the strongest model,
+human-reviewable, and admitted only by the identity check.
+
+The model's job is narrow and closed: given the archetype library and the
+company's segment layer AS THE DATA REPORTS IT (ids, labels, weights -- the
+model may not change the partition), choose an archetype, name the one to
+three drivers each segment's growth acts through, and write each segment's
+growth arithmetic and the margin arithmetic in the library's vocabulary. It
+emits no numbers: driver values come from observations, trend, the price and
+the user, never from this call.
+
+Admission: the arithmetic parses under the whitelist, the ids are a small
+closed vocabulary, and the segment layer reproduces reported revenue within
+2% for the last three fiscal years. A structure that fails is stored as
+`rejected` with the reasons a reviewer can read, and the fallback keeps
+serving. A structure that passes is stored as `draft` and serves labelled
+unreviewed until a person marks it active.
+"""
+from __future__ import annotations
+
+import logging
+import os
+from typing import Any
+
+from sqlalchemy import text
+
+from . import archetypes as A
+from .model import (all_drivers, identity_check, operating_margin_by_fy, reported_segment_growth,
+                    segment_layer_from_data, validate_structure)
+from .store import ensure_fallback, latest_structure, store_structure
+
+log = logging.getLogger(__name__)
+
+AUTHOR_MODEL = os.getenv("DRIVER_AUTHOR_MODEL", "claude-opus-5")
+ON_DEMAND = os.getenv("DRIVER_AUTHOR_ON_DEMAND", "0").lower() in ("1", "true", "yes")
+MAX_DRIVERS_PER_SEGMENT = 3
+
+SYSTEM = """You are building the operating model of one company for an equity research engine.
+
+Revenue in this engine is an OUTPUT of named business drivers, never a rate someone asserts. Your
+job is the STRUCTURE only: which drivers each segment's growth acts through, and the arithmetic.
+Every number will come from filings, transcripts, the market price or the user -- not from you.
+
+Rules
+1. Keep the segment layer exactly as given (ids, weights). You may not add, merge or drop segments.
+2. Pick ONE archetype from the library. Adapt its per-segment skeleton to each segment: one to three
+   drivers, with company-specific ids and labels (snake_case ids, e.g. dc_units_growth). A driver
+   may be shared across segments only if you mark it shared.
+3. Each driver: id, label, unit ('pct' for a growth rate, 'ratio' for a level such as a margin),
+   kind (volume | price | mix | cost | rate | growth), history_source (company_segments | xbrl |
+   transcript | press_release | none) -- where its history would be OBSERVED, honestly.
+4. growth_expr for a segment uses ONLY that segment's driver ids and the operators + - * / ** ( )
+   and min/max/abs. It must yield the segment's revenue growth as a fraction.
+5. margin_drivers (two at most) and margin_expr yield the operating margin as a fraction.
+6. No numbers anywhere except inside arithmetic (e.g. '- 1'). No probabilities, no forecasts.
+7. Prefer drivers the company actually discloses (units, ASP, subscribers, GMV, backlog). If a
+   segment has no disclosed decomposition, use a single growth driver for it and say so in
+   rationale.
+
+The archetype library:
+"""
+
+SCHEMA = {
+    "archetype": "one archetype id from the library",
+    "segments": [{"id": "the given segment id",
+                  "drivers": [{"id": "snake_case", "label": "short label", "unit": "pct|ratio",
+                               "kind": "volume|price|mix|cost|rate|growth",
+                               "history_source": "company_segments|xbrl|transcript|press_release|none",
+                               "shared": "true only if this driver also appears in another segment"}],
+                  "growth_expr": "arithmetic over this segment's driver ids"}],
+    "margin_drivers": [{"id": "snake_case", "label": "short label", "unit": "ratio", "kind": "rate|cost",
+                        "history_source": "xbrl|transcript|none"}],
+    "margin_expr": "arithmetic over the margin driver ids",
+    "rationale": "2-4 sentences: why this decomposition, and which segments lack a disclosed one",
+}
+
+
+def _enrichment(symbol: str) -> dict[str, Any]:
+    try:
+        from ..symbol_enrichment import get_enriched_symbols
+        return (get_enriched_symbols([symbol]) or {}).get(symbol) or {}
+    except Exception:
+        return {}
+
+
+def _business_text(symbol: str, conn, limit: int = 3500) -> str:
+    """A slice of the latest 10-K around Item 1 (Business), when present."""
+    try:
+        row = conn.execute(text("""
+            SELECT content FROM company_docs WHERE symbol = :s AND doc_type IN ('10-K', '20-F')
+            ORDER BY published_at DESC LIMIT 1"""), {"s": symbol}).fetchone()
+        if not row or not row[0]:
+            return ""
+        c = str(row[0])
+        i = c.lower().find("item 1.")
+        if i < 0:
+            i = c.lower().find("business")
+        return c[max(0, i): max(0, i) + limit]
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return ""
+
+
+def _transcript_text(symbol: str, limit: int = 1500) -> str:
+    try:
+        from ..transcript_extraction import get_latest_transcript_signals
+        ts = get_latest_transcript_signals(symbol) or {}
+        parts = []
+        for k in ("summary", "secular_narrative", "forward_guidance"):
+            v = ts.get(k)
+            if v:
+                parts.append(f"{k}: {v if isinstance(v, str) else str(v)[:600]}")
+        return "\n".join(parts)[:limit]
+    except Exception:
+        return ""
+
+
+def build_pack(symbol: str, conn) -> dict[str, Any]:
+    """Everything Seam A is allowed to see. No prices, no valuations."""
+    sym = symbol.upper()
+    enr = _enrichment(sym)
+    fw, kpis = A.framework_and_kpis(enr.get("sector"), enr.get("industry"))
+    layer = segment_layer_from_data(sym, conn)
+    rev = layer.get("revenue_by_fy") or {}
+    fys = sorted(rev)
+    growth = {fys[i][:4]: round(rev[fys[i]] / rev[fys[i - 1]] - 1, 3) for i in range(1, len(fys)) if rev[fys[i - 1]]}
+    margins = {k[:4]: round(v, 3) for k, v in operating_margin_by_fy(sym, conn).items()}
+    return {"symbol": sym, "sector": enr.get("sector"), "industry": enr.get("industry"),
+            "framework": fw, "suggested_archetype": A.archetype_for_framework(fw), "industry_kpis": kpis,
+            "segment_layer": layer.get("segments") or [], "segment_note": layer.get("note"),
+            "segment_growth_history": {k: {fy[:4]: round(v, 3) for fy, v in s.items()}
+                                       for k, s in reported_segment_growth(layer).items()},
+            "revenue_growth_by_fy": growth, "operating_margin_by_fy": margins,
+            "business_text": _business_text(sym, conn), "transcript": _transcript_text(sym),
+            "_layer": layer}
+
+
+def _pack_text(pack: dict) -> str:
+    segs = "\n".join(f"  - id={s['id']}  label={s['label']!r}  weight={s['weight']}" for s in pack["segment_layer"]) \
+        or "  (no partition: one segment 'total', weight 1.0)"
+    hist = "\n".join(f"  {k}: {v}" for k, v in pack["segment_growth_history"].items())
+    return (f"Company: {pack['symbol']}  sector: {pack['sector']}  industry: {pack['industry']}\n"
+            f"Valuation framework by sector: {pack['framework']}  (suggested archetype: {pack['suggested_archetype']})\n"
+            f"Industry KPIs analysts watch: {', '.join(pack['industry_kpis']) or '-'}\n\n"
+            f"SEGMENT LAYER (keep exactly; {pack['segment_note']}):\n{segs}\n\n"
+            f"Segment revenue growth history (fraction, by fiscal year):\n{hist or '  -'}\n"
+            f"Consolidated revenue growth: {pack['revenue_growth_by_fy']}\n"
+            f"Operating margin: {pack['operating_margin_by_fy']}\n\n"
+            f"From the latest annual report:\n{pack['business_text'] or '(none on file)'}\n\n"
+            f"From the latest earnings call:\n{pack['transcript'] or '(none on file)'}\n")
+
+
+def _merge(pack: dict, out: dict) -> dict:
+    """The model's drivers and arithmetic onto OUR segment layer. Ids, labels
+    and weights come from the data; only what the model was asked for is taken."""
+    layer_segs = pack["segment_layer"] or [{"id": "total", "label": "Total revenue", "weight": 1.0, "source": "xbrl"}]
+    by_id = {str(s.get("id")): s for s in (out.get("segments") or []) if isinstance(s, dict)}
+    segments = []
+    for s in layer_segs:
+        m = by_id.get(s["id"]) or {}
+        drivers = [d for d in (m.get("drivers") or []) if isinstance(d, dict) and d.get("id")][:MAX_DRIVERS_PER_SEGMENT]
+        for d in drivers:
+            if str(d.get("shared", "")).lower() == "true":
+                d["shared"] = True
+            else:
+                d.pop("shared", None)
+        segments.append({"id": s["id"], "label": s["label"], "weight": s["weight"], "source": s.get("source"),
+                         "drivers": drivers, "growth_expr": str(m.get("growth_expr") or "")})
+    margin_drivers = [d for d in (out.get("margin_drivers") or []) if isinstance(d, dict) and d.get("id")][:2]
+    return {"archetype": str(out.get("archetype") or ""), "segments": segments,
+            "margin_drivers": margin_drivers, "margin_expr": str(out.get("margin_expr") or ""),
+            "constants": {}, "rationale": str(out.get("rationale") or "")[:1200]}
+
+
+def author_structure(symbol: str, region: str = "us", *, conn=None, force: bool = False,
+                     model: str | None = None) -> dict[str, Any]:
+    """Run Seam A for one company. Returns {"ok", "status", "version", "reasons", "identity"}.
+    Never raises; the fallback is guaranteed to exist afterwards."""
+    sym = symbol.upper()
+    owns = conn is None
+    if owns:
+        from ...db import get_engine
+        conn = get_engine().connect()
+    try:
+        ensure_fallback(conn, sym, region)
+        existing = latest_structure(conn, sym, region, statuses=("active", "draft"))
+        if existing and not force:
+            return {"ok": True, "status": existing["status"], "version": existing["version"],
+                    "reasons": ["already authored"], "identity": existing.get("identity")}
+        pack = build_pack(sym, conn)
+        if not pack.get("revenue_growth_by_fy"):
+            return {"ok": False, "status": "fallback", "reasons": ["no revenue history to check against"],
+                    "identity": None}
+        mdl = model or AUTHOR_MODEL
+        try:
+            from ...integrations.openai_llm import _call_claude
+            out = _call_claude(SYSTEM + A.library_text(), _pack_text(pack), SCHEMA, mdl)
+        except Exception as e:
+            log.warning("author_structure(%s): model call failed: %s", sym, e)
+            return {"ok": False, "status": "fallback", "reasons": [f"llm_unavailable: {str(e)[:160]}"],
+                    "identity": None}
+        structure = _merge(pack, out or {})
+        if structure["archetype"] not in A.ARCHETYPES:
+            structure["archetype"] = pack["suggested_archetype"]
+        problems = validate_structure(structure)
+        layer = pack["_layer"]
+        reported = reported_segment_growth(layer)
+        reported["operating_margin"] = operating_margin_by_fy(sym, conn)
+        identity = identity_check(structure, reported, layer.get("revenue_by_fy") or {},
+                                  layer.get("segment_revenue_by_fy"))
+        if not problems and not identity.get("ok"):
+            problems.append(str(identity.get("reason")))
+        status = "rejected" if problems else "draft"
+        version = store_structure(conn, sym, region, structure, status=status, identity=identity,
+                                  authored_by=mdl, reason="; ".join(problems) if problems else None)
+        return {"ok": not problems, "status": status, "version": version, "reasons": problems,
+                "identity": identity, "drivers": [d["id"] for d in all_drivers(structure)],
+                "archetype": structure["archetype"]}
+    finally:
+        if owns:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def ensure_structure(symbol: str, region: str = "us", *, conn=None) -> dict[str, Any] | None:
+    """The row that serves for a name. Creates the fallback if nothing exists
+    and, when DRIVER_AUTHOR_ON_DEMAND is on, authors at first visit."""
+    owns = conn is None
+    if owns:
+        from ...db import get_engine
+        conn = get_engine().connect()
+    try:
+        row = ensure_fallback(conn, symbol, region)
+        if ON_DEMAND and row and row.get("status") == "fallback":
+            try:
+                author_structure(symbol, region, conn=conn)
+            except Exception as e:
+                log.warning("ensure_structure(%s): on-demand authoring failed: %s", symbol, e)
+            row = latest_structure(conn, symbol, region) or row
+        return row
+    finally:
+        if owns:
+            try:
+                conn.close()
+            except Exception:
+                pass
