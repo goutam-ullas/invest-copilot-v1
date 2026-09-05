@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -25,14 +26,10 @@ from app.fund_policy.strategic_d3_staged_evidence import staged_status  # noqa: 
 
 
 OWNER = "pilot_project_owner_personal_fund"
-AS_OF = "2026-08-20"
 SCHEDULE = ROOT / "services/api/config/fund_execution_evidence/pilot_project_owner_personal_fund_d3.json"
 TRANSITION = ROOT / "services/api/config/fund_transition/pilot_project_owner_personal_fund_d3.json"
 GROSS_PANEL = ROOT / f"services/api/.fund-account-truth/{OWNER}/d7-measurement/gross-benchmark-panel-v3.json"
 FRONTIER = ROOT / "docs/fund/v9-frontier-convergence-kit-v1-2026-08-15.json"
-PRIVATE_OUTPUT = ROOT / f"services/api/.fund-account-truth/{OWNER}/d7-measurement/directional-preview-v1.json"
-PUBLIC_OUTPUT = ROOT / "docs/fund/strategic-d7-directional-preview-v1-2026-08-20.json"
-MEMO_OUTPUT = ROOT / "docs/fund/strategic-d7-directional-preview-v1-2026-08-20.md"
 
 
 def digest(path: Path) -> str:
@@ -43,7 +40,18 @@ def canonical(payload: object) -> bytes:
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii") + b"\n"
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--as-of", default="2026-08-20")
+    parser.add_argument("--version", default="v1", choices=("v1", "v2"))
+    args = parser.parse_args(argv)
+    as_of = args.as_of
+    private_output = ROOT / (
+        f"services/api/.fund-account-truth/{OWNER}/d7-measurement/"
+        f"directional-preview-{args.version}.json"
+    )
+    public_output = ROOT / f"docs/fund/strategic-d7-directional-preview-{args.version}-{as_of}.json"
+    memo_output = ROOT / f"docs/fund/strategic-d7-directional-preview-{args.version}-{as_of}.md"
     config = load_execution_evidence_schedule(SCHEDULE, owner_profile_id=OWNER, repo_root=ROOT)
     transition = json.loads(TRANSITION.read_text(encoding="utf-8"))
     gross = json.loads(GROSS_PANEL.read_text(encoding="utf-8"))
@@ -97,7 +105,7 @@ def main() -> int:
         "schema_version": "1.0",
         "artifact": "strategic_d7_directional_preview",
         "owner_profile_id": OWNER,
-        "as_of_date": AS_OF,
+        "as_of_date": as_of,
         "status": "DIRECTIONAL_RESEARCH_PREVIEW_NOT_METRIC_ADMISSION",
         "d3_provisional_gate_snapshot": staged_status(config, stage="provisional"),
         "gross_benchmark_history": {
@@ -150,24 +158,26 @@ def main() -> int:
             "trades": False,
         },
     }
-    PRIVATE_OUTPUT.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    PRIVATE_OUTPUT.write_bytes(canonical(payload))
+    private_output.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    private_output.write_bytes(canonical(payload))
     public = dict(payload)
-    public["private_result_sha256"] = digest(PRIVATE_OUTPUT)
-    PUBLIC_OUTPUT.write_bytes(canonical(public))
+    public["private_result_sha256"] = digest(private_output)
+    public_output.write_bytes(canonical(public))
 
     l1 = payload["current_entry_cost_preview"]["L1_world_equity"]["estimated_one_time_entry_cost_bps"]
     l2 = payload["current_entry_cost_preview"]["L2_balanced_60_40"]["known_sleeve_cost_contribution_bps"]
-    memo = f"""# D7 directional preview v1
+    memo = f"""# D7 directional preview {args.version}
 
-**As of:** {AS_OF}  
+**As of:** {as_of}
 **Status:** directional research preview; not metric admission
 
 ## What the early evidence says
 
-The current D3 sample supports an indicative **one-time entry-cost range**, not an admitted after-cost performance record. A full-capital SPYI entry measures **{l1['minimum']:.2f}-{l1['maximum']:.2f} bp** (median {l1['median']:.2f} bp). The initial 60/40 SPYI/EUNH benchmark measures **{l2['minimum']:.2f}-{l2['maximum']:.2f} bp** (median {l2['median']:.2f} bp). Every observation filled the tested visible notional.
+The current D3 sample supports a provisional **one-time entry-cost range**, not an admitted after-cost performance record. A full-capital SPYI entry measures **{l1['minimum']:.2f}-{l1['maximum']:.2f} bp** (median {l1['median']:.2f} bp). The initial 60/40 SPYI/EUNH benchmark measures **{l2['minimum']:.2f}-{l2['maximum']:.2f} bp** (median {l2['median']:.2f} bp). Every eligible observation filled the tested visible notional.
 
 These estimates include the configured direct-primary fixed commission and observed buy-side spread/book cost. They do not estimate recurring rebalancing costs.
+
+SPYI, XEON, IBCI and EUNH have passed the five-session provisional gate. EGLN has twenty eligible observations but only four complete sessions. EXXY has no eligible observation. D3 as a six-instrument package is therefore incomplete.
 
 ## Benchmark context
 
@@ -183,7 +193,7 @@ The historical figures are gross research context only. They are not mutually co
 
 ## What remains unavailable
 
-- Formal L1/L2 after-cost admission and L3 implementation cost until D3 reaches five complete sessions.
+- Formal L1/L2 after-cost admission and L3 implementation cost until the complete D3 instrument package is resolved.
 - Recurring 60/40 rebalance costs, the starting-account comparison, behavior gap, decision regret, and the volatility-matched S&P context line.
 - Complete cost estimates for frontier points containing broad commodities because EXXY has no eligible observations. R16 has zero commodity weight; its known-sleeve estimate is complete on that narrow dimension, but still provisional.
 
@@ -191,12 +201,12 @@ The historical figures are gross research context only. They are not mutually co
 
 This preview does not rank candidates, select a risk point, amend the mandate, allocate capital, place orders, or authorize trades. Provisional tax remains separate from fund returns.
 """
-    MEMO_OUTPUT.write_text(memo, encoding="ascii")
+    memo_output.write_text(memo, encoding="ascii")
     print(json.dumps({
-        "public_output": str(PUBLIC_OUTPUT.relative_to(ROOT)),
-        "public_sha256": digest(PUBLIC_OUTPUT),
-        "private_sha256": digest(PRIVATE_OUTPUT),
-        "memo": str(MEMO_OUTPUT.relative_to(ROOT)),
+        "public_output": str(public_output.relative_to(ROOT)),
+        "public_sha256": digest(public_output),
+        "private_sha256": digest(private_output),
+        "memo": str(memo_output.relative_to(ROOT)),
     }, indent=2))
     return 0
 

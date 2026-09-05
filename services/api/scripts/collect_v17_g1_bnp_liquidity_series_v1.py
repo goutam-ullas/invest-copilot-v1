@@ -19,6 +19,7 @@ from ib_insync import Contract  # noqa: E402
 from app.fund_policy.g1_bnp_liquidity import (  # noqa: E402
     classify_observation, collection_window, load_registry,
 )
+from app.fund_policy.restricted_collector_runtime import classify_failure  # noqa: E402
 
 
 CONFIG = ROOT / "services/api/config/fund_execution_evidence/pilot_project_owner_personal_fund_bnp_managed_futures.json"
@@ -135,12 +136,14 @@ def main() -> int:
         receipt = {
             "schema_version": "1.0", "artifact": "g1_bnp_liquidity_failure_receipt",
             "failed_at": now.isoformat(), "failure_class": type(exc).__name__,
+            "failure_reason_code": classify_failure(exc),
             "orders": False, "trades": False,
         }
         body = _canonical(receipt)
         _write_once(PRIVATE / "failures" / f"{now.strftime('%Y-%m-%dT%H%M%S.%fZ')}.json", body)
         print(json.dumps({
             "ok": False, "status": "FAILED_RECORDED", "failure_class": type(exc).__name__,
+            "failure_reason_code": classify_failure(exc),
             "failure_sha256": hashlib.sha256(body).hexdigest(), "orders": False, "trades": False,
         }, sort_keys=True))
         return 1

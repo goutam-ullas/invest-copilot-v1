@@ -18,6 +18,7 @@ from ib_insync import Contract  # noqa: E402
 from app.fund_policy.d5_qv_us_pair_execution import (  # noqa: E402
     collection_window, load_registry, validate_collection_bundle,
 )
+from app.fund_policy.restricted_collector_runtime import classify_failure  # noqa: E402
 
 
 CONFIG = ROOT / "services/api/config/fund_execution_evidence/pilot_project_owner_personal_fund_qv_us_pair.json"
@@ -146,6 +147,7 @@ def main() -> int:
             "artifact": "d5_qv_us_pair_execution_failure_receipt",
             "failed_at": now.isoformat(),
             "failure_class": type(exc).__name__,
+            "failure_reason_code": classify_failure(exc),
             "orders": False,
             "trades": False,
         }
@@ -154,6 +156,7 @@ def main() -> int:
         _write_once(target, body)
         print(json.dumps({
             "ok": False, "status": "FAILED_RECORDED", "failure_class": type(exc).__name__,
+            "failure_reason_code": classify_failure(exc),
             "failure_sha256": hashlib.sha256(body).hexdigest(), "orders": False, "trades": False,
         }, sort_keys=True))
         return 1
