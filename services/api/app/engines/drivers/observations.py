@@ -395,12 +395,12 @@ def persist(conn, rows: list[dict], region: str = "us") -> int:
                          ON CONFLICT (symbol, region, driver_id, period_end, source, cadence) DO UPDATE SET
                            value = EXCLUDED.value, unit = EXCLUDED.unit, source_ref = EXCLUDED.source_ref,
                            quote = EXCLUDED.quote, dated_at = EXCLUDED.dated_at, extraction_model = EXCLUDED.extraction_model"""
-            conn.execute(text(sql), {**{k: r.get(k) for k in ("symbol", "driver_id", "period_end", "value", "unit",
-                                                                 "source", "source_ref", "quote", "dated_at", "extraction_model")},
-                                    "cadence": r.get("cadence") or "quarterly", "region": region})
+            with conn.begin_nested():          # a savepoint: one bad row does not roll back the batch
+                conn.execute(text(sql), {**{k: r.get(k) for k in ("symbol", "driver_id", "period_end", "value", "unit",
+                                                                     "source", "source_ref", "quote", "dated_at", "extraction_model")},
+                                        "cadence": r.get("cadence") or "quarterly", "region": region})
             n += 1
         except Exception as e:
-            conn.rollback()
             log.warning("persist observation %s/%s@%s: %s", r.get("symbol"), r.get("driver_id"), r.get("period_end"), e)
     conn.commit()
     return n

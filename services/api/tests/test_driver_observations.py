@@ -151,3 +151,14 @@ def test_refresh_persists_upserts_and_coverage_reads_the_gate(db_engine, monkeyp
     assert cov["gross_margin"]["quarterly"] >= 4 and cov["gross_margin"]["meets_gate"] is True
     assert cov["iphone_units_growth"]["n"] == 0 and cov["iphone_units_growth"]["meets_gate"] is False
     assert r1["coverage"]["n_meeting"] == 1 and r1["coverage"]["n_drivers"] == 3
+
+
+def test_one_bad_row_does_not_lose_the_batch(db_engine):
+    with db_engine.connect() as c:
+        rows = [O._obs("ACME", "gross_margin", "2025-03-31", 0.6, "ratio", "xbrl", "ref", "q", None, "quarterly"),
+                O._obs("ACME", "gross_margin", "2025-06-30", 0.6, "ratio", "xbrl", "ref", "q", None, "quarterly"),   # made bad below
+                O._obs("ACME", "gross_margin", "2025-09-30", 0.6, "ratio", "xbrl", "ref", "q", None, "quarterly")]
+        rows[1]["value"] = None
+        n = O.persist(c, rows)
+        kept = c.execute(text("SELECT count(*) FROM driver_kpi_observations WHERE symbol='ACME'")).scalar()
+    assert n == 2 and kept == 2
