@@ -127,6 +127,18 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
             region=str(payload.get("region") or "us"),
         )
 
+    def _xe_symbol(payload: dict[str, Any]) -> Any:
+        """On-demand engine run for one symbol (driver-model plan Phase 0,
+        2026-09-05). Enqueued by ensure_analysis_for_click on a symbol-page
+        cache miss, replacing the Lead Analyst click run. Deterministic, zero
+        LLM spend (run_llm=False), persisted through the same batch path the
+        nightly job uses, so the row it writes is the row the page reads."""
+        from ..engines.expectations.expectations_pipeline import run_symbol_batch
+        sym = str(payload.get("symbol") or "").strip().upper()
+        if not sym:
+            return {"ok": False, "error": "missing_symbol"}
+        return run_symbol_batch([sym], str(payload.get("region") or "us"), run_llm=False)
+
     def _analyst_pipeline(payload: dict[str, Any]) -> Any:
         def _pick_step(agent_out: dict[str, Any], tool_name: str) -> dict[str, Any] | None:
             steps = agent_out.get("steps") if isinstance(agent_out, dict) else None
@@ -544,6 +556,7 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
         "analyst.batched": _analyst_batched,
         "analyst.click": _analyst_click,
         "analyst.hybrid": _analyst_hybrid,
+        "xe.symbol": _xe_symbol,
         "analyst.pipeline": _analyst_pipeline,
         "analyst.run_with_ideas": _analyst_pipeline,
         "analyst.scheduled": _analyst_pipeline,

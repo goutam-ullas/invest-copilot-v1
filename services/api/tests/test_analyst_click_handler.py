@@ -96,7 +96,7 @@ def test_idempotency_key_format_in_ensure_analysis_for_click():
 
     # Both calls should have produced an idempotency_key with the same format
     today_str = datetime.now(timezone.utc).strftime("%Y%m%d")
-    expected = f"click:u1:NCLH:us:{today_str}"
+    expected = f"xe:u1:NCLH:us:{today_str}"
     assert len(captured_keys) == 2
     assert captured_keys[0] == expected
     assert captured_keys[1] == expected

@@ -6089,7 +6089,13 @@ def get_research(
     run_ts: str | None = None,
     region: str | None = None,
     user_id: str | None = None,
+    engine_only: bool | None = None,
 ) -> dict[str, Any] | None:
+    # Phase 0 of the driver-model plan (2026-09-05): a single-symbol read
+    # serves the engine row only (see read_pref.engine_only). Callers may
+    # pass engine_only explicitly; None means the switch decides.
+    from .expectations import read_pref as _rp_phase0
+    _engine_only = _rp_phase0.engine_only() if engine_only is None else bool(engine_only)
     sym = (symbol or "").upper().strip()
     if not sym:
         return None
@@ -6166,12 +6172,12 @@ def get_research(
                 # cutoff-mismatch bug.
                 from ..core.config import settings
                 _lookback = settings.LEAD_ANALYST_OPPORTUNITY_LOOKBACK_DAYS
-                sql += f" AND ({read_pref.mv_filter()} OR model_version IN ('etf_verdict_v1', 'etf_verdict_rule_v1'))"
+                sql += f" AND ({read_pref.mv_filter(engine_only=_engine_only)} OR model_version IN ('etf_verdict_v1', 'etf_verdict_rule_v1'))"
                 sql += " AND run_ts >= :_la_cutoff"
                 params["_la_cutoff"] = datetime.now(timezone.utc) - timedelta(days=_lookback)
 
             if not run_ts:
-                sql += f" ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 1"
+                sql += f" ORDER BY {read_pref.mv_prefer_order(engine_only=_engine_only)}run_ts DESC LIMIT 1"
             else:
                 sql += " LIMIT 1"
 
@@ -6304,7 +6310,7 @@ def get_research(
                 # Both are written by the unified analyst_research path; the
                 # strict gate previously rejected ETF rows even when fresh,
                 # leaving the UI permanently stuck on "Deep analysis running".
-                sql += f" AND ({read_pref.mv_filter()} OR model_version IN ('etf_verdict_v1', 'etf_verdict_rule_v1'))"
+                sql += f" AND ({read_pref.mv_filter(engine_only=_engine_only)} OR model_version IN ('etf_verdict_v1', 'etf_verdict_rule_v1'))"
                 sql += " AND run_ts >= :cutoff"
                 params["cutoff"] = cutoff
             # Take a small window rather than LIMIT 1 so a manufactured
@@ -6317,7 +6323,7 @@ def get_research(
             # An older real verdict, clearly dated, beats a fresh fabricated
             # one. Filtered in Python because `checklist_json` is JSONB in
             # Postgres and TEXT in SQLite.
-            sql += f" ORDER BY {read_pref.mv_prefer_order()}run_ts DESC LIMIT 6"
+            sql += f" ORDER BY {read_pref.mv_prefer_order(engine_only=_engine_only)}run_ts DESC LIMIT 6"
             _rows = conn.execute(text(sql), params).mappings().all()
 
             row = next(

@@ -197,9 +197,10 @@ def test_click_pro_enqueues_on_miss(db_engine, monkeypatch):
     submitted = {}
     class _FakeState:
         run_id = "run-123"
-    def _submit(job_name, fn, max_attempts=2):
+    def _submit(*, job_name, fn, payload, max_attempts=2, idempotency_key=None):
         submitted["job_name"] = job_name
         submitted["fn_ref"] = fn
+        submitted["payload"] = payload
         return _FakeState()
     monkeypatch.setattr("app.workers.durable_jobs.queue.submit", _submit)
 
@@ -208,7 +209,8 @@ def test_click_pro_enqueues_on_miss(db_engine, monkeypatch):
     assert result["status"] == "pending"
     assert result["enqueued"] is True
     assert result["run_id"] == "run-123"
-    assert "MSFT" in submitted["job_name"]
+    assert submitted["job_name"] == "xe.symbol"
+    assert submitted["payload"]["symbol"] == "MSFT"
 
 
 def test_click_starter_blocked_when_quota_exhausted(db_engine, monkeypatch):
@@ -256,15 +258,15 @@ def test_click_starter_allowed_increments_and_enqueues(db_engine, monkeypatch):
         run_id = "run-456"
     submitted = []
     monkeypatch.setattr("app.workers.durable_jobs.queue.submit",
-                        lambda job_name, fn, max_attempts=2: (submitted.append(job_name), _FakeState())[1])
+                        lambda *, job_name, fn, payload, max_attempts=2, idempotency_key=None:
+                            (submitted.append((job_name, payload["symbol"])), _FakeState())[1])
 
     from app.engines.analysis_eligibility import ensure_analysis_for_click
     result = ensure_analysis_for_click("starter1", "NVDA")
     assert result["status"] == "pending"
     assert result["enqueued"] is True
     assert incremented == [("starter1", "research")]
-    assert len(submitted) == 1
-    assert "NVDA" in submitted[0]
+    assert submitted == [("xe.symbol", "NVDA")]
 
 
 def test_click_starter_cached_view_is_free(db_engine, monkeypatch):

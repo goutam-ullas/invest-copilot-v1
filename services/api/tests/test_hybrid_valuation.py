@@ -238,8 +238,10 @@ def test_hard_anchor_noop_without_anchor():
 # ── read_pref ordering (foundational) ────────────────────────────────────────
 
 def test_read_pref_off_is_byte_identical(monkeypatch):
+    """OFF must now be set explicitly: the default flipped to ON in Phase 0 of
+    the driver-model plan (2026-09-05). The OFF shape is unchanged."""
     from app.engines.expectations import read_pref as rp
-    monkeypatch.delenv("XE_READ_PREFER_ENGINE", raising=False)
+    monkeypatch.setenv("XE_READ_PREFER_ENGINE", "0")
     monkeypatch.delenv("XE_READ_PREFER_HYBRID", raising=False)
     assert rp.mv_filter() == "model_version = 'lead_analyst:v1'"
     assert rp.mv_prefer_order() == ""

@@ -59,8 +59,21 @@ HYBRID_MV = "hybrid:v1"
 
 def prefer_engine() -> bool:
     """True when the read-path cutover switch is ON. Reads the env each call so
-    a Fly-secret flip takes effect without a redeploy."""
-    return os.getenv("XE_READ_PREFER_ENGINE", "0").lower() in ("1", "true", "yes")
+    a Fly-secret flip takes effect without a redeploy.
+
+    Default flipped to ON 2026-09-05 (driver-model plan, Phase 0): the engine
+    is the read, not an option beside the Lead Analyst."""
+    return os.getenv("XE_READ_PREFER_ENGINE", "1").lower() in ("1", "true", "yes")
+
+
+def engine_only() -> bool:
+    """Phase 0 of the driver-model plan (2026-09-05), decision 1: the Lead
+    Analyst retires from the user path outright. A single-symbol read (the
+    symbol page and the click that backs it) serves the engine row and nothing
+    else -- not a fresher LA row, not a hybrid row rooted on one -- so one name
+    has one truth. Bulk readers are untouched by this switch. Default ON; "0"
+    restores the mixed allowlist for a rollback."""
+    return os.getenv("XE_SYMBOL_READ_ENGINE_ONLY", "1").lower() in ("1", "true", "yes")
 
 
 def prefer_hybrid() -> bool:
@@ -69,13 +82,18 @@ def prefer_hybrid() -> bool:
     return os.getenv("XE_READ_PREFER_HYBRID", "0").lower() in ("1", "true", "yes")
 
 
-def mv_filter(col: str = "model_version") -> str:
+def mv_filter(col: str = "model_version", *, engine_only: bool = False) -> str:
     """WHERE-clause boolean fragment for an ALLOWLIST reader.
+
+    engine_only=True -> ``model_version = 'expectations_engine:v1'`` regardless
+    of the other switches (the single-symbol read; see ``engine_only()``).
 
     OFF → ``model_version = 'lead_analyst:v1'`` (unchanged).
     engine ON → ``... IN ('lead_analyst:v1', 'expectations_engine:v1')``.
     hybrid ON → adds ``'hybrid:v1'`` to the allowlist.
     """
+    if engine_only:
+        return f"{col} = '{ENGINE_MV}'"
     allow = [LA_MV]
     if prefer_engine():
         allow.append(ENGINE_MV)
@@ -119,8 +137,11 @@ def freshness_first(col: str = "run_ts") -> str:
     return f"(CASE WHEN {col} < '{cutoff}' THEN 1 ELSE 0 END) ASC, "
 
 
-def mv_prefer_order(col: str = "model_version") -> str:
+def mv_prefer_order(col: str = "model_version", *, engine_only: bool = False) -> str:
     """Ordering PREFIX that makes the preferred row win the per-symbol pick.
+
+    engine_only=True -> "" : one model version, so the reader's own
+    ``run_ts DESC`` already picks the freshest row.
 
     Insert immediately BEFORE the reader's existing ``run_ts DESC``. Empty when
     all switches are OFF (byte-identical ship-dark). engine-ON keeps the original
@@ -132,6 +153,8 @@ def mv_prefer_order(col: str = "model_version") -> str:
     it. The preference encodes "the engine row is the better read", which holds
     only while the engine keeps writing.
     """
+    if engine_only:
+        return ""
     if prefer_hybrid():
         return (freshness_first()
                 + f"CASE {col} WHEN '{HYBRID_MV}' THEN 2 "

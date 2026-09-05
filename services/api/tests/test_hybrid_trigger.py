@@ -223,60 +223,21 @@ def _patch_common(monkeypatch, cached, is_pro=True):
     monkeypatch.setattr("app.engines.billing.is_plan_at_least", lambda u, t: is_pro, raising=False)
 
 
-def test_thin_row_without_absolute_distribution_enqueues_plain_when_flag_on(monkeypatch):
-    _patch_common(monkeypatch, {"model_version": "expectations_engine:v1", "checklist_json": {}})
+def test_thin_row_is_the_read_even_with_hybrid_flag_on(monkeypatch):
+    """Driver-model plan Phase 0 (2026-09-05): a thin engine row is the read.
+    The hybrid depth pass and the Lead Analyst no longer run from a click,
+    whatever the hybrid flag says. (Replaces the two tests that asserted an
+    enqueue of analyst.click / analyst.hybrid.)"""
     monkeypatch.setattr(ae, "HYBRID_RESEARCH_ENABLED", True)
-
-    submitted = {}
-
-    class _State:
-        run_id = "r1"
-
-    def fake_submit(*, job_name, fn, payload, max_attempts, idempotency_key):
-        submitted.update(job_name=job_name, idem=idempotency_key, payload=payload)
-        return _State()
-
-    monkeypatch.setattr("app.workers.durable_jobs.queue.submit", fake_submit)
-    monkeypatch.setattr("app.engines.analysis_eligibility.upsert_recently_researched",
-                        lambda *a, **k: None, raising=False)
-
+    monkeypatch.setattr("app.engines.analyst.get_research",
+                        lambda symbol, region, user_id: {"symbol": symbol,
+                                                         "model_version": "expectations_engine:v1"})
+    monkeypatch.setattr("app.engines.billing.is_plan_at_least",
+                        lambda u, t: (_ for _ in ()).throw(AssertionError("no tier check on a cache hit")))
+    monkeypatch.setattr("app.workers.durable_jobs.queue.submit",
+                        lambda **kw: (_ for _ in ()).throw(AssertionError("nothing is enqueued on a cache hit")))
     out = ae.ensure_analysis_for_click("u1", "NVDA", "us")
-    assert out["status"] == "pending"
-    assert submitted["job_name"] == "analyst.click"
-    assert submitted["idem"].startswith("click:u1:NVDA")
-
-
-def test_thin_row_with_valid_absolute_distribution_enqueues_hybrid(monkeypatch):
-    _patch_common(monkeypatch, {
-        "model_version": "expectations_engine:v1",
-        "target_range": {"low": 90, "base": 110, "high": 130},
-        "checklist_json": {"absolute_return_distribution": {
-            "convention": "annual_total_return",
-            "horizon_years": 1,
-            "p10": -0.2,
-            "p50": 0.08,
-            "p90": 0.3,
-        }},
-    })
-    monkeypatch.setattr(ae, "HYBRID_RESEARCH_ENABLED", True)
-    submitted = {}
-
-    class _State:
-        run_id = "r2"
-
-    def fake_submit(*, job_name, fn, payload, max_attempts, idempotency_key):
-        submitted.update(job_name=job_name, idem=idempotency_key)
-        return _State()
-
-    monkeypatch.setattr("app.workers.durable_jobs.queue.submit", fake_submit)
-    monkeypatch.setattr(
-        "app.engines.analysis_eligibility.upsert_recently_researched",
-        lambda *a, **k: None, raising=False,
-    )
-    out = ae.ensure_analysis_for_click("u1", "NVDA", "us")
-    assert out["status"] == "pending"
-    assert submitted["job_name"] == "analyst.hybrid"
-    assert submitted["idem"].startswith("hybrid:u1:NVDA")
+    assert out == {"status": "ready", "cached": True}
 
 
 def test_thin_row_is_ready_when_flag_off(monkeypatch):

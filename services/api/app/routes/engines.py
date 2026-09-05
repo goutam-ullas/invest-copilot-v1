@@ -7087,7 +7087,7 @@ def analyst_research(
             "status": "pending" if trigger.get("status") == "pending" else "unavailable",
             "run_id": trigger.get("run_id") if trigger.get("status") == "pending" else None,
             "message": (
-                "Deep analysis running — typically ~2 minutes. "
+                "Building the model for this name — usually under a minute. "
                 "Refresh this page shortly."
                 if trigger.get("status") == "pending"
                 else "Analysis is not available for this symbol right now."

@@ -77,7 +77,7 @@ _PROSE_FIELDS = ("story", "street_where_we_differ", "street_driving_assumption",
 
 
 def _model() -> str:
-    return os.getenv("XE_CASE_LAYER_MODEL", "claude-sonnet-4-6")
+    return os.getenv("XE_CASE_LAYER_MODEL", "claude-opus-5")
 
 
 _CONTRACT = """You write the business case for a company an engine has already valued.

@@ -29,13 +29,11 @@ import { buildPriceEvents } from "./priceEventClassifier";
 import { IdentityRow } from "./IdentityRow";
 import { RequiredPathLede } from "./RequiredPathLede";
 import { PositionStrip } from "./PositionStrip";
-import { DawoCallCard } from "./DawoCallCard";
 import { StreetConsensusCard } from "./StreetConsensusCard";
 import { YourViewCard, type YourViewSummary } from "./YourViewCard";
 import { AnalystVoiceLede } from "./AnalystVoiceLede";
 import { YourConvictions } from "./YourConvictions";
 import ChartMovesPanel from "./ChartMovesPanel";
-import { StaleVerdictBanner } from "./StaleVerdictBanner";
 import { SuperinvestorLine } from "./SuperinvestorLine";
 import { MacroFitLine } from "./MacroFitLine";
 import { YourExposure } from "../YourExposure";
@@ -1081,18 +1079,10 @@ export function SymbolHero({
           borderBottom: "1px solid var(--border, rgba(255,255,255,0.08))",
         }}
       >
-        {staleVerdict && typeof price === "number" && typeof analysisPrice === "number" && (
-          <StaleVerdictBanner
-            symbol={symbol}
-            livePrice={price}
-            analysisPrice={analysisPrice}
-            analysisTs={analysisTs}
-            reasonHint={staleReasonHint}
-            reasonText={staleReasonText}
-            reanalysis={reanalysis}
-            triggerReanalysis={triggerReanalysis}
-          />
-        )}
+        {/* Phase 0 of the driver-model plan (2026-09-05): the stale-verdict
+            banner left the hero with the verdict it announced. There is no
+            Dawo verdict on this page any more, so nothing here can be stale
+            in that sense; freshness is carried per number by its basis. */}
 
         {/* Phase 7.30 — rebase caption. Only renders when _rebased=true. */}
         {rebased && !staleVerdict && typeof price === "number" && typeof analysisPrice === "number" && rebaseDrift !== null && (
@@ -1209,26 +1199,16 @@ export function SymbolHero({
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: isDesktop && !isPhone ? "1fr 1fr" : "1fr",
+          gridTemplateColumns: "1fr",
           gap: isPhone ? 12 : 14,
           alignItems: "stretch",
         }}
       >
-        <DawoCallCard
-          symbol={symbol}
-          view={view}
-          conviction={conviction}
-          currentPrice={price}
-          baseTargetPrice={headlineTarget}
-          primaryMethod={primaryMethod}
-          methodsVsPrice={methodsVsPrice}
-          valuationRange={valuationRange}
-          baseScenarioPrice={targetBase}
-          isBlended={headlineIsProbWeighted}
-          bearPrice={bearPrice}
-          bullPrice={targetHigh}
-          upsidePct={upsidePct}
-        />
+        {/* Phase 0 of the driver-model plan (2026-09-05): DawoCallCard
+            (verdict + 12-month target + conviction) is retired from the
+            hero. Dawo does not tell the user what the stock is worth; it
+            shows what the price needs to be true and lets the user author
+            the belief. The Street's number stays as one column of context. */}
         <StreetConsensusCard
           symbol={symbol}
           history={consensusTrend?.rating_history_full || []}

@@ -217,7 +217,7 @@ class Settings:
     #       per query, flipping the Fly secret cuts over (and back) with NO redeploy.
     #   Flip TOGETHER WITH XE_ENGINE_WRITE_COMPAT=1 (so engine rows exist to serve)
     #   and NEXT_PUBLIC_XE_BRIEF=1 (frontend). This is the master rollback lever.
-    XE_READ_PREFER_ENGINE: bool = os.getenv("XE_READ_PREFER_ENGINE", "0").lower() in {"1", "true", "yes"}
+    XE_READ_PREFER_ENGINE: bool = os.getenv("XE_READ_PREFER_ENGINE", "1").lower() in {"1", "true", "yes"}
     # XE_ENGINE_BURNIN_NIGHTLY_ENABLED — fires the nightly burn-in cron
     #   (job_expectations_burnin_nightly) over XE_ENGINE_BURNIN_TIER. Default OFF.
     #   This gates only the CRON; the batch it runs still no-ops unless

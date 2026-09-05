@@ -126,6 +126,8 @@ def _ensure_ipo_analysis(
 # row is a THIN engine row triggers a hybrid depth pass (LA narrative re-rooted on
 # the engine's valuation) instead of being treated as an already-satisfied cache
 # hit. Default OFF → the click path behaves byte-identically to today.
+# Retained for the hybrid EVALUATION path (tests + evals). No user click routes
+# through hybrid or the Lead Analyst since Phase 0 of the driver-model plan.
 HYBRID_RESEARCH_ENABLED = os.getenv("HYBRID_RESEARCH_ENABLED", "0").lower() in ("1", "true", "yes")
 
 
@@ -159,7 +161,13 @@ def ensure_analysis_for_click(
     symbol: str,
     region: str = "us",
 ) -> dict[str, Any]:
-    """Ensure Lead Analyst output exists for (user_id, symbol).
+    """Ensure research exists for (user_id, symbol).
+
+    Phase 0 of the driver-model plan (2026-09-05), decision 1: the Lead
+    Analyst retires from the user path outright. A cache miss now enqueues a
+    deterministic engine run (``run_symbol_batch`` with ``run_llm=False`` --
+    zero LLM spend) that persists through the same path the nightly batch
+    uses, so the row it writes is the row the symbol page reads.
 
     Policy:
       - IPO symbols (in ipo_calendar): route to IPO analyst pipeline.
@@ -194,25 +202,11 @@ def ensure_analysis_for_click(
         log.debug("ensure_analysis_for_click: cache check failed for %s: %s", sym, e)
         cached = None
 
-    # Hybrid: a thin engine row is NOT "deep-ready" — fall through to enqueue a
-    # hybrid depth pass. Without hybrid, any cached row = ready (unchanged).
-    _needs_hybrid = False
+    # An engine row is the read. The hybrid depth pass (an LA-shaped row rooted
+    # on the engine) and the Lead Analyst itself no longer run from a click.
     if cached:
-        if not HYBRID_RESEARCH_ENABLED or _is_deep_row(cached):
-            return {"status": "ready", "cached": True}
-        try:
-            from .hybrid_valuation import anchor_supports_hybrid, engine_anchor_from_row
-            _needs_hybrid = anchor_supports_hybrid(engine_anchor_from_row(cached))
-        except Exception as exc:
-            log.warning("hybrid preflight failed for %s; routing plain LA: %s", sym, exc)
-            _needs_hybrid = False
+        return {"status": "ready", "cached": True}
 
-    # 1b. Lead Analyst paused (e.g. beta cost-control window) — short-circuit
-    #     before quota/wallet so users see a graceful "refreshing daily"
-    #     message instead of "Refresh queued ✓" that silently no-ops because
-    #     run_lead_analyst returns {ok: False, reason: 'feature_disabled'}.
-    if not os.getenv("LEAD_ANALYST_ENABLED", "0").lower() in ("1", "true", "yes"):
-        return {"status": "blocked", "reason": "la_paused"}
 
     # 2. Tier check + Starter quota
     is_pro = False
@@ -240,7 +234,7 @@ def ensure_analysis_for_click(
             log.warning("ensure_analysis_for_click: quota check failed for %s: %s", user_id, e)
             return {"status": "blocked", "reason": "quota_check_failed"}
 
-    # 3. Enqueue the Lead Analyst run. Reuses the durable-jobs queue pattern
+    # 3. Enqueue the engine run. Reuses the durable-jobs queue pattern
     #    already used throughout routes/engines.py (e.g. /analyst/run-with-ideas).
     #
     # 2026-05-22 fix — use the STATIC job_name "analyst.click" with the
@@ -263,22 +257,11 @@ def ensure_analysis_for_click(
         from datetime import datetime as _dt, timezone as _tz
         from ..workers.durable_jobs import queue as _queue
 
-        # A thin engine row enters Hybrid only when its absolute-return contract
-        # passes before quota-backed model work; otherwise use the plain LA path.
-        if _needs_hybrid:
-            from .analyst import run_hybrid_analyst as _run_hybrid
-
-            def _run():
-                return _run_hybrid(symbol=sym, user_id=user_id, region=region)
-            _job_name = "analyst.hybrid"
-            _idem_kind = "hybrid"
-        else:
-            from .analyst import run_analyst_latest as _run_latest
-
-            def _run():
-                return _run_latest(symbols_override=[sym], user_id=user_id, region=region)
-            _job_name = "analyst.click"
-            _idem_kind = "click"
+        from .expectations.expectations_pipeline import run_symbol_batch as _run_xe
+        def _run():
+            return _run_xe([sym], region, run_llm=False)
+        _job_name = "xe.symbol"
+        _idem_kind = "xe"
 
         today_str = _dt.now(_tz.utc).strftime("%Y%m%d")
         idem = f"{_idem_kind}:{user_id}:{sym}:{region}:{today_str}"

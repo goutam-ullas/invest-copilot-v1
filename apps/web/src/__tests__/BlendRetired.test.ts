@@ -28,12 +28,9 @@ describe("the hero headline", () => {
     );
   });
 
-  it("passes the method and the cross-method range to the card", () => {
-    expect(hero).toContain("primaryMethod={primaryMethod}");
-    expect(hero).toContain("valuationRange={valuationRange}");
-    expect(hero).toContain("ck?.primary_method");
-    expect(hero).toContain("ck?.valuation_range");
-  });
+  // "passes the method and the cross-method range to the card" was retired
+  // with the card itself (driver-model plan Phase 0, 2026-09-05). The
+  // method and range still reach the football field in ValuationTab.
 });
 
 describe("the call card", () => {
@@ -106,7 +103,6 @@ describe("the verdict label", () => {
     expect(card).toContain("stanceTone");
     expect(card).toContain("BELOW PRICE");
     expect(card).toContain("METHODS SPLIT");
-    expect(hero).toContain("methodsVsPrice={methodsVsPrice}");
   });
 
   it("still falls back to the old label on legacy rows", () => {
