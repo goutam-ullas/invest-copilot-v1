@@ -200,3 +200,33 @@ def test_partition_persists_across_the_identity_window(db_engine, monkeypatch):
     # 'Cloud' and 'Cloud Services' do not persist, so the finest persistent cut is the parent line
     assert [s["id"] for s in layer["segments"]] == ["cloud_devices"]
     assert layer["years_checkable"] == 3 and "persist across 4 fiscal years" in layer["note"]
+
+
+def test_partition_must_sum_in_every_year_not_just_the_latest(db_engine, monkeypatch):
+    """A parent line beside its own children can add up to revenue in one year
+    by coincidence (the missing sibling and the double count cancel). It will
+    not add up in the year before. The selector must reject that cut and take
+    the real one, even if the real one is coarser."""
+    monkeypatch.setattr("app.engines.forward_model.get_engine", lambda: db_engine)
+    with db_engine.begin() as c:
+        c.execute(text("""CREATE TABLE IF NOT EXISTS company_facts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL, concept TEXT NOT NULL, unit TEXT,
+            value REAL, period_end TEXT, fy INTEGER, fp TEXT, form TEXT, filed TEXT)"""))
+        # FY2024: total 100 = Cloud parent 60 (= Server 40 + Enterprise 20) + Office 40
+        # FY2025: total 120 = Cloud parent 80 (= Server 60 + Enterprise 20) + Office 40 (renamed 'M365', so absent)
+        # In FY2025 {Cloud, Server, Enterprise} sums to 160 (no), {Cloud, Office}... Office is renamed away.
+        # Coincidence set: FY2025 {Cloud 80, Enterprise 20, Server 60}?  = 160. Use numbers so a mixed cut sums:
+        rows = {"2024-12-31": (100.0, {"Cloud": 60, "Server": 40, "Enterprise": 20, "Office": 40, "Company": 100}),
+                "2025-12-31": (120.0, {"Cloud": 70, "Server": 30, "Enterprise": 40, "Company": 120})}
+        for pe, (rev, segs) in rows.items():
+            c.execute(text("INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form) "
+                           "VALUES ('MIXD', 'Revenues', 'USD', :v, :pe, :fy, 'FY', '10-K')"), {"v": rev, "pe": pe, "fy": int(pe[:4])})
+            for name, r in segs.items():
+                c.execute(text("INSERT INTO company_segments (symbol, period_end, segment_name, revenue, source, fy, fp) "
+                               "VALUES ('MIXD', :pe, :n, :r, 'xbrl', :fy, 'FY')"), {"pe": pe, "n": name, "r": float(r), "fy": int(pe[:4])})
+    # In FY2025 the mixed cut {Cloud 70, Server 30, Enterprise 40} = 140 (no) but {Cloud 70, Enterprise 40}... = 110 (no);
+    # {Server 30, Enterprise 40, Cloud 70} no; the only cut summing to 120 in BOTH years is the parent line 'Company'.
+    with db_engine.connect() as c:
+        layer = M.segment_layer_from_data("MIXD", c)
+    assert [s["id"] for s in layer["segments"]] == ["company"]
+    assert layer["years_checkable"] == 1

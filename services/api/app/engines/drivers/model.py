@@ -228,6 +228,16 @@ def _canon_seg(name: str) -> str:
     return " ".join(str(name).replace("[member]", "").replace("[Member]", "").split()).strip().lower()
 
 
+def partition_candidates(latest: list[dict], total_revenue: float | None,
+                         tolerance: float = PARTITION_TOLERANCE) -> list[list[dict]]:
+    """Every subset of the reported segments whose revenues sum to the total
+    within `tolerance`, best first: more segments (the finest cut), then the
+    closest sum. See `choose_partition` for why a subset must also be checked
+    against earlier periods before it is trusted."""
+    ranked = _rank_partitions(latest, total_revenue, tolerance)
+    return [subset for _, subset in ranked]
+
+
 def choose_partition(latest: list[dict], total_revenue: float | None,
                      tolerance: float = PARTITION_TOLERANCE) -> list[dict]:
     """`company_segments` mixes cuts (reportable segments beside product
@@ -236,6 +246,12 @@ def choose_partition(latest: list[dict], total_revenue: float | None,
     `tolerance`, preferring MORE segments (the finest cut) and, on ties, the
     closest sum. Returns [] when nothing sums -- the caller falls back to one
     'total' segment rather than to a cut that double-counts."""
+    ranked = _rank_partitions(latest, total_revenue, tolerance)
+    return ranked[0][1] if ranked else []
+
+
+def _rank_partitions(latest: list[dict], total_revenue: float | None,
+                     tolerance: float) -> list[tuple[tuple[int, float], list[dict]]]:
     if not total_revenue or total_revenue <= 0:
         return []
     rows: list[dict] = []
@@ -256,18 +272,38 @@ def choose_partition(latest: list[dict], total_revenue: float | None,
             continue
         dedup.append(r)
     rows = dedup[:12]
-    best: list[dict] = []
-    best_key: tuple[int, float] | None = None
+    ranked: list[tuple[tuple[int, float], list[dict]]] = []
     n = len(rows)
     for mask in range(1, 1 << n):
         subset = [rows[i] for i in range(n) if mask >> i & 1]
         s = sum(r["revenue"] for r in subset)
         err = abs(s - total_revenue) / total_revenue
         if err <= tolerance:
-            key = (len(subset), -err)
-            if best_key is None or key > best_key:
-                best_key, best = key, subset
-    return best
+            ranked.append(((len(subset), -err), subset))
+    ranked.sort(key=lambda kv: kv[0], reverse=True)
+    return ranked
+
+
+def _sums_in_every_period(subset: list[dict], hist: dict[str, list[dict]], aligned: dict[str, str],
+                          rev: dict[str, float], fys: list[str], tolerance: float) -> bool:
+    """A cut that only sums in the latest year is usually a parent line beside
+    its own children that happened to add up (MSFT: Intelligent Cloud next to
+    Server products, with the renamed Office line missing). It must sum in
+    every year it will be checked against."""
+    canon = {r["canon"] for r in subset}
+    for fy in fys:
+        by_name: dict[str, float] = {}
+        for r in hist.get(aligned.get(fy, ""), []) or []:
+            c = _canon_seg(r.get("name") or "")
+            if c in canon and c not in by_name and isinstance(r.get("revenue"), (int, float)):
+                by_name[c] = float(r["revenue"])      # a '[member]' duplicate counts once
+        if len(by_name) < len(canon):
+            return False
+        s = sum(by_name.values())
+        total = rev.get(fy)
+        if not total or abs(s - total) / total > tolerance:
+            return False
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -449,7 +485,10 @@ def segment_layer_from_data(symbol: str, conn) -> dict[str, Any]:
                      if isinstance(r.get("revenue"), (int, float)) and r["revenue"] > 0}
             present = names if present is None else (present & names)
         latest_rows = [r for r in hist[aligned[latest_fy]] if _canon_seg(r.get("name") or "") in (present or set())]
-        part = choose_partition(latest_rows, rev[latest_fy])
+        for cand in partition_candidates(latest_rows, rev[latest_fy]):
+            if _sums_in_every_period(cand, hist, aligned, rev, recent, PARTITION_TOLERANCE):
+                part = cand
+                break
         if part:
             window_used = window
             break
