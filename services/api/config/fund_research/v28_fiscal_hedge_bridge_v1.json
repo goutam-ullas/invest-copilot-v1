@@ -1,0 +1,83 @@
+{
+  "as_of_date": "2026-08-29",
+  "authority": {
+    "allocation": false,
+    "deployment": false,
+    "orders": false,
+    "selection": false,
+    "trades": false
+  },
+  "challenger_us_country_share": 0.65,
+  "duration_candidates": [
+    {
+      "currency_role": "EUR sovereign short-duration",
+      "duration_years": 1.67,
+      "instrument": "iShares EUR Govt Bond 1-3yr UCITS ETF EUR Acc",
+      "isin": "IE00B3VTMJ91",
+      "metric_date": "2026-07-17",
+      "ter_pct": 0.15,
+      "ytm_pct": 2.86
+    },
+    {
+      "currency_role": "EUR sovereign intermediate-duration existing research anchor",
+      "duration_years": 6.76,
+      "instrument": "EUNH research instrument",
+      "isin": null,
+      "metric_date": "2026-08-19",
+      "ter_pct": 0.07,
+      "ytm_pct": 3.47
+    },
+    {
+      "currency_role": "EUR sovereign long-duration scenario expression",
+      "duration_years": 15.83,
+      "instrument": "iShares EUR Govt Bond 15-30yr UCITS ETF EUR Dist",
+      "isin": "IE00B1FZS913",
+      "metric_date": "2026-08-25",
+      "ter_pct": 0.15,
+      "ytm_pct": 4.21
+    },
+    {
+      "currency_role": "global G7 sovereign intermediate-duration EUR-hedged",
+      "duration_years": 6.31,
+      "instrument": "iShares Global Govt Bond UCITS ETF EUR Hedged Dist",
+      "isin": "IE00BKT6FT27",
+      "metric_date": "2026-08-27",
+      "ter_pct": 0.25,
+      "ytm_pct": 4.12
+    }
+  ],
+  "duration_evidence": {
+    "exact_long_duration_result": "NO_EXACT_EUR_DURATION_FRONTIER_IMPROVEMENT",
+    "historical_sample": "2008-01_to_2026-06",
+    "implication": "do_not_treat_long_duration_as_a_general_frontier_improver"
+  },
+  "estr_date": "2026-08-10",
+  "estr_pct": 2.184,
+  "frontier_weights": {
+    "R08": {"broad_commodities": 0.05, "cash": 0.11666666666666667, "global_equity": 0.38333333333333336, "gold": 0.1, "inflation_linked_bonds": 0.11666666666666667, "nominal_bonds": 0.23333333333333334},
+    "R10": {"broad_commodities": 0.05, "cash": 0.07727272727272727, "global_equity": 0.5409090909090909, "gold": 0.07727272727272727, "inflation_linked_bonds": 0.07727272727272727, "nominal_bonds": 0.17727272727272728},
+    "R12": {"broad_commodities": 0.041666666666666664, "cash": 0.05, "global_equity": 0.675, "gold": 0.05, "inflation_linked_bonds": 0.041666666666666664, "nominal_bonds": 0.14166666666666666},
+    "R14": {"broad_commodities": 0.008333333333333333, "cash": 0.05, "global_equity": 0.775, "gold": 0.05, "inflation_linked_bonds": 0.008333333333333333, "nominal_bonds": 0.10833333333333334}
+  },
+  "intervention_timing": {
+    "announcement_date": "2026-08-19",
+    "doubled_long_end_buyback_effective_date": "2026-09-09",
+    "maximum_per_operation_before_usd_billion": 2.0,
+    "minimum_per_operation_after_usd_billion": 4.0,
+    "status_as_of_date": "ANNOUNCED_NOT_YET_EFFECTIVE"
+  },
+  "sofr_date": "2026-08-20",
+  "sofr_pct": 3.63,
+  "sources": {
+    "auction_api": "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v1/accounting/od/auctions_query",
+    "buyback_announcement": "https://home.treasury.gov/news/press-releases/sb0607",
+    "estr": "https://www.ecb.europa.eu/stats/financial_markets_and_interest_rates/euro-short-term-rate/html/index.en.html",
+    "global_government_eur_hedged": "https://www.ishares.com/ch/professionals/en/products/310297/ishares-global-govt-bond-ucits-etf-fund",
+    "long_eur_government": "https://www.ishares.com/ch/professionals/en/products/251735/ishares-euro-government-bond-1530yr-ucits-etf",
+    "short_eur_government": "https://www.ishares.com/de/privatanleger/de/produkte/253455/ishares-govt-bond-1-3yr-ucits-etf-eur-acc",
+    "sofr": "https://www.newyorkfed.org/markets/reference-rates/sofr"
+  },
+  "spyi_holdings_path": "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d5-factor-satellite-f1-holdings-v4/spyi-holdings.xlsx",
+  "spyi_country_of_risk_as_of": "2026-08-13",
+  "spyi_us_country_share": 0.628136763900569
+}

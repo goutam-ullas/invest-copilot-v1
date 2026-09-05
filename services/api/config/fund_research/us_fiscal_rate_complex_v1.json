@@ -1,0 +1,74 @@
+{
+  "artifact": "us_fiscal_rate_complex_input_v1",
+  "as_of_date": "2026-08-28",
+  "authority": {
+    "allocation": false,
+    "deployment": false,
+    "orders": false,
+    "selection": false,
+    "trades": false
+  },
+  "fiscal_outlook": {
+    "deficit_gdp_2026_pct": 5.8,
+    "debt_held_by_public_gdp_2026_pct": 101.0,
+    "debt_held_by_public_gdp_2036_pct": 120.0,
+    "net_interest_2026_usd_trillion": 1.0,
+    "net_interest_2036_usd_trillion": 2.1
+  },
+  "interpretation_boundary": {
+    "acute_crisis_claimed": false,
+    "fiscal_sustainability_problem_claimed": true,
+    "nominal_minus_real_is_exact_breakeven_claimed": false,
+    "term_premium_observed_claimed": false
+  },
+  "owner_currency": "EUR",
+  "policy_intervention_thesis": {
+    "article_date": "2026-08-24",
+    "article_title": "Let the Bond Market Speak",
+    "author": "Stanley F. Druckenmiller",
+    "claims": [
+      "long-dated buybacks announced in response to yield levels can become price management rather than liquidity management",
+      "higher long yields can transmit fiscal information and political discipline",
+      "liquidity operations cannot repair a persistent primary-deficit problem",
+      "a 5.5 percent 30-year clearing yield would be an invoice rather than proof of crisis"
+    ]
+  },
+  "schema_version": "1.0",
+  "sources": {
+    "acm_term_premium": "https://www.newyorkfed.org/medialibrary/media/research/data_indicators/acmPlot_data.csv",
+    "cbo_budget_outlook": "https://www.cbo.gov/publication/62105",
+    "druckenmiller_article": "https://www.wsj.com/opinion/let-the-bond-market-speak-81529d74",
+    "treasury_nominal_2025": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve&field_tdr_date_value_month=202508",
+    "treasury_nominal_2026": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve&field_tdr_date_value_month=202608",
+    "treasury_real_2025": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_real_yield_curve&field_tdr_date_value_month=202508",
+    "treasury_real_2026": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_real_yield_curve&field_tdr_date_value_month=202608"
+  },
+  "term_premium_snapshots": {
+    "current": {
+      "acm_10y_fitted_yield_pct": 4.82299845150996,
+      "acm_10y_term_premium_pct": 0.837552069026338,
+      "date": "2026-07-31"
+    },
+    "prior_year": {
+      "acm_10y_fitted_yield_pct": 4.39816808701511,
+      "acm_10y_term_premium_pct": 0.63315808229053,
+      "date": "2025-07-31"
+    }
+  },
+  "treasury_snapshots": {
+    "current": {
+      "date": "2026-08-28",
+      "nominal_10y_pct": 4.73,
+      "nominal_2y_pct": 4.34,
+      "nominal_30y_pct": 5.22,
+      "real_10y_pct": 2.42
+    },
+    "prior_year": {
+      "date": "2025-08-29",
+      "nominal_10y_pct": 4.23,
+      "nominal_2y_pct": 3.59,
+      "nominal_30y_pct": 4.92,
+      "real_10y_pct": 1.82
+    }
+  }
+}

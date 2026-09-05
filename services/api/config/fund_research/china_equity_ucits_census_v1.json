@@ -1,0 +1,96 @@
+{
+  "as_of_date": "2026-08-30",
+  "authority": {
+    "allocation": false,
+    "deployment": false,
+    "orders": false,
+    "selection": false,
+    "trades": false
+  },
+  "products": [
+    {
+      "benchmark": "MSCI Emerging Markets Investable Market Index USD Net",
+      "domicile": "Ireland",
+      "expression": "broad_em_control",
+      "fund_assets_usd": 46559525024,
+      "fund_assets_date": "2026-08-28",
+      "holdings": 3061,
+      "isin": "IE00BKM4GZ66",
+      "name": "iShares Core MSCI EM IMI UCITS ETF USD Acc",
+      "physical": true,
+      "price_to_book": 2.52,
+      "price_to_earnings": 19.40,
+      "valuation_date": "2026-08-28",
+      "ter_pct": 0.18,
+      "ticker_netherlands": "EMIM"
+    },
+    {
+      "benchmark": "MSCI Emerging Markets ex China Index Net",
+      "domicile": "Ireland",
+      "expression": "em_ex_china_decomposition",
+      "fund_assets_usd": 6786331867,
+      "fund_assets_date": "2026-08-28",
+      "holdings": 582,
+      "isin": "IE00BMG6Z448",
+      "name": "iShares MSCI EM ex-China UCITS ETF USD Acc",
+      "physical": true,
+      "price_to_book": 3.23,
+      "price_to_earnings": 22.03,
+      "valuation_date": "2026-08-28",
+      "ter_pct": 0.18,
+      "ticker_netherlands": "EXCH"
+    },
+    {
+      "benchmark": "MSCI China Index USD",
+      "domicile": "Ireland",
+      "expression": "broad_china",
+      "fund_assets_usd": 2662566865,
+      "fund_assets_date": "2026-08-28",
+      "holdings": 576,
+      "isin": "IE00BJ5JPG56",
+      "name": "iShares MSCI China UCITS ETF USD Acc",
+      "physical": true,
+      "price_to_book": 1.68,
+      "price_to_earnings": 13.79,
+      "valuation_date": "2026-08-28",
+      "ter_pct": 0.28,
+      "ticker_netherlands": "ICHN"
+    },
+    {
+      "benchmark": "MSCI China A Inclusion Index",
+      "domicile": "Ireland",
+      "expression": "mainland_a_shares",
+      "fund_assets_usd": 2899436731,
+      "fund_assets_date": "2026-08-28",
+      "holdings": 411,
+      "isin": "IE00BQT3WG13",
+      "name": "iShares MSCI China A UCITS ETF USD Acc",
+      "physical": true,
+      "price_to_book": 1.97,
+      "price_to_earnings": 18.03,
+      "valuation_date": "2026-08-28",
+      "ter_pct": 0.40,
+      "ticker_netherlands": null
+    },
+    {
+      "benchmark": "FTSE China 50 Index USD Net",
+      "domicile": "Ireland",
+      "expression": "offshore_large_cap_boundary",
+      "fund_assets_usd": 894497882,
+      "fund_assets_date": "2026-08-26",
+      "holdings": 50,
+      "isin": "IE000QOU09J7",
+      "name": "iShares China Large Cap UCITS ETF USD Acc",
+      "physical": true,
+      "ter_pct": 0.74,
+      "ticker_netherlands": "FXAC"
+    }
+  ],
+  "sources": {
+    "broad_china": "https://www.ishares.com/ch/individual/en/products/308751/ishares-msci-china-ucits-etf",
+    "broad_em": "https://www.ishares.com/ch/individual/en/products/264659/ishares-msci-emerging-markets-imi-ucits-etf",
+    "em_ex_china": "https://www.ishares.com/nl/particuliere-belegger/nl/producten/315592/ishares-msci-em-ex-china-ucits-etf",
+    "mainland_a": "https://www.ishares.com/ch/individual/en/products/273192/ishares-msci-china-a-ucits-etf",
+    "offshore_large_cap": "https://www.ishares.com/ch/professionals/en/products/320491/ishares-china-large-cap-ucits-etf"
+  }
+}

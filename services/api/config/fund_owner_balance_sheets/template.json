@@ -1,0 +1,15 @@
+{
+  "as_of": "2026-01-01",
+  "controls": {
+    "allocation_authorized": false,
+    "external_assets_are_not_fund_holdings": true,
+    "orders_authorized": false,
+    "precise_monthly_returns_fabricated": false,
+    "trades_authorized": false
+  },
+  "exposures": [],
+  "owner_profile_id": "replace_with_owner_profile",
+  "reporting_currency": "EUR",
+  "schema_version": 1,
+  "status": "not_supplied"
+}

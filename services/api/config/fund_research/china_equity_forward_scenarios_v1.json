@@ -1,0 +1,56 @@
+{
+  "as_of_date": "2026-08-30",
+  "authority": {
+    "allocation": false,
+    "deployment": false,
+    "orders": false,
+    "selection": false,
+    "trades": false
+  },
+  "current_inputs": {
+    "annual_fee": 0.0028,
+    "current_forward_pe": 10.97,
+    "dividend_yield": 0.0226,
+    "source_as_of": "2026-07-31",
+    "source_url": "https://www.msci.com/indexes/index/302400/msci-china-index",
+    "trailing_pe": 14.09
+  },
+  "horizons_years": [3, 10],
+  "scenarios": {
+    "deflationary_stagnation": {
+      "annual_eps_growth": [-0.01, 0.02],
+      "annual_eur_currency_return": [-0.02, 0.0],
+      "terminal_pe": [7.0, 10.0]
+    },
+    "domestic_stabilization": {
+      "annual_eps_growth": [0.04, 0.07],
+      "annual_eur_currency_return": [-0.01, 0.01],
+      "terminal_pe": [10.0, 13.0]
+    },
+    "policy_stimulus_with_currency_depreciation": {
+      "annual_eps_growth": [0.04, 0.08],
+      "annual_eur_currency_return": [-0.05, -0.02],
+      "terminal_pe": [10.0, 13.0]
+    },
+    "prolonged_property_adjustment": {
+      "annual_eps_growth": [0.0, 0.03],
+      "annual_eur_currency_return": [-0.03, 0.0],
+      "terminal_pe": [8.0, 11.0]
+    },
+    "productivity_or_reform_upside": {
+      "annual_eps_growth": [0.07, 0.10],
+      "annual_eur_currency_return": [-0.005, 0.015],
+      "terminal_pe": [13.0, 16.0]
+    },
+    "renewed_regulatory_intervention": {
+      "annual_eps_growth": [-0.02, 0.03],
+      "annual_eur_currency_return": [-0.03, 0.0],
+      "terminal_pe": [6.0, 10.0]
+    }
+  },
+  "severe_access_impairment": {
+    "conditional_terminal_loss_range": [-1.0, -0.5],
+    "note": "separate discontinuous accessibility event; not annualized or assigned a probability"
+  },
+  "status": "CONDITIONAL_ASSUMPTION_RANGES_NO_PROBABILITIES_NO_SELECTION"
+}
