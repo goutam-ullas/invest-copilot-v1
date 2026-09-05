@@ -1,0 +1,153 @@
+"""KPI observations with provenance (driver-model plan, Phase 2)."""
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.engines.drivers import observations as O
+from app.engines.drivers.store import store_structure
+from tests.test_driver_model import _seed  # noqa: F401
+
+
+@pytest.fixture
+def db_engine(tmp_path, monkeypatch):
+    from app.migrations.runner import run_migrations
+    eng = create_engine(f"sqlite:///{tmp_path / 't.db'}")
+    run_migrations(engine=eng)
+    monkeypatch.setattr("app.engines.forward_model.get_engine", lambda: eng)
+    with eng.begin() as c:
+        c.execute(text("""CREATE TABLE IF NOT EXISTS company_facts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL, concept TEXT NOT NULL, unit TEXT,
+            value REAL, period_end TEXT, fy INTEGER, fp TEXT, form TEXT, filed TEXT, frame TEXT, accn TEXT)"""))
+        c.execute(text("""CREATE TABLE IF NOT EXISTS earnings_transcript_signals (
+            symbol TEXT, quarter_label TEXT, call_date TEXT)"""))
+    return eng
+
+
+def _facts(eng, symbol="ACME"):
+    """FY2024 and FY2025 revenue/gross profit: three-month quarters with CY
+    frames, a year-to-date duplicate for Q2/Q3 without a frame, and the FY."""
+    rows = []
+    for fy, base in (("2024", 100.0), ("2025", 120.0)):
+        q = base / 4
+        for i, (pe, fp) in enumerate(((f"{fy}-03-31", "Q1"), (f"{fy}-06-30", "Q2"), (f"{fy}-09-30", "Q3"))):
+            rows.append(("Revenues", pe, fp, f"CY{fy}Q{i+1}", q * (1 + 0.1 * i)))
+            rows.append(("GrossProfit", pe, fp, f"CY{fy}Q{i+1}", 0.6 * q * (1 + 0.1 * i)))
+            if fp != "Q1":
+                rows.append(("Revenues", pe, fp, None, q * (i + 1) * 1.05))       # YTD, no frame
+        rev_fy = q * (1 + 1.1 + 1.2) + q * 1.3
+        rows.append(("Revenues", f"{fy}-12-31", "FY", f"CY{fy}", rev_fy))
+        rows.append(("GrossProfit", f"{fy}-12-31", "FY", f"CY{fy}", 0.6 * rev_fy))
+    with eng.begin() as c:
+        for concept, pe, fp, frame, v in rows:
+            c.execute(text("INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form, filed, frame, accn) "
+                           "VALUES (:s, :c, 'USD', :v, :pe, :fy, :fp, '10-Q', :filed, :fr, 'acc-1')"),
+                      {"s": symbol, "c": concept, "v": v, "pe": pe, "fy": int(pe[:4]), "fp": fp, "filed": pe, "fr": frame})
+
+
+def test_xbrl_series_keeps_three_month_quarters_and_derives_q4(db_engine):
+    _facts(db_engine)
+    with db_engine.connect() as c:
+        s = O.xbrl_series("ACME", c, "revenue")
+    assert sorted(s["annual"]) == ["2024-12-31", "2025-12-31"]
+    assert sorted(s["quarterly"]) == ["2024-03-31", "2024-06-30", "2024-09-30", "2024-12-31",
+                                      "2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31"]
+    assert s["quarterly"]["2025-06-30"]["value"] == pytest.approx(30 * 1.1)        # the framed 3-month row, not YTD
+    assert s["quarterly"]["2025-12-31"]["value"] == pytest.approx(30 * 1.3)        # FY minus Q1..Q3
+    assert s["quarterly"]["2025-12-31"].get("derived")
+
+
+def test_xbrl_observations_carry_quotes_and_refs(db_engine):
+    _facts(db_engine)
+    with db_engine.connect() as c:
+        rows = O.xbrl_observations("ACME", c, {"gross_margin", "revenue_growth", "iphone_units_growth"})
+    gm = [r for r in rows if r["driver_id"] == "gross_margin"]
+    assert all(abs(r["value"] - 0.6) < 1e-9 for r in gm) and len(gm) == 10       # 8 quarters + 2 years
+    assert all(r["quote"] and r["source_ref"] and r["source"] == "xbrl" for r in rows)
+    g = {r["period_end"]: r["value"] for r in rows if r["driver_id"] == "revenue_growth" and r["cadence"] == "quarterly"}
+    assert g["2025-03-31"] == pytest.approx(0.2)                                  # 30 vs 25
+    assert not [r for r in rows if r["driver_id"] == "iphone_units_growth"]        # not XBRL-derivable
+
+
+def test_segment_observations_from_the_segment_layer(db_engine):
+    _seed(db_engine)
+    from app.engines.drivers.model import fallback_structure
+    with db_engine.connect() as c:
+        structure, _, _ = fallback_structure("ACME", c)
+        rows = O.segment_observations("ACME", c, structure)
+    by = {}
+    for r in rows:
+        by.setdefault(r["driver_id"], []).append(r)
+    assert set(by) == {"cloud_growth", "devices_growth"} and len(by["cloud_growth"]) == 3
+    assert all(r["source"] == "company_segments" and r["quote"].startswith("segment revenue") for r in rows)
+
+
+def test_validate_extraction_admits_only_verbatim_quotes_with_the_number():
+    drivers = {"iphone_units_growth": {"unit": "pct"}, "gross_margin": {"unit": "ratio"}, "subs": {"unit": "count"}}
+    txt = ("Good afternoon. iPhone units grew 22% year over year on strong demand. "
+           "Gross margin was 74.6 percent in the quarter. We ended with 1.2 million paid subscribers.")
+    ok = lambda item: O.validate_extraction(item, txt, drivers)
+    assert ok({"driver_id": "iphone_units_growth", "value": 0.22, "quote": "iPhone units grew 22% year over year on strong demand."})[0]
+    assert ok({"driver_id": "gross_margin", "value": 0.746, "quote": "Gross margin was 74.6 percent in the quarter."})[0]
+    assert ok({"driver_id": "subs", "value": 1200000, "quote": "We ended with 1.2 million paid subscribers."})[0]
+    # fabricated sentence
+    r = ok({"driver_id": "iphone_units_growth", "value": 0.22, "quote": "iPhone units grew 22% in China."})
+    assert r == (False, "quote is not verbatim in the transcript")
+    # real sentence, wrong number
+    r = ok({"driver_id": "iphone_units_growth", "value": 0.32, "quote": "iPhone units grew 22% year over year on strong demand."})
+    assert r[0] is False and "does not contain" in r[1]
+    assert ok({"driver_id": "not_a_driver", "value": 0.1, "quote": "iPhone units grew 22% year over year on strong demand."})[0] is False
+    assert ok({"driver_id": "gross_margin", "value": 0.746, "quote": ""})[0] is False
+
+
+def _structure():
+    return {"archetype": "volume_price",
+            "segments": [{"id": "iphone", "label": "iPhone", "weight": 1.0, "source": "company_segments",
+                          "drivers": [{"id": "iphone_units_growth", "label": "iPhone units growth", "unit": "pct", "kind": "volume", "history_source": "transcript"},
+                                      {"id": "iphone_asp_growth", "label": "iPhone ASP growth", "unit": "pct", "kind": "price", "history_source": "transcript"}],
+                          "growth_expr": "(1 + iphone_units_growth) * (1 + iphone_asp_growth) - 1"}],
+            "margin_drivers": [{"id": "gross_margin", "label": "GM", "unit": "ratio", "kind": "rate", "history_source": "xbrl"}],
+            "margin_expr": "gross_margin", "constants": {}}
+
+
+def test_transcript_observations_map_to_the_period_before_the_call_and_reject_the_rest(db_engine):
+    _facts(db_engine)
+    with db_engine.begin() as c:
+        for ql, d in (("2025Q3", "2025-10-30"), ("2025Q2", "2025-07-31")):
+            c.execute(text("INSERT INTO earnings_transcript_signals (symbol, quarter_label, call_date) VALUES ('ACME', :q, :d)"), {"q": ql, "d": d})
+    txt = "Thanks. iPhone units grew 22% year over year. ASP was up 3% on mix. We expect units to grow 30% next quarter. " * 20
+    def fetch(sym, year, q):
+        return {"transcript": txt, "date": {3: "2025-10-30", 2: "2025-07-31"}[q], "year": year, "quarter": q}
+    calls = []
+    def call(system, user, schema, model):
+        calls.append(model)
+        return {"observations": [
+            {"driver_id": "iphone_units_growth", "value": 0.22, "period": "quarter", "quote": "iPhone units grew 22% year over year."},
+            {"driver_id": "iphone_asp_growth", "value": 0.03, "period": "quarter", "quote": "ASP was up 3% on mix."},
+            {"driver_id": "iphone_units_growth", "value": 0.30, "period": "guidance", "quote": "We expect units to grow 30% next quarter."},
+            {"driver_id": "iphone_asp_growth", "value": 0.05, "period": "quarter", "quote": "ASP rose 5% on a richer mix."},
+        ]}
+    with db_engine.connect() as c:
+        rows, stats = O.transcript_observations("ACME", c, _structure(), fetch=fetch, call=call, model="test-model")
+    assert stats["calls"] == 2 and stats["reported"] == 8 and stats["admitted"] == 4
+    assert stats["rejected"] == {"guidance, not a reported figure": 2, "quote is not verbatim in the transcript": 2}
+    by = {(r["driver_id"], r["period_end"]): r for r in rows}
+    assert ("iphone_units_growth", "2025-09-30") in by and ("iphone_units_growth", "2025-06-30") in by
+    r = by[("iphone_units_growth", "2025-09-30")]
+    assert r["source"] == "transcript" and r["source_ref"] == "api_ninjas:2025Q3" and r["extraction_model"] == "test-model"
+    assert r["quote"] == "iPhone units grew 22% year over year." and r["dated_at"] == "2025-10-30"
+
+
+def test_refresh_persists_upserts_and_coverage_reads_the_gate(db_engine, monkeypatch):
+    _facts(db_engine)
+    with db_engine.connect() as c:
+        store_structure(c, "ACME", "us", _structure(), status="draft", identity={"ok": True}, authored_by="test")
+        monkeypatch.setattr(O, "transcript_observations", lambda *a, **k: ([], {"calls": 0}))
+        r1 = O.refresh_driver_kpis("ACME", "us", conn=c)
+        r2 = O.refresh_driver_kpis("ACME", "us", conn=c)                       # idempotent upsert
+        n = c.execute(text("SELECT count(*) FROM driver_kpi_observations WHERE symbol='ACME'")).scalar()
+    assert r1["ok"] and r1["xbrl"] == 10 and r2["xbrl"] == 10 and n == 10
+    cov = r1["coverage"]["drivers"]
+    assert cov["gross_margin"]["quarterly"] >= 4 and cov["gross_margin"]["meets_gate"] is True
+    assert cov["iphone_units_growth"]["n"] == 0 and cov["iphone_units_growth"]["meets_gate"] is False
+    assert r1["coverage"]["n_meeting"] == 1 and r1["coverage"]["n_drivers"] == 3

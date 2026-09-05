@@ -1481,6 +1481,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260831_0268",
         module="app.migrations.versions.v20260906_0269_driver_models",
     ),
+    Migration(
+        revision="20260906_0270",
+        down_revision="20260906_0269",
+        module="app.migrations.versions.v20260906_0270_driver_kpi_cadence",
+    ),
 ]
 
 

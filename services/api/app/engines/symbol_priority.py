@@ -53,6 +53,7 @@ FRESHNESS_HOURS = {
     "sentiment": 168,     # 7 days — changes only on new filings
     "ratings": 24,
     "forensic": 168,      # 7 days
+    "driver_kpis": 168,   # 7 days -- KPI observations for the driver model (Phase 2); new on a filing or call
     "institutional": 168, # 7 days
     "comps": 168,         # 7 days — comparable companies
     "insider": 168,       # 7 days — insider transactions

@@ -1,0 +1,470 @@
+"""KPI observations with provenance (driver-model plan, Phase 2).
+
+Every row in `driver_kpi_observations` is a number the company reported, with
+where it was reported and, for anything a model read, the sentence it came
+from. Three sources, in order of trust:
+
+  xbrl               standard margin/growth drivers derived from `company_facts`,
+                     quarterly (three-month frames; Q4 = FY minus Q1..Q3) and annual
+  company_segments   segment revenue growth per fiscal year for the structure's
+                     segment drivers
+  transcript         disclosed operating KPIs (units, ASP, seats, ARPU, GMV,
+                     backlog ...) read from the earnings call by a small model,
+                     admitted ONLY when the quoted sentence is verbatim in the
+                     transcript and contains the number. No quote, no row.
+
+The facts table needs care: Q2 and Q3 carry both a three-month and a
+year-to-date value under the same period_end, and its `fy` column is the
+FILING's fiscal year (a 10-K carries prior-year comparatives), so quarters are
+identified by XBRL frame (CY2025Q2 = one quarter, CY2025 = one year) and a
+transcript's period is the last fiscal period that ended before the call.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import re
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import text
+
+from . import model as M
+from .store import latest_structure
+
+log = logging.getLogger(__name__)
+
+EXTRACT_MODEL = os.getenv("DRIVER_KPI_EXTRACT_MODEL", "claude-haiku-4-5")
+TRANSCRIPT_QUARTERS = int(os.getenv("DRIVER_KPI_TRANSCRIPT_QUARTERS", "8"))
+TRANSCRIPT_MAX_CHARS = int(os.getenv("DRIVER_KPI_TRANSCRIPT_MAX_CHARS", "90000"))
+
+_QFRAME = re.compile(r"^CY\d{4}Q[1-4]$")
+_YFRAME = re.compile(r"^CY\d{4}$")
+
+# The standard drivers the XBRL source can derive. Authored ids that match
+# these names get observations for free; company-specific ids do not.
+XBRL_DERIVED: dict[str, tuple[str, str | None]] = {
+    "revenue_growth":   ("revenue", None),
+    "gross_margin":     ("gross_profit", "revenue"),
+    "opex_ratio":       ("operating_expenses", "revenue"),
+    "operating_margin": ("operating_income", "revenue"),
+}
+_CONCEPTS = {
+    "revenue": ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax",
+                "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueNet"],
+    "gross_profit": ["GrossProfit"],
+    "operating_expenses": ["OperatingExpenses", "CostsAndExpenses"],
+    "operating_income": ["OperatingIncomeLoss"],
+}
+
+
+# ---------------------------------------------------------------------------
+# XBRL series
+# ---------------------------------------------------------------------------
+def _facts(symbol: str, conn, concepts: list[str]) -> list[dict]:
+    rows = conn.execute(text("""
+        SELECT concept, period_end, fp, frame, value, form, accn, filed
+        FROM company_facts
+        WHERE symbol = :s AND concept = ANY(CAST(:c AS text[])) AND value IS NOT NULL
+        ORDER BY period_end, filed DESC
+    """) if conn.engine.dialect.name != "sqlite" else text("""
+        SELECT concept, period_end, fp, frame, value, form, accn, filed
+        FROM company_facts
+        WHERE symbol = :s AND concept IN ({}) AND value IS NOT NULL
+        ORDER BY period_end, filed DESC
+    """.format(", ".join(f"'{c}'" for c in concepts))),
+        {"s": symbol, "c": concepts} if conn.engine.dialect.name != "sqlite" else {"s": symbol}).fetchall()
+    out = []
+    for r in rows:
+        out.append({"concept": r[0], "period_end": str(r[1])[:10], "fp": r[2], "frame": r[3],
+                    "value": float(r[4]), "form": r[5], "accn": r[6], "filed": str(r[7])[:10] if r[7] else None})
+    # first concept with rows wins (the list encodes tag preference)
+    for c in concepts:
+        sub = [x for x in out if x["concept"] == c]
+        if sub:
+            return sub
+    return []
+
+
+def xbrl_series(symbol: str, conn, key: str) -> dict[str, dict[str, dict]]:
+    """{"annual": {period_end: fact}, "quarterly": {period_end: fact}} for a
+    concept group, three-month quarters only, Q4 derived from FY - Q1..Q3
+    when the filer reports no Q4 frame. Latest filing wins per period."""
+    facts = _facts(symbol, conn, _CONCEPTS[key])
+    annual: dict[str, dict] = {}
+    quarterly: dict[str, dict] = {}
+    ytd: dict[str, dict] = {}
+    for f in facts:
+        pe, fr, fp = f["period_end"], f.get("frame") or "", f.get("fp")
+        if fp == "FY" or _YFRAME.match(fr):
+            annual.setdefault(pe, f)
+        elif _QFRAME.match(fr):
+            quarterly.setdefault(pe, f)
+        elif fp in ("Q1", "Q2", "Q3"):
+            ytd.setdefault(pe, f)          # no frame: may be YTD or 3-month; resolved below
+    # A Q1 without a frame is a three-month value by definition. For Q2/Q3
+    # without a frame, the SMALLER of the values seen for that period is the
+    # three-month one; if only one value exists it is ambiguous and skipped.
+    seen: dict[str, list[dict]] = {}
+    for f in facts:
+        if f.get("fp") in ("Q1", "Q2", "Q3") and not f.get("frame"):
+            seen.setdefault(f["period_end"], []).append(f)
+    for pe, fs in seen.items():
+        if pe in quarterly:
+            continue
+        if fs[0]["fp"] == "Q1":
+            quarterly[pe] = fs[0]
+        elif len({round(x["value"]) for x in fs}) >= 2:
+            quarterly[pe] = min(fs, key=lambda x: x["value"])
+    # Q4 = FY - (Q1 + Q2 + Q3) within the fiscal year ending at that FY period
+    for fy_pe, fy_fact in annual.items():
+        if fy_pe in quarterly:
+            continue
+        fy_end = date.fromisoformat(fy_pe)
+        prior = [q for q in quarterly if 0 < (fy_end - date.fromisoformat(q)).days <= 300]
+        if len(prior) >= 3:
+            prior = sorted(prior)[-3:]
+            q4 = fy_fact["value"] - sum(quarterly[q]["value"] for q in prior)
+            quarterly[fy_pe] = dict(fy_fact, value=q4, derived="FY minus Q1..Q3")
+    return {"annual": annual, "quarterly": quarterly}
+
+
+def _yoy(series: dict[str, dict], months: int) -> dict[str, tuple[float, dict, dict]]:
+    """{period_end: (growth, this, prior)} against the period one year earlier."""
+    out = {}
+    keys = sorted(series)
+    for pe in keys:
+        d = date.fromisoformat(pe)
+        prior = [k for k in keys if 330 <= (d - date.fromisoformat(k)).days <= 400]
+        if prior and series[prior[-1]]["value"]:
+            p = series[prior[-1]]
+            out[pe] = (series[pe]["value"] / p["value"] - 1.0, series[pe], p)
+    return out
+
+
+def xbrl_observations(symbol: str, conn, driver_ids: set[str]) -> list[dict]:
+    """Observations for the standard XBRL-derived drivers present in `driver_ids`."""
+    rows: list[dict] = []
+    wanted = [d for d in driver_ids if d in XBRL_DERIVED]
+    if not wanted:
+        return rows
+    cache: dict[str, dict] = {}
+    def series(key: str) -> dict:
+        if key not in cache:
+            cache[key] = xbrl_series(symbol, conn, key)
+        return cache[key]
+    for did in wanted:
+        num_key, den_key = XBRL_DERIVED[did]
+        for cadence in ("annual", "quarterly"):
+            num = series(num_key)[cadence]
+            if den_key is None:                       # a growth rate
+                for pe, (g, this, prior) in _yoy(num, 12 if cadence == "annual" else 3).items():
+                    rows.append(_obs(symbol, did, pe, g, "pct", "xbrl",
+                                     f"{this['concept']}:{this.get('accn') or this.get('form')}",
+                                     f"{this['concept']} {this['value']:,.0f} vs {prior['value']:,.0f} a year earlier"
+                                     + (" (derived: FY minus Q1..Q3)" if this.get("derived") else ""),
+                                     this.get("filed"), cadence))
+            else:
+                den = series(den_key)[cadence]
+                for pe, f in num.items():
+                    d = den.get(pe)
+                    if d and d["value"]:
+                        rows.append(_obs(symbol, did, pe, f["value"] / d["value"], "ratio", "xbrl",
+                                         f"{f['concept']}/{d['concept']}:{f.get('accn') or f.get('form')}",
+                                         f"{f['concept']} {f['value']:,.0f} / {d['concept']} {d['value']:,.0f}"
+                                         + (" (derived: FY minus Q1..Q3)" if f.get("derived") or d.get("derived") else ""),
+                                         f.get("filed"), cadence))
+    return rows
+
+
+def _obs(symbol, driver_id, period_end, value, unit, source, source_ref, quote, dated_at, cadence,
+         extraction_model=None) -> dict:
+    return {"symbol": symbol, "driver_id": driver_id, "period_end": period_end, "value": float(value),
+            "unit": unit, "source": source, "source_ref": source_ref, "quote": quote, "dated_at": dated_at,
+            "cadence": cadence, "extraction_model": extraction_model}
+
+
+# ---------------------------------------------------------------------------
+# Segment growth (annual)
+# ---------------------------------------------------------------------------
+def segment_observations(symbol: str, conn, structure: dict) -> list[dict]:
+    layer = M.segment_layer_from_data(symbol, conn)
+    growth = M.reported_segment_growth(layer)
+    sr = layer.get("segment_revenue_by_fy") or {}
+    ids = {d["id"] for d in M.all_drivers(structure)}
+    rows = []
+    fys = sorted(sr)
+    for did, series in growth.items():
+        if did not in ids:
+            continue
+        sid = did[:-len("_growth")]
+        for fy, g in series.items():
+            i = fys.index(fy)
+            prev = sr[fys[i - 1]].get(sid) if i > 0 else None
+            rows.append(_obs(symbol, did, fy, g, "pct", "company_segments", f"company_segments:{fy}",
+                             f"segment revenue {sr[fy].get(sid):,.0f} vs {prev:,.0f} in the prior fiscal year",
+                             fy, "annual"))
+    return rows
+
+
+# ---------------------------------------------------------------------------
+# Transcripts (the only model call in this module)
+# ---------------------------------------------------------------------------
+EXTRACT_SYSTEM = """You read an earnings-call transcript and report the operating figures management
+STATED for a fixed list of drivers. You are a copyist, not an analyst.
+
+For every figure you report:
+- driver_id: one id from the list. If a driver is not stated with a number, do not report it.
+- value: the number as management stated it, in the driver's unit. A growth rate of 22% is 0.22.
+  A margin of 74.6% is 0.746. A count is the count. Never compute, average or infer.
+- period: which period the figure describes -- "quarter" (the quarter just reported),
+  "year" (the fiscal year just reported), "guidance" (a forward figure) or "other".
+- quote: the ONE sentence from the transcript, copied exactly, that contains this figure.
+Report at most 20 figures. If nothing qualifies, return an empty list."""
+
+EXTRACT_SCHEMA = {"observations": [{"driver_id": "id from the list", "value": "number",
+                                    "period": "quarter|year|guidance|other",
+                                    "quote": "one verbatim sentence containing the figure"}]}
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"\s+", " ", str(s or "")).strip().lower()
+
+
+def _number_tokens(value: float, unit: str) -> list[str]:
+    """Strings that would appear in a sentence stating `value`: 0.22 pct ->
+    '22%', '22 percent', '22.0'; 0.746 -> '74.6'; 1200000 -> '1.2 million' ..."""
+    toks: list[str] = []
+    if unit in ("pct", "ratio"):
+        p = value * 100.0
+        for fmt in (f"{p:.0f}", f"{p:.1f}", f"{p:.2f}"):
+            toks += [fmt + "%", fmt + " percent", fmt + " %"]
+            if "." in fmt:
+                toks.append(fmt)
+        if abs(p) >= 1:
+            toks.append(f"{p:.0f}")
+    else:
+        v = abs(value)
+        for scale, word in ((1e9, "billion"), (1e6, "million"), (1e3, "thousand"), (1.0, "")):
+            if v >= scale:
+                n = v / scale
+                for fmt in (f"{n:.0f}", f"{n:.1f}", f"{n:.2f}"):
+                    toks.append(fmt + (" " + word if word else ""))
+                    toks.append(fmt)
+                break
+        toks.append(f"{v:,.0f}")
+    return [t.lower() for t in toks]
+
+
+def validate_extraction(item: dict, transcript: str, drivers: dict[str, dict]) -> tuple[bool, str]:
+    """Admission for one reported figure. Returns (ok, reason)."""
+    did = str(item.get("driver_id") or "")
+    if did not in drivers:
+        return False, f"driver {did!r} not in the vocabulary"
+    try:
+        value = float(item.get("value"))
+    except (TypeError, ValueError):
+        return False, "value is not a number"
+    quote = str(item.get("quote") or "").strip()
+    if len(quote) < 12:
+        return False, "no quote"
+    if _norm(quote) not in _norm(transcript):
+        return False, "quote is not verbatim in the transcript"
+    unit = drivers[did].get("unit") or "pct"
+    q = _norm(quote)
+    if not any(t in q for t in _number_tokens(value, unit)):
+        return False, "the quoted sentence does not contain the reported number"
+    if unit in ("pct", "ratio") and abs(value) > 5:
+        return False, "a rate above 500% is not a fraction"
+    return True, "ok"
+
+
+def _fiscal_period_before(symbol: str, conn, call_date: date) -> str | None:
+    """The last fiscal period (quarter or year) that ended before the call,
+    within 120 days: the period the call reports on."""
+    try:
+        rows = conn.execute(text("""
+            SELECT DISTINCT period_end FROM company_facts
+            WHERE symbol = :s AND fp IN ('Q1', 'Q2', 'Q3', 'FY') AND period_end < :d
+            ORDER BY period_end DESC LIMIT 3"""), {"s": symbol, "d": call_date.isoformat()}).fetchall()
+    except Exception:
+        conn.rollback()
+        return None
+    for r in rows:
+        pe = date.fromisoformat(str(r[0])[:10])
+        if (call_date - pe).days <= 120:
+            return pe.isoformat()
+    return None
+
+
+def _transcript_quarters(symbol: str, conn, n: int) -> list[tuple[int, int]]:
+    """(year, quarter) for the calls we already have signals for -- the ones
+    the pipeline decided mattered -- newest first."""
+    try:
+        rows = conn.execute(text("""
+            SELECT DISTINCT quarter_label FROM earnings_transcript_signals
+            WHERE symbol = :s ORDER BY quarter_label DESC LIMIT :n"""), {"s": symbol, "n": n}).fetchall()
+    except Exception:
+        conn.rollback()
+        return []
+    out = []
+    for (ql,) in rows:
+        m = re.match(r"^(\d{4})Q([1-4])$", str(ql or ""))
+        if m:
+            out.append((int(m.group(1)), int(m.group(2))))
+    return out
+
+
+def transcript_observations(symbol: str, conn, structure: dict, *, quarters: int = TRANSCRIPT_QUARTERS,
+                            model: str | None = None, fetch=None, call=None) -> tuple[list[dict], dict]:
+    """Read the disclosed KPIs for the structure's transcript-sourced drivers
+    from the last `quarters` calls. `fetch(symbol, year, quarter)` and
+    `call(system, user, schema, model)` are injectable for tests."""
+    drivers = {d["id"]: d for d in M.all_drivers(structure)
+               if d.get("history_source") in ("transcript", "press_release")}
+    stats = {"calls": 0, "reported": 0, "admitted": 0, "rejected": {}, "quarters": []}
+    if not drivers:
+        return [], stats
+    if fetch is None:
+        from ...providers.api_ninjas import get_earnings_transcript as fetch  # type: ignore
+    if call is None:
+        from ...integrations.openai_llm import _call_claude as call  # type: ignore
+    mdl = model or EXTRACT_MODEL
+    listing = "\n".join(f"- {d['id']}: {d.get('label') or d['id']} (unit {d.get('unit') or 'pct'}, {d.get('kind') or ''})"
+                        for d in drivers.values())
+    rows: list[dict] = []
+    for year, q in _transcript_quarters(symbol, conn, quarters):
+        try:
+            t = fetch(symbol, year, q) or {}
+        except Exception as e:
+            log.warning("transcript fetch %s %sQ%s: %s", symbol, year, q, e)
+            t = {}
+        txt = str(t.get("transcript") or "")
+        if len(txt) < 500:
+            continue
+        try:
+            call_date = date.fromisoformat(str(t.get("date") or "")[:10])
+        except Exception:
+            call_date = None
+        period_end = _fiscal_period_before(symbol, conn, call_date) if call_date else None
+        if not period_end:
+            stats["rejected"]["no fiscal period for the call date"] = stats["rejected"].get("no fiscal period for the call date", 0) + 1
+            continue
+        stats["quarters"].append(f"{year}Q{q}")
+        try:
+            out = call(EXTRACT_SYSTEM, f"DRIVERS:\n{listing}\n\nTRANSCRIPT ({symbol}, fiscal {year} Q{q}):\n"
+                       + txt[:TRANSCRIPT_MAX_CHARS], EXTRACT_SCHEMA, mdl) or {}
+            stats["calls"] += 1
+        except Exception as e:
+            log.warning("transcript extraction %s %sQ%s: %s", symbol, year, q, e)
+            continue
+        for item in (out.get("observations") or [])[:20]:
+            stats["reported"] += 1
+            ok, why = validate_extraction(item, txt, drivers)
+            if not ok:
+                stats["rejected"][why] = stats["rejected"].get(why, 0) + 1
+                continue
+            period = str(item.get("period") or "quarter")
+            if period == "guidance":
+                stats["rejected"]["guidance, not a reported figure"] = stats["rejected"].get("guidance, not a reported figure", 0) + 1
+                continue
+            did = item["driver_id"]
+            rows.append(_obs(symbol, did, period_end, float(item["value"]), drivers[did].get("unit") or "pct",
+                             "transcript", f"api_ninjas:{year}Q{q}", str(item["quote"]).strip()[:600],
+                             call_date.isoformat() if call_date else None,
+                             "annual" if period == "year" else "quarterly", mdl))
+            stats["admitted"] += 1
+    return rows, stats
+
+
+# ---------------------------------------------------------------------------
+# Persist + refresh + coverage
+# ---------------------------------------------------------------------------
+def persist(conn, rows: list[dict], region: str = "us") -> int:
+    n = 0
+    for r in rows:
+        try:
+            if conn.engine.dialect.name == "sqlite":
+                sql = """INSERT OR REPLACE INTO driver_kpi_observations
+                         (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote, dated_at, extraction_model)
+                         VALUES (:symbol, :region, :driver_id, :period_end, :cadence, :value, :unit, :source, :source_ref, :quote, :dated_at, :extraction_model)"""
+            else:
+                sql = """INSERT INTO driver_kpi_observations
+                         (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote, dated_at, extraction_model)
+                         VALUES (:symbol, :region, :driver_id, :period_end, :cadence, :value, :unit, :source, :source_ref, :quote, :dated_at, :extraction_model)
+                         ON CONFLICT (symbol, region, driver_id, period_end, source, cadence) DO UPDATE SET
+                           value = EXCLUDED.value, unit = EXCLUDED.unit, source_ref = EXCLUDED.source_ref,
+                           quote = EXCLUDED.quote, dated_at = EXCLUDED.dated_at, extraction_model = EXCLUDED.extraction_model"""
+            conn.execute(text(sql), {**{k: r.get(k) for k in ("symbol", "driver_id", "period_end", "value", "unit",
+                                                                 "source", "source_ref", "quote", "dated_at", "extraction_model")},
+                                    "cadence": r.get("cadence") or "quarterly", "region": region})
+            n += 1
+        except Exception as e:
+            conn.rollback()
+            log.warning("persist observation %s/%s@%s: %s", r.get("symbol"), r.get("driver_id"), r.get("period_end"), e)
+    conn.commit()
+    return n
+
+
+def refresh_driver_kpis(symbol: str, region: str = "us", *, conn=None, transcripts: bool = True,
+                        model: str | None = None) -> dict[str, Any]:
+    """All three sources for the structure that serves. Never raises."""
+    sym = symbol.upper()
+    owns = conn is None
+    if owns:
+        from ...db import get_engine
+        conn = get_engine().connect()
+    try:
+        row = latest_structure(conn, sym, region)
+        if not row:
+            return {"ok": False, "reason": "no structure"}
+        structure = row["structure"]
+        ids = {d["id"] for d in M.all_drivers(structure)}
+        out: dict[str, Any] = {"ok": True, "symbol": sym, "structure_version": row["version"]}
+        x = xbrl_observations(sym, conn, ids)
+        out["xbrl"] = persist(conn, x, region)
+        s = segment_observations(sym, conn, structure)
+        out["company_segments"] = persist(conn, s, region)
+        if transcripts:
+            t, stats = transcript_observations(sym, conn, structure, model=model)
+            out["transcript"] = persist(conn, t, region)
+            out["transcript_stats"] = stats
+        out["coverage"] = coverage(sym, conn, region)
+        return out
+    except Exception as e:
+        log.exception("refresh_driver_kpis(%s): %s", sym, e)
+        return {"ok": False, "error": str(e)}
+    finally:
+        if owns:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def coverage(symbol: str, conn, region: str = "us") -> dict[str, Any]:
+    """The Phase 2 gate, per driver: observations, how many are quarterly
+    (period_end spacing under a year), and whether every row has provenance."""
+    row = latest_structure(conn, symbol.upper(), region)
+    if not row:
+        return {"drivers": {}, "share_with_4_quarterly": None}
+    ids = [d["id"] for d in M.all_drivers(row["structure"])]
+    rows = conn.execute(text("""
+        SELECT driver_id, period_end, source, cadence, (source_ref IS NOT NULL AND quote IS NOT NULL) AS prov
+        FROM driver_kpi_observations WHERE symbol = :s AND region = :r ORDER BY driver_id, period_end"""),
+        {"s": symbol.upper(), "r": region}).fetchall()
+    by: dict[str, list] = {}
+    for did, pe, src, cad, prov in rows:
+        by.setdefault(did, []).append((str(pe)[:10], src, cad, bool(prov)))
+    out = {}
+    ok_n = 0
+    for did in ids:
+        obs = by.get(did, [])
+        quarterly = len({p for p, _, cad, _ in obs if cad == "quarterly"})
+        sources = sorted({s for _, s, _, _ in obs})
+        prov = all(p for _, _, _, p in obs) if obs else False
+        meets = quarterly >= 4 and prov
+        ok_n += int(meets)
+        out[did] = {"n": len(obs), "quarterly": quarterly, "sources": sources, "provenance": prov, "meets_gate": meets}
+    return {"drivers": out, "n_drivers": len(ids), "n_meeting": ok_n,
+            "share_with_4_quarterly": (ok_n / len(ids)) if ids else None}

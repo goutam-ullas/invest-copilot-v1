@@ -260,6 +260,20 @@ def _refresh_etf_analysis(symbol: str, region: str = "us") -> bool:
 
 
 # Source → refresh function mapping
+def _refresh_driver_kpis(symbol: str, region: str = "us") -> bool:
+    """KPI observations with provenance for the driver model (Phase 2):
+    XBRL-derived margins and growth, segment growth, and transcript-stated
+    KPIs admitted only with a verbatim quote. One small-model call per call
+    transcript; nothing else spends."""
+    try:
+        from .drivers.observations import refresh_driver_kpis
+        r = refresh_driver_kpis(symbol, region)
+        return bool(r.get("ok"))
+    except Exception as e:
+        log.warning("_refresh_driver_kpis(%s): %s", symbol, e)
+        return False
+
+
 _REFRESHERS = {
     "consensus": _refresh_consensus,
     "price": _refresh_price,
@@ -268,6 +282,7 @@ _REFRESHERS = {
     "sentiment": _refresh_sentiment,
     "forensic": _refresh_forensic,
     "institutional": _refresh_institutional,
+    "driver_kpis": _refresh_driver_kpis,
     "comps": _refresh_comps,
     "insider": _refresh_insider,
     "forward_model": _refresh_forward_model,
