@@ -162,3 +162,34 @@ def test_one_bad_row_does_not_lose_the_batch(db_engine):
         n = O.persist(c, rows)
         kept = c.execute(text("SELECT count(*) FROM driver_kpi_observations WHERE symbol='ACME'")).scalar()
     assert n == 2 and kept == 2
+
+
+def test_malformed_model_output_is_counted_not_raised(db_engine):
+    _facts(db_engine)
+    docs = [{"content": "x " * 300, "date": "2025-10-30", "ref": "r1", "label": "d"}]
+    with db_engine.connect() as c:
+        rows, stats = O.extract_from_documents("ACME", c, _structure(), docs, source="press_release",
+                                               call=lambda *a, **k: "not a dict", model="m")
+        assert rows == [] and stats["rejected"] == {"malformed model output": 1}
+        rows, stats = O.extract_from_documents("ACME", c, _structure(), docs, source="press_release",
+                                               call=lambda *a, **k: {"observations": ["a string", 3]}, model="m")
+        assert rows == [] and stats["reported"] == 2 and stats["rejected"] == {"malformed item": 2}
+
+
+def test_the_sentence_must_measure_the_drivers_kind():
+    drivers = {"cloud_arpu_growth": {"unit": "pct", "kind": "price", "label": "Cloud revenue per customer growth"},
+               "cloud_customer_growth": {"unit": "pct", "kind": "volume", "label": "Cloud customer growth"},
+               "cloud_growth": {"unit": "pct", "kind": "growth", "label": "Google Cloud revenue growth"},
+               "fam_dap_growth": {"unit": "pct", "kind": "volume", "label": "Family daily active people growth"}}
+    txt = ("Google Cloud revenues increased 34% to $15.2 billion. DAP was 3.56 billion on average, an increase of 4% year-over-year. "
+           "Average revenue per customer in Cloud rose 12% this quarter.")
+    ok = lambda d, v, q: O.validate_extraction({"driver_id": d, "value": v, "quote": q}, txt, drivers)
+    # a segment revenue sentence is not an ARPU or a customer-count figure
+    r = ok("cloud_arpu_growth", 0.34, "Google Cloud revenues increased 34% to $15.2 billion.")
+    assert r[0] is False and "price quantity" in r[1]
+    r = ok("cloud_customer_growth", 0.34, "Google Cloud revenues increased 34% to $15.2 billion.")
+    assert r[0] is False and "volume quantity" in r[1]
+    # but it IS the segment's growth
+    assert ok("cloud_growth", 0.34, "Google Cloud revenues increased 34% to $15.2 billion.")[0]
+    assert ok("fam_dap_growth", 0.04, "DAP was 3.56 billion on average, an increase of 4% year-over-year.")[0]
+    assert ok("cloud_arpu_growth", 0.12, "Average revenue per customer in Cloud rose 12% this quarter.")[0]

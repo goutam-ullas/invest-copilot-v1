@@ -32,7 +32,10 @@ def main() -> int:
         r = refresh_driver_kpis(s, "us", transcripts=transcripts, model=model)
         cov = r.get("coverage") or {}
         print(f"\n{s}: ok={r.get('ok')} v{r.get('structure_version')} xbrl={r.get('xbrl')} segments={r.get('company_segments')} "
-              f"transcript={r.get('transcript')}  stats={json.dumps(r.get('transcript_stats'))}")
+              f"press_release={r.get('press_release')} transcript={r.get('transcript')}"
+              + (f"  error={r.get('error')}" if r.get('error') else ""))
+        print(f"   8-K fetch: {json.dumps(r.get('press_release_fetch'))}")
+        print(f"   release extraction: {json.dumps(r.get('press_release_stats'))}")
         for did, c in (cov.get("drivers") or {}).items():
             print(f"   {did:44s} n={c['n']:3d} quarterly={c['quarterly']:2d} sources={','.join(c['sources']) or '-':30s} gate={'ok' if c['meets_gate'] else '--'}")
         share = cov.get("share_with_4_quarterly")

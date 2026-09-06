@@ -256,6 +256,34 @@ def _number_tokens(value: float, unit: str) -> list[str]:
     return [t.lower() for t in toks]
 
 
+# What a sentence must mention to be about a driver of that KIND. The verbatim
+# guard proves the number exists; this proves it measures the right quantity.
+# "Google Cloud revenues increased 34%" is a true sentence with a real number
+# and says nothing about revenue per customer.
+KIND_TOKENS = {
+    "volume": ("unit", "units", "shipment", "shipments", "subscriber", "subscribers", "customer", "customers", "seat", "seats",
+               "user", "users", "dap", "dau", "mau", "member", "members", "volume", "volumes", "gmv", "deliveries", "wafer",
+               "wafers", "installed base", "capacity", "orders", "backlog", "production", "footprint", "stores", "accounts",
+               "members", "impressions", "engagement", "traffic", "paid"),
+    "price": ("price", "prices", "pricing", "asp", "arpu", "arpa", "per user", "per seat", "per customer", "per unit",
+              "per member", "per subscriber", "per impression", "rate", "rates", "yield", "take rate", "monetization",
+              "realized", "realised", "mix"),
+    "mix": ("mix", "share", "penetration", "attach", "proportion", "percent of", "% of", "unit"),
+}
+_GENERIC = {"growth", "revenue", "revenues", "change", "rate", "ratio", "margin", "the", "and", "of", "in", "per",
+            "total", "net", "annual", "quarterly", "year", "operating", "gross"}
+
+
+def _states_the_quantity(driver: dict, quote_norm: str) -> bool:
+    kind = str(driver.get("kind") or "").lower()
+    if kind in KIND_TOKENS:
+        return any(t in quote_norm for t in KIND_TOKENS[kind])
+    # growth / rate / cost drivers: a content word from the label must appear
+    words = [w for w in re.split(r"[^a-z0-9]+", str(driver.get("label") or driver.get("id") or "").lower())
+             if len(w) > 2 and w not in _GENERIC]
+    return not words or any(w in quote_norm for w in words)
+
+
 def validate_extraction(item: dict, transcript: str, drivers: dict[str, dict]) -> tuple[bool, str]:
     """Admission for one reported figure. Returns (ok, reason)."""
     did = str(item.get("driver_id") or "")
@@ -276,6 +304,9 @@ def validate_extraction(item: dict, transcript: str, drivers: dict[str, dict]) -
         return False, "the quoted sentence does not contain the reported number"
     if unit in ("pct", "ratio") and abs(value) > 5:
         return False, "a rate above 500% is not a fraction"
+    if not _states_the_quantity(drivers[did], q):
+        kind = drivers[did].get("kind") or "this"
+        return False, f"the sentence does not state a {kind} quantity for this driver"
     return True, "ok"
 
 
@@ -352,8 +383,17 @@ def extract_from_documents(symbol: str, conn, structure: dict, docs: list[dict],
         except Exception as e:
             log.warning("extraction %s %s: %s", symbol, doc.get("ref"), e)
             continue
-        for item in (out.get("observations") or [])[:20]:
+        if not isinstance(out, dict):
+            stats["rejected"]["malformed model output"] = stats["rejected"].get("malformed model output", 0) + 1
+            continue
+        items = out.get("observations") or []
+        if not isinstance(items, list):
+            items = []
+        for item in items[:20]:
             stats["reported"] += 1
+            if not isinstance(item, dict):
+                stats["rejected"]["malformed item"] = stats["rejected"].get("malformed item", 0) + 1
+                continue
             ok, why = validate_extraction(item, txt, drivers)
             if not ok:
                 stats["rejected"][why] = stats["rejected"].get(why, 0) + 1
@@ -455,10 +495,16 @@ def refresh_driver_kpis(symbol: str, region: str = "us", *, conn=None, transcrip
                 out["press_release_fetch"] = refresh_press_releases(sym, conn, region)
             except Exception as e:
                 out["press_release_fetch"] = {"ok": False, "error": str(e)[:120]}
+            # Model-read sources are re-read in full from the cached documents, so
+            # the previous run's rows are REPLACED: a figure the admission now
+            # rejects must not survive from a run before the rule existed.
             p, pstats = press_release_observations(sym, conn, structure, model=model, region=region)
+            _replace_source(conn, sym, region, "press_release")
             out["press_release"] = persist(conn, p, region)
             out["press_release_stats"] = pstats
             t, stats = transcript_observations(sym, conn, structure, model=model)
+            if stats.get("calls"):
+                _replace_source(conn, sym, region, "transcript")
             out["transcript"] = persist(conn, t, region)
             out["transcript_stats"] = stats
         out["coverage"] = coverage(sym, conn, region)
@@ -472,6 +518,16 @@ def refresh_driver_kpis(symbol: str, region: str = "us", *, conn=None, transcrip
                 conn.close()
             except Exception:
                 pass
+
+
+def _replace_source(conn, symbol: str, region: str, source: str) -> None:
+    try:
+        conn.execute(text("DELETE FROM driver_kpi_observations WHERE symbol = :s AND region = :r AND source = :src"),
+                     {"s": symbol.upper(), "r": region, "src": source})
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        log.warning("_replace_source(%s, %s): %s", symbol, source, e)
 
 
 def coverage(symbol: str, conn, region: str = "us") -> dict[str, Any]:

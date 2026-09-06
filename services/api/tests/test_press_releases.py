@@ -83,3 +83,35 @@ def test_refresh_caches_once_and_extraction_reads_the_cache(db_engine, monkeypat
     assert {(r["driver_id"], r["period_end"], r["source"]) for r in rows} == {
         ("iphone_units_growth", "2025-06-28", "press_release"), ("gross_margin", "2025-06-28", "press_release"),
         ("iphone_units_growth", "2025-03-29", "press_release"), ("gross_margin", "2025-03-29", "press_release")}
+
+
+def test_refresh_replaces_model_read_rows_rather_than_accumulating(db_engine, monkeypatch):
+    from app.engines.drivers.store import store_structure
+    monkeypatch.setattr("app.integrations.sec_gov.ticker_to_cik", lambda t: "0000320193")
+    monkeypatch.setattr(P, "_SLEEP", 0.0)
+    monkeypatch.setattr("app.engines.drivers.press_releases.fetch_company_submissions", lambda cik: SUBMISSIONS, raising=False)
+    monkeypatch.setattr("app.integrations.sec_gov.fetch_company_submissions", lambda cik: SUBMISSIONS)
+    monkeypatch.setattr("app.integrations.sec_gov.download_filing_html",
+                        lambda url: json.dumps(INDEX) if url.endswith("index.json") else RELEASE_HTML)
+    structure = {"archetype": "volume_price",
+                 "segments": [{"id": "iphone", "weight": 1.0, "drivers": [{"id": "iphone_units_growth", "unit": "pct", "kind": "volume",
+                                                                           "label": "iPhone units growth", "history_source": "press_release"}],
+                               "growth_expr": "iphone_units_growth"}],
+                 "margin_drivers": [{"id": "gross_margin", "unit": "ratio", "kind": "rate", "label": "Gross margin", "history_source": "press_release"}],
+                 "margin_expr": "gross_margin", "constants": {}}
+    answers = [{"observations": [{"driver_id": "iphone_units_growth", "value": 0.22, "period": "quarter", "quote": "iPhone units grew 22% year over year."},
+                                 {"driver_id": "gross_margin", "value": 0.469, "period": "quarter", "quote": "Gross margin | 46.9% |"}]},
+               {"observations": [{"driver_id": "gross_margin", "value": 0.469, "period": "quarter", "quote": "Gross margin | 46.9% |"}]}]
+    state = {"i": 0}
+    def call(*a, **k):
+        return answers[min(state["i"], 1)]
+    monkeypatch.setattr("app.integrations.openai_llm._call_claude", call)
+    monkeypatch.setattr(O, "transcript_observations", lambda *a, **k: ([], {"calls": 0}))
+    with db_engine.connect() as c:
+        store_structure(c, "AAPL", "us", structure, status="draft", identity={"ok": True}, authored_by="t")
+        r1 = O.refresh_driver_kpis("AAPL", "us", conn=c)
+        state["i"] = 1
+        r2 = O.refresh_driver_kpis("AAPL", "us", conn=c)
+        kinds = c.execute(text("SELECT DISTINCT driver_id FROM driver_kpi_observations WHERE symbol='AAPL' AND source='press_release'")).fetchall()
+    assert r1["press_release"] == 4 and r2["press_release"] == 2
+    assert {k[0] for k in kinds} == {"gross_margin"}          # the units rows from run 1 did not survive run 2
