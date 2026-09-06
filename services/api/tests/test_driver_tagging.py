@@ -89,13 +89,14 @@ def test_tag_claims_uses_rules_then_cache_then_model_and_caches_only_the_model(d
     claims = [_claim("seg", "segment", driver="Devices"), _claim("r1", "opportunities", "pricing power")]
     with db_engine.connect() as c:
         r = T.tag_claims("ACME", "us", conn=c, claims=claims, run_model=True, model="m1")
-        assert r["counts"] == {"rule": 1, "cached": 0, "model": 1, "pending": 0, "unavailable": 0}
+        assert r["counts"] == {"rule": 1, "cached": 0, "model": 1, "pending": 0, "unavailable": 0, "persisted": 2, "fresh": 2}
         assert r["tags"]["seg"]["driver_id"] == "device_units" and r["tags"]["r1"]["driver_id"] == "cloud_arpu"
         assert calls == ["m1"]
         r2 = T.tag_claims("ACME", "us", conn=c, claims=claims, run_model=True, model="m1")
         assert r2["counts"]["cached"] == 1 and calls == ["m1"]                  # the cache answered
         r3 = T.tag_claims("ACME", "us", conn=c, claims=claims + [_claim("r2", "risk_factors")], run_model=False)
         assert r3["counts"]["pending"] == 1 and r3["tags"]["r2"]["source"] == "pending"
+        assert r3["counts"]["persisted"] == 0 and r3["counts"]["fresh"] == 0           # nothing new on a read
         assert calls == ["m1"]                                                  # the read path never calls the model
 
 
@@ -138,4 +139,4 @@ def test_type_claims_attaches_tags_from_rules_and_cache_only(db_engine, monkeypa
     by = {x["source"]: x for x in r["claims"]}
     assert by["segment"]["driver_id"] == "cloud_seats" and by["segment"]["tag_source"] == "rule:segment"
     assert by["risk_factors"]["driver_id"] is None and by["risk_factors"]["tag_source"] == "pending"
-    assert r["driver_tags"] == {"rule": 1, "cached": 0, "model": 0, "pending": 1, "unavailable": 0}
+    assert r["driver_tags"] == {"rule": 1, "cached": 0, "model": 0, "pending": 1, "unavailable": 0, "persisted": 0, "fresh": 1}

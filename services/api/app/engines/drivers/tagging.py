@@ -255,7 +255,9 @@ def persist_tags(conn, symbol: str, region: str, version: int, tags: dict[str, d
                     VALUES (:s, :r, :c, :v, :d, :p, :cf, :sc, :src, :m, :rs, :ct, :now)"""), p)
             n += 1
         except Exception as e:
-            log.debug("persist_tags(%s/%s): %s", symbol, cid, e)
+            # The first failure is worth a warning (a missing table lost a whole
+            # run's answers once); the rest of the batch stays quiet.
+            (log.warning if n == 0 else log.debug)("persist_tags(%s/%s): %s", symbol, cid, str(e)[:160])
     return n
 
 
@@ -317,13 +319,19 @@ def tag_claims(symbol: str, region: str = "us", *, conn=None, model: str | None 
                 counts["model"] += 1; fresh[cid] = t
             else:
                 counts["unavailable"] += 1
+        persisted = 0
         if persist and fresh:
             try:
-                persist_tags(conn, sym, region, version, fresh, by_id)
+                persisted = persist_tags(conn, sym, region, version, fresh, by_id)
                 conn.commit()
             except Exception as e:
                 log.warning("tag_claims(%s): persist failed: %s", sym, e)
                 conn.rollback()
+            if persisted < len(fresh):
+                # A model answer that did not reach the cache is spend lost; say so loudly.
+                log.warning("tag_claims(%s): %d of %d fresh tags persisted", sym, persisted, len(fresh))
+        counts["persisted"] = persisted
+        counts["fresh"] = len(fresh)
         return {"ok": True, "symbol": sym, "version": version, "tags": tags, "counts": counts,
                 "model": model or TAG_MODEL, "n_claims": len(by_id)}
     except Exception as e:

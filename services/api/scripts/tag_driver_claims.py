@@ -33,8 +33,11 @@ def main() -> int:
     with get_engine().connect() as conn:
         for s in symbols:
             r = tag_claims(s, "us", conn=conn, model=model, run_model=True, max_model_calls=max_calls)
-            print(f"\n{s}: ok={r.get('ok')} v{r.get('version')} claims={r.get('n_claims')} counts={json.dumps(r.get('counts'))}"
-                  + (f" error={r.get('error') or r.get('reason')}" if not r.get("ok") else ""))
+            cts = r.get("counts") or {}
+            print(f"\n{s}: ok={r.get('ok')} v{r.get('version')} claims={r.get('n_claims')} counts={json.dumps(cts)}"
+                  + (f" error={r.get('error') or r.get('reason')}" if not r.get("ok") else "")
+                  + (f"  !! only {cts.get('persisted')} of {cts.get('fresh')} fresh tags reached the cache"
+                     if cts.get("fresh") and cts.get("persisted", 0) < cts["fresh"] else ""))
             row = latest_structure(conn, s, "us")
             if row:
                 ev = evidence_for_table(s, conn, row["structure"], row["version"], "us")
