@@ -268,7 +268,7 @@ def _line_share(driver: dict, seg_id: str, layer: dict, product_rows: list[dict]
     # (a) the product-axis row for the same fiscal year: the driver's content
     # tokens are (nearly) all in the row's name, or a one-word name is inside it
     year = fy[:4] if fy else None
-    best = None
+    best, best_cov = None, 0.0
     for r in product_rows or []:
         if year and str(r.get("fy")) != year:
             continue
@@ -276,30 +276,51 @@ def _line_share(driver: dict, seg_id: str, layer: dict, product_rows: list[dict]
         for w, d in _NUMBER_WORDS.items():
             rname = rname.replace(w, d)
         rtoks = set(re.findall(r"[a-z0-9]+", rname))
-        shared = len(toks & rtoks)
-        hit = (toks and shared >= 2 and shared / len(toks) >= 0.6) or (core and len(core) >= 6 and core in re.sub(r"[^a-z0-9]", "", rname))
+        shared = toks & rtoks
+        cov = len(shared) / len(toks) if toks else 0.0
+        distinctive = all(len(t) >= 4 for t in shared)
+        # every distinctive word of the driver must be in the row: "consumer" is
+        # what separates M365 Consumer from M365 Commercial
+        required_ok = all(t in rtoks for t in toks if len(t) >= 6) or (core and core in re.sub(r"[^a-z0-9]", "", rname))
+        hit = required_ok and ((len(shared) >= 2 and cov >= 0.6) or (len(shared) == 1 and cov >= 0.5 and distinctive)
+                               or (core and len(core) >= 6 and core in re.sub(r"[^a-z0-9]", "", rname)))
         if hit and r.get("fraction_of_revenue") is not None and total:
             cand = float(r["fraction_of_revenue"]) * total
-            if best is None or abs(cand) > abs(best):
-                best = cand
+            if best is None or cov > best_cov or (cov == best_cov and cand > best):
+                best, best_cov = cand, cov
     if best is not None:
         return min(1.0, best / seg_total), "company_segments"
-    # (b) a stated dollar level: annual if a full-year sentence exists, else a quarter x 4
+    # (b) a stated dollar level for THIS metric, inside the fiscal year the
+    # segment revenue belongs to: a full-year sentence dated within 120 days
+    # after the year end, else a quarter dated inside the year, annualised.
     key = matches_stated(driver, stated)
-    if not key:
+    if not key or not fy:
         return None, None
+    from datetime import date as _date, timedelta as _td
+    fy_end = _date.fromisoformat(fy[:10])
+    fy_start = fy_end - _td(days=365)
+    e = stated.get(key) or {}
     annual, quarterly = [], []
-    for k, e in stated.items():
-        if key in k or k in key:
-            lvl = _dollar_level(e.get("example") or "")
-            if lvl is None:
-                continue
-            txt = (k + " " + (e.get("example") or "")).lower()
-            (annual if ("full-year" in txt or "full year" in txt or re.search(r"\bfy\d\d", txt)) else quarterly).append(lvl)
+    for ex in e.get("examples") or ([{"date": None, "sentence": e.get("example"), "name": e.get("name")}] if e.get("example") else []):
+        lvl = _dollar_level(ex.get("sentence") or "")
+        if lvl is None:
+            continue
+        try:
+            d = _date.fromisoformat(str(ex.get("date") or "")[:10])
+        except ValueError:
+            d = None
+        txt = ((ex.get("name") or "") + " " + (ex.get("sentence") or "")).lower()
+        is_annual = "full-year" in txt or "full year" in txt or "fiscal year" in txt or re.search(r"\bfy\s?\d{2,4}\b", txt) is not None
+        if d is None:
+            continue                          # an undated sentence cannot be placed in a year
+        if is_annual and fy_end <= d <= fy_end + _td(days=120):
+            annual.append(lvl)
+        elif not is_annual and fy_start < d <= fy_end + _td(days=45):
+            quarterly.append(lvl)
     if annual:
         return min(1.0, max(annual) / seg_total), "stated_level"
     if quarterly:
-        return min(1.0, 4.0 * max(quarterly) / seg_total), "stated_level_annualised"
+        return min(1.0, 4.0 * (sum(quarterly) / len(quarterly)) / seg_total), "stated_level_annualised"
     return None, None
 
 

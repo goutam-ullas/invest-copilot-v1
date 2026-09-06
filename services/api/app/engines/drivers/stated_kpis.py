@@ -42,8 +42,19 @@ SCHEMA = {"metrics": [{"name": "canonical metric name as the company uses it", "
                        "segment": "segment or product it belongs to, or empty", "sentence": "one verbatim sentence"}]}
 
 
+_PERIOD_PREFIX = re.compile(r"^(?:(?:q[1-4]|fy\s?\d{2,4}|fiscal\s+\d{4}|full[- ]year|first|second|third|fourth|quarter|"
+                            r"annual|yoy|year[- ]over[- ]year)\s*)+", re.I)
+_PERIOD_SUFFIX = re.compile(r"\s+(?:q[1-4]\s*(?:fy)?\s*\d{0,4}|fy\s?\d{2,4}|\d{4}|yoy|year[- ]over[- ]year)$", re.I)
+
+
 def _key(name: str) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", (name or "").lower()).strip()
+    """Merge key: the metric name without its period ('Q3 AI semiconductor
+    revenue', 'FY26 Data Center revenue' and 'Data Center revenue' are one
+    metric stated in three periods)."""
+    t = re.sub(r"[^a-z0-9]+", " ", (name or "").lower()).strip()
+    t = _PERIOD_PREFIX.sub("", t).strip()
+    t = _PERIOD_SUFFIX.sub("", t).strip()
+    return t
 
 
 def list_for_document(content: str, label: str, *, model: str | None = None, call=None) -> list[dict]:
@@ -99,13 +110,20 @@ def stated_kpis(symbol: str, conn, region: str = "us", *, model: str | None = No
     docs = cached_docs(conn, sym, region=region, limit=MAX_RELEASES)
     merged: dict[str, dict] = {}
     for d in docs:
-        for m in list_for_document(d["content"], f"{sym} release {str(d.get('published_at'))[:10]}", model=model, call=call):
+        dated = str(d.get("published_at") or "")[:10]
+        seen_in_doc: set[str] = set()
+        for m in list_for_document(d["content"], f"{sym} release {dated}", model=model, call=call):
             k = _key(m["name"])
             if not k:
                 continue
             e = merged.setdefault(k, {"name": m["name"], "unit": m["unit"], "segment": m.get("segment"),
-                                      "n_releases_stated": 0, "example": m["sentence"]})
-            e["n_releases_stated"] += 1
+                                      "n_releases_stated": 0, "example": m["sentence"], "examples": []})
+            if k not in seen_in_doc:
+                e["n_releases_stated"] += 1
+                seen_in_doc.add(k)
+            if m["unit"] == "usd" and e["unit"] != "usd":
+                e["unit"] = "usd"              # a dollar level is the stronger statement of the same metric
+            e["examples"].append({"date": dated, "sentence": m["sentence"], "name": m["name"], "unit": m["unit"]})
     try:
         p = {"s": sym, "r": region, "k": json.dumps(merged, default=str), "n": len(docs), "now": datetime.now(timezone.utc).isoformat()}
         with conn.begin_nested():
@@ -154,10 +172,12 @@ def matches_stated(driver: dict, kpis: dict[str, dict]) -> str | None:
         toks_k = set(k.split()) - _STOP
         if not toks_k:
             continue
-        shared = max(len(toks_k & toks_l), len(toks_k & toks_i))
-        if shared < 2 and not (len(toks_k) == 1 and shared == 1):
+        # generic tokens ("revenue", "margin") are not evidence of a match
+        shared_set = max(toks_k & toks_l, toks_k & toks_i, key=len) - _GENERIC_TOKENS
+        shared = len(shared_set)
+        if shared < 2 and not (len(toks_k - _GENERIC_TOKENS) == 1 and shared == 1 and min((len(t) for t in shared_set), default=0) >= 4):
             continue
-        score = shared / len(toks_k)
+        score = shared / max(1, len(toks_k - _GENERIC_TOKENS))
         if score > best_score:
             best, best_score = k, score
     return best if best_score >= 0.6 else None
@@ -165,4 +185,6 @@ def matches_stated(driver: dict, kpis: dict[str, dict]) -> str | None:
 
 _STOP = {"growth", "rate", "of", "the", "and", "per", "in", "a", "total", "change", "yoy", "year", "over", "q1", "q2", "q3", "q4",
          "fy24", "fy25", "fy26", "fy27", "2024", "2025", "2026", "guidance"}
-_GENERIC = {"revenue", "total revenue", "net sales", "total net sales", "revenues", "net revenue", "total revenues", "sales"}
+_GENERIC = {"revenue", "total revenue", "net sales", "total net sales", "revenues", "net revenue", "total revenues", "sales",
+            "operating income", "net income", "gross margin", "operating margin"}
+_GENERIC_TOKENS = {"revenue", "revenues", "sales", "income", "margin", "net", "total", "results", "guidance", "business", "segment"}

@@ -321,23 +321,27 @@ def _layer_for_shares():
 def test_shares_come_from_the_product_rows_or_the_stated_level_never_the_author():
     stated = {"microsoft 365 commercial cloud revenue growth": {"name": "Microsoft 365 Commercial cloud revenue growth", "unit": "pct", "n_releases_stated": 4},
               "linkedin revenue growth": {"name": "LinkedIn revenue growth", "unit": "pct", "n_releases_stated": 4},
-              "dynamics revenue": {"name": "Dynamics revenue", "unit": "usd", "n_releases_stated": 1, "example": "Dynamics revenue was $2.0 billion"},
-              "fy25 dynamics revenue": {"name": "FY25 Dynamics revenue", "unit": "usd", "n_releases_stated": 1, "example": "Full-year Dynamics revenue was $9.6 billion"}}
+              "dynamics revenue": {"name": "Dynamics revenue", "unit": "usd", "n_releases_stated": 2, "example": "Dynamics revenue was $2.0 billion",
+                                   "examples": [{"date": "2025-04-30", "sentence": "Dynamics revenue was $2.0 billion", "name": "Dynamics revenue"},
+                                                {"date": "2025-07-30", "sentence": "Full-year Dynamics revenue was $9.6 billion", "name": "FY25 Dynamics revenue"}]}}
     rows = [{"name": "Microsoft Three Six Five Commercial Products And Cloud Services", "fy": 2025, "fraction_of_revenue": 0.30},
+            {"name": "Microsoft Three Six Five Consumer Products and Cloud Services", "fy": 2025, "fraction_of_revenue": 0.03},
             {"name": "Linked In Corporation", "fy": 2025, "fraction_of_revenue": 0.06}]
     st = {"segments": [{"id": "pbp", "label": "Productivity",
                         "drivers": [{"id": "m365_commercial_cloud_growth", "label": "Microsoft 365 Commercial cloud revenue growth", "unit": "pct", "kind": "growth"},
+                                    {"id": "m365_consumer_cloud_growth", "label": "Microsoft 365 Consumer cloud revenue growth", "unit": "pct", "kind": "growth"},
                                     {"id": "linkedin_revenue_growth", "label": "LinkedIn revenue growth", "unit": "pct", "kind": "growth"},
                                     {"id": "dynamics_revenue_growth", "label": "Dynamics revenue growth", "unit": "pct", "kind": "growth"}],
-                        "growth_expr": "0.7 * m365_commercial_cloud_growth + 0.2 * linkedin_revenue_growth + 0.1 * dynamics_revenue_growth"}]}
+                        "growth_expr": "0.7 * m365_commercial_cloud_growth + 0.1 * m365_consumer_cloud_growth + 0.1 * linkedin_revenue_growth + 0.1 * dynamics_revenue_growth"}]}
     notes = SA._enforce_lines(st, stated, _layer_for_shares(), rows)
     seg = st["segments"][0]
     w = seg["weights"]
-    assert w["m365_commercial_cloud_growth"] == {"share": 0.7, "source": "company_segments"}        # 0.30 x 280 / 120
+    assert w["m365_commercial_cloud_growth"] == {"share": 0.71, "source": "company_segments"}       # 0.30 x 280 / 120, plus the 1% sliver the lines leave
+    assert w["m365_consumer_cloud_growth"] == {"share": 0.07, "source": "company_segments"}          # its own row, not the commercial one
     assert w["linkedin_revenue_growth"] == {"share": 0.14, "source": "company_segments"}
-    assert w["dynamics_revenue_growth"] == {"share": 0.08, "source": "stated_level"}                 # 9.6 / 120, the full-year sentence
-    assert [d["id"] for d in seg["drivers"]] == ["m365_commercial_cloud_growth", "linkedin_revenue_growth", "dynamics_revenue_growth", "pbp_growth"]
-    assert "0.080 * pbp_growth" in seg["growth_expr"] and "0.700 * m365" in seg["growth_expr"]
+    assert w["dynamics_revenue_growth"] == {"share": 0.08, "source": "stated_level"}                 # 9.6 / 120, the dated full-year sentence
+    assert [d["id"] for d in seg["drivers"]] == ["m365_commercial_cloud_growth", "m365_consumer_cloud_growth", "linkedin_revenue_growth", "dynamics_revenue_growth"]
+    assert "0.710 * m365_commercial" in seg["growth_expr"] and "pbp_growth" not in seg["growth_expr"]   # 0.99 covered: the sliver folds in
     from app.engines.drivers.model import evaluate
     assert abs(evaluate(seg["growth_expr"], {d["id"]: 0.1 for d in seg["drivers"]}) - 0.1) < 1e-9
     assert any("shares from company_segments, stated_level" in n for n in notes)
@@ -357,3 +361,26 @@ def test_a_line_without_a_verified_share_is_dropped_and_the_rest_carried():
     seg = st["segments"][0]
     assert [d["id"] for d in seg["drivers"]] == ["search_and_other_revenue_growth", "gs_growth"]
     assert seg["weights"]["search_and_other_revenue_growth"]["share"] == 0.75 and "0.250 * gs_growth" in seg["growth_expr"]
+
+
+def test_budget_does_not_count_a_segments_own_carrier_beside_stated_lines():
+    from app.engines.drivers.model import validate_structure
+    segs = [{"id": f"s{i}", "label": f"S{i}", "weight": 0.1, "drivers": [{"id": f"s{i}_growth", "unit": "pct", "kind": "growth"}], "growth_expr": f"s{i}_growth"} for i in range(7)]
+    segs.append({"id": "big", "label": "Big", "weight": 0.2,
+                 "drivers": [{"id": "line_a_growth", "unit": "pct", "kind": "growth"}, {"id": "line_b_growth", "unit": "pct", "kind": "growth"},
+                             {"id": "big_growth", "unit": "pct", "kind": "growth"}],
+                 "growth_expr": "0.5 * line_a_growth + 0.3 * line_b_growth + 0.2 * big_growth"})
+    st = {"archetype": "general_segments", "segments": segs, "margin_drivers": [{"id": "operating_margin", "unit": "ratio", "kind": "rate"}], "margin_expr": "operating_margin"}
+    assert not [p for p in validate_structure(st) if "vocabulary" in p]          # 11 ids, 10 that count (7 + 2 lines + 1 margin)
+    st["margin_drivers"].append({"id": "opex_ratio", "unit": "ratio", "kind": "cost"}); st["margin_expr"] = "operating_margin - opex_ratio"
+    assert [p for p in validate_structure(st) if "vocabulary" in p]              # a real 11th quantity still fails
+
+
+def test_stated_keys_merge_periods_and_generic_tokens_do_not_match():
+    from app.engines.drivers import stated_kpis as K
+    assert K._key("Q3 AI semiconductor revenue") == K._key("FY26 AI semiconductor revenue") == K._key("AI semiconductor revenue") == "ai semiconductor revenue"
+    assert K._key("Full-year Data Center revenue") == "data center revenue" and K._key("Gaming revenue Q4 FY26") == "gaming revenue"
+    kpis = {"revenue": {"name": "Q3 revenue", "unit": "usd"}, "ai semiconductor revenue": {"name": "AI semiconductor revenue", "unit": "usd"},
+            "automotive revenue": {"name": "Automotive revenue", "unit": "usd"}}
+    assert K.matches_stated({"id": "ai_semiconductor_revenue_growth", "label": "AI semiconductor revenue growth", "unit": "pct"}, kpis) == "ai semiconductor revenue"
+    assert K.matches_stated({"id": "non_dc_compute_networking_growth", "label": "Non-data-center compute and networking revenue growth", "unit": "pct"}, kpis) is None

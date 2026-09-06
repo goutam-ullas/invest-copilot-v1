@@ -189,7 +189,11 @@ def validate_structure(structure: dict) -> list[str]:
     wsum = sum(float(s.get("weight") or 0) for s in segs if isinstance(s.get("weight"), (int, float)))
     if segs and abs(wsum - 1.0) > PARTITION_TOLERANCE:
         problems.append(f"segment weights sum to {wsum:.3f}, not 1")
-    n = len(all_drivers(structure))
+    # The budget counts what a person must hold in mind. A segment's own
+    # growth carrier (<seg>_growth) beside stated lines is the remainder of
+    # the segment, not a new quantity, so it does not count.
+    carriers = {f"{sg.get('id')}_growth" for sg in segs if len(sg.get("drivers") or []) > 1}
+    n = len([d for d in all_drivers(structure) if d["id"] not in carriers])
     if n > 10:
         problems.append(f"{n} drivers; the vocabulary must stay small (<= 10)")
     return problems
