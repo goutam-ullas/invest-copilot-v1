@@ -150,3 +150,25 @@ def test_fiscal_period_ignores_cover_page_instants(db_engine):
         c.execute(text("INSERT INTO company_facts (symbol, concept, value, period_end, fy, fp, form) VALUES ('ACME', 'Revenues', 1, '2026-03-28', 2026, 'Q2', '10-Q')"))
     with db_engine.connect() as c:
         assert O._fiscal_period_before("ACME", c, date(2026, 5, 1)) == "2026-03-28"
+
+
+def test_every_persisted_run_carries_the_kernel_stamp(db_engine, monkeypatch):
+    from app.engines.drivers import values as V
+    from tests.test_driver_values import HIST, _total
+    monkeypatch.setattr("app.engines.forward_model._extract_historical", lambda s, c: dict(HIST))
+    monkeypatch.setattr("app.engines.forward_model._compute_wacc", lambda *a, **k: {"wacc": 0.09, "beta": 1.1, "risk_free": 0.04, "erp": 0.04, "wacc_method": "cost_of_equity"})
+    monkeypatch.setattr("app.engines.analyst_tools._fetch_market_cap", lambda s, c: 1e10)
+    monkeypatch.setattr("app.engines.expectations.expectations_inversion._fetch_spot", lambda *a, **k: 100.0)
+    monkeypatch.setattr("app.engines.drivers.model.segment_layer_from_data", lambda s, c: {"segments": [], "segment_revenue_by_fy": {}, "revenue_by_fy": {}})
+    monkeypatch.setenv("XE_FV_EXIT_MULT_SCALE_BY_SECTOR", "none")
+    with db_engine.begin() as c:
+        c.execute(text("CREATE TABLE IF NOT EXISTS consensus_estimates (symbol TEXT, region TEXT, period_type TEXT, period_end TEXT, eps_est_mean REAL, eps_est_high REAL, eps_est_low REAL, rev_est_mean REAL, num_analysts INTEGER, fetched_at TEXT)"))
+    with db_engine.connect() as c:
+        store_structure(c, "STAMP", "us", _total(), status="draft", identity={"ok": True}, authored_by="t")
+        c.commit()
+        ctx = V.pricing_context("STAMP", c, "us")
+        assert ctx["stamp"]["wacc"]["beta"] == 1.1 and ctx["stamp"]["spot"] == 100.0 and "terminal" in ctx["stamp"]
+        table = V.build_table("STAMP", c, _total(), ctx, "us")
+        V.persist_values(c, "STAMP", 1, table, "us")
+        row = c.execute(text("SELECT value, basis_json FROM driver_values WHERE symbol='STAMP' AND driver_id='__context__'")).fetchone()
+        assert row is not None and row[0] == 100.0 and "beta_source" in str(row[1])

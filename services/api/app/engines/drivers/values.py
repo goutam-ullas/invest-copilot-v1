@@ -44,7 +44,8 @@ def pricing_context(symbol: str, conn, region: str = "us") -> dict[str, Any] | N
         if not hist:
             return None
         mcap = _fetch_market_cap(sym, conn)
-        wacc = (_compute_wacc(sym, conn, mcap, historical=hist) or {}).get("wacc")
+        wacc_d = _compute_wacc(sym, conn, mcap, historical=hist) or {}
+        wacc = wacc_d.get("wacc")
         if not wacc:
             return None
         # ONE KERNEL. The forward-model DCF and the published spine choose the
@@ -64,12 +65,59 @@ def pricing_context(symbol: str, conn, region: str = "us") -> dict[str, Any] | N
             terminal["effective"] = assumptions["exit_multiple"]
         base = _project_scenario(hist, "base", None, wacc=wacc, assumptions=assumptions, return_projection=True) or {}
         spot = _fetch_spot(conn, sym, region)
+        stamp = kernel_stamp(sym, conn, region, hist, mcap, wacc_d, base, terminal, spot)
         return {"symbol": sym, "hist": hist, "wacc": float(wacc), "spot": float(spot) if spot else None,
                 "baseline_price": base.get("implied_price"), "baseline": base, "assumptions": assumptions,
-                "terminal": terminal, "model_paths": model_paths(base)}
+                "terminal": terminal, "model_paths": model_paths(base), "stamp": stamp}
     except Exception as e:
         log.warning("pricing_context(%s): %s", symbol, e)
         return None
+
+
+def kernel_stamp(symbol: str, conn, region: str, hist: dict, mcap, wacc_d: dict, base: dict, terminal: dict,
+                 spot) -> dict[str, Any]:
+    """Every input the kernel priced with, in one record, so a move in the
+    numbers is attributable in one query. The gap round found the common
+    growth deltas had moved ~10 points within a day with the code proven
+    stable and no stored input to blame; this is what was missing."""
+    from datetime import datetime, timezone
+    st: dict[str, Any] = {"computed_at": datetime.now(timezone.utc).isoformat(), "code": _code_version()}
+    try:
+        row = conn.execute(text("SELECT ts, close FROM market_price_daily WHERE symbol = :s AND region = :r ORDER BY ts DESC LIMIT 1"),
+                           {"s": symbol, "r": region}).fetchone()
+        st["spot"] = float(spot) if spot else None
+        st["spot_date"] = str(row[0])[:10] if row else None
+    except Exception:
+        conn.rollback()
+        st["spot"] = float(spot) if spot else None
+    st["market_cap"] = mcap
+    st["wacc"] = {k: wacc_d.get(k) for k in ("wacc", "cost_of_equity", "wacc_method", "beta", "risk_free", "erp",
+                                              "size_premium", "cost_of_debt_used", "debt_weight")}
+    try:
+        from ..symbol_beta import latest_levered_beta
+        st["wacc"]["beta_source"] = "levered_beta_table" if latest_levered_beta(symbol, region=region, max_age_days=45) is not None else "volatility_proxy_fallback"
+    except Exception:
+        st["wacc"]["beta_source"] = "unknown"
+    st["terminal"] = dict(terminal or {})
+    st["terminal"]["growth"] = base.get("terminal_growth")
+    st["terminal"]["growth_capped_at_rf"] = base.get("terminal_growth_capped_at_rf")
+    st["baseline"] = {k: base.get(k) for k in ("implied_price", "capex_pct_revenue", "effective_tax_rate", "nwc_delta_pct_revenue",
+                                                "share_dilution_annual", "ebitda_margin_y1", "ebitda_margin_y5", "revenue_cagr")}
+    st["hist"] = {k: hist.get(k) for k in ("years_available", "data_quality", "latest_revenue", "shares_outstanding", "hist_roic",
+                                            "rev_cagr_5y", "ebitda_margin_latest", "sector", "oi_source_concept")}
+    return st
+
+
+def _code_version() -> str:
+    import os as _os
+    v = _os.getenv("GIT_SHA") or _os.getenv("FLY_IMAGE_REF") or _os.getenv("VERCEL_GIT_COMMIT_SHA")
+    if v:
+        return str(v)[-40:]
+    try:
+        import subprocess
+        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=2).stdout.strip() or "unknown"
+    except Exception:
+        return "unknown"
 
 
 def model_paths(projection: dict) -> dict[str, list[float]]:
@@ -254,7 +302,7 @@ def build_table(symbol: str, conn, structure: dict, ctx: dict, region: str = "us
     effective, carried = effective_structure(structure, table, trend, seg_growth, ctx)
     trend_price = price_drivers(ctx, effective, trend)
     return {"symbol": symbol.upper(), "drivers": table, "trend_paths": trend, "trend_price": trend_price,
-            "effective_structure": effective, "carried": carried,
+            "effective_structure": effective, "carried": carried, "stamp": ctx.get("stamp"),
             "spot": ctx.get("spot"), "baseline_price": ctx.get("baseline_price")}
 
 
@@ -338,5 +386,14 @@ def persist_values(conn, symbol: str, model_version: int, table: dict, region: s
                          {"s": sym, "r": region, "v": model_version, "d": did, "src": src, "h": h, "val": float(v),
                           "b": json.dumps(basis, default=str), "asof": date.today().isoformat()})
             n += 1
+    # The kernel stamp rides along as one row, so the inputs behind every
+    # persisted number are queryable beside it.
+    stamp = table.get("stamp")
+    if stamp:
+        conn.execute(text(f"""INSERT INTO driver_values (symbol, region, model_version, driver_id, source, horizon_idx, value, basis_json, as_of)
+                               VALUES (:s, :r, :v, '__context__', 'context', 0, :val, {js('b')}, :asof)"""),
+                     {"s": sym, "r": region, "v": model_version, "val": float(stamp.get("spot") or 0.0),
+                      "b": json.dumps(stamp, default=str), "asof": date.today().isoformat()})
+        n += 1
     conn.commit()
     return n
