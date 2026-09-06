@@ -439,3 +439,39 @@ def test_a_remainder_carrier_shows_its_segments_evidence(monkeypatch):
     ev = C._evidence("ACME", "us", None, structure, 1, table)
     assert ev["g_growth"]["segment_level"] and ev["g_growth"]["for"] == 2 and ev["g_growth"]["lean"] == "higher"
     assert table["drivers"]["g_growth"]["evidence_implied"]["lean"] == "higher" and "segment-level" in table["drivers"]["g_growth"]["evidence_implied"]["basis"]
+
+
+def test_admission_rejects_a_computed_number_a_guidance_figure_and_a_segment_sentence_on_a_company_wide_driver():
+    drivers = {"na_margin": {"id": "na_margin", "unit": "ratio", "kind": "rate", "label": "North America operating margin", "segment": None, "_segment_labels": ["Services", "Products"]},
+               "gm": {"id": "gm", "unit": "ratio", "kind": "rate", "label": "Gross margin", "segment": None, "_segment_labels": ["Services", "Products"]}}
+    txt = "North America segment operating income was $11.5 billion, compared with $9.3 billion in fourth quarter 2024. Company gross margin was 50.1 percent. Services 75.4 % 73.9 %. We expect gross margin of 47%."
+    ok, why = O.validate_extraction({"driver_id": "na_margin", "value": "0.09", "period": "quarter", "quote": "North America segment operating income was $11.5 billion, compared with $9.3 billion in fourth quarter 2024."}, txt, drivers)
+    assert not ok and "does not contain the reported number" in why                       # 9 is not in that sentence as a percentage
+    ok, why = O.validate_extraction({"driver_id": "gm", "value": "0.47", "period": "guidance", "quote": "We expect gross margin of 47%."}, txt, drivers)
+    assert not ok and "guidance" in why
+    ok, why = O.validate_extraction({"driver_id": "gm", "value": "0.754", "period": "year", "quote": "Services 75.4 % 73.9 %."}, txt, drivers)
+    assert not ok and "names a segment" in why
+    ok, why = O.validate_extraction({"driver_id": "gm", "value": "0.501", "period": "quarter", "quote": "Company gross margin was 50.1 percent."}, txt, drivers)
+    assert ok
+
+
+def test_a_driver_the_expression_ignores_is_dropped():
+    st = {"segments": [{"id": "online", "label": "Online", "drivers": [{"id": "units", "unit": "pct", "kind": "volume"}, {"id": "online_growth", "unit": "pct", "kind": "growth"}],
+                        "growth_expr": "max(online_growth, units * 0 + online_growth)"},
+                       {"id": "cloud", "label": "Cloud", "drivers": [{"id": "seats", "unit": "pct", "kind": "volume"}, {"id": "arpu", "unit": "pct", "kind": "price"}],
+                        "growth_expr": "(1 + seats) * (1 + arpu) - 1"}]}
+    notes = SA._enforce_effective(st)
+    assert [d["id"] for d in st["segments"][0]["drivers"]] == ["online_growth"] and "units dropped" in notes[0]
+    assert len(st["segments"][1]["drivers"]) == 2
+
+
+def test_relabel_is_a_review_edit_that_keeps_the_id(db_engine, monkeypatch):
+    _seed(db_engine)
+    with db_engine.connect() as c:
+        store_structure(c, "ACME", "us", _authored(), status="draft", identity={"ok": True}, authored_by="claude-opus-5")
+        c.commit()
+        r = SA.relabel_driver("ACME", "cloud_seats", "Cloud seats (stated as paid seats)", conn=c, reviewer="tester")
+        row = latest_structure(c, "ACME")
+    assert r["ok"] and row["authored_by"].startswith("claude-opus-5+review:") and row["version"] == 2
+    seats = next(d for s in row["structure"]["segments"] for d in s["drivers"] if d["id"] == "cloud_seats")
+    assert seats["label"].startswith("Cloud seats (stated") and "Review:" in row["structure"]["rationale"]

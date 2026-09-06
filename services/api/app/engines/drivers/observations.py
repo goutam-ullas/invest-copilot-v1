@@ -280,11 +280,11 @@ def _number_tokens(value: float, unit: str) -> list[str]:
     if unit in ("pct", "ratio"):
         p = value * 100.0
         for fmt in (f"{p:.0f}", f"{p:.1f}", f"{p:.2f}"):
-            toks += [fmt + "%", fmt + " percent", fmt + " %"]
-            if "." in fmt:
+            toks += [fmt + "%", fmt + " percent", fmt + " %", fmt + " percentage points"]
+            if "." in fmt and not fmt.endswith(".0") and not fmt.endswith(".00"):
                 toks.append(fmt)
-        if abs(p) >= 1:
-            toks.append(f"{p:.0f}")
+        # No bare integer: "9" inside "$9.3 billion" once admitted a 9 % margin
+        # the copyist had computed from an operating-income sentence.
     else:
         v = abs(value)
         for scale, word in ((1e9, "billion"), (1e6, "million"), (1e3, "thousand"), (1.0, "")):
@@ -342,8 +342,17 @@ def validate_extraction(item: dict, transcript: str, drivers: dict[str, dict]) -
         return False, "quote is not verbatim in the transcript"
     unit = drivers[did].get("unit") or "pct"
     q = _norm(quote)
-    if not any(t in q for t in _number_tokens(value, unit)):
+    if not any(re.search(r"(?<![\d.])" + re.escape(t) + r"(?![\d])", q) for t in _number_tokens(value, unit)):
         return False, "the quoted sentence does not contain the reported number"
+    # (b) a forward figure is not a print, whatever period the copyist labelled it
+    if re.search(r"\b(expect|expects|expected|guidance|outlook|anticipate|anticipates|forecast|will be)\b", quote, re.I):
+        return False, "guidance, not a reported figure"
+    # (c) a company-wide driver may not take a sentence about one segment
+    if not drivers[did].get("segment"):
+        labels = [l for l in (drivers[did].get("_segment_labels") or []) if l]
+        head = q[:60]
+        if any(_norm(l) and _norm(l) in head for l in labels):
+            return False, "the sentence names a segment; this driver is company-wide"
     if unit in ("pct", "ratio") and abs(value) > 5:
         return False, "a rate above 500% is not a fraction"
     if not _states_the_quantity(drivers[did], q):
@@ -408,7 +417,8 @@ def extract_from_documents(symbol: str, conn, structure: dict, docs: list[dict],
     model call per document; every reported figure passes `validate_extraction`
     or is counted with its reason. `call(system, user, schema, model)` is
     injectable for tests."""
-    drivers = {d["id"]: d for d in M.all_drivers(structure)
+    seg_labels = [s.get("label") or s.get("id") for s in structure.get("segments") or []] + ["services", "products"]
+    drivers = {d["id"]: dict(d, _segment_labels=seg_labels) for d in M.all_drivers(structure)
                if d.get("history_source") in ("transcript", "press_release", "filing", "none", None)}
     stats = {"calls": 0, "reported": 0, "admitted": 0, "rejected": {}, "documents": []}
     if not drivers or not docs:

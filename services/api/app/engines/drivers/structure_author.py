@@ -425,6 +425,36 @@ def _enforce_lines(structure: dict, stated: dict[str, dict], layer: dict | None 
     return notes
 
 
+def _enforce_effective(structure: dict) -> list[str]:
+    """A driver the expression ignores is not a driver: Amazon's author wrote
+    'stores_unit_growth * 0 + online_stores_growth', so the units appeared in
+    the table with no effect on the price. Vary each driver and drop the ones
+    that move nothing. Deterministic."""
+    from .model import evaluate
+    notes: list[str] = []
+    for seg in structure.get("segments") or []:
+        ds = seg.get("drivers") or []
+        if len(ds) < 2:
+            continue
+        base = {d["id"]: 0.10 for d in ds}
+        try:
+            g0 = evaluate(seg.get("growth_expr") or "", base)
+        except Exception:
+            continue
+        inert = []
+        for d in ds:
+            try:
+                g1 = evaluate(seg.get("growth_expr") or "", dict(base, **{d["id"]: 0.20}))
+            except Exception:
+                g1 = None
+            if g0 is not None and g1 is not None and abs(g1 - g0) < 1e-9:
+                inert.append(d["id"])
+        if inert and len(inert) < len(ds):
+            seg["drivers"] = [d for d in ds if d["id"] not in inert]
+            notes.append(f"{seg['id']}: {', '.join(inert)} dropped (the expression ignores it)")
+    return notes
+
+
 # kept for callers and tests that use the old name
 def _enforce_linear(structure: dict, stated: dict[str, dict]) -> list[str]:
     return _enforce_lines(structure, stated, None, None)
@@ -512,6 +542,7 @@ def author_structure(symbol: str, region: str = "us", *, conn=None, force: bool 
             structure["rationale"] = ((structure.get("rationale") or "") + " Collapsed to the segment's growth where the "
                                       "named drivers are not stated in any release: " + "; ".join(unstated)).strip()
         nonlinear = _enforce_lines(structure, pack.get("stated_kpis") or {}, pack.get("_layer"), _product_rows(sym, conn))
+        nonlinear += _enforce_effective(structure)
         if nonlinear:
             structure["nonlinear"] = nonlinear
             structure["rationale"] = ((structure.get("rationale") or "") + " " + "; ".join(nonlinear)).strip()
@@ -569,7 +600,12 @@ def collapse_unobserved(symbol: str, region: str = "us", *, conn=None, min_obser
         try:
             from .stated_kpis import cached as _stated_cached
             from .model import segment_layer_from_data as _layer_fn
-            nonlinear = _enforce_lines(structure, _stated_cached(conn, sym, region) or {}, _layer_fn(sym, conn), _product_rows(sym, conn))
+            stated = _stated_cached(conn, sym, region) or {}
+            # refresh stated_as under the current matching rules -- only when a
+            # stated list exists; an empty list would collapse everything
+            nonlinear = _enforce_stated(structure, stated) if stated else []
+            nonlinear += _enforce_lines(structure, stated, _layer_fn(sym, conn), _product_rows(sym, conn))
+            nonlinear += _enforce_effective(structure)
         except Exception as e:
             log.debug("collapse_unobserved(%s): shares: %s", sym, e)
             nonlinear = []
@@ -637,6 +673,47 @@ def _under_daily_cap(conn) -> bool:
         conn.rollback()
         log.debug("daily cap check failed: %s", e)
         return False
+
+
+def relabel_driver(symbol: str, driver_id: str, label: str, *, region: str = "us", conn=None, reviewer: str = "review") -> dict[str, Any]:
+    """A review edit: the newest model-authored version with one driver's
+    label changed (the id, and so its observations and tags, unchanged),
+    stored as a new authored version so every later derivation carries it."""
+    sym = symbol.upper()
+    owns = conn is None
+    if owns:
+        from ...db import get_engine
+        conn = get_engine().connect()
+    try:
+        row = conn.execute(text("SELECT version, structure_json, identity_json FROM company_driver_models WHERE symbol = :s AND region = :r "
+                                "AND authored_by LIKE 'claude%' ORDER BY version DESC LIMIT 1"), {"s": sym, "r": region}).fetchone()
+        if not row:
+            return {"ok": False, "reason": "no authored version"}
+        st = json.loads(row[1]) if isinstance(row[1], str) else json.loads(json.dumps(row[1]))
+        hit = False
+        for d in all_drivers(st):
+            pass
+        for seg in st.get("segments") or []:
+            for d in seg.get("drivers") or []:
+                if d["id"] == driver_id:
+                    d["label"] = label; hit = True
+        for d in st.get("margin_drivers") or []:
+            if d["id"] == driver_id:
+                d["label"] = label; hit = True
+        if not hit:
+            return {"ok": False, "reason": f"{driver_id} not in the authored structure"}
+        st["rationale"] = ((st.get("rationale") or "") + f" Review: {driver_id} relabelled '{label}' by {reviewer}.").strip()
+        ident = json.loads(row[2]) if isinstance(row[2], str) else (row[2] or {})
+        version = store_structure(conn, sym, region, st, status="draft", identity=ident,
+                                  authored_by=f"claude-opus-5+review:{reviewer}", reason=f"relabel {driver_id}")
+        conn.commit()
+        return {"ok": True, "version": version}
+    finally:
+        if owns:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
 
 def ensure_structure(symbol: str, region: str = "us", *, conn=None) -> dict[str, Any] | None:
