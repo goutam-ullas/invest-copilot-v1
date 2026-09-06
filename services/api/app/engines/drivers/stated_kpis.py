@@ -175,7 +175,7 @@ def matches_stated(driver: dict, kpis: dict[str, dict]) -> str | None:
         # generic tokens ("revenue", "margin") are not evidence of a match
         shared_set = max(toks_k & toks_l, toks_k & toks_i, key=len) - _GENERIC_TOKENS
         shared = len(shared_set)
-        if shared < 2 and not (len(toks_k - _GENERIC_TOKENS) == 1 and shared == 1 and min((len(t) for t in shared_set), default=0) >= 4):
+        if shared < 2 and not (len(toks_k - _GENERIC_TOKENS) == 1 and shared == 1 and min((len(t) for t in shared_set), default=0) >= 3):
             continue
         score = shared / max(1, len(toks_k - _GENERIC_TOKENS))
         # more words shared beats a higher ratio: "AI semiconductor revenue" over "semiconductor revenue"
