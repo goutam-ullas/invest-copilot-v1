@@ -412,3 +412,16 @@ def test_a_guidance_sentence_is_not_a_level_and_a_carrier_beats_an_unplaceable_l
     seg = st["segments"][0]
     assert [d["id"] for d in seg["drivers"]] == ["semi_growth"] and seg["growth_expr"] == "semi_growth"
     assert any("carried by its own growth" in n for n in notes)
+
+
+def test_a_row_that_is_the_segment_itself_is_not_a_line_and_every_driver_word_must_match():
+    layer = {"segments": [{"id": "semi", "label": "Semis", "weight": 0.6}], "segment_revenue_by_fy": {"2025-11-02": {"semi": 36.9e9}}, "revenue_by_fy": {"2025-11-02": 63.9e9}}
+    rows = [{"name": "Semiconductor Solutions", "fy": 2025, "period_end": "2025-11-02", "revenue": 36.9e9},
+            {"name": "YouTube Advertising Revenue", "fy": 2025, "period_end": "2025-11-02", "revenue": 5.0e9}]
+    ai = {"id": "ai_semiconductor_revenue_growth", "label": "AI semiconductor revenue growth", "unit": "pct", "kind": "growth"}
+    assert SA._line_share(ai, "semi", layer, rows, {}) == (None, None)                     # the segment's own row is not the AI line
+    yt = {"id": "youtube_ads_revenue_growth", "label": "YouTube ads revenue growth", "unit": "pct", "kind": "growth"}
+    assert SA._line_share(yt, "semi", layer, rows, {})[1] == "company_segments"             # ads ~ advertising
+    from app.engines.drivers import stated_kpis as K
+    kpis = {"semiconductor revenue": {"name": "Semiconductor revenue", "unit": "usd"}, "ai semiconductor revenue": {"name": "AI semiconductor revenue", "unit": "usd"}}
+    assert K.matches_stated(ai, kpis) == "ai semiconductor revenue"

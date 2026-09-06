@@ -228,7 +228,8 @@ def _enforce_stated(structure: dict, stated: dict[str, dict]) -> list[str]:
 
 
 _NUMBER_WORDS = {"three six five": "365", "three sixty five": "365", "twenty four": "24"}
-_LINE_STOP = {"revenue", "revenues", "growth", "net", "sales", "and", "the", "of", "other", "services", "products", "corporation", "inc"}
+_LINE_STOP = {"revenue", "revenues", "growth", "net", "sales", "and", "the", "of", "other", "services", "products", "corporation", "inc", "segment"}
+_SYNONYM = {"ads": "advertising", "ad": "advertising"}
 
 
 def _compact(name: str) -> str:
@@ -270,7 +271,7 @@ def _line_share(driver: dict, seg_id: str, layer: dict, product_rows: list[dict]
     label = (driver.get("label") or "").lower()
     for w, d in _NUMBER_WORDS.items():
         label = label.replace(w, d)
-    toks = {t for t in re.findall(r"[a-z0-9]+", label)} - _LINE_STOP
+    toks = {_SYNONYM.get(t, t) for t in re.findall(r"[a-z0-9]+", label)} - _LINE_STOP
     core = "".join(sorted(toks)) if len(toks) == 1 else ""
     # (a) the product-axis row for the same fiscal year: the driver's content
     # tokens are (nearly) all in the row's name, or a one-word name is inside it
@@ -281,20 +282,20 @@ def _line_share(driver: dict, seg_id: str, layer: dict, product_rows: list[dict]
         rname = (r.get("name") or "").lower()
         for w, d in _NUMBER_WORDS.items():
             rname = rname.replace(w, d)
-        rtoks = set(re.findall(r"[a-z0-9]+", rname))
+        rtoks = {_SYNONYM.get(t, t) for t in re.findall(r"[a-z0-9]+", rname)}
         shared = toks & rtoks
         cov = len(shared) / len(toks) if toks else 0.0
-        distinctive = all(len(t) >= 4 for t in shared)
-        # every distinctive word of the driver must be in the row: "consumer" is
-        # what separates M365 Consumer from M365 Commercial
-        required_ok = all(t in rtoks for t in toks if len(t) >= 6) or (core and core in re.sub(r"[^a-z0-9]", "", rname))
-        hit = required_ok and ((len(shared) >= 2 and cov >= 0.6) or (len(shared) == 1 and cov >= 0.5 and distinctive)
-                               or (core and len(core) >= 6 and core in re.sub(r"[^a-z0-9]", "", rname)))
+        # every word of the driver must be in the row ("ai" is what separates the
+        # AI line from the semiconductor segment; "consumer" from "commercial"),
+        # or a one-word name sits inside the row's compacted name (LinkedIn)
+        hit = bool(toks) and (cov == 1.0 or (core and len(core) >= 6 and core in re.sub(r"[^a-z0-9]", "", rname)))
         cand = None
         if r.get("revenue") is not None:
             cand = float(r["revenue"])
         elif r.get("fraction_of_revenue") is not None and total:
             cand = float(r["fraction_of_revenue"]) * total
+        if hit and cand is not None and abs(cand - seg_total) / seg_total < 0.01:
+            continue                          # the row IS the segment, not a line within it
         if hit and cand is not None:
             if best is None or cov > best_cov or (cov == best_cov and cand > best):
                 best, best_cov = cand, cov

@@ -162,7 +162,7 @@ def matches_stated(driver: dict, kpis: dict[str, dict]) -> str | None:
     toks_l = set(lab.split()) - _STOP
     toks_i = set(did.split()) - _STOP
     unit = driver.get("unit") or "pct"
-    best, best_score = None, 0.0
+    best, best_score, best_shared = None, 0.0, 0
     for k, e in kpis.items():
         if k in _GENERIC:
             continue
@@ -178,8 +178,9 @@ def matches_stated(driver: dict, kpis: dict[str, dict]) -> str | None:
         if shared < 2 and not (len(toks_k - _GENERIC_TOKENS) == 1 and shared == 1 and min((len(t) for t in shared_set), default=0) >= 4):
             continue
         score = shared / max(1, len(toks_k - _GENERIC_TOKENS))
-        if score > best_score:
-            best, best_score = k, score
+        # more words shared beats a higher ratio: "AI semiconductor revenue" over "semiconductor revenue"
+        if (shared, score) > (best_shared, best_score):
+            best, best_score, best_shared = k, score, shared
     return best if best_score >= 0.6 else None
 
 
