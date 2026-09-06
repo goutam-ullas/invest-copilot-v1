@@ -300,7 +300,7 @@ def build_table(symbol: str, conn, structure: dict, ctx: dict, region: str = "us
         # observations: a release sentence about a SEGMENT's gross margin (Apple's
         # Services at 75%) must not stand in for the consolidated line.
         d_obs = obs.get(did, [])
-        if d.get("history_source") in ("xbrl", "company_segments"):
+        if (d.get("unit") or "pct") == "ratio" or d.get("history_source") in ("xbrl", "company_segments"):
             stmt = [o for o in d_obs if o.get("source") in ("xbrl", "company_segments")]
             d_obs = stmt or d_obs
         rep_v, rep_b = reported_value(d_obs)
