@@ -174,24 +174,22 @@ def observations(symbol: str, conn, region: str = "us") -> dict[str, list[dict]]
     return out
 
 
+_SOURCE_RANK = {"xbrl": 0, "company_segments": 1, "filing": 2, "press_release": 3, "transcript": 4}
+
+
 def reported_value(obs: list[dict]) -> tuple[float | None, dict]:
-    """The last reported level: the latest annual observation when one exists
-    within 15 months, else the mean of the last four quarterly ones."""
+    """The last print: the observation for the NEWEST period. At that period a
+    full-year figure beats a quarterly one and a statement beats a document.
+    (The first rule preferred any annual figure within fifteen months, so a
+    January fiscal year hid the July quarter's print.)"""
     if not obs:
         return None, {"basis": "no observations"}
-    annual = [o for o in obs if o["cadence"] == "annual"]
-    quarterly = [o for o in obs if o["cadence"] == "quarterly"]
     latest = max(o["period_end"] for o in obs)
-    if annual and (date.fromisoformat(latest) - date.fromisoformat(annual[-1]["period_end"])).days <= 460:
-        a = annual[-1]
-        return a["value"], {"basis": f"annual observation for {a['period_end']} ({a['source']})", "period_end": a["period_end"]}
-    if quarterly:
-        last4 = quarterly[-4:]
-        return st.mean(o["value"] for o in last4), {"basis": f"mean of the last {len(last4)} quarterly observations "
-                                                            f"({last4[0]['period_end']}..{last4[-1]['period_end']})",
-                                                    "period_end": last4[-1]["period_end"]}
-    a = annual[-1]
-    return a["value"], {"basis": f"annual observation for {a['period_end']} ({a['source']})", "period_end": a["period_end"]}
+    at = [o for o in obs if o["period_end"] == latest]
+    a = min(at, key=lambda o: (0 if o.get("cadence") == "annual" else 1, _SOURCE_RANK.get(o.get("source"), 9)))
+    what = "annual observation" if a.get("cadence") == "annual" else "quarterly print"
+    return a["value"], {"basis": f"{what} for {a['period_end']} ({a['source']})", "period_end": a["period_end"],
+                        "cadence": a.get("cadence")}
 
 
 def growth_bounds(ctx: dict | None = None) -> tuple[float, float]:

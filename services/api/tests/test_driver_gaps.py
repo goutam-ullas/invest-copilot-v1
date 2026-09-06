@@ -476,3 +476,53 @@ def test_relabel_is_a_review_edit_that_keeps_the_id(db_engine, monkeypatch):
     assert r["ok"] and row["authored_by"].startswith("claude-opus-5+review:") and row["version"] == 2
     seats = next(d for s in row["structure"]["segments"] for d in s["drivers"] if d["id"] == "cloud_seats")
     assert seats["label"].startswith("Cloud seats (stated") and "Review:" in row["structure"]["rationale"]
+
+
+def test_a_release_four_months_after_a_quarter_reports_the_next_quarter_and_stale_facts_extrapolate_on_the_calendar(db_engine):
+    from datetime import date
+    with db_engine.begin() as c:
+        c.execute(text("""CREATE TABLE IF NOT EXISTS company_facts (id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT, concept TEXT, unit TEXT,
+                          value REAL, period_end TEXT, fy INTEGER, fp TEXT, form TEXT, filed TEXT, frame TEXT)"""))
+        c.execute(text("INSERT INTO company_facts (symbol, concept, value, period_end, fy, fp, form) VALUES ('CAL', 'Revenues', 1, '2026-03-31', 2026, 'Q1', '10-Q')"))
+    with db_engine.connect() as c:
+        # the June-quarter release, 120 days after March: the NEXT quarter, not March (which then overwrote it)
+        assert O._fiscal_period_before("CAL", c, date(2026, 7, 29)) == "2026-06-30"
+        assert O._fiscal_period_before("CAL", c, date(2026, 7, 22)) == "2026-06-30"
+        assert O._fiscal_period_before("CAL", c, date(2026, 4, 29)) == "2026-03-31"
+        # facts two quarters behind: month-end quarters stay month-ends (91-day steps would give 9-29)
+        assert O._fiscal_period_before("CAL", c, date(2026, 10, 28)) == "2026-09-30"
+        assert O._fiscal_period_before("CAL", c, date(2027, 2, 3)) is None            # three quarters out is a guess, not a period
+    assert O._next_quarter_end(date(2026, 1, 25)) == date(2026, 4, 26)        # a 52/53-week calendar steps 91 days
+    assert O._next_quarter_end(date(2025, 11, 2)) == date(2026, 2, 1)
+
+
+def test_a_sequential_growth_figure_is_not_the_year_over_year_rate():
+    drivers = {"dc": {"id": "dc", "unit": "pct", "kind": "growth", "label": "Data Center revenue growth", "segment": "cn"},
+               "gm": {"id": "gm", "unit": "ratio", "kind": "rate", "label": "Gross margin", "segment": None}}
+    txt = ("Data Center revenue was $41.1 billion, up 56% from a year ago and up 5% from the previous quarter. "
+           "Gaming revenue rose 14% sequentially. GAAP gross margin was 72.4%, up 1.0 points sequentially.")
+    ok, why = O.validate_extraction({"driver_id": "dc", "value": "0.05", "period": "quarter", "comparison": "sequential",
+                                     "quote": "Data Center revenue was $41.1 billion, up 56% from a year ago and up 5% from the previous quarter."}, txt, drivers)
+    assert not ok and "sequential" in why
+    ok, why = O.validate_extraction({"driver_id": "dc", "value": "0.56", "period": "quarter", "comparison": "year_over_year",
+                                     "quote": "Data Center revenue was $41.1 billion, up 56% from a year ago and up 5% from the previous quarter."}, txt, drivers)
+    assert ok
+    # the model forgot the field: the sentence itself says sequential and nothing year-over-year
+    ok, why = O.validate_extraction({"driver_id": "dc", "value": "0.14", "period": "quarter", "quote": "Gaming revenue rose 14% sequentially."}, txt, drivers)
+    assert not ok and "sequential" in why
+    # a level is not a comparison; "sequentially" in a margin sentence does not reject the margin
+    ok, why = O.validate_extraction({"driver_id": "gm", "value": "0.724", "period": "quarter", "comparison": "none",
+                                     "quote": "GAAP gross margin was 72.4%, up 1.0 points sequentially."}, txt, drivers)
+    assert ok
+
+
+def test_the_last_print_is_the_newest_period_not_the_newest_fiscal_year():
+    from app.engines.drivers import values as V
+    obs = [{"period_end": "2026-01-25", "value": 0.68, "source": "filing", "cadence": "annual"},
+           {"period_end": "2026-01-25", "value": 0.75, "source": "press_release", "cadence": "annual"},
+           {"period_end": "2026-04-26", "value": 0.92, "source": "filing", "cadence": "quarterly"},
+           {"period_end": "2026-07-26", "value": 1.17, "source": "press_release", "cadence": "quarterly"}]
+    v, b = V.reported_value(obs)
+    assert v == 1.17 and b["period_end"] == "2026-07-26" and b["basis"].startswith("quarterly print")
+    v, b = V.reported_value(obs[:2])
+    assert v == 0.68 and "(filing)" in b["basis"]                                   # at one period a statement beats a release

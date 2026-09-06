@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rebuild the driver model for a list of names, end to end (fix plan).
 
-    python -m scripts.rebuild_driver_models --symbols=AAPL,MSFT [--no-author] [--no-transcripts]
+    python -m scripts.rebuild_driver_models --symbols=AAPL,MSFT [--no-author] [--no-transcripts] [--no-releases] [--no-facts]
 
 Per name, in order: Seam A (forced, against the stated-metric list) ->
 observations from every source -> the observability collapse -> Seam B for
@@ -19,7 +19,7 @@ from app.integrations.llm_usage import ensure_tracking_for_standalone_run
 
 def main() -> int:
     ensure_tracking_for_standalone_run("rebuild driver models (fix plan)")
-    symbols, author, transcripts, releases = [], True, True, True
+    symbols, author, transcripts, releases, facts = [], True, True, True, True
     for a in sys.argv[1:]:
         if a.startswith("--symbols="):
             symbols = [x.strip().upper() for x in a.split("=", 1)[1].split(",") if x.strip()]
@@ -29,11 +29,13 @@ def main() -> int:
             transcripts = False
         elif a == "--no-releases":
             releases = False
+        elif a == "--no-facts":
+            facts = False
     if not symbols:
         print("--symbols=A,B required"); return 2
     from app.db import get_engine
     from app.engines.drivers.consultation import consult
-    from app.engines.drivers.observations import refresh_driver_kpis
+    from app.engines.drivers.observations import refresh_driver_kpis, refresh_statement_inputs
     from app.engines.drivers.structure_author import author_structure, collapse_unobserved
     from app.engines.drivers.tagging import tag_claims
     summary = []
@@ -43,6 +45,9 @@ def main() -> int:
             if author:
                 a = author_structure(s, "us", conn=conn, force=True)
                 print(f"  author: status={a.get('status')} v{a.get('version')} archetype={a.get('archetype')} drivers={a.get('drivers')} reasons={a.get('reasons')}")
+            if facts:
+                si = refresh_statement_inputs(s, "us")
+                print(f"  statements: facts={si.get('facts')} segments={si.get('segments')}")
             k = refresh_driver_kpis(s, "us", conn=conn, transcripts=transcripts, releases=releases)
             print(f"  observations: xbrl={k.get('xbrl')} segments={k.get('company_segments')} release={k.get('press_release')} "
                   f"filing={k.get('filing')} release_stats={json.dumps({x: y for x, y in (k.get('press_release_stats') or {}).items() if x != 'documents'})}")

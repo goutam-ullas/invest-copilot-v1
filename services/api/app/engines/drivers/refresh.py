@@ -32,6 +32,12 @@ def refresh_for_event(symbol: str, region: str = "us") -> dict[str, Any]:
         out["beta"] = b.get("beta") if b.get("ok") else f"failed: {b.get('error')}"
     except Exception as e:
         out["beta"] = f"failed: {str(e)[:80]}"
+    # The statement tables the observations are read from, before the reading.
+    try:
+        from .observations import refresh_statement_inputs
+        out["statements"] = refresh_statement_inputs(sym, region)
+    except Exception as e:
+        out["statements"] = {"error": str(e)[:80]}
     out["kpis"] = refresh_driver_kpis(sym, region)
     try:
         out["tags"] = (tag_claims(sym, region, run_model=True) or {}).get("counts")

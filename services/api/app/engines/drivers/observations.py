@@ -37,6 +37,10 @@ log = logging.getLogger(__name__)
 EXTRACT_MODEL = os.getenv("DRIVER_KPI_EXTRACT_MODEL", "claude-haiku-4-5")
 TRANSCRIPT_QUARTERS = int(os.getenv("DRIVER_KPI_TRANSCRIPT_QUARTERS", "8"))
 TRANSCRIPT_MAX_CHARS = int(os.getenv("DRIVER_KPI_TRANSCRIPT_MAX_CHARS", "90000"))
+# How long after a period end a document may still be reporting on it. A release comes
+# 20-45 days after the quarter, a 10-K within 60; at 120 the June release of a March-quarter
+# company mapped onto March and the March release then overwrote it.
+PERIOD_SLACK_DAYS = int(os.getenv("DRIVER_KPI_PERIOD_SLACK_DAYS", "100"))
 
 _QFRAME = re.compile(r"^CY\d{4}Q[1-4]$")
 _YFRAME = re.compile(r"^CY\d{4}$")
@@ -220,12 +224,16 @@ For every figure you report:
 - value: the number as management stated it, in the driver's unit. A growth rate of 22% is 0.22.
   A margin of 74.6% is 0.746. A count is the count. Never compute, average or infer.
 - period: which period the figure describes -- "quarter" (the quarter just reported),
-  "year" (the fiscal year just reported), "guidance" (a forward figure) or "other".
+  "year" (the FULL fiscal year just reported; "from a year ago" is a comparison, not a year period),
+  "guidance" (a forward figure) or "other".
+- comparison: what a growth rate is measured against -- "year_over_year" (vs the same period a
+  year earlier), "sequential" (vs the prior quarter), or "none" for a level such as a margin or count.
 - quote: the ONE sentence from the document, copied exactly, that contains this figure.
 Report at most 20 figures. If nothing qualifies, return an empty list."""
 
 EXTRACT_SCHEMA = {"observations": [{"driver_id": "id from the list", "value": "number",
                                     "period": "quarter|year|guidance|other",
+                                    "comparison": "year_over_year|sequential|none",
                                     "quote": "one verbatim sentence containing the figure"}]}
 
 
@@ -326,6 +334,13 @@ def _states_the_quantity(driver: dict, quote_norm: str) -> bool:
     return not words or any(w in quote_norm for w in words)
 
 
+_SEQUENTIAL = re.compile(r"\b(sequential(ly)?|quarter[- ]over[- ]quarter|q/q|qoq|from the (prior|previous|preceding) quarter|"
+                         r"(compared|versus|vs\.?) (to |with )?(the )?(prior|previous|preceding) quarter)\b", re.I)
+_YOY = re.compile(r"\b(year[- ]over[- ]year|y/y|yoy|from a year ago|year[- ]ago|prior[- ]year|last year|same (period|quarter)|"
+                  r"(compared|versus|vs\.?) (to |with )?(the )?(same|prior[- ]year|year[- ]ago|first|second|third|fourth) (quarter|period)|"
+                  r"(first|second|third|fourth) quarter (of )?(fiscal )?20\d\d|full[- ]year|fiscal (year|20\d\d)|annual)\b", re.I)
+
+
 def validate_extraction(item: dict, transcript: str, drivers: dict[str, dict]) -> tuple[bool, str]:
     """Admission for one reported figure. Returns (ok, reason)."""
     did = str(item.get("driver_id") or "")
@@ -355,6 +370,11 @@ def validate_extraction(item: dict, transcript: str, drivers: dict[str, dict]) -
             return False, "the sentence names a segment; this driver is company-wide"
     if unit in ("pct", "ratio") and abs(value) > 5:
         return False, "a rate above 500% is not a fraction"
+    # (d) a growth driver is a year-over-year rate: "up 5% from the prior quarter" is not it
+    if unit == "pct" and (drivers[did].get("kind") or "growth") != "rate":
+        comparison = str(item.get("comparison") or "").lower()
+        if comparison == "sequential" or (_SEQUENTIAL.search(quote) and not _YOY.search(quote)):
+            return False, "a sequential (quarter-over-quarter) figure, not the year-over-year rate"
     if not _states_the_quantity(drivers[did], q):
         kind = drivers[did].get("kind") or "this"
         return False, f"the sentence does not state a {kind} quantity for this driver"
@@ -363,7 +383,11 @@ def validate_extraction(item: dict, transcript: str, drivers: dict[str, dict]) -
 
 def _fiscal_period_before(symbol: str, conn, call_date: date) -> str | None:
     """The last fiscal period (quarter or year) that ended before the call,
-    within 120 days: the period the call reports on."""
+    within PERIOD_SLACK_DAYS: the period the call reports on. When the facts
+    table is behind (a release precedes its 10-Q by weeks; the loader may be
+    a quarter or two behind), the period is extrapolated on the company's own
+    calendar: month-end quarters stay month-ends, 52/53-week quarters step
+    91 days."""
     try:
         # Duration concepts only: the cover page's shares-outstanding fact is an
         # INSTANT dated the filing's cover date and once mapped a 10-Q to
@@ -379,18 +403,30 @@ def _fiscal_period_before(symbol: str, conn, call_date: date) -> str | None:
         return None
     for r in rows:
         pe = date.fromisoformat(str(r[0])[:10])
-        if (call_date - pe).days <= 120:
+        if (call_date - pe).days <= PERIOD_SLACK_DAYS:
             return pe.isoformat()
-    # A release precedes its own 10-Q by weeks, so the quarter it reports is
-    # not in the facts table yet. Extrapolate one quarter from the newest
-    # known period end on the company's own cadence.
-    if rows:
-        from datetime import timedelta
-        last = date.fromisoformat(str(rows[0][0])[:10])
-        nxt = last + timedelta(days=91)
-        if 0 < (call_date - nxt).days <= 120:
+    if not rows:
+        return None
+    nxt = date.fromisoformat(str(rows[0][0])[:10])
+    for _ in range(2):                      # two quarters of extrapolation; beyond that is a guess
+        nxt = _next_quarter_end(nxt)
+        gap = (call_date - nxt).days
+        if 0 < gap <= PERIOD_SLACK_DAYS:
             return nxt.isoformat()
+        if gap <= 0:
+            break
     return None
+
+
+def _next_quarter_end(pe: date) -> date:
+    """One quarter on from a period end, on the company's calendar."""
+    import calendar
+    if pe.day == calendar.monthrange(pe.year, pe.month)[1]:
+        m = pe.month + 3
+        y = pe.year + (m - 1) // 12
+        m = (m - 1) % 12 + 1
+        return date(y, m, calendar.monthrange(y, m)[1])
+    return pe + timedelta(days=91)
 
 
 def _transcript_quarters(symbol: str, conn, n: int) -> list[tuple[int, int]]:
@@ -638,6 +674,32 @@ def refresh_driver_kpis(symbol: str, region: str = "us", *, conn=None, transcrip
                 conn.close()
             except Exception:
                 pass
+
+
+def refresh_statement_inputs(symbol: str, region: str = "us") -> dict[str, Any]:
+    """The two statement tables the driver model reads, refreshed on demand:
+    XBRL company facts from EDGAR (the docloader's facts channel, otherwise
+    scheduled only) and the FMP segment table. Cheap, no model call; the
+    facts fetch is one EDGAR request. Never raises."""
+    from datetime import datetime, timezone
+    sym = symbol.upper()
+    out: dict[str, Any] = {"symbol": sym}
+    try:
+        from ..docloader import _extract_fact_rows_for_symbol, insert_company_facts
+        rows = _extract_fact_rows_for_symbol(sym, target_run_ts=datetime.now(timezone.utc))
+        ins, dup = insert_company_facts(facts=rows) if rows else (0, 0)
+        out["facts"] = {"rows": len(rows), "inserted": ins, "duplicates": dup}
+    except Exception as e:
+        log.warning("refresh_statement_inputs(%s) facts: %s", sym, e)
+        out["facts"] = {"error": str(e)[:120]}
+    try:
+        from ..segment_engine import refresh_segments
+        r = refresh_segments([sym], region) or {}
+        out["segments"] = {k: r.get(k) for k in ("ok", "count", "no_data", "errors", "skipped")}
+    except Exception as e:
+        log.warning("refresh_statement_inputs(%s) segments: %s", sym, e)
+        out["segments"] = {"error": str(e)[:120]}
+    return out
 
 
 def authored_structure(conn, symbol: str, region: str = "us") -> dict | None:
