@@ -12434,3 +12434,13 @@ def driver_structure_review(symbol: str, req: DriverReviewReq, region: str = "us
     if not ok:
         raise HTTPException(status_code=404, detail="no such structure version")
     return {"ok": True, "symbol": symbol.upper(), "version": req.version, "status": status}
+
+
+@router.get("/drivers/{symbol}")
+def driver_consultation(symbol: str, region: str = "us", persist: bool = True,
+                        user_id: str = Depends(get_authenticated_user_id)):
+    """The consultation read (driver-model plan, Phase 3): structure, the
+    driver table with six sources, sensitivities, variant perception,
+    coverage. Deterministic."""
+    from app.engines.drivers.consultation import consult
+    return consult(symbol.upper(), region, persist=persist)

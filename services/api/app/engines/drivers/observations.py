@@ -315,48 +315,42 @@ def _transcript_quarters(symbol: str, conn, n: int) -> list[tuple[int, int]]:
     return out
 
 
-def transcript_observations(symbol: str, conn, structure: dict, *, quarters: int = TRANSCRIPT_QUARTERS,
-                            model: str | None = None, fetch=None, call=None) -> tuple[list[dict], dict]:
-    """Read the disclosed KPIs for the structure's transcript-sourced drivers
-    from the last `quarters` calls. `fetch(symbol, year, quarter)` and
-    `call(system, user, schema, model)` are injectable for tests."""
+def extract_from_documents(symbol: str, conn, structure: dict, docs: list[dict], *, source: str,
+                           model: str | None = None, call=None) -> tuple[list[dict], dict]:
+    """The extractor over any documents: [{content, date, ref, label}]. One
+    model call per document; every reported figure passes `validate_extraction`
+    or is counted with its reason. `call(system, user, schema, model)` is
+    injectable for tests."""
     drivers = {d["id"]: d for d in M.all_drivers(structure)
                if d.get("history_source") in ("transcript", "press_release")}
-    stats = {"calls": 0, "reported": 0, "admitted": 0, "rejected": {}, "quarters": []}
-    if not drivers:
+    stats = {"calls": 0, "reported": 0, "admitted": 0, "rejected": {}, "documents": []}
+    if not drivers or not docs:
         return [], stats
-    if fetch is None:
-        from ...providers.api_ninjas import get_earnings_transcript as fetch  # type: ignore
     if call is None:
         from ...integrations.openai_llm import _call_claude as call  # type: ignore
     mdl = model or EXTRACT_MODEL
     listing = "\n".join(f"- {d['id']}: {d.get('label') or d['id']} (unit {d.get('unit') or 'pct'}, {d.get('kind') or ''})"
                         for d in drivers.values())
     rows: list[dict] = []
-    for year, q in _transcript_quarters(symbol, conn, quarters):
-        try:
-            t = fetch(symbol, year, q) or {}
-        except Exception as e:
-            log.warning("transcript fetch %s %sQ%s: %s", symbol, year, q, e)
-            t = {}
-        txt = str(t.get("transcript") or "")
+    for doc in docs:
+        txt = str(doc.get("content") or "")
         if len(txt) < 500:
             continue
         try:
-            call_date = date.fromisoformat(str(t.get("date") or "")[:10])
+            doc_date = date.fromisoformat(str(doc.get("date") or "")[:10])
         except Exception:
-            call_date = None
-        period_end = _fiscal_period_before(symbol, conn, call_date) if call_date else None
+            doc_date = None
+        period_end = _fiscal_period_before(symbol, conn, doc_date) if doc_date else None
         if not period_end:
-            stats["rejected"]["no fiscal period for the call date"] = stats["rejected"].get("no fiscal period for the call date", 0) + 1
+            stats["rejected"]["no fiscal period for the document date"] = stats["rejected"].get("no fiscal period for the document date", 0) + 1
             continue
-        stats["quarters"].append(f"{year}Q{q}")
+        stats["documents"].append(doc.get("ref"))
         try:
-            out = call(EXTRACT_SYSTEM, f"DRIVERS:\n{listing}\n\nTRANSCRIPT ({symbol}, fiscal {year} Q{q}):\n"
+            out = call(EXTRACT_SYSTEM, f"DRIVERS:\n{listing}\n\nDOCUMENT ({symbol}, {doc.get('label') or source}):\n"
                        + txt[:TRANSCRIPT_MAX_CHARS], EXTRACT_SCHEMA, mdl) or {}
             stats["calls"] += 1
         except Exception as e:
-            log.warning("transcript extraction %s %sQ%s: %s", symbol, year, q, e)
+            log.warning("extraction %s %s: %s", symbol, doc.get("ref"), e)
             continue
         for item in (out.get("observations") or [])[:20]:
             stats["reported"] += 1
@@ -370,11 +364,41 @@ def transcript_observations(symbol: str, conn, structure: dict, *, quarters: int
                 continue
             did = item["driver_id"]
             rows.append(_obs(symbol, did, period_end, float(item["value"]), drivers[did].get("unit") or "pct",
-                             "transcript", f"api_ninjas:{year}Q{q}", str(item["quote"]).strip()[:600],
-                             call_date.isoformat() if call_date else None,
+                             source, str(doc.get("ref")), str(item["quote"]).strip()[:600],
+                             doc_date.isoformat() if doc_date else None,
                              "annual" if period == "year" else "quarterly", mdl))
             stats["admitted"] += 1
     return rows, stats
+
+
+def transcript_observations(symbol: str, conn, structure: dict, *, quarters: int = TRANSCRIPT_QUARTERS,
+                            model: str | None = None, fetch=None, call=None) -> tuple[list[dict], dict]:
+    """Transcripts via the provider (`fetch(symbol, year, quarter)`), for the
+    calls the pipeline already has signals for. Blocked at the vendor as of
+    2026-09-06; kept for when a source returns."""
+    if fetch is None:
+        from ...providers.api_ninjas import get_earnings_transcript as fetch  # type: ignore
+    docs = []
+    for year, q in _transcript_quarters(symbol, conn, quarters):
+        try:
+            t = fetch(symbol, year, q) or {}
+        except Exception as e:
+            log.warning("transcript fetch %s %sQ%s: %s", symbol, year, q, e)
+            t = {}
+        if len(str(t.get("transcript") or "")) >= 500:
+            docs.append({"content": t.get("transcript"), "date": t.get("date"), "ref": f"api_ninjas:{year}Q{q}",
+                         "label": f"earnings call transcript, fiscal {year} Q{q}"})
+    return extract_from_documents(symbol, conn, structure, docs, source="transcript", model=model, call=call)
+
+
+def press_release_observations(symbol: str, conn, structure: dict, *, model: str | None = None, call=None,
+                               region: str = "us") -> tuple[list[dict], dict]:
+    """Earnings releases (8-K exhibit 99.1) from the raw-document cache."""
+    from .press_releases import cached_docs
+    docs = [{"content": d["content"], "date": d.get("published_at"), "ref": d["source_ref"],
+             "label": f"earnings press release filed {d.get('published_at')}"}
+            for d in cached_docs(conn, symbol, region=region)]
+    return extract_from_documents(symbol, conn, structure, docs, source="press_release", model=model, call=call)
 
 
 # ---------------------------------------------------------------------------
@@ -426,6 +450,14 @@ def refresh_driver_kpis(symbol: str, region: str = "us", *, conn=None, transcrip
         s = segment_observations(sym, conn, structure)
         out["company_segments"] = persist(conn, s, region)
         if transcripts:
+            try:
+                from .press_releases import refresh_press_releases
+                out["press_release_fetch"] = refresh_press_releases(sym, conn, region)
+            except Exception as e:
+                out["press_release_fetch"] = {"ok": False, "error": str(e)[:120]}
+            p, pstats = press_release_observations(sym, conn, structure, model=model, region=region)
+            out["press_release"] = persist(conn, p, region)
+            out["press_release_stats"] = pstats
             t, stats = transcript_observations(sym, conn, structure, model=model)
             out["transcript"] = persist(conn, t, region)
             out["transcript_stats"] = stats

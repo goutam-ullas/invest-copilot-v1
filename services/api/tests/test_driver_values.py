@@ -1,0 +1,123 @@
+"""Phase 3: driver valuation, per-driver inversion, sensitivities.
+
+The pricing kernel is the existing DCF. Two properties are checked on it:
+the model's own paths fed back through the driver kernel land on the model's
+own price (identity), and a driver solved against a price reproduces that
+price when plugged back (round trip). Both verified by breaking them.
+"""
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.engines.drivers import inversion as I
+from app.engines.drivers import sensitivity as S
+from app.engines.drivers import values as V
+
+HIST = {"latest_revenue": 1e9, "rev_cagr_5y": 0.10, "ebitda_margin_avg": 0.20, "ebitda_margin_latest": 0.20,
+        "ebitda_margin_trend": 0.0, "capex_pct_rev_avg": 0.04, "nwc_delta_approx": 0.02, "rev_std_dev": 0.03,
+        "shares_outstanding": 1e7}
+
+
+def _ctx(spot=None):
+    from app.engines.forward_model import _project_scenario
+    base = _project_scenario(HIST, "base", None, wacc=0.09, return_projection=True)
+    return {"symbol": "ACME", "hist": HIST, "wacc": 0.09, "spot": spot, "baseline_price": base["implied_price"],
+            "baseline": base, "model_paths": V.model_paths(base)}
+
+
+def _total():
+    return {"archetype": "general_total",
+            "segments": [{"id": "total", "label": "Total", "weight": 1.0, "source": "xbrl",
+                          "drivers": [{"id": "revenue_growth", "unit": "pct", "kind": "growth"}], "growth_expr": "revenue_growth"}],
+            "margin_drivers": [{"id": "operating_margin", "unit": "ratio", "kind": "rate"}],
+            "margin_expr": "operating_margin", "constants": {}}
+
+
+def test_identity_the_models_own_paths_price_to_the_models_own_price():
+    ctx = _ctx()
+    mp = ctx["model_paths"]
+    assert len(mp["growth_path"]) >= 5 and ctx["baseline_price"] > 0
+    p = V.price_paths(ctx, mp["growth_path"], mp["margin_path"])
+    assert p == pytest.approx(ctx["baseline_price"], rel=1e-6)
+    # and through the driver kernel: a total structure with the same paths as its drivers
+    paths = {"revenue_growth": mp["growth_path"], "operating_margin": mp["margin_path"]}
+    assert V.price_drivers(ctx, _total(), paths) == pytest.approx(ctx["baseline_price"], rel=1e-6)
+    # a None year degrades to the model's own value for that year
+    assert V.price_paths(ctx, [None] * 10, [None] * 10) == pytest.approx(ctx["baseline_price"], rel=1e-6)
+
+
+def test_inversion_round_trips_and_names_the_no_solution_case():
+    ctx = _ctx()
+    trend = {"revenue_growth": [0.08] * V.HORIZON, "operating_margin": [0.20] * V.HORIZON}
+    target = V.price_drivers(ctx, _total(), {"revenue_growth": [0.16] * V.HORIZON, "operating_margin": [0.20] * V.HORIZON})
+    res = I.solve_driver(ctx, _total(), trend, {"id": "revenue_growth", "unit": "pct"}, target)
+    assert res["value"] == pytest.approx(0.16, abs=0.01)
+    assert abs(res["price_at"] / target - 1) <= I.TOL
+    # a price no growth in range can reach
+    far = V.price_drivers(ctx, _total(), {"revenue_growth": [1.5] * V.HORIZON, "operating_margin": [0.20] * V.HORIZON}) * 3
+    res = I.solve_driver(ctx, _total(), trend, {"id": "revenue_growth", "unit": "pct"}, far)
+    assert res["value"] is None and "no value between" in res["basis"] and "above" in res["basis"]
+
+
+def test_sensitivity_is_monotone_and_says_its_basis():
+    ctx = _ctx()
+    table = {"trend_paths": {"revenue_growth": [0.08] * V.HORIZON, "operating_margin": [0.20] * V.HORIZON}}
+    table["trend_price"] = V.price_drivers(ctx, _total(), table["trend_paths"])
+    rows = S.measure(ctx, _total(), table, {"revenue_growth": [{"value": v, "cadence": "quarterly"} for v in
+                                                                 (0.05, 0.07, 0.09, 0.11, 0.06, 0.08, 0.10, 0.12)]})
+    by = {r["driver_id"]: r for r in rows}
+    assert by["revenue_growth"]["price_up"] > table["trend_price"] > by["revenue_growth"]["price_down"]
+    assert by["revenue_growth"]["shock_basis"].startswith("1 sd of 8 observations")
+    assert by["operating_margin"]["shock_basis"].startswith("archetype default")
+    assert by["operating_margin"]["price_up"] > by["operating_margin"]["price_down"]
+
+
+def test_trend_fades_growth_and_holds_ratios():
+    ctx = _ctx()
+    obs = [{"period_end": "2025-12-31", "value": 0.30, "cadence": "annual", "source": "xbrl"}]
+    path, basis = V.trend_path({"id": "g", "unit": "pct"}, obs, ctx)
+    assert path[0] == pytest.approx(0.30) and path[3] < path[0] and path[-1] > ctx["baseline"]["terminal_growth"] - 1e-9
+    assert "half-life" in basis["basis"]
+    path, basis = V.trend_path({"id": "m", "unit": "ratio"}, [{"period_end": "2025-12-31", "value": 0.42, "cadence": "annual", "source": "xbrl"}], ctx)
+    assert path == [0.42] * V.HORIZON
+    path, basis = V.trend_path({"id": "units", "unit": "pct"}, [], ctx, segment_hint=0.25)
+    assert path[0] == pytest.approx(0.25) and basis.get("carried")
+    path, basis = V.trend_path({"id": "asp", "unit": "pct"}, [], ctx)
+    assert path == [0.0] * V.HORIZON and basis.get("unobserved")
+
+
+@pytest.fixture
+def db_engine(tmp_path):
+    from app.migrations.runner import run_migrations
+    eng = create_engine(f"sqlite:///{tmp_path / 't.db'}")
+    run_migrations(engine=eng)
+    return eng
+
+
+def test_consensus_chains_annual_estimates_from_the_latest_revenue(db_engine):
+    with db_engine.begin() as c:
+        c.execute(text("CREATE TABLE IF NOT EXISTS consensus_estimates (symbol TEXT, region TEXT, period_type TEXT, period_end TEXT, "
+                       "eps_est_mean REAL, eps_est_high REAL, eps_est_low REAL, rev_est_mean REAL, num_analysts INTEGER, fetched_at TEXT)"))
+        import datetime as dt
+        y = dt.date.today().year
+        for pe, rev in ((f"{y}-12-31", 1.1e9), (f"{y+1}-12-31", 1.21e9), (f"{y+1}-03-31", 0.3e9)):
+            c.execute(text("INSERT INTO consensus_estimates (symbol, region, period_type, period_end, rev_est_mean, fetched_at) "
+                           "VALUES ('ACME', 'us', 'annual', :pe, :r, '2026-01-01')"), {"pe": pe, "r": rev})
+    with db_engine.connect() as c:
+        path, basis = V.consensus_growth("ACME", c, _ctx())
+    assert path[0] == pytest.approx(0.10) and path[1] == pytest.approx(0.10) and path[2] is None   # the quarterly row is skipped
+    assert "chained from the latest reported revenue" in basis["basis"]
+
+
+def test_values_persist_by_source_and_horizon(db_engine):
+    ctx = _ctx(spot=100.0)
+    table = {"drivers": {"revenue_growth": {"reported": {"value": 0.12, "basis": "b"}, "trend": {"path": [0.1, 0.09, None], "basis": "t"},
+                                            "consensus": {"path": [None, None, None], "basis": "c"},
+                                            "price_implied": {"value": 0.15, "basis": "p"}}}}
+    with db_engine.connect() as c:
+        n = V.persist_values(c, "ACME", 3, table)
+        rows = c.execute(text("SELECT source, horizon_idx, value FROM driver_values WHERE symbol='ACME' ORDER BY source, horizon_idx")).fetchall()
+    assert n == 1 + 2 + V.HORIZON
+    assert [r for r in rows if r[0] == "reported"] == [("reported", 0, 0.12)]
+    assert [(r[1], r[2]) for r in rows if r[0] == "trend"] == [(1, 0.1), (2, 0.09)]

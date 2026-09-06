@@ -1,0 +1,260 @@
+"""Driver values from six sources, side by side (driver-model plan, Phase 3).
+
+  reported          the last observation (Phase 2), horizon 0
+  trend             the driver's own history faded toward the model's long run
+  consensus         where the street publishes it (total revenue growth only)
+  price_implied     each driver solved alone, the others at trend, so the DCF
+                    equals spot (inversion.py)
+  evidence_implied  direction from tagged claims (Seam B, Phase 5) -- null now
+  user              authored at capture (Phase 4) -- null now
+
+The pricing kernel is the existing DCF: driver paths -> growth_path and
+margin_path -> `_project_scenario`. The engine owns every number here; no
+model is called in this module.
+"""
+from __future__ import annotations
+
+import logging
+import statistics as st
+from datetime import date
+from typing import Any
+
+from sqlalchemy import text
+
+from . import model as M
+
+log = logging.getLogger(__name__)
+
+HORIZON = 10          # paths carry their last value, so 10 covers the DCF's 5- or 10-year projection
+TREND_HALF_LIFE = 3.0  # years for a growth driver to fade halfway to the long-run rate
+DEFAULTS = {"pct": 0.04, "ratio": None}   # long-run growth when a driver has no history; ratios hold
+
+
+# ---------------------------------------------------------------------------
+# Pricing context and kernel
+# ---------------------------------------------------------------------------
+def pricing_context(symbol: str, conn, region: str = "us") -> dict[str, Any] | None:
+    """Historicals, WACC, spot and the model's own baseline price and paths."""
+    try:
+        from ..forward_model import _extract_historical, _compute_wacc, _project_scenario
+        from ..analyst_tools import _fetch_market_cap
+        from ..expectations.expectations_inversion import _fetch_spot
+        sym = symbol.upper()
+        hist = _extract_historical(sym, conn)
+        if not hist:
+            return None
+        mcap = _fetch_market_cap(sym, conn)
+        wacc = (_compute_wacc(sym, conn, mcap, historical=hist) or {}).get("wacc")
+        if not wacc:
+            return None
+        base = _project_scenario(hist, "base", None, wacc=wacc, return_projection=True) or {}
+        spot = _fetch_spot(conn, sym, region)
+        return {"symbol": sym, "hist": hist, "wacc": float(wacc), "spot": float(spot) if spot else None,
+                "baseline_price": base.get("implied_price"), "baseline": base,
+                "model_paths": model_paths(base)}
+    except Exception as e:
+        log.warning("pricing_context(%s): %s", symbol, e)
+        return None
+
+
+def model_paths(projection: dict) -> dict[str, list[float]]:
+    """The DCF's own per-year growth and margin, read back from its projection."""
+    def find(node):
+        if isinstance(node, list) and node and isinstance(node[0], dict) and "growth" in node[0] and "margin" in node[0]:
+            return node
+        if isinstance(node, dict):
+            for v in node.values():
+                hit = find(v)
+                if hit:
+                    return hit
+        return None
+    years = find(projection) or []
+    return {"growth_path": [float(y["growth"]) for y in years], "margin_path": [float(y["margin"]) for y in years]}
+
+
+def price_paths(ctx: dict, growth_path: list[float | None], margin_path: list[float | None]) -> float | None:
+    """The DCF price for explicit paths. A None year falls back to the model's
+    own value for that year, so partial knowledge degrades to today's model."""
+    from ..forward_model import _project_scenario
+    mp = ctx.get("model_paths") or {}
+    g = [x if x is not None else (mp["growth_path"][i] if i < len(mp.get("growth_path", [])) else None)
+         for i, x in enumerate(growth_path)]
+    m = [x if x is not None else (mp["margin_path"][i] if i < len(mp.get("margin_path", [])) else None)
+         for i, x in enumerate(margin_path)]
+    try:
+        out = _project_scenario(ctx["hist"], "base", None, wacc=ctx["wacc"],
+                                growth_path=[x for x in g] if any(x is not None for x in g) else None,
+                                margin_path=m if any(x is not None for x in m) else None) or {}
+        p = out.get("implied_price")
+        return float(p) if p else None
+    except Exception as e:
+        log.warning("price_paths: %s", e)
+        return None
+
+
+def price_drivers(ctx: dict, structure: dict, driver_paths: dict[str, list[float | None]]) -> float | None:
+    paths = M.project_paths(structure, driver_paths, horizon=HORIZON)
+    return price_paths(ctx, paths["growth_path"], paths["margin_path"])
+
+
+# ---------------------------------------------------------------------------
+# Sources
+# ---------------------------------------------------------------------------
+def observations(symbol: str, conn, region: str = "us") -> dict[str, list[dict]]:
+    """{driver_id: [{period_end, value, cadence, source}, ...]} newest last."""
+    rows = conn.execute(text("""
+        SELECT driver_id, period_end, value, cadence, source FROM driver_kpi_observations
+        WHERE symbol = :s AND region = :r ORDER BY driver_id, period_end"""), {"s": symbol.upper(), "r": region}).fetchall()
+    out: dict[str, list[dict]] = {}
+    for did, pe, v, cad, src in rows:
+        out.setdefault(did, []).append({"period_end": str(pe)[:10], "value": float(v), "cadence": cad, "source": src})
+    return out
+
+
+def reported_value(obs: list[dict]) -> tuple[float | None, dict]:
+    """The last reported level: the latest annual observation when one exists
+    within 15 months, else the mean of the last four quarterly ones."""
+    if not obs:
+        return None, {"basis": "no observations"}
+    annual = [o for o in obs if o["cadence"] == "annual"]
+    quarterly = [o for o in obs if o["cadence"] == "quarterly"]
+    latest = max(o["period_end"] for o in obs)
+    if annual and (date.fromisoformat(latest) - date.fromisoformat(annual[-1]["period_end"])).days <= 460:
+        a = annual[-1]
+        return a["value"], {"basis": f"annual observation for {a['period_end']} ({a['source']})", "period_end": a["period_end"]}
+    if quarterly:
+        last4 = quarterly[-4:]
+        return st.mean(o["value"] for o in last4), {"basis": f"mean of the last {len(last4)} quarterly observations "
+                                                            f"({last4[0]['period_end']}..{last4[-1]['period_end']})",
+                                                    "period_end": last4[-1]["period_end"]}
+    a = annual[-1]
+    return a["value"], {"basis": f"annual observation for {a['period_end']} ({a['source']})", "period_end": a["period_end"]}
+
+
+def trend_path(driver: dict, obs: list[dict], ctx: dict, segment_hint: float | None = None) -> tuple[list[float | None], dict]:
+    """The neutral path. Growth drivers fade from the last reported level toward
+    the model's long-run rate with a three-year half-life; ratio drivers hold
+    at the last reported level. A driver with no history takes the segment's
+    growth when it is the segment's first driver (the decomposition is then
+    'carried' by it, said so in the basis), else zero change."""
+    unit = driver.get("unit") or "pct"
+    last, basis = reported_value(obs)
+    long_run = float((ctx.get("baseline") or {}).get("terminal_growth") or DEFAULTS["pct"])
+    if unit == "ratio":
+        if last is None:
+            return [None] * HORIZON, {"basis": "no observations; the model's own margin path applies"}
+        return [last] * HORIZON, {"basis": f"held at the last reported level; {basis['basis']}", "level": last}
+    if last is None:
+        if segment_hint is not None:
+            return [segment_hint * (0.5 ** (t / TREND_HALF_LIFE)) + long_run * (1 - 0.5 ** (t / TREND_HALF_LIFE))
+                    for t in range(HORIZON)], {"basis": "no observations; carries the segment's own revenue growth "
+                                                       f"({segment_hint:+.1%}) fading to {long_run:.1%}", "carried": True}
+        return [0.0] * HORIZON, {"basis": "no observations; held at zero change (unobserved decomposition)", "unobserved": True}
+    path = [last * (0.5 ** (t / TREND_HALF_LIFE)) + long_run * (1 - 0.5 ** (t / TREND_HALF_LIFE)) for t in range(HORIZON)]
+    return path, {"basis": f"{basis['basis']}, fading to the model's long-run {long_run:.1%} with a "
+                           f"{TREND_HALF_LIFE:.0f}-year half-life", "start": last, "long_run": long_run}
+
+
+def consensus_growth(symbol: str, conn, ctx: dict) -> tuple[list[float | None], dict]:
+    """Total revenue growth from the street's annual revenue estimates, chained
+    from the latest reported revenue. Only the total structure can use it."""
+    try:
+        rows = conn.execute(text("""
+            SELECT period_end, rev_est_mean FROM consensus_estimates
+            WHERE symbol = :s AND rev_est_mean IS NOT NULL AND rev_est_mean > 0
+            ORDER BY period_end, fetched_at DESC"""), {"s": symbol.upper()}).fetchall()
+    except Exception:
+        conn.rollback()
+        return [None] * HORIZON, {"basis": "no consensus table"}
+    est: dict[str, float] = {}
+    for pe, v in rows:
+        est.setdefault(str(pe)[:10], float(v))
+    rev0 = float((ctx.get("hist") or {}).get("latest_revenue") or 0)
+    if not est or not rev0:
+        return [None] * HORIZON, {"basis": "no revenue estimates"}
+    # annual estimates: keep one per fiscal year ahead (12-month spacing)
+    fys = sorted(pe for pe in est if date.fromisoformat(pe) > date.today() - __import__("datetime").timedelta(days=200))
+    chain, prev, used = [], rev0, []
+    last_pe = None
+    for pe in fys:
+        if last_pe and (date.fromisoformat(pe) - date.fromisoformat(last_pe)).days < 300:
+            continue
+        chain.append(est[pe] / prev - 1.0); prev = est[pe]; used.append(pe); last_pe = pe
+        if len(chain) >= 3:
+            break
+    if not chain:
+        return [None] * HORIZON, {"basis": "no forward annual estimates"}
+    return chain + [None] * (HORIZON - len(chain)), {"basis": f"street revenue estimates for {', '.join(used)} chained from "
+                                                            f"the latest reported revenue", "periods": used}
+
+
+# ---------------------------------------------------------------------------
+# The table
+# ---------------------------------------------------------------------------
+def build_table(symbol: str, conn, structure: dict, ctx: dict, region: str = "us") -> dict[str, Any]:
+    """Every driver x source, with the basis that produced each value."""
+    obs = observations(symbol, conn, region)
+    layer = M.segment_layer_from_data(symbol, conn)
+    seg_growth = M.reported_segment_growth(layer)
+    drivers = M.all_drivers(structure)
+    table: dict[str, dict[str, Any]] = {}
+    trend: dict[str, list[float | None]] = {}
+    for d in drivers:
+        did = d["id"]
+        seg = d.get("segment")
+        hint = None
+        first_in_segment = False
+        if seg:
+            segd = next((s for s in structure.get("segments") or [] if s.get("id") == seg), None)
+            first_in_segment = bool(segd and (segd.get("drivers") or [{}])[0].get("id") == did)
+            g = seg_growth.get(f"{seg}_growth") or {}
+            if g and first_in_segment and (d.get("unit") or "pct") == "pct":
+                hint = g[max(g)]
+        rep_v, rep_b = reported_value(obs.get(did, []))
+        tp, tb = trend_path(d, obs.get(did, []), ctx, segment_hint=hint)
+        trend[did] = tp
+        table[did] = {"label": d.get("label") or did, "unit": d.get("unit") or "pct", "kind": d.get("kind"),
+                      "segment": seg, "history_source": d.get("history_source"),
+                      "reported": {"value": rep_v, **rep_b, "n_observations": len(obs.get(did, []))},
+                      "trend": {"path": tp, **tb},
+                      "consensus": {"path": [None] * HORIZON, "basis": "the street does not publish this driver"},
+                      "price_implied": {"value": None, "basis": "not solved"},
+                      "evidence_implied": {"lean": None, "basis": "claim tagging (Seam B) is Phase 5"},
+                      "user": {"value": None, "basis": "authored at capture (Phase 4)"}}
+    if "revenue_growth" in table:
+        cp, cb = consensus_growth(symbol, conn, ctx)
+        table["revenue_growth"]["consensus"] = {"path": cp, **cb}
+    trend_price = price_drivers(ctx, structure, trend)
+    return {"symbol": symbol.upper(), "drivers": table, "trend_paths": trend, "trend_price": trend_price,
+            "spot": ctx.get("spot"), "baseline_price": ctx.get("baseline_price")}
+
+
+def persist_values(conn, symbol: str, model_version: int, table: dict, region: str = "us") -> int:
+    """driver_values rows: reported (horizon 0), trend, consensus, price_implied
+    per year where a value exists. Replaces the previous run for this version."""
+    import json
+    sym = symbol.upper()
+    conn.execute(text("DELETE FROM driver_values WHERE symbol = :s AND region = :r AND model_version = :v"),
+                 {"s": sym, "r": region, "v": model_version})
+    js = (lambda n: f":{n}") if conn.engine.dialect.name == "sqlite" else (lambda n: f"CAST(:{n} AS JSONB)")
+    n = 0
+    for did, row in table["drivers"].items():
+        items: list[tuple[str, int, float | None, dict]] = []
+        if row["reported"].get("value") is not None:
+            items.append(("reported", 0, row["reported"]["value"], {k: v for k, v in row["reported"].items() if k != "value"}))
+        for src in ("trend", "consensus"):
+            for i, v in enumerate(row[src].get("path") or []):
+                if v is not None:
+                    items.append((src, i + 1, v, {k: v2 for k, v2 in row[src].items() if k != "path"}))
+        pi = row["price_implied"]
+        if pi.get("value") is not None:
+            for i in range(HORIZON):
+                items.append(("price_implied", i + 1, pi["value"], {k: v for k, v in pi.items() if k != "value"}))
+        for src, h, v, basis in items:
+            conn.execute(text(f"""INSERT INTO driver_values (symbol, region, model_version, driver_id, source, horizon_idx, value, basis_json, as_of)
+                                   VALUES (:s, :r, :v, :d, :src, :h, :val, {js('b')}, :asof)"""),
+                         {"s": sym, "r": region, "v": model_version, "d": did, "src": src, "h": h, "val": float(v),
+                          "b": json.dumps(basis, default=str), "asof": date.today().isoformat()})
+            n += 1
+    conn.commit()
+    return n
