@@ -12454,6 +12454,26 @@ class DriverRepriceReq(BaseModel):
     values: dict[str, float]
 
 
+@router.post("/drivers/{symbol}/tag", dependencies=[Depends(require_plan("pro"))])
+def driver_claims_tag(symbol: str, region: str = "us", model: str | None = None,
+                      user_id: str = Depends(get_authenticated_user_id)):
+    """Seam B on demand: tag every typed claim for the name against its driver
+    vocabulary. Rules first, the cache second, one model call per claim for
+    the rest. Returns the tags and the counts; the consultation read picks
+    the cache up on its next call."""
+    from app.engines.drivers.tagging import tag_claims
+    r = tag_claims(symbol.upper(), region, model=model, run_model=True)
+    return {k: v for k, v in r.items() if k != "tags"} | {"tags": r.get("tags") or {}}
+
+
+@router.get("/drivers/{symbol}/claims")
+def driver_claims(symbol: str, region: str = "us", user_id: str = Depends(get_authenticated_user_id)):
+    """The typed claims for a name with the driver each one is tagged to
+    (rules and cache only; nothing here calls a model)."""
+    from app.engines.expectations.claim_typer import type_claims
+    return type_claims(symbol.upper(), region, with_driver_tags=True)
+
+
 @router.post("/drivers/{symbol}/reprice")
 def driver_reprice(symbol: str, req: DriverRepriceReq, region: str = "us",
                    user_id: str = Depends(get_authenticated_user_id)):

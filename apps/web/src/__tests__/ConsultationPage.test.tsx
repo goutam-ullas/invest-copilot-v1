@@ -67,6 +67,22 @@ describe("ConsultationPage states", () => {
     expect(screen.getByText(/Your record on ACME/)).toBeTruthy();
     expect(screen.getByText(/No captured view on this name yet/)).toBeTruthy();
   });
+  it("evidence is a lean word with its counts, and the claims behind a fragile driver are listed", () => {
+    const withEvidence: DriverConsultation = {
+      ...base,
+      drivers: { ...base.drivers!, revenue_growth: row("Revenue growth", { evidence_implied: { lean: "lower", basis: "2 claims against, 1 for", for: 1, against: 2, n: 3 } }) },
+      evidence: { revenue_growth: { lean: "lower", basis: "2 claims against, 1 for", for: 1, against: 2, unclear: 0,
+                                    claims: [{ claim_id: "c1", polarity: "lower", tier: "B", source: "risk_factors", text: "Rivals cut price", confidence: 0.8 },
+                                             { claim_id: "c2", polarity: "higher", tier: "A", source: "opportunities", text: "New market opens", confidence: 0.9 },
+                                             { claim_id: "g", polarity: "higher", tier: "B", source: "transcript", text: "revenue direction: raised", broadcast: true }] } },
+    };
+    render(<ConsultationPage symbol="ACME" initial={withEvidence} />);
+    expect(screen.getByText(/↓ lower/)).toBeTruthy();
+    expect(screen.getByText("(1·2)")).toBeTruthy();
+    expect(screen.getByText(/Rivals cut price/)).toBeTruthy();
+    expect(screen.getByText(/The filings and calls lean/)).toBeTruthy();
+    expect(screen.queryByText(/revenue direction: raised/)).toBeNull();      // a broadcast guidance is not "the claim behind" one driver
+  });
   it("a name that cannot be priced says why and still shows the model card", () => {
     render(<ConsultationPage symbol="TSM" initial={{ ok: false, symbol: "TSM", reason: "no DCF inputs for this name", structure: { archetype: "general_total", status: "fallback", version: 1 } }} />);
     expect(screen.getByText(/cannot be priced yet: no DCF inputs/)).toBeTruthy();

@@ -750,6 +750,14 @@ _PRICE_PER_MTOK: dict[str, dict[str, float]] = {
     "claude-haiku-4-5": {
         "input": 1.00, "output": 5.00, "cache_read": 0.10, "cache_creation": 1.25,
     },
+    # Claude 5 family at the family list prices (Sonnet 3/15, Opus 15/75). Without
+    # these every Sonnet 5 call was estimated at the Opus fallback, 5x too high.
+    "claude-sonnet-5": {
+        "input": 3.00, "output": 15.00, "cache_read": 0.30, "cache_creation": 3.75,
+    },
+    "claude-opus-5": {
+        "input": 15.00, "output": 75.00, "cache_read": 1.50, "cache_creation": 18.75,
+    },
     "claude-haiku-3-5": {
         "input": 0.80, "output": 4.00, "cache_read": 0.08, "cache_creation": 1.00,
     },

@@ -98,6 +98,25 @@ def _position(conn, user_id: str, symbol: str) -> dict | None:
             "unrealized_pnl_pct": ((mv / (cost * qty)) - 1.0) * 100.0 if cost and qty and mv else None}
 
 
+def _evidence(symbol: str, region: str, conn, structure: dict, version: int, table: dict) -> dict[str, Any]:
+    """Seam B on the read path: the tagged claims behind each driver (rules and
+    the cache only; the model runs from the tag route or script). Fills the
+    table's evidence_implied column -- a lean word, never a magnitude."""
+    try:
+        from .tagging import evidence_for_table
+        ev = evidence_for_table(symbol, conn, structure, version, region)
+    except Exception as e:
+        log.debug("consult(%s): evidence unavailable: %s", symbol, e)
+        ev = {}
+    for did, row in (table.get("drivers") or {}).items():
+        e = ev.get(did)
+        if e:
+            row["evidence_implied"] = {"lean": e.get("lean"), "basis": e.get("basis"), "for": e.get("for"),
+                                       "against": e.get("against"), "n": len(e.get("claims") or []),
+                                       **({"pending": e["pending"]} if e.get("pending") else {})}
+    return ev
+
+
 def _fragile(table_drivers: dict, sens: list[dict], variant: dict, limit: int = 3) -> list[dict]:
     """Where it breaks: the priced drivers where the price-implied value sits
     farthest from trend, weighted by how much the price responds to them."""
@@ -128,6 +147,7 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
             return {"ok": False, "symbol": sym, "reason": "no DCF inputs for this name",
                     "structure": {"archetype": structure.get("archetype"), "status": row["status"], "version": row["version"]}}
         table = V.build_table(sym, conn, structure, ctx, region)
+        evidence = _evidence(sym, region, conn, structure, row["version"], table)
         variant = I.solve_all(ctx, structure, table)
         obs = V.observations(sym, conn, region)
         sens = S.measure(ctx, structure, table, obs)
@@ -153,6 +173,7 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
                           "needs_common_growth_delta": table.get("common_growth_delta")},
                 "carried": table.get("carried") or {},
                 "drivers": table["drivers"],
+                "evidence": evidence,
                 "sensitivities": sens,
                 "variant_perception": variant,
                 "coverage": coverage(sym, conn, region)}

@@ -5,7 +5,7 @@
   consensus         where the street publishes it (total revenue growth only)
   price_implied     each driver solved alone, the others at trend, so the DCF
                     equals spot (inversion.py)
-  evidence_implied  direction from tagged claims (Seam B, Phase 5) -- null now
+  evidence_implied  direction from tagged claims (Seam B); filled by the consultation read
   user              authored at capture (Phase 4) -- null now
 
 The pricing kernel is the existing DCF: driver paths -> growth_path and
@@ -246,7 +246,7 @@ def build_table(symbol: str, conn, structure: dict, ctx: dict, region: str = "us
                       "trend": {"path": tp, **tb},
                       "consensus": {"path": [None] * HORIZON, "basis": "the street does not publish this driver"},
                       "price_implied": {"value": None, "basis": "not solved"},
-                      "evidence_implied": {"lean": None, "basis": "claim tagging (Seam B) is Phase 5"},
+                      "evidence_implied": {"lean": None, "basis": "no tagged claims"},
                       "user": {"value": None, "basis": "authored at capture (Phase 4)"}}
     if "revenue_growth" in table:
         cp, cb = consensus_growth(symbol, conn, ctx)

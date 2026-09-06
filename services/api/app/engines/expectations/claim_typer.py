@@ -364,7 +364,8 @@ def _type_segments(symbol: str, segments: list[dict]) -> list[dict]:
 # Public API
 # ---------------------------------------------------------------------------
 
-def type_claims(symbol: str, region: str = "us", *, conn: Any = None) -> dict:
+def type_claims(symbol: str, region: str = "us", *, conn: Any = None,
+                with_driver_tags: bool = False) -> dict:
     """Assemble the full tiered claim set for `symbol` from all four extraction
     sources. Pure — reads persisted rows, emits typed claims. Never raises.
 
@@ -460,8 +461,27 @@ def type_claims(symbol: str, region: str = "us", *, conn: Any = None) -> dict:
             counts[c["tier"]] = counts.get(c["tier"], 0) + 1
         counts["total"] = len(deduped)
 
-        return {"ok": True, "symbol": sym, "region": region, "claims": deduped,
-                "counts": counts, "credibility_band": credibility_band}
+        out = {"ok": True, "symbol": sym, "region": region, "claims": deduped,
+               "counts": counts, "credibility_band": credibility_band}
+        if with_driver_tags:
+            # Seam B (driver-model plan, Phase 5): the driver of the company's
+            # own vocabulary each claim moves. Rules and the cache only on this
+            # path -- the model runs from tag_claims / the tag route.
+            try:
+                from ..drivers.tagging import tag_claims
+                r = tag_claims(sym, region, conn=conn, run_model=False, persist=False, claims=deduped)
+                tags = r.get("tags") or {}
+                for c in deduped:
+                    t = tags.get(c["claim_id"]) or {}
+                    c["driver_id"] = t.get("driver_id")
+                    c["driver_polarity"] = t.get("polarity")
+                    c["tag_source"] = t.get("source")
+                    c["tag_confidence"] = t.get("confidence")
+                out["driver_tags"] = r.get("counts") or {}
+                out["structure_version"] = r.get("version")
+            except Exception as e:
+                log.debug("type_claims(%s) driver tags failed: %s", sym, e)
+        return out
     except Exception as e:
         log.warning("type_claims(%s) failed: %s", sym, e)
         return empty

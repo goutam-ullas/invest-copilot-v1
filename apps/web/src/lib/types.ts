@@ -2405,7 +2405,7 @@ export type DriverRow = {
   trend: DriverSource & { unpriceable?: boolean; carried?: boolean };
   consensus: DriverSource;
   price_implied: DriverSource & { price_at?: number | null };
-  evidence_implied: { lean?: string | null; basis?: string };
+  evidence_implied: { lean?: string | null; basis?: string; for?: number; against?: number; n?: number; pending?: number };
   user: DriverSource;
 };
 export type DriverSensitivity = {
@@ -2431,6 +2431,11 @@ export type DriverConsultation = {
             terminal?: { sector?: string | null; multiple?: number | null; scale?: number | null; effective?: number | null } | null;
             needs_common_growth_delta?: { value: number | null; basis?: string; price_at?: number | null } | null };
   drivers?: Record<string, DriverRow>;
+  /** Seam B: the tagged claims behind each driver. Direction only, never a magnitude. */
+  evidence?: Record<string, { lean?: string | null; basis?: string; net?: number; for?: number; against?: number; unclear?: number;
+                              pending?: number;
+                              claims?: Array<{ claim_id: string; polarity: string; tier?: string; source?: string; tag_source?: string;
+                                               confidence?: number | null; weight?: number; text?: string; broadcast?: boolean }> }>;
   sensitivities?: DriverSensitivity[];
   variant_perception?: Record<string, { price_implied: number; trend: number; delta: number }>;
   carried?: Record<string, { carrier?: string; unobserved?: string[]; basis?: string }>;

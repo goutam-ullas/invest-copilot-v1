@@ -143,7 +143,7 @@ export function DriverTable({ c, userValues, onUserValue, editable }: {
                     {pi?.value != null ? fmtLevel(pi.value, row.unit) : <span style={{ ...muted, fontWeight: 400 }}>{shortBasis(pi?.basis)}</span>}
                   </td>
                   <td style={{ padding: "7px 6px" }} title={row.evidence_implied?.basis || ""}>
-                    <span style={muted}>{row.evidence_implied?.lean || "no claims yet"}</span>
+                    <EvidenceLean ev={row.evidence_implied} />
                   </td>
                   <td style={{ padding: "4px 6px" }}>
                     {editable && !unpriceable ? (
@@ -184,6 +184,38 @@ function shortBasis(b?: string | null): string {
   return b.slice(0, 24);
 }
 
+/** The evidence column: a lean word with its count, never a number the reader could mistake for a magnitude. */
+function EvidenceLean({ ev }: { ev?: DriverRow["evidence_implied"] | null }) {
+  if (!ev || !ev.lean) return <span style={muted}>{ev?.pending ? "claims not yet tagged" : "no claims yet"}</span>;
+  const tone = ev.lean === "higher" ? "var(--tone-good, #4ade80)" : ev.lean === "lower" ? "var(--tone-bad, #f87171)" : "var(--muted)";
+  const arrow = ev.lean === "higher" ? "↑" : ev.lean === "lower" ? "↓" : ev.lean === "mixed" ? "↕" : "·";
+  const count = (ev.for || 0) + (ev.against || 0);
+  return (
+    <span style={{ color: tone, whiteSpace: "nowrap" }}>
+      {arrow} {ev.lean}{count ? <span style={{ ...muted, marginLeft: 4 }}>({ev.for || 0}·{ev.against || 0})</span> : null}
+    </span>
+  );
+}
+
+/** The claims behind one driver, for the fragile block. */
+function ClaimsBehind({ c, driverId }: { c: DriverConsultation; driverId: string }) {
+  const e = c.evidence?.[driverId];
+  const claims = (e?.claims || []).filter((k) => !k.broadcast).slice(0, 3);
+  if (!e || claims.length === 0) return null;
+  return (
+    <ul style={{ margin: "4px 0 0 0", paddingLeft: 16, ...muted }}>
+      {claims.map((k) => (
+        <li key={k.claim_id} style={{ marginBottom: 2 }}>
+          <span style={{ color: k.polarity === "higher" ? "var(--tone-good, #4ade80)" : k.polarity === "lower" ? "var(--tone-bad, #f87171)" : "var(--muted)" }}>
+            {k.polarity === "higher" ? "↑" : k.polarity === "lower" ? "↓" : "·"}
+          </span>{" "}
+          {k.text}{k.source ? <span style={{ opacity: 0.7 }}> · {k.source.replace(/_/g, " ")}{k.tier ? ` · tier ${k.tier}` : ""}</span> : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 // ── 3 · Where it breaks ─────────────────────────────────────────────────────
 export function FragileAssumptions({ c }: { c: DriverConsultation }) {
   const fr = c.fragile || [];
@@ -198,7 +230,11 @@ export function FragileAssumptions({ c }: { c: DriverConsultation }) {
             The price needs <b>{fmtPct(f.price_implied)}</b> where the trend runs {fmtPct(f.trend)}
             {f.reported != null ? ` and the last print was ${fmtPct(f.reported)}` : ""}.
             {" "}<span style={muted}>Price moves {fmtPct(f.span_pct, 0)} for a shock of its own history{f.n_observations ? ` · ${f.n_observations} observations` : ""}.</span>
+            {c.evidence?.[f.driver_id]?.lean && (
+              <span style={muted}> The filings and calls lean <b>{c.evidence[f.driver_id].lean}</b> on it ({c.evidence[f.driver_id].basis}).</span>
+            )}
           </div>
+          <ClaimsBehind c={c} driverId={f.driver_id} />
         </div>
       ))}
       {cs?.story && <p style={{ ...body, marginTop: 8 }}>{cs.story}</p>}
