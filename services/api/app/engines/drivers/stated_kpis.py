@@ -188,4 +188,4 @@ _STOP = {"growth", "rate", "of", "the", "and", "per", "in", "a", "total", "chang
          "fy24", "fy25", "fy26", "fy27", "2024", "2025", "2026", "guidance"}
 _GENERIC = {"revenue", "total revenue", "net sales", "total net sales", "revenues", "net revenue", "total revenues", "sales",
             "operating income", "net income", "gross margin", "operating margin"}
-_GENERIC_TOKENS = {"revenue", "revenues", "sales", "income", "margin", "net", "total", "results", "guidance", "business", "segment"}
+_GENERIC_TOKENS = {"revenue", "revenues", "sales", "income", "margin", "net", "total", "results", "guidance", "business", "segment", "annual"}

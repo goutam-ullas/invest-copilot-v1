@@ -197,8 +197,9 @@ def test_partition_persists_across_the_identity_window(db_engine, monkeypatch):
                                "VALUES ('RENM', :pe, :n, :r, 'xbrl', :fy, 'FY')"), {"pe": pe, "n": name, "r": rev * share, "fy": int(pe[:4])})
     with db_engine.connect() as c:
         layer = M.segment_layer_from_data("RENM", c)
-    # 'Cloud' and 'Cloud Services' do not persist, so the finest persistent cut is the parent line
-    assert [s["id"] for s in layer["segments"]] == ["cloud_devices"]
+    # 'Cloud Services' appears as 'Cloud' vanishes at the same scale: a rename, so the fine cut
+    # persists across all four years (before the rename rule the parent line was the only survivor)
+    assert sorted(s["id"] for s in layer["segments"]) == ["cloud", "devices"]
     assert layer["years_checkable"] == 3 and "persist across 4 fiscal years" in layer["note"]
 
 
@@ -230,3 +231,52 @@ def test_partition_must_sum_in_every_year_not_just_the_latest(db_engine, monkeyp
         layer = M.segment_layer_from_data("MIXD", c)
     assert [s["id"] for s in layer["segments"]] == ["company"]
     assert layer["years_checkable"] == 1
+
+
+def test_a_renamed_segment_line_persists_the_cut(db_engine):
+    """FMP's Microsoft table says Gaming through FY2025 and XBOX in FY2026 at the
+    same scale: a rename, so the cut persists. A new name at twice the scale is
+    a re-segmentation and is left alone."""
+    _seed(db_engine, "RNM2", segments=False)
+    with db_engine.begin() as c:
+        for pe, rev in (("2023-12-31", 120.0), ("2024-12-31", 150.0), ("2025-12-31", 180.0)):
+            names = (("Cloud", 0.6), ("Devices", 0.4)) if pe < "2025" else (("Cloud", 0.6), ("XBOX", 0.4))
+            for name, share in names:
+                c.execute(text("INSERT INTO company_segments (symbol, period_end, segment_name, revenue, source, fy, fp) "
+                               "VALUES (:s, :pe, :n, :r, 'fmp', :fy, 'FY')"), {"s": "RNM2", "pe": pe, "n": name, "r": rev * share, "fy": int(pe[:4])})
+    with db_engine.connect() as c:
+        layer = M.segment_layer_from_data("RNM2", c)
+    assert sorted(s["id"] for s in layer["segments"]) == ["cloud", "devices"] and layer["years_checkable"] == 2
+    assert layer["segment_revenue_by_fy"]["2025-12-31"]["devices"] == pytest.approx(72.0)
+    hist = {"2024-12-31": [{"name": "Cloud", "revenue": 90.0}, {"name": "Office", "revenue": 60.0}],
+            "2025-12-31": [{"name": "Cloud", "revenue": 100.0}, {"name": "Microsoft 365", "revenue": 120.0}]}
+    out = M.reconcile_renames(hist)
+    assert [r["name"] for r in out["2025-12-31"]] == ["Cloud", "Microsoft 365"]           # 2x is a re-cut, not a rename
+
+
+def test_a_partition_may_not_hold_a_row_beside_its_own_children():
+    """Reportable segments from the 10-K note beside FMP product lines. A parent
+    beside its own children double counts even when the sum works; a parent
+    beside ANOTHER parent's children is a real cut (Alphabet)."""
+    total = 100.0
+    rows = [{"name": "Productivity", "revenue": 60.0, "source": "haiku_item8"}, {"name": "Cloud", "revenue": 40.0, "source": "haiku_item8"},
+            {"name": "Office", "revenue": 38.0, "source": "fmp"}, {"name": "LinkedIn", "revenue": 22.0, "source": "fmp"},
+            {"name": "Server", "revenue": 36.0, "source": "fmp"}, {"name": "Enterprise", "revenue": 4.0, "source": "fmp"}]
+    cands = [sorted(r["name"] for r in c) for c in M.partition_candidates(rows, total)]
+    assert cands[0] == ["Enterprise", "LinkedIn", "Office", "Server"]                  # the finest cut
+    assert ["LinkedIn", "Productivity", "Server"] not in cands                          # LinkedIn is inside Productivity (Office + LinkedIn = 60)
+    assert ["Enterprise", "Productivity", "Server"] in cands                           # Productivity beside Cloud's children: a real cut
+    assert ["Cloud", "LinkedIn", "Office"] in cands
+    # the children are found on the period's FULL row set even when a child is not a candidate
+    persistent = [r for r in rows if r["name"] != "Office"]
+    cands2 = [sorted(r["name"] for r in c) for c in M.partition_candidates(persistent, total, pool=rows)]
+    assert ["LinkedIn", "Productivity", "Server"] not in cands2
+    # rows without a source (older tests, xbrl seeds) are one cut
+    assert choose_partition([{"name": "A", "revenue": 60.0}, {"name": "B", "revenue": 40.0}], total)
+
+
+def test_aws_net_sales_is_the_amazon_web_services_segment():
+    from app.engines.drivers import structure_author as SA
+    seg = {"id": "amazon_web_services", "label": "Amazon Web Services"}
+    assert SA._line_is_the_segment({"id": "aws_net_sales_growth", "label": "AWS net sales growth"}, seg)
+    assert not SA._line_is_the_segment({"id": "advertising_growth", "label": "Advertising services growth"}, seg)

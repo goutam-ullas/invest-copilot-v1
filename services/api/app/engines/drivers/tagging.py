@@ -264,6 +264,29 @@ def carry_forward_tags(conn, symbol: str, region: str, version: int, vocab_ids: 
                         "source": "human" if src == "human" else "model:carried", "model": mdl,
                         "reason": f"carried from v{prev}: {reason or ''}"[:240]}
         claims[cid] = {"claim_text": ctext}
+    # A person's tag outranks the model's from ANY earlier version, as long as
+    # its driver still exists: Microsoft's LinkedIn correction on v10 was lost
+    # when v16 had no LinkedIn driver and v18 carried v16's model answer.
+    try:
+        humans = conn.execute(text("""
+            SELECT claim_id, driver_id, polarity, structure_version, claim_text FROM driver_claim_tags
+            WHERE symbol = :s AND region = :r AND structure_version < :v AND source = 'human'
+            ORDER BY structure_version DESC"""), {"s": sym, "r": region, "v": int(version)}).fetchall()
+    except Exception:
+        conn.rollback()
+        humans = []
+    seen_human: set[str] = set()
+    for cid, did, pol, hv, ctext in humans:
+        if cid in seen_human:
+            continue
+        seen_human.add(cid)
+        if did and did not in vocab_ids:
+            continue
+        if carried.get(cid, {}).get("source") == "human":
+            continue
+        carried[cid] = {"driver_id": did, "polarity": pol, "confidence": 1.0, "scope": None, "source": "human",
+                        "model": None, "reason": f"a person's tag on v{hv}, carried"}
+        claims[cid] = {"claim_text": ctext}
     n = persist_tags(conn, sym, region, version, carried, claims) if carried else 0
     if n:
         conn.commit()

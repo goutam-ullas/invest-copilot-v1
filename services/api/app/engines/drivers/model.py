@@ -233,12 +233,12 @@ def _canon_seg(name: str) -> str:
 
 
 def partition_candidates(latest: list[dict], total_revenue: float | None,
-                         tolerance: float = PARTITION_TOLERANCE) -> list[list[dict]]:
+                         tolerance: float = PARTITION_TOLERANCE, pool: list[dict] | None = None) -> list[list[dict]]:
     """Every subset of the reported segments whose revenues sum to the total
     within `tolerance`, best first: more segments (the finest cut), then the
     closest sum. See `choose_partition` for why a subset must also be checked
     against earlier periods before it is trusted."""
-    ranked = _rank_partitions(latest, total_revenue, tolerance)
+    ranked = _rank_partitions(latest, total_revenue, tolerance, pool=pool)
     return [subset for _, subset in ranked]
 
 
@@ -254,10 +254,7 @@ def choose_partition(latest: list[dict], total_revenue: float | None,
     return ranked[0][1] if ranked else []
 
 
-def _rank_partitions(latest: list[dict], total_revenue: float | None,
-                     tolerance: float) -> list[tuple[tuple[int, float], list[dict]]]:
-    if not total_revenue or total_revenue <= 0:
-        return []
+def _clean_rows(latest: list[dict]) -> list[dict]:
     rows: list[dict] = []
     seen: dict[str, dict] = {}
     for r in latest:
@@ -267,7 +264,7 @@ def _rank_partitions(latest: list[dict], total_revenue: float | None,
             continue
         if nm in seen:
             continue
-        seen[nm] = {"name": str(r.get("name")), "canon": nm, "revenue": float(rev)}
+        seen[nm] = {"name": str(r.get("name")), "canon": nm, "revenue": float(rev), "source": r.get("source") or ""}
         rows.append(seen[nm])
     # identical revenue under two names is the same segment twice
     dedup: list[dict] = []
@@ -275,10 +272,31 @@ def _rank_partitions(latest: list[dict], total_revenue: float | None,
         if any(abs(r["revenue"] - d["revenue"]) <= 1e-6 * max(r["revenue"], d["revenue"]) for d in dedup):
             continue
         dedup.append(r)
-    rows = dedup[:12]
+    return dedup
+
+
+def _rank_partitions(latest: list[dict], total_revenue: float | None,
+                     tolerance: float, pool: list[dict] | None = None) -> list[tuple[tuple[int, float], list[dict]]]:
+    if not total_revenue or total_revenue <= 0:
+        return []
+    rows = _clean_rows(latest)[:12]
+    # composition is detected over EVERY row of the period, not only the rows
+    # that persist across the window: Microsoft's M365 line does not persist
+    # back to FY2024 (it was "Office"), and without it Productivity's children
+    # were invisible and a five-line coincidence passed three years running
+    children = _composed_of(rows, _clean_rows(pool) if pool else rows)
     ranked: list[tuple[tuple[int, float], list[dict]]] = []
     n = len(rows)
     for mask in range(1, 1 << n):
+        # A row may not share a partition with rows it is composed of. The table
+        # holds several cuts of the same revenue (FMP's product lines beside the
+        # 10-K note's reportable segments); a parent beside its own children is a
+        # double count that can still sum: Microsoft's Productivity + Intelligent
+        # Cloud + LinkedIn + Windows + Dynamics + Enterprise Services did, three
+        # years running. A parent beside ANOTHER parent's children is a real cut
+        # (Alphabet: Google Services from the note, Google Cloud from FMP).
+        if any(mask >> i & 1 and any(mask >> j & 1 for j in children.get(i, ())) for i in range(n)):
+            continue
         subset = [rows[i] for i in range(n) if mask >> i & 1]
         s = sum(r["revenue"] for r in subset)
         err = abs(s - total_revenue) / total_revenue
@@ -286,6 +304,38 @@ def _rank_partitions(latest: list[dict], total_revenue: float | None,
             ranked.append(((len(subset), -err), subset))
     ranked.sort(key=lambda kv: kv[0], reverse=True)
     return ranked
+
+
+COMPOSITION_TOLERANCE = 0.02
+
+
+def _composed_of(rows: list[dict], pool: list[dict]) -> dict[int, set[int]]:
+    """For each candidate row, the candidate rows from OTHER sources that
+    compose it: a subset of other-source rows in `pool` (the period's full
+    row set) whose revenues sum to the row within COMPOSITION_TOLERANCE.
+    Sources are the cuts the table mixes (fmp product lines, the 10-K note's
+    segments); rows without a source are one cut and never compose each other."""
+    out: dict[int, set[int]] = {}
+    idx = {r["canon"]: i for i, r in enumerate(rows)}
+    for i, r in enumerate(rows):
+        src = r.get("source") or ""
+        if not src:
+            continue
+        others = [q for q in pool if q["canon"] != r["canon"] and (q.get("source") or "") != src]
+        if not others:
+            continue
+        target = r["revenue"]
+        kids: set[int] = set()
+        m = min(len(others), 14)
+        others = sorted(others, key=lambda q: -q["revenue"])[:m]
+        for mask in range(1, 1 << m):
+            picked = [others[k] for k in range(m) if mask >> k & 1]
+            s = sum(q["revenue"] for q in picked)
+            if abs(s - target) / target <= COMPOSITION_TOLERANCE:
+                kids.update(idx[q["canon"]] for q in picked if q["canon"] in idx)
+        if kids:
+            out[i] = kids
+    return out
 
 
 def _sums_in_every_period(subset: list[dict], hist: dict[str, list[dict]], aligned: dict[str, str],
@@ -432,6 +482,43 @@ def segment_history(symbol: str, conn, n_periods: int = 6) -> dict[str, list[dic
         return {}
 
 
+RENAME_BAND = (0.75, 1.35)
+
+
+def reconcile_renames(hist: dict[str, list[dict]]) -> dict[str, list[dict]]:
+    """A line that vanishes in one period while a new name appears at the same
+    scale is a rename, not a re-cut: FMP's Microsoft table says "Gaming"
+    through FY2025 and "XBOX" in FY2026 at 93% of the prior value, and without
+    this the cut persisted across no years at all. One-to-one only, and only
+    within RENAME_BAND of the prior period's value; a real re-segmentation
+    (Office -> Microsoft 365 Commercial at 1.6x) is left alone. The later
+    rows take the earlier name and record `renamed_from`."""
+    pes = sorted(hist or {})
+    out = {pe: [dict(r) for r in (hist.get(pe) or [])] for pe in pes}
+    lo, hi = RENAME_BAND
+    for prev, cur in zip(pes, pes[1:]):
+        def _by_name(rows):
+            return {_canon_seg(r.get("name") or ""): r for r in rows
+                    if isinstance(r.get("revenue"), (int, float)) and r["revenue"] > 0 and str(r.get("name") or "").strip()}
+        p_rows, c_rows = _by_name(out[prev]), _by_name(out[cur])
+        gone = [n for n in p_rows if n not in c_rows]
+        new = [n for n in c_rows if n not in p_rows]
+        for g in gone:
+            pv = float(p_rows[g]["revenue"])
+            cands = [n for n in new if lo <= float(c_rows[n]["revenue"]) / pv <= hi]
+            if len(cands) != 1:
+                continue
+            n = cands[0]
+            back = [g2 for g2 in gone if lo <= float(c_rows[n]["revenue"]) / float(p_rows[g2]["revenue"]) <= hi]
+            if back != [g]:
+                continue
+            row = c_rows[n]
+            row["renamed_from"] = row.get("name")
+            row["name"] = p_rows[g].get("name")
+            new.remove(n)
+    return out
+
+
 def _align_fy(period_end: str, revenue_fys: list[str]) -> str | None:
     """Segment periods and XBRL FY period_ends usually coincide; when a filer's
     segment period is a few days off, snap to the nearest FY within 45 days."""
@@ -458,7 +545,7 @@ def segment_layer_from_data(symbol: str, conn) -> dict[str, Any]:
     {"segments": [...], "segment_revenue_by_fy": {...}, "revenue_by_fy": {...},
     "note": str}; segments is [] when no partition sums to revenue."""
     rev = revenue_by_fy(symbol, conn)
-    hist = segment_history(symbol, conn)
+    hist = reconcile_renames(segment_history(symbol, conn))
     if not rev:
         return {"segments": [], "segment_revenue_by_fy": {}, "revenue_by_fy": {}, "note": "no XBRL revenue"}
     fys = sorted(rev)
@@ -493,7 +580,7 @@ def segment_layer_from_data(symbol: str, conn) -> dict[str, Any]:
         # identity tolerance: a cut that sums within 5% every year and 2% in
         # none of them will only be rejected downstream (MSFT's mixed cut sat at
         # 3.9% in every year while the three reportable segments sat at 0%).
-        for cand in partition_candidates(latest_rows, rev[latest_fy]):
+        for cand in partition_candidates(latest_rows, rev[latest_fy], pool=hist[aligned[latest_fy]]):
             if _sums_in_every_period(cand, hist, aligned, rev, recent, IDENTITY_TOLERANCE):
                 part = cand
                 break

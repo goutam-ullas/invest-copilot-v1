@@ -456,7 +456,7 @@ def get_segment_history_multi_period(
         out: dict[str, list[dict[str, Any]]] = {}
         for pe in periods:
             rows = conn.execute(text(f"""
-                SELECT segment_name, revenue, operating_income, capex
+                SELECT segment_name, revenue, operating_income, capex, source
                 FROM company_segments
                 WHERE symbol = :s AND period_end = :pe {where_axis}
                 ORDER BY revenue DESC NULLS LAST
@@ -469,6 +469,9 @@ def get_segment_history_multi_period(
                     # the Item 7 MD&A extractor. Null when absent.
                     "operating_income": float(r[2]) if r[2] is not None else None,
                     "capex": float(r[3]) if r[3] is not None else None,
+                    # which cut the row belongs to (fmp product lines, the 10-K
+                    # segment note, xbrl): a partition may not mix cuts
+                    "source": str(r[4]) if r[4] is not None else None,
                 }
                 for r in rows if r[1] is not None
             ]

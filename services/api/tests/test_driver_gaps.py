@@ -526,3 +526,46 @@ def test_the_last_print_is_the_newest_period_not_the_newest_fiscal_year():
     assert v == 1.17 and b["period_end"] == "2026-07-26" and b["basis"].startswith("quarterly print")
     v, b = V.reported_value(obs[:2])
     assert v == 0.68 and "(filing)" in b["basis"]                                   # at one period a statement beats a release
+
+
+def test_a_single_stated_line_stands_for_a_segment_only_when_it_is_the_segment():
+    """Microsoft's author let one line per reportable segment stand for the whole
+    segment. A line with a verified share splits the segment with its own growth;
+    a line with no share is dropped and the segment carried; a line that IS the
+    segment (AWS net sales in AWS) is left alone."""
+    layer = {"segment_revenue_by_fy": {"2026-06-30": {"pbp": 140.0, "mpc": 54.0, "aws": 100.0}}, "revenue_by_fy": {"2026-06-30": 300.0}}
+    rows = [{"name": "Microsoft Three Six Five Commercial Products And Cloud Services", "fy": 2026, "period_end": "2026-06-30", "revenue": 102.0},
+            {"name": "Search Advertising", "fy": 2026, "period_end": "2026-06-30", "revenue": 15.0}]
+    st = {"segments": [
+        {"id": "pbp", "label": "Productivity and Business Processes", "drivers": [{"id": "m365_commercial_cloud_growth", "label": "Microsoft 365 Commercial cloud revenue growth", "unit": "pct", "kind": "growth"}], "growth_expr": "m365_commercial_cloud_growth"},
+        {"id": "mpc", "label": "More Personal Computing", "drivers": [{"id": "search_news_ex_tac_growth", "label": "Search and news advertising revenue excluding traffic acquisition costs growth", "unit": "pct", "kind": "growth"}], "growth_expr": "search_news_ex_tac_growth"},
+        {"id": "aws", "label": "AWS", "drivers": [{"id": "aws_net_sales_growth", "label": "AWS net sales growth", "unit": "pct", "kind": "growth"}], "growth_expr": "aws_net_sales_growth"}]}
+    notes = SA._enforce_lines(st, {}, layer, rows)
+    pbp, mpc, aws = st["segments"]
+    assert pbp["weights"]["m365_commercial_cloud_growth"] == {"share": 0.729, "source": "company_segments"}
+    assert pbp["growth_expr"] == "0.729 * m365_commercial_cloud_growth + 0.271 * pbp_growth" and [d["id"] for d in pbp["drivers"]] == ["m365_commercial_cloud_growth", "pbp_growth"]
+    assert [d["id"] for d in mpc["drivers"]] == ["mpc_growth"] and mpc["growth_expr"] == "mpc_growth" and any("dropped" in n for n in notes)
+    assert [d["id"] for d in aws["drivers"]] == ["aws_net_sales_growth"] and aws["growth_expr"] == "aws_net_sales_growth"
+
+
+def test_a_stated_annual_level_this_year_places_a_line():
+    layer = {"segment_revenue_by_fy": {"2026-06-30": {"ic": 137.8e9}}, "revenue_by_fy": {"2026-06-30": 331.8e9}}
+    stated = {"azure revenue": {"name": "Azure revenue", "unit": "usd", "n_releases_stated": 1,
+                                "examples": [{"date": "2026-07-29", "sentence": "This year, Azure revenue surpassed $100 billion for the first time.", "name": "Azure revenue", "unit": "usd"}]}}
+    drv = {"id": "azure_and_other_cloud_growth", "label": "Azure and other cloud services revenue growth", "unit": "pct", "kind": "growth"}
+    w, src = SA._line_share(drv, "ic", layer, [], stated)
+    assert src == "stated_level" and w == pytest.approx(100 / 137.8, abs=1e-3)
+
+
+def test_a_persons_tag_survives_a_version_that_lacked_its_driver(db_engine):
+    """v1: a person tags the LinkedIn claim to linkedin_growth. v2 has no LinkedIn
+    driver, so the model re-tags it to nothing. v3 has the driver again: the
+    person's tag comes back, not v2's model answer."""
+    with db_engine.connect() as c:
+        claims = {"c1": {"claim_text": "LinkedIn AI monetisation"}}
+        T.persist_tags(c, "TAGX", "us", 1, {"c1": {"driver_id": "linkedin_growth", "polarity": "higher", "confidence": 1.0, "source": "human"}}, claims)
+        T.persist_tags(c, "TAGX", "us", 2, {"c1": {"driver_id": None, "polarity": "unclear", "confidence": 0.3, "source": "model"}}, claims)
+        c.commit()
+        n = T.carry_forward_tags(c, "TAGX", "us", 3, {"linkedin_growth", "cloud_growth"})
+        row = c.execute(text("SELECT driver_id, polarity, source FROM driver_claim_tags WHERE symbol='TAGX' AND structure_version=3 AND claim_id='c1'")).fetchone()
+    assert n == 1 and tuple(row) == ("linkedin_growth", "higher", "human")

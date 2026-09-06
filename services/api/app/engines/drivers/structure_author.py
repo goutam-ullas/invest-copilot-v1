@@ -66,9 +66,14 @@ Rules
    share or contribution driver (unit 'ratio') unless the company states that share itself.
    A segment's own revenue growth driver is always named exactly <segment_id>_growth.
    REVENUE LINES DO NOT MULTIPLY. Only a volume driver and a price driver combine as
-   (1 + v) * (1 + p) - 1. Two stated revenue lines inside one segment (Data Center and
-   networking; Search and YouTube) combine by their shares, and since you do not know the
-   shares, name the DOMINANT stated line alone as the segment's driver (kind 'growth').
+   (1 + v) * (1 + p) - 1. Stated revenue lines inside one segment (Data Center and networking;
+   Search and YouTube; Microsoft 365 Commercial cloud, LinkedIn and Dynamics) combine by their
+   SHARES of the segment: name EVERY stated line that sits inside the segment, each as its own
+   growth driver, and write the expression as their plain sum (a + b + c). You do not supply
+   the shares. The engine derives each line's share from the annual report's product-line
+   table (listed below) or from a stated dollar level, drops a line it cannot place, and
+   carries what the kept lines do not cover with the segment's own growth. A single stated
+   line stands for a whole segment only when it IS the segment.
 8. BUDGET: at most 10 drivers in total, margin drivers included. With many segments, decompose
    only the two or three largest by weight and give every other segment ONE growth driver named
    <segment_id>_growth. The vocabulary must stay small enough for a person to hold in mind.
@@ -172,7 +177,24 @@ def build_pack(symbol: str, conn) -> dict[str, Any]:
                                        for k, s in reported_segment_growth(layer).items()},
             "revenue_growth_by_fy": growth, "operating_margin_by_fy": margins,
             "business_text": _business_text(sym, conn), "transcript": _transcript_text(sym),
+            "product_lines": _latest_product_lines(_product_rows(sym, conn), layer),
             "_layer": layer}
+
+
+def _latest_product_lines(rows: list[dict], layer: dict) -> list[dict]:
+    """The annual report's product lines for the latest fiscal year, with their
+    dollar levels: what the author may decompose a segment into, and where the
+    engine will take the shares from."""
+    fy, _, _ = _latest_fy(layer)
+    if not fy:
+        return []
+    out = [r for r in rows if str(r.get("period_end") or "")[:10] == fy[:10] or str(r.get("fy")) == fy[:4]]
+    seen, uniq = set(), []
+    for r in sorted(out, key=lambda r: -float(r.get("revenue") or 0)):
+        nm = (r.get("name") or "").strip()
+        if nm and nm.lower() not in seen:
+            seen.add(nm.lower()); uniq.append({"name": nm, "revenue": float(r.get("revenue") or 0)})
+    return uniq[:20]
 
 
 def _pack_text(pack: dict) -> str:
@@ -187,8 +209,16 @@ def _pack_text(pack: dict) -> str:
             f"Consolidated revenue growth: {pack['revenue_growth_by_fy']}\n"
             f"Operating margin: {pack['operating_margin_by_fy']}\n\n"
             f"Operating metrics this company states (the ONLY allowed decomposition drivers):\n{_stated_text(pack)}\n\n"
+            f"Product lines in the latest annual report, with revenue (the engine derives line shares from these):\n{_lines_text(pack)}\n\n"
             f"From the latest annual report:\n{pack['business_text'] or '(none on file)'}\n\n"
             f"From the latest earnings call:\n{pack['transcript'] or '(none on file)'}\n")
+
+
+def _lines_text(pack: dict) -> str:
+    rows = pack.get("product_lines") or []
+    if not rows:
+        return "  (none on file)"
+    return "\n".join(f"  - {r['name']}: {r['revenue'] / 1e9:,.1f} bn" for r in rows)
 
 
 def _stated_text(pack: dict) -> str:
@@ -324,7 +354,8 @@ def _line_share(driver: dict, seg_id: str, layer: dict, product_rows: list[dict]
         except ValueError:
             d = None
         txt = ((ex.get("name") or "") + " " + (ex.get("sentence") or "")).lower()
-        is_annual = "full-year" in txt or "full year" in txt or "fiscal year" in txt or re.search(r"\bfy\s?\d{2,4}\b", txt) is not None
+        is_annual = ("full-year" in txt or "full year" in txt or "fiscal year" in txt or "this year" in txt or "annual" in txt
+                     or re.search(r"\bfy\s?\d{2,4}\b", txt) is not None)
         if d is None:
             continue                          # an undated sentence cannot be placed in a year
         if is_annual and fy_end <= d <= fy_end + _td(days=120):
@@ -360,6 +391,9 @@ def _enforce_lines(structure: dict, stated: dict[str, dict], layer: dict | None 
     notes: list[str] = []
     for seg in structure.get("segments") or []:
         ds = seg.get("drivers") or []
+        if len(ds) == 1:
+            notes.extend(_enforce_single_line(seg, stated, layer, product_rows or []))
+            continue
         if len(ds) < 2:
             continue
         def is_line(d: dict) -> bool:
@@ -423,6 +457,58 @@ def _enforce_lines(structure: dict, stated: dict[str, dict], layer: dict | None 
                      + (f"; {', '.join(dropped)} dropped (no verified share)" if dropped else "")
                      + (f"; {rest:.0%} carried by the segment's own growth" if rest > 0.05 else ""))
     return notes
+
+
+def _line_is_the_segment(driver: dict, seg: dict) -> bool:
+    """AWS net sales inside the AWS segment, Google Cloud revenue inside Google
+    Cloud: the line's words are the segment's, so the line IS the segment."""
+    if driver.get("id") == f"{seg.get('id')}_growth":
+        return True
+    def toks(t: str) -> set[str]:
+        t = (t or "").lower()
+        for w, d in _NUMBER_WORDS.items():
+            t = t.replace(w, d)
+        return {_SYNONYM.get(x, x) for x in re.findall(r"[a-z0-9]+", t)} - _LINE_STOP
+    d = toks(driver.get("label") or driver.get("id", "").replace("_", " "))
+    s = toks(seg.get("label") or "") | toks(str(seg.get("id") or "").replace("_", " "))
+    if bool(d) and d <= s:
+        return True
+    # the acronym: "AWS net sales" inside "Amazon Web Services"
+    words = re.findall(r"[a-z0-9]+", (seg.get("label") or str(seg.get("id") or "").replace("_", " ")).lower())
+    acronym = "".join(w[0] for w in words)
+    return len(d) == 1 and len(acronym) >= 3 and next(iter(d)) == acronym
+
+
+def _enforce_single_line(seg: dict, stated: dict[str, dict], layer: dict, product_rows: list[dict]) -> list[str]:
+    """A segment with ONE stated line: the line stands for the segment only
+    when it IS the segment. Otherwise its verified share splits the segment
+    with the segment's own growth, and with no verified share the line is
+    dropped and the segment carried (Microsoft's author let Search and news
+    advertising, 28% of More Personal Computing, stand for all of it)."""
+    d = (seg.get("drivers") or [])[0]
+    carrier = f"{seg['id']}_growth"
+    if d.get("kind") in ("volume", "price", "mix") or d.get("unit") not in (None, "pct"):
+        return []
+    if _line_is_the_segment(d, seg):
+        return []
+    w, src = _line_share(d, seg["id"], layer or {}, product_rows, stated)
+    carrier_d = {"id": carrier, "label": f"{seg.get('label') or seg['id']} revenue growth (rest of segment)", "unit": "pct",
+                 "kind": "growth", "history_source": "company_segments"}
+    if w is None or w <= 0.01:
+        seg["drivers"] = [dict(carrier_d, label=f"{seg.get('label') or seg['id']} revenue growth")]
+        seg["growth_expr"] = carrier
+        seg.pop("weights", None)
+        return [f"{seg['id']}: {d['id']} has no verified share of the segment; carried by the segment's own growth ({d['id']} dropped)"]
+    rest = round(1.0 - w, 3)
+    if rest <= 0.05:
+        seg["drivers"] = [dict(d, kind="growth")]
+        seg["growth_expr"] = d["id"]
+        seg["weights"] = {d["id"]: {"share": 1.0, "source": src}}
+        return [f"{seg['id']}: {d['id']} is {w:.0%} of the segment ({src}); it stands for the segment"]
+    seg["drivers"] = [dict(d, kind="growth"), carrier_d]
+    seg["growth_expr"] = f"{w:.3f} * {d['id']} + {rest:.3f} * {carrier}"
+    seg["weights"] = {d["id"]: {"share": round(w, 3), "source": src}}
+    return [f"{seg['id']}: shares from {src}; {rest:.0%} carried by the segment's own growth"]
 
 
 def _enforce_effective(structure: dict) -> list[str]:
