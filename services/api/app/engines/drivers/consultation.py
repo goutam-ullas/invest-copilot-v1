@@ -108,6 +108,21 @@ def _evidence(symbol: str, region: str, conn, structure: dict, version: int, tab
     except Exception as e:
         log.debug("consult(%s): evidence unavailable: %s", symbol, e)
         ev = {}
+    # A carrier row (a segment carried by its own revenue growth because its
+    # decomposition is unobserved) inherits the evidence tagged to that
+    # segment's drivers -- the claims did not stop existing because the
+    # decomposition could not be priced.
+    try:
+        from .tagging import aggregate_evidence, driver_signs
+        seg_drivers = {s.get("id"): [d["id"] for d in s.get("drivers") or []] for s in structure.get("segments") or []}
+        for seg_id, c in (table.get("carried") or {}).items():
+            car = c.get("carrier")
+            if car and car in (table.get("drivers") or {}) and ev:
+                parts = [ev[d] for d in seg_drivers.get(seg_id, []) if d in ev]
+                ev[car] = aggregate_evidence(parts, f"the claims on this segment's {len(parts)} drivers",
+                                             driver_signs(structure, seg_id))
+    except Exception as e:
+        log.debug("consult(%s): carrier evidence: %s", symbol, e)
     for did, row in (table.get("drivers") or {}).items():
         e = ev.get(did)
         if e:
@@ -147,8 +162,8 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
             return {"ok": False, "symbol": sym, "reason": "no DCF inputs for this name",
                     "structure": {"archetype": structure.get("archetype"), "status": row["status"], "version": row["version"]}}
         table = V.build_table(sym, conn, structure, ctx, region)
+        variant = I.solve_all(ctx, structure, table)          # adds the carrier rows to the table
         evidence = _evidence(sym, region, conn, structure, row["version"], table)
-        variant = I.solve_all(ctx, structure, table)
         obs = V.observations(sym, conn, region)
         sens = S.measure(ctx, structure, table, obs)
         if persist:

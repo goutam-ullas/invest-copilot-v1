@@ -140,3 +140,28 @@ def test_type_claims_attaches_tags_from_rules_and_cache_only(db_engine, monkeypa
     assert by["segment"]["driver_id"] == "cloud_seats" and by["segment"]["tag_source"] == "rule:segment"
     assert by["risk_factors"]["driver_id"] is None and by["risk_factors"]["tag_source"] == "pending"
     assert r["driver_tags"] == {"rule": 1, "cached": 0, "model": 0, "pending": 1, "unavailable": 0, "persisted": 0, "fresh": 1}
+
+
+def test_a_carrier_inherits_its_segments_evidence_counting_each_claim_once():
+    s = _structure()
+    claims = [_claim("a", "opportunities", tier="A"), _claim("b", "risk_factors", tier="A"), _claim("c", "risk_factors", tier="C")]
+    tags = {"a": {"driver_id": "cloud_seats", "polarity": "higher", "confidence": 0.9, "source": "model"},
+            "b": {"driver_id": "cloud_arpu", "polarity": "lower", "confidence": 0.9, "source": "model"},
+            "c": {"driver_id": "cloud_arpu", "polarity": "lower", "confidence": 0.9, "source": "model"}}
+    ev = T.evidence_by_driver(s, claims, tags)
+    car = T.aggregate_evidence([ev["cloud_seats"], ev["cloud_arpu"], ev["cloud_seats"]], "2 drivers")
+    assert car["for"] == 1 and car["against"] == 2 and len(car["claims"]) == 3       # the repeated part counted once
+    assert car["lean"] == "lower" and car["net"] == pytest.approx(1.0 - 1.0 - 0.5) and car["aggregated"]
+    assert T.aggregate_evidence([], "0 drivers")["lean"] is None
+
+
+def test_a_drag_driver_reads_through_its_sign_in_the_segments_growth():
+    s = _structure()
+    s["segments"][0]["drivers"].append({"id": "cloud_churn_drag", "label": "Churn drag", "unit": "pct", "kind": "mix"})
+    s["segments"][0]["growth_expr"] = "(1 + cloud_seats) * (1 + cloud_arpu) - 1 - cloud_churn_drag"
+    signs = T.driver_signs(s, "cloud")
+    assert signs == {"cloud_seats": 1.0, "cloud_arpu": 1.0, "cloud_churn_drag": -1.0}
+    ev = T.evidence_by_driver(s, [_claim("d", "risk_factors", tier="A")],
+                              {"d": {"driver_id": "cloud_churn_drag", "polarity": "higher", "confidence": 0.9, "source": "model"}})
+    car = T.aggregate_evidence([ev["cloud_churn_drag"]], "1 driver", signs)
+    assert car["lean"] == "lower" and car["against"] == 1 and car["claims"][0]["polarity"] == "lower"   # higher drag = lower growth

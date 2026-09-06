@@ -398,22 +398,63 @@ def evidence_by_driver(structure: dict, claims: list[dict], tags: dict[str, dict
                                        "broadcast": bw < 1.0})
     out: dict[str, dict] = {}
     for did, p in per.items():
-        n = p["for"] + p["against"] + p["unclear"]
-        if n == 0:
-            lean, basis = None, "no tagged claims"
-        elif p["for"] and not p["against"] or p["net"] >= _LEAN_MIN:
-            lean = "higher"
-            basis = f"{p['for']} claim{'s' if p['for'] != 1 else ''} for, {p['against']} against"
-        elif p["against"] and not p["for"] or p["net"] <= -_LEAN_MIN:
-            lean = "lower"
-            basis = f"{p['against']} claim{'s' if p['against'] != 1 else ''} against, {p['for']} for"
-        elif p["for"] or p["against"]:
-            lean, basis = "mixed", f"{p['for']} for, {p['against']} against; no net direction"
-        else:
-            lean, basis = "noted", f"{p['unclear']} claim{'s' if p['unclear'] != 1 else ''} without a direction"
-        out[did] = {"lean": lean, "basis": basis, "net": round(p["net"], 2), "for": p["for"], "against": p["against"],
-                    "unclear": p["unclear"], "claims": p["claims"]}
+        lean, basis = _lean(p)
+        out[did] = {"driver_id": did, "lean": lean, "basis": basis, "net": round(p["net"], 2), "for": p["for"],
+                    "against": p["against"], "unclear": p["unclear"], "claims": p["claims"]}
     return out
+
+
+def _lean(p: dict) -> tuple[str | None, str]:
+    n = p["for"] + p["against"] + p["unclear"]
+    if n == 0:
+        return None, "no tagged claims"
+    if p["for"] and not p["against"] or p["net"] >= _LEAN_MIN:
+        return "higher", f"{p['for']} claim{'s' if p['for'] != 1 else ''} for, {p['against']} against"
+    if p["against"] and not p["for"] or p["net"] <= -_LEAN_MIN:
+        return "lower", f"{p['against']} claim{'s' if p['against'] != 1 else ''} against, {p['for']} for"
+    if p["for"] or p["against"]:
+        return "mixed", f"{p['for']} for, {p['against']} against; no net direction"
+    return "noted", f"{p['unclear']} claim{'s' if p['unclear'] != 1 else ''} without a direction"
+
+
+def driver_signs(structure: dict, seg_id: str) -> dict[str, float]:
+    """Which way each of a segment's drivers moves the segment's growth: the
+    sign of a numerical partial of growth_expr at a neutral point. A drag
+    driver (higher drag, lower growth) comes out negative."""
+    seg = next((s for s in structure.get("segments") or [] if s.get("id") == seg_id), None)
+    if not seg or not seg.get("growth_expr"):
+        return {}
+    ids = [d["id"] for d in seg.get("drivers") or []]
+    base = {i: 0.05 for i in ids}
+    g0 = M.evaluate(seg["growth_expr"], base)
+    out: dict[str, float] = {}
+    for i in ids:
+        g1 = M.evaluate(seg["growth_expr"], dict(base, **{i: 0.06}))
+        out[i] = 1.0 if g0 is None or g1 is None or g1 >= g0 else -1.0
+    return out
+
+
+def aggregate_evidence(parts: list[dict], label: str, signs: dict[str, float] | None = None) -> dict[str, Any]:
+    """A carrier row stands for a segment whose decomposition is unobserved:
+    its evidence is the union of its drivers' evidence, one claim counted
+    once, each claim's direction read through the driver's sign in the
+    segment's growth (higher drag is lower growth)."""
+    p = {"net": 0.0, "for": 0, "against": 0, "unclear": 0}
+    seen: set[str] = set()
+    claims: list[dict] = []
+    for e in parts:
+        ds = (signs or {}).get(e.get("driver_id"), 1.0)
+        for k in e.get("claims") or []:
+            if k["claim_id"] in seen:
+                continue
+            sign = (1.0 if k["polarity"] == "higher" else -1.0 if k["polarity"] == "lower" else 0.0) * ds
+            seen.add(k["claim_id"])
+            claims.append(dict(k, via=e.get("driver_id"), polarity=("higher" if sign > 0 else "lower" if sign < 0 else "unclear")))
+            p["net"] += (k.get("weight") or 0.0) * sign
+            p["for" if sign > 0 else "against" if sign < 0 else "unclear"] += 1
+    lean, basis = _lean(p)
+    return {"lean": lean, "basis": (basis + f"; {label}") if lean else basis, "net": round(p["net"], 2),
+            "for": p["for"], "against": p["against"], "unclear": p["unclear"], "claims": claims, "aggregated": True}
 
 
 def evidence_for_table(symbol: str, conn, structure: dict, version: int, region: str = "us",
