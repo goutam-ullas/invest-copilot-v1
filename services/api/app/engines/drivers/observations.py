@@ -570,7 +570,7 @@ def persist(conn, rows: list[dict], region: str = "us") -> int:
 
 
 def refresh_driver_kpis(symbol: str, region: str = "us", *, conn=None, transcripts: bool = True,
-                        model: str | None = None, filings: bool = True) -> dict[str, Any]:
+                        model: str | None = None, filings: bool = True, releases: bool = True) -> dict[str, Any]:
     """Every source for the structure that serves. Never raises."""
     sym = symbol.upper()
     owns = conn is None
@@ -592,7 +592,7 @@ def refresh_driver_kpis(symbol: str, region: str = "us", *, conn=None, transcrip
         out["xbrl"] = persist(conn, x, region)
         s = segment_observations(sym, conn, structure)
         out["company_segments"] = persist(conn, s, region)
-        if transcripts:
+        if releases:
             try:
                 from .press_releases import refresh_press_releases
                 out["press_release_fetch"] = refresh_press_releases(sym, conn, region)
@@ -605,6 +605,7 @@ def refresh_driver_kpis(symbol: str, region: str = "us", *, conn=None, transcrip
             _replace_source(conn, sym, region, "press_release")
             out["press_release"] = persist(conn, p, region)
             out["press_release_stats"] = pstats
+        if transcripts:
             t, stats = transcript_observations(sym, conn, doc_structure, model=model)
             if stats.get("calls"):
                 _replace_source(conn, sym, region, "transcript")

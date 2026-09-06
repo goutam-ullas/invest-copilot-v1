@@ -16,12 +16,14 @@ from app.integrations.llm_usage import ensure_tracking_for_standalone_run
 
 def main() -> int:
     ensure_tracking_for_standalone_run("driver KPI observations (Phase 2)")
-    symbols, transcripts, model, filings = [], True, None, True
+    symbols, transcripts, model, filings, releases = [], True, None, True, True
     for a in sys.argv[1:]:
         if a.startswith("--symbols="):
             symbols = [x.strip().upper() for x in a.split("=", 1)[1].split(",") if x.strip()]
         elif a == "--no-transcripts":
             transcripts = False
+        elif a == "--no-releases":
+            releases = False
         elif a == "--no-filings":
             filings = False
         elif a.startswith("--model="):
@@ -31,7 +33,7 @@ def main() -> int:
     from app.engines.drivers.observations import refresh_driver_kpis
     summary = []
     for s in symbols:
-        r = refresh_driver_kpis(s, "us", transcripts=transcripts, model=model, filings=filings)
+        r = refresh_driver_kpis(s, "us", transcripts=transcripts, model=model, filings=filings, releases=releases)
         cov = r.get("coverage") or {}
         print(f"\n{s}: ok={r.get('ok')} v{r.get('structure_version')} xbrl={r.get('xbrl')} segments={r.get('company_segments')} "
               f"press_release={r.get('press_release')} transcript={r.get('transcript')}"

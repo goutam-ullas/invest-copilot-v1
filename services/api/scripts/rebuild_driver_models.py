@@ -19,7 +19,7 @@ from app.integrations.llm_usage import ensure_tracking_for_standalone_run
 
 def main() -> int:
     ensure_tracking_for_standalone_run("rebuild driver models (fix plan)")
-    symbols, author, transcripts = [], True, True
+    symbols, author, transcripts, releases = [], True, True, True
     for a in sys.argv[1:]:
         if a.startswith("--symbols="):
             symbols = [x.strip().upper() for x in a.split("=", 1)[1].split(",") if x.strip()]
@@ -27,6 +27,8 @@ def main() -> int:
             author = False
         elif a == "--no-transcripts":
             transcripts = False
+        elif a == "--no-releases":
+            releases = False
     if not symbols:
         print("--symbols=A,B required"); return 2
     from app.db import get_engine
@@ -41,11 +43,15 @@ def main() -> int:
             if author:
                 a = author_structure(s, "us", conn=conn, force=True)
                 print(f"  author: status={a.get('status')} v{a.get('version')} archetype={a.get('archetype')} drivers={a.get('drivers')} reasons={a.get('reasons')}")
-            k = refresh_driver_kpis(s, "us", conn=conn, transcripts=transcripts)
+            k = refresh_driver_kpis(s, "us", conn=conn, transcripts=transcripts, releases=releases)
             print(f"  observations: xbrl={k.get('xbrl')} segments={k.get('company_segments')} release={k.get('press_release')} "
                   f"filing={k.get('filing')} release_stats={json.dumps({x: y for x, y in (k.get('press_release_stats') or {}).items() if x != 'documents'})}")
             c = collapse_unobserved(s, "us", conn=conn)
             print(f"  collapse: changed={c.get('changed')} v{c.get('version')} status={c.get('status')} collapsed={[x['segment'] for x in c.get('collapsed') or []]} reasons={c.get('reasons')}")
+            if c.get("changed"):
+                # a collapse can introduce operating_margin; its XBRL observations exist only once refreshed for the new version
+                k2 = refresh_driver_kpis(s, "us", conn=conn, transcripts=False, filings=False)
+                print(f"  observations after collapse: xbrl={k2.get('xbrl')} segments={k2.get('company_segments')}")
             t = tag_claims(s, "us", conn=conn, run_model=True)
             print(f"  tags: {t.get('counts')}")
             r = consult(s, "us", conn=conn, persist=True)
