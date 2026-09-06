@@ -1,0 +1,75 @@
+/**
+ * The six designed states of the consultation render, and each says what it is.
+ */
+import React from "react";
+import { describe, it, expect, vi } from "vitest";
+
+vi.mock("@/lib/client", () => ({
+  getDriverConsultation: vi.fn(),
+  repriceDrivers: vi.fn(),
+  recordExaminedConviction: vi.fn(),
+}));
+import { render, screen } from "@testing-library/react";
+import { ConsultationPage } from "@/components/symbol/consult/ConsultationPage";
+import type { DriverConsultation } from "@/lib/types";
+
+const row = (label: string, over: Record<string, unknown> = {}) => ({
+  label, unit: "pct", kind: "growth", segment: "total", history_source: "xbrl",
+  reported: { value: 0.12, basis: "annual observation", n_observations: 5 },
+  trend: { path: [0.12, 0.1, 0.08], basis: "fading" },
+  consensus: { path: [null, null, null], basis: "-" },
+  price_implied: { value: 0.15, basis: "solved alone", price_at: 100 },
+  evidence_implied: { lean: null, basis: "-" }, user: { value: null, basis: "-" },
+  ...over,
+}) as any;
+
+const base: DriverConsultation = {
+  ok: true, symbol: "ACME",
+  structure: { archetype: "general_total", status: "draft", version: 2, segments: [{ id: "total", label: "Total", weight: 1, growth_expr: "revenue_growth" }],
+               margin_expr: "operating_margin", identity: { ok: true, years_checked: 3, max_error: 0.0 } },
+  price: { spot: 100, model_baseline: 90, at_trend: 95, wacc: 0.09, needs_common_growth_delta: { value: 0.03, basis: "the same +3.0%" } },
+  drivers: { revenue_growth: row("Revenue growth"), operating_margin: row("Operating margin", { unit: "ratio", kind: "rate", reported: { value: 0.2, n_observations: 8 }, trend: { path: [0.2, 0.2, 0.2] }, price_implied: { value: null, basis: "no value between +0% and +100% makes the model price reach today's price" } }) },
+  sensitivities: [{ driver_id: "revenue_growth", shock_size: 0.05, shock_basis: "1 sd of 8 observations", span_pct: 0.3 },
+                  { driver_id: "operating_margin", shock_size: 0.02, shock_basis: "archetype default", span_pct: 0.05 }],
+  variant_perception: { revenue_growth: { price_implied: 0.15, trend: 0.12, delta: 0.03 } },
+  fragile: [{ driver_id: "revenue_growth", label: "Revenue growth", trend: 0.12, price_implied: 0.15, delta: 0.03, span_pct: 0.3, reported: 0.12, n_observations: 5 }],
+  coverage: { n_drivers: 2, n_meeting: 1 }, case: null, occasion: null, capture: null, record: [],
+};
+
+describe("ConsultationPage states", () => {
+  it("no occasion: block 1 says so plainly", () => {
+    render(<ConsultationPage symbol="ACME" initial={base} />);
+    expect(screen.getByText(/Nothing pressing on this name/)).toBeTruthy();
+    expect(screen.getByText(/every priced growth driver has to run/)).toBeTruthy();
+  });
+  it("unreviewed structure is labelled", () => {
+    render(<ConsultationPage symbol="ACME" initial={base} />);
+    expect(screen.getByText(/Unreviewed structure/)).toBeTruthy();
+  });
+  it("no structure yet (fallback) is labelled", () => {
+    render(<ConsultationPage symbol="ACME" initial={{ ...base, structure: { ...base.structure!, status: "fallback" } }} />);
+    expect(screen.getByText(/No authored structure yet/)).toBeTruthy();
+  });
+  it("inversion with no solution is a sentence, not a blank", () => {
+    render(<ConsultationPage symbol="ACME" initial={base} />);
+    expect(screen.getByText("out of range")).toBeTruthy();
+  });
+  it("an unobserved driver is marked unpriceable and cannot be edited", () => {
+    const c = { ...base, drivers: { ...base.drivers, units: row("Units", { reported: { value: null, n_observations: 0 }, trend: { path: [null], basis: "unobserved", unpriceable: true }, price_implied: { value: null, basis: "unpriceable until observed" } }) } };
+    render(<ConsultationPage symbol="ACME" initial={c} />);
+    expect(screen.getByText("unpriceable until observed")).toBeTruthy();
+    expect(screen.queryByLabelText("your Units")).toBeNull();
+    expect(screen.getByLabelText("your Revenue growth")).toBeTruthy();
+  });
+  it("no position: the page stands, the consequence collapses", () => {
+    render(<ConsultationPage symbol="ACME" initial={base} />);
+    expect(screen.queryByText(/Position:/)).toBeNull();
+    expect(screen.getByText(/Your record on ACME/)).toBeTruthy();
+    expect(screen.getByText(/No captured view on this name yet/)).toBeTruthy();
+  });
+  it("a name that cannot be priced says why and still shows the model card", () => {
+    render(<ConsultationPage symbol="TSM" initial={{ ok: false, symbol: "TSM", reason: "no DCF inputs for this name", structure: { archetype: "general_total", status: "fallback", version: 1 } }} />);
+    expect(screen.getByText(/cannot be priced yet: no DCF inputs/)).toBeTruthy();
+    expect(screen.getByText(/Show your work/)).toBeTruthy();
+  });
+});

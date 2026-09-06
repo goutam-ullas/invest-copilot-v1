@@ -1,0 +1,379 @@
+"use client";
+
+/**
+ * The consultation surface (driver-model plan, Phase 4): the seven questions a
+ * person asks an analyst about a name they own, in order, each answered from
+ * the driver model. Every number here comes from the consultation read
+ * (driver_values / driver_sensitivities) or from the user's own capture.
+ * Nothing on this surface is a verdict.
+ *
+ * Six states are designed, not handled: no structure yet (fallback, labelled),
+ * unreviewed structure (labelled), no observations for a driver (trend from
+ * the archetype, labelled), inversion with no solution (a sentence), no
+ * position (the consequence collapses), no occasion (block 1 says so).
+ */
+import React, { useMemo, useState } from "react";
+import type { DriverConsultation, DriverRow, DriverSensitivity, DriverReprice, ExaminedConvictionRow } from "@/lib/types";
+import type { HoldingSnapshot } from "@/lib/signals";
+
+// ── formatting ──────────────────────────────────────────────────────────────
+export const fmtPct = (v: number | null | undefined, digits = 1): string =>
+  v == null || Number.isNaN(v) ? "—" : `${v > 0 ? "+" : ""}${(v * 100).toFixed(digits)}%`;
+export const fmtLevel = (v: number | null | undefined, unit: string): string =>
+  v == null || Number.isNaN(v) ? "—" : unit === "ratio" ? `${(v * 100).toFixed(1)}%` : fmtPct(v);
+export const fmtUsd = (v: number | null | undefined): string =>
+  v == null || Number.isNaN(v) ? "—" : `$${v.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+const humanize = (id: string) => id.replace(/_/g, " ");
+
+const card: React.CSSProperties = {
+  padding: "14px 16px", borderRadius: 10,
+  background: "var(--card, rgba(255,255,255,0.03))",
+  border: "1px solid var(--border, rgba(255,255,255,0.08))",
+};
+const eyebrow: React.CSSProperties = {
+  fontSize: "0.68rem", letterSpacing: "0.08em", textTransform: "uppercase",
+  color: "var(--muted)", fontWeight: 600, marginBottom: 6,
+};
+const question: React.CSSProperties = { fontSize: "1.05rem", fontWeight: 700, color: "var(--text)", margin: "0 0 8px" };
+const muted: React.CSSProperties = { fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.5 };
+const body: React.CSSProperties = { fontSize: "0.9rem", color: "var(--text-2, var(--text))", lineHeight: 1.55 };
+
+export function Block({ id, eyebrowText, title, children }: { id: string; eyebrowText: string; title: string; children: React.ReactNode }) {
+  return (
+    <section data-rail-section={id} data-section-label={title} style={{ ...card, scrollMarginTop: 96 }}>
+      <div style={eyebrow}>{eyebrowText}</div>
+      <h3 style={question}>{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+// ── 1 · Why now ─────────────────────────────────────────────────────────────
+export function OccasionLede({ occasion, holding, capture }: {
+  occasion: DriverConsultation["occasion"]; holding?: HoldingSnapshot | null; capture?: ExaminedConvictionRow | null;
+}) {
+  const parts: string[] = [];
+  if (occasion?.headline) parts.push(occasion.headline);
+  else parts.push("Nothing pressing on this name. You are browsing, and that is a fine reason to look.");
+  if (capture?.revisit_driver_id) {
+    parts.push(`Your revisit from ${new Date(capture.created_at).toLocaleDateString()} watches ${humanize(capture.revisit_driver_id)}` +
+      (capture.revisit_comparator && capture.revisit_threshold != null ? ` ${capture.revisit_comparator} ${fmtPct(capture.revisit_threshold)}` : "") + ".");
+  }
+  if (holding && holding.qty != null) {
+    const w = holding.weight_pct != null ? `${holding.weight_pct.toFixed(1)}% of portfolio` : null;
+    const pnl = holding.unrealized_pnl_pct != null ? `${fmtPct(holding.unrealized_pnl_pct / 100, 0)} on cost` : null;
+    parts.push(["Position:", [w, pnl].filter(Boolean).join(", ")].join(" ") + ".");
+  }
+  return (
+    <Block id="overview" eyebrowText="Occasion" title="Why now?">
+      <p style={body}>{parts.join(" ")}</p>
+    </Block>
+  );
+}
+
+// ── 2 · What the price needs to be true ─────────────────────────────────────
+type Row = { id: string; row: DriverRow; span: number };
+
+function orderedRows(drivers: Record<string, DriverRow>, sens: DriverSensitivity[]): Row[] {
+  const span = new Map(sens.map((s) => [s.driver_id, s.span_pct ?? 0]));
+  return Object.entries(drivers)
+    .map(([id, row]) => ({ id, row, span: span.get(id) ?? 0 }))
+    .sort((a, b) => b.span - a.span || a.id.localeCompare(b.id));
+}
+
+export function DriverTable({ c, userValues, onUserValue, editable }: {
+  c: DriverConsultation; userValues: Record<string, number>; onUserValue: (id: string, v: number | null) => void; editable: boolean;
+}) {
+  const rows = useMemo(() => orderedRows(c.drivers || {}, c.sensitivities || []), [c.drivers, c.sensitivities]);
+  const maxSpan = Math.max(0.0001, ...rows.map((r) => r.span));
+  const cg = c.price?.needs_common_growth_delta;
+  const st = c.structure;
+  const status = st?.status === "fallback"
+    ? "No authored structure yet: this is revenue growth × operating margin, today's model, per segment where the filings split it."
+    : st?.status === "draft" ? "Unreviewed structure: authored by the model, admitted by the identity check, not yet reviewed by a person."
+    : null;
+  return (
+    <Block id="needs" eyebrowText="Driver table · sorted by sensitivity" title="What does the price need to be true?">
+      {cg && (
+        <p style={{ ...body, marginBottom: 10 }}>
+          {cg.value != null
+            ? <>For today&apos;s price to be right, every priced growth driver has to run <b>{fmtPct(cg.value)}</b> a year against its own trend, all years.</>
+            : <>{cg.basis || "The price could not be reached by growth alone."}</>}
+          {" "}<span style={muted}>Spot {fmtUsd(c.price?.spot)} · at trend {fmtUsd(c.price?.at_trend)}.</span>
+        </p>
+      )}
+      {status && <p style={{ ...muted, marginBottom: 10 }}>{status}</p>}
+      <div style={{ overflowX: "auto" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem", fontVariantNumeric: "tabular-nums" }}>
+          <thead>
+            <tr style={{ color: "var(--muted)", textAlign: "left" }}>
+              <th style={{ padding: "6px 6px" }} aria-label="sensitivity" />
+              <th style={{ padding: "6px 6px" }}>Driver</th>
+              <th style={{ padding: "6px 6px" }}>Last printed</th>
+              <th style={{ padding: "6px 6px" }}>Trend</th>
+              <th style={{ padding: "6px 6px", color: "var(--accent, #1A8FD4)" }}>Price needs</th>
+              <th style={{ padding: "6px 6px" }}>Evidence</th>
+              <th style={{ padding: "6px 6px", color: "var(--tone-info, #a78bfa)" }}>You</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ id, row, span }) => {
+              const t0 = row.trend?.path?.[0] ?? null;
+              const pi = row.price_implied;
+              const unpriceable = !!row.trend?.unpriceable;
+              const reportedTitle = row.reported?.basis || "";
+              return (
+                <tr key={id} style={{ borderTop: "1px solid var(--border-soft, rgba(255,255,255,0.06))", opacity: unpriceable ? 0.6 : 1 }}>
+                  <td style={{ padding: "7px 6px", width: 64 }} title={`price moves ${fmtPct(span, 0)} for a 1σ shock`}>
+                    <span style={{ display: "inline-block", height: 7, borderRadius: 2, width: Math.max(2, Math.round(56 * span / maxSpan)),
+                                   background: "var(--border-strong, rgba(255,255,255,0.28))" }} />
+                  </td>
+                  <td style={{ padding: "7px 6px", color: "var(--text)" }} title={row.trend?.basis || ""}>
+                    {row.label || humanize(id)}
+                    {row.carrier && <span style={{ ...muted, marginLeft: 6 }}>segment</span>}
+                  </td>
+                  <td style={{ padding: "7px 6px" }} title={reportedTitle}>
+                    {fmtLevel(row.reported?.value, row.unit)}
+                    {row.reported?.n_observations ? <span style={{ ...muted, marginLeft: 4 }}>({row.reported.n_observations})</span> : null}
+                  </td>
+                  <td style={{ padding: "7px 6px" }} title={row.trend?.basis || ""}>
+                    {unpriceable ? <span style={muted}>unpriceable until observed</span> : fmtLevel(t0, row.unit)}
+                  </td>
+                  <td style={{ padding: "7px 6px", color: "var(--accent, #1A8FD4)", fontWeight: 600 }} title={pi?.basis || ""}>
+                    {pi?.value != null ? fmtLevel(pi.value, row.unit) : <span style={{ ...muted, fontWeight: 400 }}>{shortBasis(pi?.basis)}</span>}
+                  </td>
+                  <td style={{ padding: "7px 6px" }} title={row.evidence_implied?.basis || ""}>
+                    <span style={muted}>{row.evidence_implied?.lean || "no claims yet"}</span>
+                  </td>
+                  <td style={{ padding: "4px 6px" }}>
+                    {editable && !unpriceable ? (
+                      <input
+                        aria-label={`your ${row.label || id}`}
+                        inputMode="decimal"
+                        placeholder={t0 != null ? fmtLevel(t0, row.unit) : "—"}
+                        value={userValues[id] != null ? (userValues[id] * 100).toFixed(1) : ""}
+                        onChange={(e) => {
+                          const raw = e.target.value.replace("%", "").trim();
+                          onUserValue(id, raw === "" || Number.isNaN(Number(raw)) ? null : Number(raw) / 100);
+                        }}
+                        style={{ width: 72, padding: "3px 6px", borderRadius: 6, fontSize: "0.82rem",
+                                 background: "var(--input-bg, var(--card2))", color: "var(--text)",
+                                 border: "1px solid var(--border, rgba(255,255,255,0.12))" }}
+                      />
+                    ) : <span style={muted}>—</span>}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p style={{ ...muted, marginTop: 8 }}>
+        Price needs: each driver solved alone with the others at trend. Bars: how far the price moves for a shock of the driver&apos;s own history.
+        {c.price?.terminal?.effective ? ` Terminal ${c.price.terminal.effective.toFixed(1)}× EBITDA (sector multiple × the committed scale).` : ""}
+      </p>
+    </Block>
+  );
+}
+
+function shortBasis(b?: string | null): string {
+  if (!b) return "—";
+  if (b.startsWith("no value")) return "out of range";
+  if (b.startsWith("the price does not respond")) return "no response";
+  if (b.startsWith("unpriceable")) return "unpriceable";
+  return b.slice(0, 24);
+}
+
+// ── 3 · Where it breaks ─────────────────────────────────────────────────────
+export function FragileAssumptions({ c }: { c: DriverConsultation }) {
+  const fr = c.fragile || [];
+  const cs = c.case;
+  return (
+    <Block id="breaks" eyebrowText="The case · the engine prints every number" title="Where does it break?">
+      {fr.length === 0 && <p style={muted}>No priced driver sits far from its trend, or nothing could be priced yet.</p>}
+      {fr.map((f) => (
+        <div key={f.driver_id} style={{ marginBottom: 10 }}>
+          <div style={{ ...body, fontWeight: 600 }}>{f.label || humanize(f.driver_id)}</div>
+          <div style={body}>
+            The price needs <b>{fmtPct(f.price_implied)}</b> where the trend runs {fmtPct(f.trend)}
+            {f.reported != null ? ` and the last print was ${fmtPct(f.reported)}` : ""}.
+            {" "}<span style={muted}>Price moves {fmtPct(f.span_pct, 0)} for a shock of its own history{f.n_observations ? ` · ${f.n_observations} observations` : ""}.</span>
+          </div>
+        </div>
+      ))}
+      {cs?.story && <p style={{ ...body, marginTop: 8 }}>{cs.story}</p>}
+      {(cs?.bear_mechanism || cs?.bull_mechanism) && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 8, marginTop: 8 }}>
+          {cs.bear_mechanism && <p style={body}><b>Bear weighting.</b> {cs.bear_mechanism}</p>}
+          {cs.bull_mechanism && <p style={body}><b>Bull weighting.</b> {cs.bull_mechanism}</p>}
+        </div>
+      )}
+      {cs?.street_where_we_differ && <p style={{ ...muted, marginTop: 6 }}>Where we differ from the street: {cs.street_where_we_differ}</p>}
+    </Block>
+  );
+}
+
+// ── 4 · What do you believe ─────────────────────────────────────────────────
+export function YourViewEditor({ c, holding, userValues, reprice, repricing, onReprice, onCapture, capturing, captured }: {
+  c: DriverConsultation; holding?: HoldingSnapshot | null; userValues: Record<string, number>;
+  reprice: DriverReprice | null; repricing: boolean; onReprice: () => void;
+  onCapture: (p: { stance: string; reason: string; revisit_driver_id: string | null; comparator: string; threshold: number | null }) => void;
+  capturing: boolean; captured: boolean;
+}) {
+  const [reason, setReason] = useState("");
+  const [override, setOverride] = useState<string | null>(null);
+  const [revisitDriver, setRevisitDriver] = useState<string>("");
+  const [comparator, setComparator] = useState<string>("<");
+  const [threshold, setThreshold] = useState<string>("");
+  const derived = reprice?.stance ?? null;
+  const stance = override ?? derived;
+  const priceable = Object.entries(c.drivers || {}).filter(([, r]) => !r.trend?.unpriceable && (r.unit || "pct") === "pct");
+  const n = Object.keys(userValues).length;
+  const actionVerb = holding && holding.qty != null ? "hold" : "watch";
+  return (
+    <Block id="view" eyebrowText="Capture · you author it, the engine reprices" title="What do you believe?">
+      <p style={muted}>Set the drivers you have a view on in the You column above. The rest stay at trend.</p>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "8px 0" }}>
+        <button type="button" onClick={onReprice} disabled={n === 0 || repricing}
+                style={{ padding: "6px 12px", borderRadius: 7, border: "1px solid var(--accent-border, var(--accent))",
+                         background: "var(--accent-bg, transparent)", color: "var(--accent)", fontSize: "0.82rem", fontWeight: 600 }}>
+          {repricing ? "Repricing…" : n === 0 ? "Set a driver to reprice" : `Reprice on ${n} ${n === 1 ? "driver" : "drivers"}`}
+        </button>
+        {reprice?.ok && reprice.price != null && (
+          <span style={body}>
+            Your values reprice to <b>{fmtUsd(reprice.price)}</b>, {fmtPct(reprice.vs_spot, 0)} vs today.
+            {" "}<span style={muted}>Derived stance: <b style={{ color: "var(--text)" }}>{derived}</b> ({reprice.stance_basis}).</span>
+          </span>
+        )}
+        {reprice && !reprice.ok && <span style={muted}>{reprice.reason || "Could not reprice."}</span>}
+      </div>
+      {reprice?.ignored && Object.keys(reprice.ignored).length > 0 && (
+        <p style={muted}>Not applied: {Object.entries(reprice.ignored).map(([k, v]) => `${humanize(k)} (${v})`).join("; ")}.</p>
+      )}
+      <div style={{ display: "grid", gap: 8, marginTop: 6 }}>
+        <label style={muted}>
+          Stance{" "}
+          <select value={stance ?? ""} onChange={(e) => setOverride(e.target.value || null)} aria-label="stance"
+                  style={{ marginLeft: 6, padding: "3px 6px", borderRadius: 6, background: "var(--input-bg, var(--card2))", color: "var(--text)", border: "1px solid var(--border)" }}>
+            <option value="">{derived ? `derived: ${derived}` : "reprice first"}</option>
+            <option value="hold">hold</option><option value="add">add</option><option value="trim">trim</option><option value="exit">exit</option>
+          </select>
+          {override && override !== derived && <span style={{ marginLeft: 6 }}>overriding the derived stance — say why below</span>}
+        </label>
+        <label style={muted}>
+          Because →
+          <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} aria-label="because"
+                    placeholder={`why you ${actionVerb} it — the drivers you moved are recorded with this`}
+                    style={{ display: "block", width: "100%", marginTop: 4, padding: "6px 8px", borderRadius: 7, fontSize: "0.85rem",
+                             background: "var(--input-bg, var(--card2))", color: "var(--text)", border: "1px solid var(--border)" }} />
+        </label>
+        <div style={{ ...muted, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+          Revisit when
+          <select value={revisitDriver} onChange={(e) => setRevisitDriver(e.target.value)} aria-label="revisit driver"
+                  style={{ padding: "3px 6px", borderRadius: 6, background: "var(--input-bg, var(--card2))", color: "var(--text)", border: "1px solid var(--border)" }}>
+            <option value="">(no condition)</option>
+            {priceable.map(([id, r]) => <option key={id} value={id}>{r.label || humanize(id)}</option>)}
+          </select>
+          <select value={comparator} onChange={(e) => setComparator(e.target.value)} aria-label="comparator"
+                  style={{ padding: "3px 6px", borderRadius: 6, background: "var(--input-bg, var(--card2))", color: "var(--text)", border: "1px solid var(--border)" }}>
+            <option value="<">&lt;</option><option value="<=">≤</option><option value=">">&gt;</option><option value=">=">≥</option>
+          </select>
+          <input value={threshold} onChange={(e) => setThreshold(e.target.value)} placeholder="e.g. 30" inputMode="decimal" aria-label="threshold percent"
+                 style={{ width: 64, padding: "3px 6px", borderRadius: 6, background: "var(--input-bg, var(--card2))", color: "var(--text)", border: "1px solid var(--border)" }} />
+          % at next print
+        </div>
+        {holding && holding.qty != null && stance === "trim" && (
+          <p style={muted}>Trimming is a portfolio act: the cost to reduce and the tax lots appear in Portfolio → Holdings once you keep this view.</p>
+        )}
+        <div>
+          <button type="button" disabled={capturing || !stance || reason.trim().length < 3}
+                  onClick={() => onCapture({ stance: stance!, reason: reason.trim(), revisit_driver_id: revisitDriver || null,
+                                             comparator, threshold: threshold.trim() === "" ? null : Number(threshold) / 100 })}
+                  style={{ padding: "7px 14px", borderRadius: 7, border: "none", background: "var(--accent, #1A8FD4)", color: "#fff",
+                           fontSize: "0.85rem", fontWeight: 700, opacity: (capturing || !stance || reason.trim().length < 3) ? 0.5 : 1 }}>
+            {capturing ? "Keeping…" : captured ? "Kept ✓" : "Keep this view"}
+          </button>
+          {!stance && <span style={{ ...muted, marginLeft: 8 }}>reprice, or pick a stance, then say why</span>}
+        </div>
+      </div>
+    </Block>
+  );
+}
+
+// ── 5 · What will tell us ───────────────────────────────────────────────────
+export function WatchPanel({ c, capture }: { c: DriverConsultation; capture?: ExaminedConvictionRow | null }) {
+  const printed = Object.entries(c.drivers || {}).filter(([, r]) => (r.reported?.n_observations || 0) > 0).map(([id, r]) => r.label || humanize(id));
+  return (
+    <Block id="watch" eyebrowText="Watch" title="What will tell us?">
+      <p style={body}>
+        {printed.length ? <>The next print updates {printed.slice(0, 4).join(", ")}{printed.length > 4 ? ` and ${printed.length - 4} more` : ""}.</> : <>No driver on this name has printed yet.</>}
+        {" "}
+        {capture?.revisit_driver_id
+          ? <>Your condition watches <b>{humanize(capture.revisit_driver_id)}</b>{capture.revisit_comparator && capture.revisit_threshold != null ? ` ${capture.revisit_comparator} ${fmtPct(capture.revisit_threshold)}` : ""}. When it prints, this appears on Today. Nothing else happens.</>
+          : <>You have no revisit condition on this name. Set one above and it appears on Today when it prints.</>}
+      </p>
+    </Block>
+  );
+}
+
+// ── 6 · Your record on this name ────────────────────────────────────────────
+export function RecordOnThisName({ c, symbol }: { c: DriverConsultation; symbol: string }) {
+  const rec = c.record || [];
+  return (
+    <Block id="record" eyebrowText="Decision record" title={`Your record on ${symbol}`}>
+      {rec.length === 0 && <p style={muted}>No captured view on this name yet. The first one starts the record.</p>}
+      {rec.map((r) => (
+        <div key={String(r.conviction_id)} style={{ marginBottom: 10 }}>
+          <div style={body}>
+            <b>{new Date(r.recorded_at).toLocaleDateString()}</b> · {r.stance_action}{r.repriced_value != null ? `, repriced ${fmtUsd(r.repriced_value)}` : ""}
+            {r.resolved_outcome ? ` · ${r.resolved_outcome.replace(/_/g, " ")}` : ""} — “{r.reason}”
+          </div>
+          {r.drivers.length > 0 && (
+            <ul style={{ ...muted, margin: "4px 0 0 16px", padding: 0 }}>
+              {r.drivers.map((d) => (
+                <li key={d.driver_id}>
+                  {humanize(d.driver_id)}: you set {fmtPct(d.authored)}{d.printed != null ? `, printed ${fmtPct(d.printed)} (${d.printed_at})` : ", nothing printed since"}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ))}
+    </Block>
+  );
+}
+
+// ── 7 · Show your work ──────────────────────────────────────────────────────
+export function ModelCard({ c, children }: { c: DriverConsultation; children?: React.ReactNode }) {
+  const st = c.structure;
+  const [open, setOpen] = useState(false);
+  return (
+    <Block id="work" eyebrowText="Model card · sources · financials" title="Show your work">
+      {st ? (
+        <>
+          <p style={body}>
+            Structure <b>{st.archetype}</b> v{st.version}, {st.status}{st.reviewed_by ? ` (reviewed by ${st.reviewed_by})` : st.status === "draft" ? " (unreviewed)" : ""}
+            {st.identity?.ok != null ? `; the segment layer reproduces reported revenue within ${st.identity.max_error != null ? (st.identity.max_error * 100).toFixed(1) : "?"}% over ${st.identity.years_checked ?? "?"} fiscal year${st.identity.years_checked === 1 ? "" : "s"}` : ""}.
+            {st.collapsed?.length ? ` Collapsed to one growth driver by the budget: ${st.collapsed.join(", ")}.` : ""}
+          </p>
+          <button type="button" onClick={() => setOpen((o) => !o)} style={{ ...muted, background: "none", border: "none", padding: 0, cursor: "pointer", textDecoration: "underline" }}>
+            {open ? "Hide the arithmetic" : "Show the arithmetic"}
+          </button>
+          {open && (
+            <div style={{ ...muted, fontFamily: "ui-monospace, monospace", marginTop: 6 }}>
+              {(st.segments || []).map((s) => <div key={s.id}>{s.id} (w={s.weight}): growth = {s.growth_expr}</div>)}
+              <div>margin = {st.margin_expr}</div>
+              {st.rationale && <div style={{ fontFamily: "inherit", marginTop: 6 }}>{st.rationale}</div>}
+            </div>
+          )}
+          {c.coverage && c.coverage.n_drivers ? (
+            <p style={{ ...muted, marginTop: 6 }}>
+              Observations: {c.coverage.n_meeting}/{c.coverage.n_drivers} drivers have four or more quarterly prints with provenance.
+            </p>
+          ) : null}
+        </>
+      ) : <p style={muted}>No structure could be built for this name.</p>}
+      {children}
+    </Block>
+  );
+}

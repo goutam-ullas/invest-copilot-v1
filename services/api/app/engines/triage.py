@@ -100,6 +100,65 @@ def _from_policy(user_id: str, region: str = "us") -> tuple[list[dict], list[dic
         return [], [{"name": "policy", "ran": False, "reason": str(e)}]
 
 
+def driver_prints(conn, user_id: str, *, symbol: str | None = None, resolve: bool = True) -> tuple[list[dict], dict]:
+    """Holding-altitude cards from the driver model (Phase 4): an open
+    conviction whose revisit watches a driver ('driver:<id>') fires when an
+    observation for that driver, printed after the capture, crosses the
+    threshold. The card names the print and the condition; when `resolve` the
+    conviction is closed as condition_fired, so it fires once."""
+    from sqlalchemy import text as _t
+    from datetime import datetime, timezone
+    cards: list[dict] = []
+    try:
+        sql = ("SELECT id, symbol, region, revisit_metric, revisit_comparator, revisit_threshold, created_at, stance_action "
+               "FROM examined_conviction WHERE user_id = :u AND resolved_outcome IS NULL "
+               "AND revisit_metric LIKE 'driver:%' AND revisit_threshold IS NOT NULL")
+        params: dict = {"u": user_id}
+        if symbol:
+            sql += " AND symbol = :s"; params["s"] = symbol.upper()
+        rows = conn.execute(_t(sql), params).fetchall()
+        checked = 0
+        for cid, sym, region, metric, comp, thr, created, action in rows:
+            did = str(metric)[len("driver:"):]
+            since = str(created)[:10] if created else "1900-01-01"
+            obs = conn.execute(_t("""SELECT period_end, value, source, quote FROM driver_kpi_observations
+                                     WHERE symbol = :s AND region = :r AND driver_id = :d AND period_end > :since
+                                     ORDER BY period_end DESC LIMIT 1"""),
+                               {"s": sym, "r": region or "us", "d": did, "since": since}).fetchone()
+            checked += 1
+            if not obs:
+                continue
+            pe, val, src, quote = str(obs[0])[:10], float(obs[1]), obs[2], obs[3]
+            thr = float(thr)
+            fired = {"<": val < thr, "<=": val <= thr, ">": val > thr, ">=": val >= thr}.get(str(comp), False)
+            if not fired:
+                continue
+            cards.append({
+                "id": f"driver_print:{cid}", "conviction_id": cid, "altitude": "holding", "symbol": sym,
+                "kind": "driver_print", "materiality": 1.5, "exposure_pct": None,
+                "headline": f"{did.replace('_', ' ')} printed {val:+.1%} against your {comp} {thr:+.1%} at {pe}",
+                "detail": {"driver_id": did, "printed": val, "period_end": pe, "comparator": comp, "threshold": thr,
+                           "source": src, "quote": quote, "your_call": action},
+            })
+            if resolve:
+                try:
+                    with conn.begin_nested():
+                        conn.execute(_t("UPDATE examined_conviction SET resolved_outcome = 'condition_fired', resolved_at = :now "
+                                        "WHERE id = :id AND resolved_outcome IS NULL"),
+                                     {"now": datetime.now(timezone.utc), "id": cid})
+                    conn.commit()
+                except Exception as e:
+                    log.warning("triage: could not resolve conviction %s: %s", cid, e)
+        return cards, {"name": "driver_prints", "ran": True, "detail": f"{checked} watched drivers, {len(cards)} fired"}
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        log.warning("triage: driver-print source failed: %s", e)
+        return [], {"name": "driver_prints", "ran": False, "reason": str(e)}
+
+
 def _rank(cards: list[dict]) -> list[dict]:
     def key(c: dict) -> float:
         expo = c.get("exposure_pct")
@@ -116,10 +175,11 @@ def surface(conn, user_id: str, region: str = "us") -> dict:
     try:
         holding_cards, holding_check = _from_occasions(conn, user_id)
         policy_cards, policy_checks = _from_policy(user_id, region=region)
+        print_cards, print_check = driver_prints(conn, user_id)
 
-        checked = [holding_check] + list(policy_checks)
+        checked = [holding_check, print_check] + list(policy_checks)
         ran_any = any(bool(c.get("ran")) for c in checked)
-        cards = _rank(holding_cards + policy_cards)[:MAX_CARDS]
+        cards = _rank(holding_cards + print_cards + policy_cards)[:MAX_CARDS]
 
         return {
             "ok": True,
@@ -131,7 +191,7 @@ def surface(conn, user_id: str, region: str = "us") -> dict:
             "all_clear": bool(ran_any and not cards),
             "nothing_examined": not ran_any,
             "checked": checked,
-            "held_over": max(0, len(holding_cards) + len(policy_cards) - MAX_CARDS),
+            "held_over": max(0, len(holding_cards) + len(print_cards) + len(policy_cards) - MAX_CARDS),
         }
     except Exception as e:
         log.warning("triage.surface(%s) failed: %s", user_id, e)

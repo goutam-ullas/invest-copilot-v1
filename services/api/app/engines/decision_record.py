@@ -123,6 +123,47 @@ def for_user(conn, user_id: str, *, symbol: str | None = None,
         return []
 
 
+def driver_scores(conn, user_id: str, symbol: str, region: str = "us", limit: int = 12) -> list[dict]:
+    """The record at driver level (Phase 4): for each capture that authored
+    driver values, every authored value beside the latest observation printed
+    after it. This is what compounds -- beliefs scored where they live."""
+    from sqlalchemy import text as _t
+    out: list[dict] = []
+    try:
+        rows = conn.execute(_t("""
+            SELECT id, created_at, stance_action, reason, repriced_value, user_driver_values_json,
+                   revisit_driver_id, revisit_comparator, revisit_threshold, resolved_outcome
+            FROM examined_conviction WHERE user_id = :u AND symbol = :s AND user_driver_values_json IS NOT NULL
+            ORDER BY created_at DESC LIMIT :n"""), {"u": user_id, "s": symbol.upper(), "n": limit}).fetchall()
+        for cid, created, action, reason, repriced, dv, rdid, comp, thr, outcome in rows:
+            vals = _loads(dv) or {}
+            since = str(created)[:10] if created else "1900-01-01"
+            scored = []
+            for did, v in vals.items():
+                try:
+                    v = float(v)
+                except (TypeError, ValueError):
+                    continue
+                obs = conn.execute(_t("""SELECT period_end, value, source FROM driver_kpi_observations
+                                         WHERE symbol = :s AND region = :r AND driver_id = :d AND period_end > :since
+                                         ORDER BY period_end DESC LIMIT 1"""),
+                                   {"s": symbol.upper(), "r": region, "d": did, "since": since}).fetchone()
+                scored.append({"driver_id": did, "authored": v,
+                               "printed": float(obs[1]) if obs else None, "printed_at": str(obs[0])[:10] if obs else None,
+                               "source": obs[2] if obs else None,
+                               "delta": (float(obs[1]) - v) if obs else None})
+            out.append({"conviction_id": cid, "recorded_at": str(created), "stance_action": action, "reason": reason,
+                        "repriced_value": repriced, "revisit": {"driver_id": rdid, "comparator": comp, "threshold": thr},
+                        "resolved_outcome": outcome, "drivers": scored})
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        log.warning("decision_record.driver_scores(%s, %s) failed: %s", user_id, symbol, e)
+    return out
+
+
 def latest(conn, user_id: str, subject: str) -> dict | None:
     """The most recent call about one subject — a symbol, or "portfolio"."""
     if subject == "portfolio":

@@ -11447,6 +11447,10 @@ def record_examined_conviction_route(
         # What was on screen when they wrote it, so the payback block has a
         # THEN to compare the now against.
         context=body.get("context"),
+        # driver-model plan, Phase 4: the user's column and the watched driver
+        user_driver_values=body.get("user_driver_values") if isinstance(body.get("user_driver_values"), dict) else None,
+        repriced_value=body.get("repriced_value"),
+        revisit_driver_id=body.get("revisit_driver_id"),
         stance=body.get("stance"),
         conviction=body.get("conviction"),
         revisit_condition=body.get("revisit_condition"),
@@ -11468,7 +11472,7 @@ def record_examined_conviction_route(
         # suggest_revisit_from_scenarios), the conviction ADOPTS the falsifier so a
         # matching scenario trigger firing resolves it (condition_fired). All
         # OPTIONAL — a bare stance capture omits them and behaves exactly as before.
-        revisit_metric=body.get("revisit_metric"),
+        revisit_metric=(f"driver:{body.get('revisit_driver_id')}" if body.get("revisit_driver_id") else body.get("revisit_metric")),
         revisit_comparator=body.get("revisit_comparator"),
         revisit_threshold=body.get("revisit_threshold"),
         revisit_unit=body.get("revisit_unit"),
@@ -12443,4 +12447,17 @@ def driver_consultation(symbol: str, region: str = "us", persist: bool = True,
     driver table with six sources, sensitivities, variant perception,
     coverage. Deterministic."""
     from app.engines.drivers.consultation import consult
-    return consult(symbol.upper(), region, persist=persist)
+    return consult(symbol.upper(), region, persist=persist, user_id=user_id)
+
+
+class DriverRepriceReq(BaseModel):
+    values: dict[str, float]
+
+
+@router.post("/drivers/{symbol}/reprice")
+def driver_reprice(symbol: str, req: DriverRepriceReq, region: str = "us",
+                   user_id: str = Depends(get_authenticated_user_id)):
+    """The user's values, every other driver at trend, the same kernel. Returns
+    the price, the spot, and a stance derived by a stated rule."""
+    from app.engines.drivers.reprice import reprice
+    return reprice(symbol.upper(), req.values, region)

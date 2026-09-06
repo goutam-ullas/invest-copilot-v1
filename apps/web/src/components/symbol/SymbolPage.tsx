@@ -23,10 +23,10 @@ import { buildBoardGreeting } from "./buildBoardGreeting";
 import { SymbolHero } from "./hero/SymbolHero";
 import type { YourViewSummary } from "./hero/YourViewCard";
 import { IdeaLab } from "./lab/IdeaLab";
+import { ConsultationPage } from "./consult/ConsultationPage";
 import { useRedesign } from "@/lib/useRedesign";
 import { ExportMemoButton } from "./ExportMemoButton";
 import { AnalysisProgressPanel } from "./hero/AnalysisProgressPanel";
-import ImpliedExpectations from "./ImpliedExpectations";
 import {
   SectionRail,
   scrollToSection,
@@ -35,7 +35,6 @@ import {
 } from "./SectionRail";
 import { SectionActions, type ChallengeItem } from "./SectionActions";
 import { LazyMount } from "./LazyMount";
-import { ScenariosTab } from "./tabs/ScenariosTab";
 import { ValuationTab } from "./tabs/ValuationTab";
 import { QualityTab } from "./tabs/QualityTab";
 import { CatalystsTab } from "./tabs/CatalystsTab";
@@ -436,7 +435,7 @@ export function SymbolPage({
         priceSeries={priceSeries}
         priceSeriesError={priceSeriesError}
         holding={holding}
-        onCatalystClick={() => { setActiveArea("brief"); scrollToSection("next"); }}
+        onCatalystClick={() => { setActiveArea("brief"); scrollToSection("watch"); }}
         onRefresh={onRefresh}
         onClose={onClose}
         earningsHistory={earningsHistory}
@@ -460,85 +459,31 @@ export function SymbolPage({
 
       {activeArea === "brief" ? (
         <>
-          {/* Overview anchor — the hero BODY (chart … SuperinvestorLine). */}
-          <div data-rail-section="overview" data-section-label="Overview" style={{ scrollMarginTop: 96, paddingTop: 8 }}>
-            <SymbolHero
-              symbol={symbol}
-              data={data}
-              priceSeries={priceSeries}
-              priceSeriesError={priceSeriesError}
-              holding={holding}
-              onCatalystClick={() => scrollToSection("next")}
-              onRefresh={onRefresh}
-              onClose={onClose}
-              earningsHistory={earningsHistory}
-              guidanceTrajectory={guidanceTrajectory}
-              reanalysis={reanalysis}
-              triggerReanalysis={triggerReanalysis}
-              progress={progress}
-              yourView={yourView}
-              onAdjustYourView={goCustomize}
-              slot="body"
-            />
-          </div>
-
-          {actionCluster}
-
-          {/* No within-Brief section nav — the top-level AreaNav (Dawo's Brief ·
-              Your View · Street · Company · Sources) is the primary nav now, so a
-              second Overview/Why/Valuation/What's-next menu here was redundant
-              (and didn't usefully stick). The Brief reads as ONE flowing scroll.
-              The `data-rail-section` anchors on each FlowSection below are kept —
-              they still drive `useSectionSpy` → `activeContext` (chat grounding)
-              and `scrollToSection` (hero/hash/chat jumps). Flag-off keeps its own
-              <SectionRail /> above, byte-identical. */}
-
+          {/* The consultation (driver-model plan, Phase 4): seven questions in
+              order, every number from the driver table or the user's own
+              capture. The hero HEADER above (chart, identity, position) stays;
+              the hero BODY (verdict-era ledes and cards) is gone from this page.
+              Depth the old sections carried -- the valuation methods, the
+              catalysts, the demand composition -- lives under "Show your work". */}
+          <div data-rail-section="overview" data-section-label="Why now" style={{ scrollMarginTop: 96, paddingTop: 8 }} />
           <div ref={tabContentRef} style={{ paddingTop: 4 }}>
-            <FlowSection id="why" label="the thesis" title="Why" symbol={symbol} onAskDawo={onAskDawo} challenges={challengesFor("why", symbol, "the thesis")}>
-              <ScenariosTab data={data} held={held} symbol={symbol} onAskDawo={onAskDawo} />
-            </FlowSection>
-
-            {hasDemandMix && fwd ? (
-              <FlowSection id="demand" label="what's driving demand & margins" title="What's driving demand & margins" symbol={symbol} onAskDawo={onAskDawo}>
-                <DemandComposition data={fwd} />
-              </FlowSection>
-            ) : null}
-
-            {/* 1.4 — the frontier range in front of users. Deterministic:
-                what the price requires, and how often that has happened. It
-                sits BEFORE the valuation because it is the question the
-                valuation is an answer to. */}
-            <FlowSection id="implied" label="what the price assumes" title="What today's price assumes" symbol={symbol} onAskDawo={onAskDawo}>
-              <ImpliedExpectations
-                symbol={symbol}
-                /* The growth the reader authored in the Lab, if any. v1.3: the
-                   gap on the Brief is measured against THEIR number — under
-                   Track A alone nothing else is a sanctioned source for one. */
-                yourGrowth={
-                  (yourView?.changed || []).find((d) => d.key === "growth")
-                    ?.your_value ?? null
-                }
-              />
-            </FlowSection>
-
-            <FlowSection id="valuation" label="the valuation" title="How it's valued" symbol={symbol} onAskDawo={onAskDawo} challenges={challengesFor("valuation", symbol, "the valuation")}>
-              {/* Read-only in the Brief — the Idea Lab is the sole edit surface.
-                  M5 — wire onYourViewChange so a SAVED model rehydrates and lights
-                  the Brief hero's ThreeWayCompare "You" curve (ValuationTab's
-                  savedEdits→compare→bubble runs regardless of readOnly). */}
-              <ValuationTab data={data} lazyLoad={lazyLoad} symbol={symbol} onAskDawo={onAskDawo} readOnly onOpenLab={() => setActiveArea("lab")} onYourViewChange={setYourView} />
-            </FlowSection>
-
-            <FlowSection id="next" label="the catalysts & risks" title="What's next" symbol={symbol} onAskDawo={onAskDawo} challenges={challengesFor("next", symbol, "the catalysts & risks")} lazy>
-              <CatalystsTab
-                data={data}
-                catalystsPlus={catalystsPlus}
-                filingRisks={filingRisks}
-                filingOpportunities={filingOpportunities}
-                lazyLoad={lazyLoad}
-                symbol={symbol}
-              />
-            </FlowSection>
+            <ConsultationPage symbol={symbol} holding={holding}>
+              {actionCluster}
+              <LazyMount>
+                <div style={{ display: "grid", gap: 14, marginTop: 12 }}>
+                  {fwd && <DemandComposition data={fwd} />}
+                  <ValuationTab data={data} lazyLoad={lazyLoad} symbol={symbol} onAskDawo={onAskDawo} readOnly onOpenLab={() => setActiveArea("lab")} onYourViewChange={setYourView} />
+                  <CatalystsTab
+                  data={data}
+                  catalystsPlus={catalystsPlus}
+                  filingRisks={filingRisks}
+                  filingOpportunities={filingOpportunities}
+                  lazyLoad={lazyLoad}
+                  symbol={symbol}
+                  />
+                </div>
+              </LazyMount>
+            </ConsultationPage>
           </div>
         </>
       ) : activeArea === "street" ? (

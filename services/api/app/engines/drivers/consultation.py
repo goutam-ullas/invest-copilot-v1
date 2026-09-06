@@ -18,7 +18,72 @@ from .structure_author import ensure_structure
 log = logging.getLogger(__name__)
 
 
-def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True) -> dict[str, Any]:
+def _case(symbol: str, region: str, conn) -> dict | None:
+    """Case v1 (story, mechanisms, where we differ) until Seam C in Phase 6."""
+    try:
+        from ..expectations.case_layer import case_for_symbol
+        c = case_for_symbol(symbol, region, conn=conn)
+        if not c or not c.get("ok", True) or c.get("abstained"):
+            return None
+        return {k: c.get(k) for k in ("story", "bear_mechanism", "base_mechanism", "bull_mechanism",
+                                       "street_where_we_differ", "street_driving_assumption", "drivers")}
+    except Exception as e:
+        log.debug("consult: no case for %s: %s", symbol, e)
+        return None
+
+
+def _user_context(symbol: str, region: str, conn, user_id: str | None) -> dict[str, Any]:
+    if not user_id:
+        return {"occasion": None, "capture": None, "record": []}
+    occasion = None
+    try:
+        from ..occasions import open_for_user
+        mine = [o for o in (open_for_user(conn, user_id, limit=50) or []) if str(o.get("symbol", "")).upper() == symbol]
+        if mine:
+            o = mine[0]
+            occasion = {"kind": o.get("kind"), "headline": o.get("headline"), "detail": o.get("detail"), "id": o.get("id")}
+    except Exception as e:
+        log.debug("consult: occasions unavailable: %s", e)
+    try:
+        from ..triage import driver_prints
+        fired, _ = driver_prints(conn, user_id, symbol=symbol, resolve=False)
+        if fired and not occasion:
+            f = fired[0]
+            occasion = {"kind": "driver_print", "headline": f["headline"], "detail": f["detail"], "id": f["id"]}
+    except Exception as e:
+        log.debug("consult: driver prints unavailable: %s", e)
+    capture = None
+    try:
+        from ..examined_conviction import list_examined_convictions
+        r = list_examined_convictions(user_id, symbol, region=region, limit=1)
+        rows = (r or {}).get("convictions") or []
+        capture = rows[0] if rows else None
+    except Exception as e:
+        log.debug("consult: capture unavailable: %s", e)
+    record: list = []
+    try:
+        from ..decision_record import driver_scores
+        record = driver_scores(conn, user_id, symbol, region)
+    except Exception as e:
+        log.debug("consult: record unavailable: %s", e)
+    return {"occasion": occasion, "capture": capture, "record": record}
+
+
+def _fragile(table_drivers: dict, sens: list[dict], variant: dict, limit: int = 3) -> list[dict]:
+    """Where it breaks: the priced drivers where the price-implied value sits
+    farthest from trend, weighted by how much the price responds to them."""
+    span = {s["driver_id"]: (s.get("span_pct") or 0.0) for s in sens}
+    out = []
+    for did, v in variant.items():
+        row = table_drivers.get(did) or {}
+        out.append({"driver_id": did, "label": row.get("label") or did, "trend": v["trend"], "price_implied": v["price_implied"],
+                    "delta": v["delta"], "span_pct": span.get(did, 0.0), "score": abs(v["delta"]) * (span.get(did, 0.0) or 0.0),
+                    "reported": (row.get("reported") or {}).get("value"), "n_observations": (row.get("reported") or {}).get("n_observations")})
+    out.sort(key=lambda x: -x["score"])
+    return out[:limit]
+
+
+def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True, user_id: str | None = None) -> dict[str, Any]:
     sym = symbol.upper()
     owns = conn is None
     if owns:
@@ -44,7 +109,11 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True)
             except Exception as e:
                 log.warning("consult(%s): persist failed: %s", sym, e)
                 conn.rollback()
+        user_ctx = _user_context(sym, region, conn, user_id)
         return {"ok": True, "symbol": sym,
+                "case": _case(sym, region, conn),
+                "fragile": _fragile(table["drivers"], sens, variant),
+                **user_ctx,
                 "structure": {"archetype": structure.get("archetype"), "status": row["status"], "version": row["version"],
                               "authored_by": row.get("authored_by"), "reviewed_by": row.get("reviewed_by"),
                               "segments": structure.get("segments"), "margin_expr": structure.get("margin_expr"),

@@ -3512,7 +3512,7 @@ export async function dismissAdvisorInsight(insightId: number) {
 // Morning Brief
 // ---------------------------------------------------------------------------
 
-import type { MorningBrief } from "./types";
+import type { MorningBrief, DriverConsultation, DriverReprice } from "./types";
 
 export async function fetchMorningBrief() {
   return fetchJson<MorningBrief>("/advisor/brief/morning", undefined, {
@@ -6640,4 +6640,22 @@ export async function getImpliedExpectations(
     // ~43% of the universe does not FCF-invert by design.
     return null;
   }
+}
+
+
+// ── Driver model (Phase 3/4): the consultation read + reprice ───────────────
+export async function getDriverConsultation(symbol: string, region = "us"): Promise<DriverConsultation> {
+  return fetchJson<DriverConsultation>(
+    `/engines/drivers/${encodeURIComponent(symbol.toUpperCase())}?region=${region}`,
+    undefined,
+    { directBackend: true, timeoutMs: 45_000 },
+  );
+}
+
+export async function repriceDrivers(symbol: string, values: Record<string, number>, region = "us"): Promise<DriverReprice> {
+  return fetchJson<DriverReprice>(
+    `/engines/drivers/${encodeURIComponent(symbol.toUpperCase())}/reprice?region=${region}`,
+    { method: "POST", body: JSON.stringify({ values }) },
+    { directBackend: true, timeoutMs: 30_000 },
+  );
 }

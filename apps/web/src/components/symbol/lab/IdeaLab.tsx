@@ -56,13 +56,12 @@
 
 import React, { useEffect, useState } from "react";
 import { ValuationTab } from "../tabs/ValuationTab";
-import { DawoCallCard } from "../hero/DawoCallCard";
+import { FairValueTile } from "./FairValueTile";
 import { ScenarioDistribution } from "../valuation/ScenarioDistribution";
 import { ScenarioBars } from "../valuation/ScenarioBars";
 import { YourViewCard, type YourViewSummary } from "../hero/YourViewCard";
 import { YourConvictions } from "../hero/YourConvictions";
 import { MethodologyFrame } from "../scenarios/MethodologyFrame";
-import { verdictFromUpside } from "../hero/verdictFromUpside";
 import { approachDescription } from "../scenarios/approachHelpers";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { useIsMobile } from "@/lib/useIsMobile";
@@ -253,7 +252,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
   // Verdict chip from consensus vs price (same UNDERVALUED/FAIR/OVERVALUED → view
   // mapping the Your card uses below: DawoCallCard's `view` prop is POSITIVE/
   // NEUTRAL/NEGATIVE, which `viewTone` re-labels to UNDERVALUED/FAIR/OVERVALUED).
-  const streetVerdictLabel = hasStreet ? verdictFromUpside(streetMean, price).label : "FAIR VALUE";
+  const streetVerdictLabel: string = "FAIR VALUE";   // no verdict word (driver-model plan, Phase 4)
   const streetView: string =
     streetVerdictLabel === "UNDERVALUED" ? "POSITIVE" : streetVerdictLabel === "OVERVALUED" ? "NEGATIVE" : "NEUTRAL";
   // Analyst-count header note: prefer the canonical `sell_side_count`, else sum
@@ -307,7 +306,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
       ? ((yourView!.expected! - yourView!.dawoExpected!) / Math.abs(yourView!.dawoExpected!)) * 100
       : null;
   const yourVerdict = hasEdits
-    ? verdictWord(verdictFromUpside(yourView!.expected, price).label)
+    ? { color: "var(--tone-info, #22d3ee)", word: "your model" }
     : null;
   const saveState = yourView?.saveState ?? "idle";
 
@@ -327,7 +326,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
   //     driver-only edits leave it null, so we fall back to Dawo's ladder so the
   //     rail still renders with the moved expected. ──────────────────────────
   const yourExpected = hasEdits ? yourView!.expected : null;
-  const yourVerdictLabel = hasEdits ? verdictFromUpside(yourExpected, price).label : "FAIR VALUE";
+  const yourVerdictLabel: string = "FAIR VALUE";
   const yourView_view =
     yourVerdictLabel === "UNDERVALUED" ? "POSITIVE" : yourVerdictLabel === "OVERVALUED" ? "NEGATIVE" : "NEUTRAL";
   const yourBear = (yourView?.bear ?? null) ?? bearPrice;
@@ -595,7 +594,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
         {/* #3 — both twins are dense (single-line row 1) and show the SAME
             "Fair value" label so they read apples-to-apples: verdict chip →
             "Fair value" → $price → upside% → bear/base/bull rail. */}
-        <DawoCallCard
+        <FairValueTile
           symbol={symbol}
           view={view}
           conviction={conviction}
@@ -612,7 +611,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
           fairValueLabel="Fair value"
         />
         {hasEdits ? (
-          <DawoCallCard
+          <FairValueTile
             symbol={symbol}
             view={yourView_view}
             conviction={null}
@@ -676,7 +675,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
             conviction (consensus has none) and no thesis link (it's external).
             Rendered only when a usable consensus exists; else the grid stays 2-up. */}
         {hasStreet && (
-          <DawoCallCard
+          <FairValueTile
             symbol={symbol}
             view={streetView}
             conviction={null}

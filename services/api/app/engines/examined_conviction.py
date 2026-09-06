@@ -62,6 +62,16 @@ _IS_EXAMINED_SQL = """
 """
 
 
+def _loads_json(v):
+    if v is None or isinstance(v, (dict, list)):
+        return v
+    try:
+        import json as _json
+        return _json.loads(v)
+    except Exception:
+        return None
+
+
 def _store_context(conn, base_params: dict, context: dict | None) -> None:
     """The state of the world when the conviction was written.
 
@@ -84,6 +94,26 @@ def _store_context(conn, base_params: dict, context: dict | None) -> None:
         log.debug("conviction context not stored: %s", e)
 
 
+def _store_driver_capture(conn, base_params: dict, user_driver_values, repriced_value, revisit_driver_id) -> None:
+    """The user's column of the driver table (driver-model plan, Phase 4):
+    the values they authored, the price they reprice to, the driver their
+    revisit watches. Savepoint-wrapped like the context, for the same reason."""
+    if not user_driver_values and repriced_value is None and not revisit_driver_id:
+        return
+    import json as _json
+    try:
+        with conn.begin_nested():
+            conn.execute(text("""
+                UPDATE examined_conviction
+                   SET user_driver_values_json = :dv, repriced_value = :rv, revisit_driver_id = :rd
+                 WHERE id = (SELECT MAX(id) FROM examined_conviction WHERE user_id = :u AND symbol = :s)
+            """), {"dv": _json.dumps(user_driver_values or {}, default=str),
+                   "rv": float(repriced_value) if repriced_value is not None else None,
+                   "rd": revisit_driver_id, "u": base_params["u"], "s": base_params["s"]})
+    except Exception as e:
+        log.debug("driver capture not stored: %s", e)
+
+
 def record_examined_conviction(user_id, symbol, *, stance_action, reason,
                                stance=None, conviction=None, revisit_condition=None,
                                revisit_by=None, trigger_provenance="pull",
@@ -92,7 +122,8 @@ def record_examined_conviction(user_id, symbol, *, stance_action, reason,
                                allocation_pct=None, revisit_metric=None,
                                revisit_comparator=None, revisit_threshold=None,
                                revisit_unit=None, revisit_source_run_ts=None,
-                               context=None) -> dict:
+                               context=None, user_driver_values=None, repriced_value=None,
+                               revisit_driver_id=None) -> dict:
     """Append a user-authored conviction artifact. Validates non-empty reason +
     enum fields at the engine boundary. Returns {ok}. Never raises.
 
@@ -152,6 +183,7 @@ def record_examined_conviction(user_id, symbol, *, stance_action, reason,
                                 :rk,:rm,:rcp,:rt,:ru,:rsr)
                     """), {**base_params, **struct_params})
                 _store_context(conn, base_params, context)
+                _store_driver_capture(conn, base_params, user_driver_values, repriced_value, revisit_driver_id)
             except Exception as e:
                 # DB predates the structured-revisit columns → legacy INSERT.
                 log.debug("record_examined_conviction structured insert fell back: %s", e)
@@ -386,6 +418,8 @@ def list_examined_convictions(user_id: str, symbol: str, region: str = "us",
             rows = conn.execute(text("""
                 SELECT id, stance, stance_action, conviction, reason,
                        revisit_condition, revisit_by, trigger_provenance,
+                       user_driver_values_json, repriced_value, revisit_driver_id,
+                       revisit_comparator, revisit_threshold,
                        source_artifact, resolved_outcome, resolved_at, created_at
                 FROM examined_conviction
                 WHERE user_id = :u AND symbol = :s
@@ -402,6 +436,11 @@ def list_examined_convictions(user_id: str, symbol: str, region: str = "us",
             "revisit_by": r._mapping["revisit_by"],
             "trigger_provenance": r._mapping["trigger_provenance"],
             "source_artifact": r._mapping["source_artifact"],
+            "user_driver_values": _loads_json(r._mapping.get("user_driver_values_json")),
+            "repriced_value": r._mapping.get("repriced_value"),
+            "revisit_driver_id": r._mapping.get("revisit_driver_id"),
+            "revisit_comparator": r._mapping.get("revisit_comparator"),
+            "revisit_threshold": r._mapping.get("revisit_threshold"),
             "resolved_outcome": r._mapping["resolved_outcome"],
             "resolved_at": r._mapping["resolved_at"],
             "created_at": r._mapping["created_at"],

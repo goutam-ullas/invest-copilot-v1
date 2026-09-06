@@ -1,0 +1,57 @@
+/**
+ * The symbol page is a consultation (driver-model plan, Phase 4).
+ *
+ * Source guards, like BlendRetired and VerdictRetiredFromHero: a deleted JSX
+ * branch never fails a type check, so the page's shape is asserted on text.
+ */
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "fs";
+import { join } from "path";
+
+const src = (p: string) => readFileSync(join(process.cwd(), "src", p), "utf8");
+const QUESTIONS = ["overview", "needs", "breaks", "view", "watch", "record", "work"];
+
+describe("the rail", () => {
+  const rail = src("components/symbol/SectionRail.tsx");
+  it("is the seven questions, in order", () => {
+    const ids = [...rail.matchAll(/\{ id: "([a-z]+)", label: "([^"]+)" \}/g)].map((m) => m[1]);
+    expect(ids).toEqual(QUESTIONS);
+    expect(rail).toContain('label: "What the price needs"');
+  });
+});
+
+describe("the consultation blocks", () => {
+  const blocks = src("components/symbol/consult/blocks.tsx");
+  for (const id of QUESTIONS) {
+    it(`anchor "${id}" exists for the scroll-spy`, () => {
+      expect(blocks.includes(`id="${id}"`) || src("components/symbol/SymbolPage.tsx").includes(`data-rail-section="${id}"`)).toBe(true);
+    });
+  }
+  it("never renders a verdict word as a label", () => {
+    for (const w of ["DAWO'S VIEW", "12-mo target", "UNDERVALUED", "OVERVALUED", "conviction score"]) {
+      expect(blocks).not.toContain(w);
+    }
+  });
+});
+
+describe("the symbol page", () => {
+  const page = src("components/symbol/SymbolPage.tsx");
+  it("mounts the consultation in the brief", () => {
+    expect(page).toContain("<ConsultationPage");
+    expect(page).toContain('import { ConsultationPage } from "./consult/ConsultationPage"');
+  });
+  for (const retired of ["ImpliedExpectations", "ScenariosTab", "DawoCallCard", "ViewGauge", "verdictFromUpside", "AnalystVoiceLede", "RequiredPathLede", "YourViewCard"]) {
+    it(`does not import ${retired}`, () => {
+      expect(page).not.toMatch(new RegExp(`import[^;]*\\b${retired}\\b[^;]*from`));
+    });
+  }
+});
+
+describe("the lab", () => {
+  const lab = src("components/symbol/lab/IdeaLab.tsx");
+  it("shows fair-value tiles, not call cards, and derives no verdict word", () => {
+    expect(lab).toContain("<FairValueTile");
+    expect(lab).not.toMatch(/import[^;]*\bDawoCallCard\b[^;]*from/);
+    expect(lab).not.toMatch(/import[^;]*\bverdictFromUpside\b[^;]*from/);
+  });
+});

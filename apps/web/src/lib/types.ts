@@ -2283,6 +2283,10 @@ export type IpoWatchlistEntry = {
 // POST /engines/thesis/examined-conviction body (`reason` required server-side).
 export type ExaminedConviction = {
   symbol: string;
+  /** Driver-model plan, Phase 4: the user's column of the driver table. */
+  user_driver_values?: Record<string, number>;
+  repriced_value?: number | null;
+  revisit_driver_id?: string | null;
   stance_action: "hold" | "add" | "trim" | "exit" | "conviction_buy" | "watching" | "pass";
   /** The "because →" — required (server 400s on empty). */
   reason: string;
@@ -2343,6 +2347,11 @@ export type ACCSummary = {
 // Dawo's verdict history (that's ConvictionTimeline).
 export type ExaminedConvictionRow = {
   id: number | string;
+  user_driver_values?: Record<string, number> | null;
+  repriced_value?: number | null;
+  revisit_driver_id?: string | null;
+  revisit_comparator?: string | null;
+  revisit_threshold?: number | null;
   stance?: "bullish" | "neutral" | "bearish" | null;
   stance_action: "hold" | "add" | "trim" | "exit" | "conviction_buy" | "watching" | "pass";
   conviction?: number | null;
@@ -2380,4 +2389,67 @@ export type OpenQuestions = {
   held_count?: number;
   total_value?: number;
   error?: string;
+};
+
+
+// ── Driver model (Phase 3/4): the consultation read ─────────────────────────
+export type DriverSource<T = number> = { value?: T | null; path?: (number | null)[]; basis?: string; [k: string]: unknown };
+export type DriverRow = {
+  label: string;
+  unit: "pct" | "ratio" | string;
+  kind?: string | null;
+  segment?: string | null;
+  history_source?: string | null;
+  carrier?: boolean;
+  reported: DriverSource & { n_observations?: number };
+  trend: DriverSource & { unpriceable?: boolean; carried?: boolean };
+  consensus: DriverSource;
+  price_implied: DriverSource & { price_at?: number | null };
+  evidence_implied: { lean?: string | null; basis?: string };
+  user: DriverSource;
+};
+export type DriverSensitivity = {
+  driver_id: string; shock_size: number; shock_basis: string;
+  price_up?: number | null; price_down?: number | null;
+  up_pct?: number; down_pct?: number; span_pct?: number; unavailable?: string;
+};
+export type DriverConsultation = {
+  ok: boolean;
+  symbol: string;
+  reason?: string;
+  error?: string;
+  structure?: {
+    archetype: string; status: "fallback" | "draft" | "active" | string; version: number;
+    authored_by?: string | null; reviewed_by?: string | null;
+    segments?: Array<{ id: string; label: string; weight: number; source?: string; growth_expr?: string;
+                      drivers?: Array<{ id: string; label?: string; unit?: string; kind?: string; history_source?: string }> }>;
+    margin_expr?: string; collapsed?: string[]; rationale?: string | null;
+    identity?: { ok?: boolean; years_checked?: number; max_error?: number; reason?: string | null;
+                 decomposition?: Array<{ segment: string; status: string; note?: string }> } | null;
+  };
+  price?: { spot: number | null; model_baseline: number | null; at_trend: number | null; wacc: number | null;
+            terminal?: { sector?: string | null; multiple?: number | null; scale?: number | null; effective?: number | null } | null;
+            needs_common_growth_delta?: { value: number | null; basis?: string; price_at?: number | null } | null };
+  drivers?: Record<string, DriverRow>;
+  sensitivities?: DriverSensitivity[];
+  variant_perception?: Record<string, { price_implied: number; trend: number; delta: number }>;
+  carried?: Record<string, { carrier?: string; unobserved?: string[]; basis?: string }>;
+  coverage?: { drivers?: Record<string, { n: number; quarterly: number; sources: string[]; provenance: boolean; meets_gate: boolean }>;
+               n_drivers?: number; n_meeting?: number; share_with_4_quarterly?: number | null };
+  case?: { story?: string | null; bear_mechanism?: string | null; base_mechanism?: string | null; bull_mechanism?: string | null;
+           street_where_we_differ?: string | null; street_driving_assumption?: string | null;
+           drivers?: Array<{ name?: string; direction?: string; mechanism?: string; maps_to?: string | null }> } | null;
+  fragile?: Array<{ driver_id: string; label: string; trend: number; price_implied: number; delta: number; span_pct: number;
+                    reported?: number | null; n_observations?: number }>;
+  occasion?: { kind?: string; headline?: string; detail?: Record<string, unknown> | null; id?: number | string } | null;
+  capture?: ExaminedConvictionRow | null;
+  record?: Array<{ conviction_id: number | string; recorded_at: string; stance_action: string; reason: string;
+                   repriced_value?: number | null; resolved_outcome?: string | null;
+                   revisit?: { driver_id?: string | null; comparator?: string | null; threshold?: number | null };
+                   drivers: Array<{ driver_id: string; authored: number; printed: number | null; printed_at?: string | null; delta: number | null }> }>;
+};
+export type DriverReprice = {
+  ok: boolean; reason?: string; price?: number | null; spot?: number | null; vs_spot?: number | null;
+  at_trend?: number | null; applied?: Record<string, number>; ignored?: Record<string, string>;
+  stance?: "add" | "hold" | "trim" | null; stance_basis?: string; basis?: string;
 };

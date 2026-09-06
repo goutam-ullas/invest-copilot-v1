@@ -17,15 +17,17 @@ import type { SymbolArea } from "./areas/AreaNav";
 
 export type RailSection = { id: string; label: string };
 
+// The seven questions a person asks about a name they own (driver-model
+// plan, Phase 4). The labels ARE the questions; each id is a block on the
+// consultation surface.
 export const RAIL_SECTIONS: RailSection[] = [
-  { id: "overview", label: "Overview" },
-  { id: "why", label: "Why" },
-  { id: "valuation", label: "Valuation" },
-  { id: "quality", label: "Quality" },
-  { id: "next", label: "What's next" },
-  // Sources renders only when an evidence ledger is present (SymbolPage gates
-  // it). The scroll-spy simply never activates this entry on rows without it.
-  { id: "sources", label: "Sources" },
+  { id: "overview", label: "Why now?" },
+  { id: "needs", label: "What the price needs" },
+  { id: "breaks", label: "Where it breaks" },
+  { id: "view", label: "What you believe" },
+  { id: "watch", label: "What will tell us" },
+  { id: "record", label: "Your record" },
+  { id: "work", label: "Show your work" },
 ];
 
 // NOTE: the redesign's within-Brief rail (BRIEF_RAIL_SECTIONS) was retired —
