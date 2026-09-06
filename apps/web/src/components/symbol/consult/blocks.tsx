@@ -100,8 +100,11 @@ export function DriverTable({ c, userValues, onUserValue, editable }: {
           {cg.value != null
             ? <>For today&apos;s price to be right, every priced growth driver has to run <b>{fmtPct(cg.value)}</b> a year against its own trend, all years.</>
             : <>{cg.basis || "The price could not be reached by growth alone."}</>}
-          {" "}<span style={muted}>Spot {fmtUsd(c.price?.spot)} · at trend {fmtUsd(c.price?.at_trend)}.</span>
+          {" "}<span style={muted}>Spot {fmtUsd(c.price?.spot)} · at trend {c.price?.extreme ? "outside the model's range" : fmtUsd(c.price?.at_trend)}.</span>
         </p>
+      )}
+      {c.price?.extreme && (
+        <p style={{ ...muted, marginBottom: 10 }}>{c.price.extreme.note}.</p>
       )}
       {status && <p style={{ ...muted, marginBottom: 10 }}>{status}</p>}
       <div style={{ overflowX: "auto" }}>

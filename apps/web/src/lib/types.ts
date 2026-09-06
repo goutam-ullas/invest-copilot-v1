@@ -2429,7 +2429,10 @@ export type DriverConsultation = {
   };
   price?: { spot: number | null; model_baseline: number | null; at_trend: number | null; wacc: number | null;
             terminal?: { sector?: string | null; multiple?: number | null; scale?: number | null; effective?: number | null } | null;
-            needs_common_growth_delta?: { value: number | null; basis?: string; price_at?: number | null } | null };
+            needs_common_growth_delta?: { value: number | null; basis?: string; price_at?: number | null } | null;
+            /** Set when the trend read sits more than 3x either side of spot: read the deltas, not the level. */
+            extreme?: { ratio: number; note: string } | null;
+            stamp?: Record<string, unknown> | null };
   drivers?: Record<string, DriverRow>;
   /** Seam B: the tagged claims behind each driver. Direction only, never a magnitude. */
   evidence?: Record<string, { lean?: string | null; basis?: string; net?: number; for?: number; against?: number; unclear?: number;

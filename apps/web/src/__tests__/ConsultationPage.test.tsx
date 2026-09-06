@@ -106,6 +106,12 @@ describe("ConsultationPage states", () => {
     expect(screen.getByText(/Case v1/)).toBeTruthy();
     expect(screen.getByText(/Bear case\./)).toBeTruthy();
   });
+  it("an extreme trend read hides the level and says why", () => {
+    render(<ConsultationPage symbol="ACME" initial={{ ...base, price: { ...base.price!, at_trend: 4540, extreme: { ratio: 19.7, note: "the trend read is 19.7x today's price, outside the range the model can defend; read the common delta and the per-driver needs, not the level" } } }} />);
+    expect(screen.getByText(/outside the model's range/)).toBeTruthy();
+    expect(screen.getByText(/19.7x today's price/)).toBeTruthy();
+    expect(screen.queryByText(/\$4,540/)).toBeNull();
+  });
   it("a name that cannot be priced says why and still shows the model card", () => {
     render(<ConsultationPage symbol="TSM" initial={{ ok: false, symbol: "TSM", reason: "no DCF inputs for this name", structure: { archetype: "general_total", status: "fallback", version: 1 } }} />);
     expect(screen.getByText(/cannot be priced yet: no DCF inputs/)).toBeTruthy();
