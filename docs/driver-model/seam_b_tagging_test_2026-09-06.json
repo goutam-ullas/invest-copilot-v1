@@ -1,0 +1,981 @@
+{
+ "date": "2026-09-06",
+ "symbols": [
+  "NVDA",
+  "GOOGL",
+  "AMZN"
+ ],
+ "replicates": 10,
+ "arms": [
+  "claude-haiku-4-5",
+  "claude-sonnet-5"
+ ],
+ "gate": 0.85,
+ "kill": 0.75,
+ "min_confidence": 0.5,
+ "results": {
+  "NVDA": {
+   "version": 2,
+   "archetype": "volume_price",
+   "n_claims": 46,
+   "n_drivers": 7,
+   "arms": {
+    "claude-haiku-4-5": {
+     "calls": 460,
+     "unavailable": 0,
+     "seconds": 104.4,
+     "jaccard_mean": 0.8363,
+     "jaccard_min": 0.7568,
+     "modal_agreement": 0.9522,
+     "none_rate": 0.2717,
+     "set_sizes": [
+      32,
+      35,
+      33,
+      33,
+      34,
+      33,
+      34,
+      33,
+      34,
+      34
+     ],
+     "per_claim": {
+      "03c045a4de06d232538c": {
+       "gaming_gpu_unit_growth|higher": 10
+      },
+      "113b249df951d4f20019": {
+       "dc_platform_shipment_growth|higher": 10
+      },
+      "2b5a4c051acd7fcfe265": {
+       "dc_asp_content_growth|higher": 10
+      },
+      "34fb26f0a56fb8f41b2a": {
+       "gross_margin|higher": 10
+      },
+      "3965094545f2bc75eb66": {
+       "dc_platform_shipment_growth|higher": 10
+      },
+      "7241ea40c285f41b9924": {
+       "dc_asp_content_growth|higher": 10
+      },
+      "859e03f49611f8c07106": {
+       "gross_margin|lower": 10
+      },
+      "8cdde122896274ecf4e1": {
+       "dc_platform_shipment_growth|higher": 7,
+       "gaming_gpu_asp_growth|higher": 1,
+       "gaming_gpu_unit_growth|higher": 1,
+       "dc_asp_content_growth|higher": 1
+      },
+      "b789f002a06a4ebbf573": {
+       "export_restriction_drag|higher": 9,
+       "export_restriction_drag|lower": 1
+      },
+      "cbb6f157b2f869833a87": {
+       "dc_platform_shipment_growth|lower": 10
+      },
+      "e00799401872bbc9edab": {
+       "null": 10
+      },
+      "ec29002cf89f6c905902": {
+       "dc_platform_shipment_growth|lower": 8,
+       "null": 2
+      },
+      "1823fbac9f5cdf693def": {
+       "opex_ratio|higher": 7,
+       "null": 3
+      },
+      "2abee628fb27b754c99b": {
+       "dc_asp_content_growth|higher": 10
+      },
+      "37f3d48d66ca547ad08f": {
+       "dc_platform_shipment_growth|higher": 10
+      },
+      "4b0669695e23c5a91d27": {
+       "export_restriction_drag|higher": 9,
+       "export_restriction_drag|lower": 1
+      },
+      "53196f94e7d250c5d43d": {
+       "dc_asp_content_growth|higher": 10
+      },
+      "54eaa6d42dedfd805066": {
+       "null": 10
+      },
+      "5e4740ee86465a6f529b": {
+       "null": 10
+      },
+      "6fc7a60436eedced9636": {
+       "gross_margin|lower": 10
+      },
+      "78b365434b4000354016": {
+       "gross_margin|lower": 10
+      },
+      "7d5f7902d2c2067ba133": {
+       "dc_platform_shipment_growth|higher": 10
+      },
+      "86ef0e3169577bff80eb": {
+       "null": 10
+      },
+      "871522041fd11a290449": {
+       "dc_asp_content_growth|lower": 10
+      },
+      "894422b39002ebe9823a": {
+       "null": 9,
+       "export_restriction_drag|higher": 1
+      },
+      "954f75742b24b5cea658": {
+       "null": 10
+      },
+      "a9005dd9be6bcdaa2cbc": {
+       "dc_platform_shipment_growth|lower": 10
+      },
+      "b220a4c2738f7f24f04e": {
+       "dc_asp_content_growth|lower": 10
+      },
+      "c3bb2ff48a8e89b5ce7f": {
+       "dc_platform_shipment_growth|lower": 10
+      },
+      "c72efcf70bc3d7e19b6d": {
+       "dc_asp_content_growth|lower": 10
+      },
+      "cc7cc134808d0aad3d9c": {
+       "null": 10
+      },
+      "d43c99b3717e6b29e170": {
+       "dc_asp_content_growth|higher": 10
+      },
+      "d7911cc8668d17b41a08": {
+       "gross_margin|lower": 10
+      },
+      "dd336936eb967b42f9e0": {
+       "gross_margin|lower": 10
+      },
+      "ebb71dbeece5dce6df31": {
+       "null": 10
+      },
+      "fc9d016e0882d7e6cfc8": {
+       "dc_platform_shipment_growth|lower": 10
+      },
+      "010845d9b83b23832afe": {
+       "dc_asp_content_growth|unclear": 10
+      },
+      "1ec67e06b2fedc74da2c": {
+       "null": 10
+      },
+      "1ee8b8d57649908461ed": {
+       "export_restriction_drag|higher": 8,
+       "export_restriction_drag|lower": 2
+      },
+      "4339846c821f77d672d1": {
+       "dc_asp_content_growth|lower": 5,
+       "gaming_gpu_asp_growth|lower": 3,
+       "dc_asp_content_growth|unclear": 1,
+       "null": 1
+      },
+      "4ac2ec88644724af85a8": {
+       "null": 10
+      },
+      "4cf3a495c63c2c26964c": {
+       "null": 10
+      },
+      "71061fdad495fc36c53c": {
+       "dc_asp_content_growth|higher": 10
+      },
+      "a5ca9883163372d004c2": {
+       "null": 10
+      },
+      "afbd388cdabc7ebbe024": {
+       "dc_platform_shipment_growth|lower": 6,
+       "dc_platform_shipment_growth|unclear": 3,
+       "dc_asp_content_growth|unclear": 1
+      },
+      "b88db3cf9a07de852e4c": {
+       "dc_platform_shipment_growth|higher": 10
+      }
+     }
+    },
+    "claude-sonnet-5": {
+     "calls": 460,
+     "unavailable": 0,
+     "seconds": 125.2,
+     "jaccard_mean": 0.9263,
+     "jaccard_min": 0.8387,
+     "modal_agreement": 0.9848,
+     "none_rate": 0.3717,
+     "set_sizes": [
+      29,
+      29,
+      29,
+      29,
+      29,
+      29,
+      29,
+      29,
+      29,
+      28
+     ],
+     "per_claim": {
+      "03c045a4de06d232538c": {
+       "gaming_gpu_unit_growth|higher": 10
+      },
+      "113b249df951d4f20019": {
+       "dc_platform_shipment_growth|higher": 10
+      },
+      "2b5a4c051acd7fcfe265": {
+       "dc_platform_shipment_growth|higher": 10
+      },
+      "34fb26f0a56fb8f41b2a": {
+       "gross_margin|higher": 9,
+       "gross_margin|lower": 1
+      },
+      "3965094545f2bc75eb66": {
+       "dc_platform_shipment_growth|higher": 10
+      },
+      "7241ea40c285f41b9924": {
+       "null": 10
+      },
+      "859e03f49611f8c07106": {
+       "null": 10
+      },
+      "8cdde122896274ecf4e1": {
+       "null": 10
+      },
+      "b789f002a06a4ebbf573": {
+       "export_restriction_drag|lower": 7,
+       "export_restriction_drag|higher": 3
+      },
+      "cbb6f157b2f869833a87": {
+       "dc_platform_shipment_growth|lower": 9,
+       "null": 1
+      },
+      "e00799401872bbc9edab": {
+       "null": 10
+      },
+      "ec29002cf89f6c905902": {
+       "null": 10
+      },
+      "1823fbac9f5cdf693def": {
+       "null": 10
+      },
+      "2abee628fb27b754c99b": {
+       "dc_asp_content_growth|higher": 10
+      },
+      "37f3d48d66ca547ad08f": {
+       "dc_asp_content_growth|higher": 10
+      },
+      "4b0669695e23c5a91d27": {
+       "export_restriction_drag|higher": 10
+      },
+      "53196f94e7d250c5d43d": {
+       "dc_asp_content_growth|higher": 10
+      },
+      "54eaa6d42dedfd805066": {
+       "null": 10
+      },
+      "5e4740ee86465a6f529b": {
+       "null": 10
+      },
+      "6fc7a60436eedced9636": {
+       "gross_margin|unclear": 10
+      },
+      "78b365434b4000354016": {
+       "gross_margin|lower": 10
+      },
+      "7d5f7902d2c2067ba133": {
+       "dc_platform_shipment_growth|higher": 10
+      },
+      "86ef0e3169577bff80eb": {
+       "null": 10
+      },
+      "871522041fd11a290449": {
+       "dc_platform_shipment_growth|lower": 10
+      },
+      "894422b39002ebe9823a": {
+       "null": 10
+      },
+      "954f75742b24b5cea658": {
+       "null": 10
+      },
+      "a9005dd9be6bcdaa2cbc": {
+       "dc_platform_shipment_growth|lower": 10
+      },
+      "b220a4c2738f7f24f04e": {
+       "dc_asp_content_growth|lower": 10
+      },
+      "c3bb2ff48a8e89b5ce7f": {
+       "dc_platform_shipment_growth|lower": 10
+      },
+      "c72efcf70bc3d7e19b6d": {
+       "dc_asp_content_growth|lower": 8,
+       "dc_platform_shipment_growth|lower": 2
+      },
+      "cc7cc134808d0aad3d9c": {
+       "null": 10
+      },
+      "d43c99b3717e6b29e170": {
+       "null": 10
+      },
+      "d7911cc8668d17b41a08": {
+       "gross_margin|lower": 10
+      },
+      "dd336936eb967b42f9e0": {
+       "gross_margin|lower": 10
+      },
+      "ebb71dbeece5dce6df31": {
+       "null": 10
+      },
+      "fc9d016e0882d7e6cfc8": {
+       "dc_platform_shipment_growth|lower": 10
+      },
+      "010845d9b83b23832afe": {
+       "dc_asp_content_growth|unclear": 10
+      },
+      "1ec67e06b2fedc74da2c": {
+       "null": 10
+      },
+      "1ee8b8d57649908461ed": {
+       "export_restriction_drag|higher": 10
+      },
+      "4339846c821f77d672d1": {
+       "null": 10
+      },
+      "4ac2ec88644724af85a8": {
+       "null": 10
+      },
+      "4cf3a495c63c2c26964c": {
+       "dc_platform_shipment_growth|higher": 10
+      },
+      "71061fdad495fc36c53c": {
+       "dc_asp_content_growth|higher": 10
+      },
+      "a5ca9883163372d004c2": {
+       "opex_ratio|higher": 10
+      },
+      "afbd388cdabc7ebbe024": {
+       "dc_platform_shipment_growth|unclear": 10
+      },
+      "b88db3cf9a07de852e4c": {
+       "dc_platform_shipment_growth|higher": 10
+      }
+     }
+    }
+   }
+  },
+  "GOOGL": {
+   "version": 3,
+   "archetype": "customers_arpu",
+   "n_claims": 41,
+   "n_drivers": 8,
+   "arms": {
+    "claude-haiku-4-5": {
+     "calls": 410,
+     "unavailable": 0,
+     "seconds": 88.1,
+     "jaccard_mean": 0.7744,
+     "jaccard_min": 0.6222,
+     "modal_agreement": 0.9171,
+     "none_rate": 0.1024,
+     "set_sizes": [
+      36,
+      37,
+      37,
+      36,
+      37,
+      37,
+      37,
+      38,
+      37,
+      36
+     ],
+     "per_claim": {
+      "028844085fd4aaecfc98": {
+       "cloud_arpu_growth|higher": 10
+      },
+      "13c29fd449ce50fb494a": {
+       "ads_query_volume_growth|lower": 9,
+       "ads_monetization_growth|lower": 1
+      },
+      "1f38a24d40a2d5f38f84": {
+       "cloud_customer_growth|lower": 10
+      },
+      "2a009adfc76434477701": {
+       "gross_margin|lower": 10
+      },
+      "996b44815c4315727a36": {
+       "cloud_arpu_growth|lower": 5,
+       "cloud_customer_growth|lower": 5
+      },
+      "db811b1a6fd0d0af1685": {
+       "null": 10
+      },
+      "06006187abee039051fc": {
+       "ads_monetization_growth|lower": 7,
+       "ads_query_volume_growth|lower": 3
+      },
+      "0e33337f603178cf6a50": {
+       "opex_ratio|higher": 10
+      },
+      "1353cfc75c3b4aadc7c7": {
+       "cloud_customer_growth|higher": 10
+      },
+      "2e03c8b83c01947ad8c2": {
+       "ads_query_volume_growth|lower": 10
+      },
+      "2e974828e46529414dda": {
+       "cloud_customer_growth|higher": 9,
+       "cloud_arpu_growth|higher": 1
+      },
+      "2f30cdd35e7e7187895a": {
+       "gross_margin|higher": 10
+      },
+      "39ba3b98c53938863eac": {
+       "gross_margin|lower": 10
+      },
+      "482d01ec1df2774ad575": {
+       "ads_monetization_growth|lower": 10
+      },
+      "4b0fae863da3af3efa9d": {
+       "null": 9,
+       "cloud_customer_growth|lower": 1
+      },
+      "5165f17f24d6bff28eb4": {
+       "gross_margin|lower": 10
+      },
+      "56dbdd51517b1a0cb0f9": {
+       "cloud_customer_growth|lower": 8,
+       "cloud_arpu_growth|lower": 2
+      },
+      "5ae4002304d8d6fc798b": {
+       "opex_ratio|higher": 10
+      },
+      "5edc33c34e9224cbbe85": {
+       "ads_monetization_growth|lower": 5,
+       "ads_query_volume_growth|lower": 5
+      },
+      "617818389d5d473db868": {
+       "ads_monetization_growth|higher": 10
+      },
+      "6b57770821c1a3cc509d": {
+       "ads_query_volume_growth|higher": 10
+      },
+      "6b851dd1c670f08cee6a": {
+       "ads_monetization_growth|higher": 6,
+       "ads_query_volume_growth|higher": 4
+      },
+      "77309f250917675678d9": {
+       "subscriptions_devices_growth|higher": 10
+      },
+      "98a38bee2894db3ddab7": {
+       "ads_monetization_growth|higher": 10
+      },
+      "9fd906ae79ce51e9e5f0": {
+       "ads_monetization_growth|lower": 10
+      },
+      "b8401f88fe4269e656ab": {
+       "ads_query_volume_growth|lower": 9,
+       "ads_monetization_growth|lower": 1
+      },
+      "ba903bfeb6758079d556": {
+       "gross_margin|lower": 9,
+       "null": 1
+      },
+      "baaf2f261d78d04cfbf5": {
+       "cloud_arpu_growth|higher": 10
+      },
+      "c0818cb9e111b5bc79aa": {
+       "other_bets_growth|lower": 10
+      },
+      "d63534f6ab3ee2274674": {
+       "ads_monetization_growth|higher": 10
+      },
+      "d797dbc4e6f00ec95f53": {
+       "cloud_arpu_growth|higher": 9,
+       "subscriptions_devices_growth|higher": 1
+      },
+      "d90967c8a65f2bfbbcda": {
+       "cloud_customer_growth|lower": 6,
+       "opex_ratio|higher": 4
+      },
+      "1ceab1a206a6cf71c432": {
+       "ads_query_volume_growth|higher": 10
+      },
+      "22f9476c99fd0e0871a9": {
+       "cloud_arpu_growth|lower": 9,
+       "cloud_arpu_growth|unclear": 1
+      },
+      "3133266b36ddb8bd9afe": {
+       "ads_monetization_growth|unclear": 10
+      },
+      "320bf621130fef97c180": {
+       "cloud_arpu_growth|higher": 10
+      },
+      "64759c6261afd0bbd5ea": {
+       "ads_monetization_growth|higher": 10
+      },
+      "76f92c7b26bc2166b22e": {
+       "null": 10
+      },
+      "924e0c9d6cf36c3cae36": {
+       "cloud_arpu_growth|unclear": 9,
+       "cloud_arpu_growth|lower": 1
+      },
+      "9a22a3a8ae000f55303e": {
+       "null": 10
+      },
+      "ab9e91ab02ada4f0b4ef": {
+       "cloud_arpu_growth|higher": 7,
+       "null": 2,
+       "cloud_customer_growth|higher": 1
+      }
+     }
+    },
+    "claude-sonnet-5": {
+     "calls": 410,
+     "unavailable": 0,
+     "seconds": 111.6,
+     "jaccard_mean": 0.9006,
+     "jaccard_min": 0.7826,
+     "modal_agreement": 0.9634,
+     "none_rate": 0.5024,
+     "set_sizes": [
+      19,
+      20,
+      21,
+      21,
+      19,
+      20,
+      22,
+      20,
+      21,
+      21
+     ],
+     "per_claim": {
+      "028844085fd4aaecfc98": {
+       "cloud_arpu_growth|higher": 9,
+       "cloud_customer_growth|higher": 1
+      },
+      "13c29fd449ce50fb494a": {
+       "ads_monetization_growth|lower": 10
+      },
+      "1f38a24d40a2d5f38f84": {
+       "cloud_customer_growth|lower": 10
+      },
+      "2a009adfc76434477701": {
+       "gross_margin|lower": 10
+      },
+      "996b44815c4315727a36": {
+       "null": 10
+      },
+      "db811b1a6fd0d0af1685": {
+       "null": 10
+      },
+      "06006187abee039051fc": {
+       "null": 10
+      },
+      "0e33337f603178cf6a50": {
+       "null": 10
+      },
+      "1353cfc75c3b4aadc7c7": {
+       "null": 5,
+       "cloud_customer_growth|higher": 5
+      },
+      "2e03c8b83c01947ad8c2": {
+       "ads_query_volume_growth|lower": 10
+      },
+      "2e974828e46529414dda": {
+       "null": 5,
+       "cloud_arpu_growth|higher": 5
+      },
+      "2f30cdd35e7e7187895a": {
+       "null": 10
+      },
+      "39ba3b98c53938863eac": {
+       "subscriptions_devices_growth|lower": 10
+      },
+      "482d01ec1df2774ad575": {
+       "ads_monetization_growth|lower": 10
+      },
+      "4b0fae863da3af3efa9d": {
+       "null": 10
+      },
+      "5165f17f24d6bff28eb4": {
+       "null": 9,
+       "gross_margin|lower": 1
+      },
+      "56dbdd51517b1a0cb0f9": {
+       "null": 10
+      },
+      "5ae4002304d8d6fc798b": {
+       "opex_ratio|higher": 10
+      },
+      "5edc33c34e9224cbbe85": {
+       "ads_query_volume_growth|lower": 10
+      },
+      "617818389d5d473db868": {
+       "null": 7,
+       "ads_monetization_growth|higher": 3
+      },
+      "6b57770821c1a3cc509d": {
+       "ads_query_volume_growth|higher": 10
+      },
+      "6b851dd1c670f08cee6a": {
+       "null": 10
+      },
+      "77309f250917675678d9": {
+       "subscriptions_devices_growth|higher": 10
+      },
+      "98a38bee2894db3ddab7": {
+       "ads_monetization_growth|higher": 10
+      },
+      "9fd906ae79ce51e9e5f0": {
+       "ads_monetization_growth|lower": 10
+      },
+      "b8401f88fe4269e656ab": {
+       "null": 10
+      },
+      "ba903bfeb6758079d556": {
+       "null": 10
+      },
+      "baaf2f261d78d04cfbf5": {
+       "null": 10
+      },
+      "c0818cb9e111b5bc79aa": {
+       "other_bets_growth|lower": 10
+      },
+      "d63534f6ab3ee2274674": {
+       "ads_monetization_growth|higher": 10
+      },
+      "d797dbc4e6f00ec95f53": {
+       "cloud_arpu_growth|higher": 10
+      },
+      "d90967c8a65f2bfbbcda": {
+       "null": 10
+      },
+      "1ceab1a206a6cf71c432": {
+       "ads_query_volume_growth|higher": 10
+      },
+      "22f9476c99fd0e0871a9": {
+       "null": 10
+      },
+      "3133266b36ddb8bd9afe": {
+       "ads_monetization_growth|unclear": 10
+      },
+      "320bf621130fef97c180": {
+       "cloud_arpu_growth|higher": 10
+      },
+      "64759c6261afd0bbd5ea": {
+       "null": 10
+      },
+      "76f92c7b26bc2166b22e": {
+       "null": 10
+      },
+      "924e0c9d6cf36c3cae36": {
+       "null": 10
+      },
+      "9a22a3a8ae000f55303e": {
+       "null": 10
+      },
+      "ab9e91ab02ada4f0b4ef": {
+       "null": 10
+      }
+     }
+    }
+   }
+  },
+  "AMZN": {
+   "version": 3,
+   "archetype": "customers_arpu",
+   "n_claims": 34,
+   "n_drivers": 10,
+   "arms": {
+    "claude-haiku-4-5": {
+     "calls": 340,
+     "unavailable": 0,
+     "seconds": 75.9,
+     "jaccard_mean": 0.8851,
+     "jaccard_min": 0.697,
+     "modal_agreement": 0.9529,
+     "none_rate": 0.1824,
+     "set_sizes": [
+      29,
+      30,
+      27,
+      26,
+      28,
+      28,
+      26,
+      28,
+      28,
+      28
+     ],
+     "per_claim": {
+      "53aa1b6c8fa265d0f314": {
+       "third_party_unit_mix_growth|higher": 9,
+       "seller_take_rate_change|higher": 1
+      },
+      "6e0b3ece03102283469c": {
+       "seller_take_rate_change|higher": 10
+      },
+      "890eed0ba4ef291f4c71": {
+       "null": 7,
+       "gross_margin|lower": 3
+      },
+      "a120b28377a02c7084ba": {
+       "amazon_web_services_growth|higher": 10
+      },
+      "e9144f4983b1e750095c": {
+       "null": 10
+      },
+      "00acac7f65a57785821e": {
+       "amazon_web_services_growth|lower": 10
+      },
+      "08c022673d7502376589": {
+       "gross_margin|lower": 8,
+       "null": 2
+      },
+      "0a205eca27afc248199f": {
+       "active_customer_growth|lower": 6,
+       "null": 4
+      },
+      "0d21901d70926b4ed6c6": {
+       "opex_ratio|higher": 10
+      },
+      "13516be6a1462b02e9a6": {
+       "gross_margin|lower": 8,
+       "null": 1,
+       "seller_take_rate_change|lower": 1
+      },
+      "1eb108df22d5d752290a": {
+       "amazon_web_services_growth|higher": 10
+      },
+      "3e7c688b5dc4f489024d": {
+       "gross_margin|lower": 10
+      },
+      "934a0bf93742b3662593": {
+       "gross_margin|lower": 10
+      },
+      "9411d049f357723c4344": {
+       "null": 10
+      },
+      "9ec10e30142934166fd2": {
+       "advertising_services_growth|higher": 10
+      },
+      "ad24238dd5752cb0e990": {
+       "amazon_web_services_growth|higher": 10
+      },
+      "ada45a79b37ec9e63187": {
+       "gross_margin|higher": 10
+      },
+      "baf7921d1906b326e6cc": {
+       "seller_take_rate_change|lower": 10
+      },
+      "bfb3160cb70d1aad0392": {
+       "amazon_web_services_growth|lower": 10
+      },
+      "c016bd00b5f8fe2a87f7": {
+       "amazon_web_services_growth|higher": 10
+      },
+      "d2c9cfc6eba8d41ab39e": {
+       "amazon_web_services_growth|higher": 10
+      },
+      "de4a7315a83bc1e12742": {
+       "amazon_web_services_growth|higher": 10
+      },
+      "ec9c423d1140477a4684": {
+       "gross_margin|unclear": 9,
+       "gross_margin|lower": 1
+      },
+      "fde200cbdb86b6c3c385": {
+       "advertising_services_growth|higher": 10
+      },
+      "fe82e25cad03e4e2a8da": {
+       "seller_take_rate_change|lower": 10
+      },
+      "1737520f44de729125a0": {
+       "amazon_web_services_growth|higher": 10
+      },
+      "368b68de450e5efa172e": {
+       "null": 8,
+       "amazon_web_services_growth|unclear": 2
+      },
+      "5486d508258d395122f7": {
+       "null": 10
+      },
+      "731de031f37eeab76acf": {
+       "gross_margin|higher": 9,
+       "amazon_web_services_growth|higher": 1
+      },
+      "7694513031bb90c88b60": {
+       "null": 10
+      },
+      "98fb658cf27bc08cfd04": {
+       "online_spend_per_customer_growth|higher": 10
+      },
+      "cfd320a6ede7e79b7783": {
+       "amazon_web_services_growth|higher": 10
+      },
+      "e06189cc2ea159376471": {
+       "amazon_web_services_growth|unclear": 10
+      },
+      "ee63f60fe0ebdc7d2348": {
+       "advertising_services_growth|unclear": 10
+      }
+     }
+    },
+    "claude-sonnet-5": {
+     "calls": 340,
+     "unavailable": 0,
+     "seconds": 90.4,
+     "jaccard_mean": 0.9741,
+     "jaccard_min": 0.9444,
+     "modal_agreement": 0.9912,
+     "none_rate": 0.4794,
+     "set_sizes": [
+      18,
+      18,
+      18,
+      18,
+      17,
+      17,
+      18,
+      18,
+      18,
+      17
+     ],
+     "per_claim": {
+      "53aa1b6c8fa265d0f314": {
+       "null": 10
+      },
+      "6e0b3ece03102283469c": {
+       "seller_take_rate_change|higher": 10
+      },
+      "890eed0ba4ef291f4c71": {
+       "null": 10
+      },
+      "a120b28377a02c7084ba": {
+       "amazon_web_services_growth|higher": 10
+      },
+      "e9144f4983b1e750095c": {
+       "null": 10
+      },
+      "00acac7f65a57785821e": {
+       "null": 10
+      },
+      "08c022673d7502376589": {
+       "null": 10
+      },
+      "0a205eca27afc248199f": {
+       "null": 10
+      },
+      "0d21901d70926b4ed6c6": {
+       "null": 10
+      },
+      "13516be6a1462b02e9a6": {
+       "null": 10
+      },
+      "1eb108df22d5d752290a": {
+       "amazon_web_services_growth|higher": 10
+      },
+      "3e7c688b5dc4f489024d": {
+       "null": 10
+      },
+      "934a0bf93742b3662593": {
+       "null": 10
+      },
+      "9411d049f357723c4344": {
+       "null": 10
+      },
+      "9ec10e30142934166fd2": {
+       "advertising_services_growth|higher": 10
+      },
+      "ad24238dd5752cb0e990": {
+       "amazon_web_services_growth|higher": 10
+      },
+      "ada45a79b37ec9e63187": {
+       "gross_margin|higher": 10
+      },
+      "baf7921d1906b326e6cc": {
+       "seller_take_rate_change|lower": 10
+      },
+      "bfb3160cb70d1aad0392": {
+       "null": 10
+      },
+      "c016bd00b5f8fe2a87f7": {
+       "amazon_web_services_growth|higher": 10
+      },
+      "d2c9cfc6eba8d41ab39e": {
+       "amazon_web_services_growth|higher": 10
+      },
+      "de4a7315a83bc1e12742": {
+       "amazon_web_services_growth|higher": 10
+      },
+      "ec9c423d1140477a4684": {
+       "null": 10
+      },
+      "fde200cbdb86b6c3c385": {
+       "advertising_services_growth|higher": 10
+      },
+      "fe82e25cad03e4e2a8da": {
+       "null": 10
+      },
+      "1737520f44de729125a0": {
+       "amazon_web_services_growth|higher": 10
+      },
+      "368b68de450e5efa172e": {
+       "amazon_web_services_growth|unclear": 10
+      },
+      "5486d508258d395122f7": {
+       "null": 10
+      },
+      "731de031f37eeab76acf": {
+       "amazon_web_services_growth|higher": 7,
+       "null": 3
+      },
+      "7694513031bb90c88b60": {
+       "null": 10
+      },
+      "98fb658cf27bc08cfd04": {
+       "online_spend_per_customer_growth|higher": 10
+      },
+      "cfd320a6ede7e79b7783": {
+       "amazon_web_services_growth|higher": 10
+      },
+      "e06189cc2ea159376471": {
+       "amazon_web_services_growth|unclear": 10
+      },
+      "ee63f60fe0ebdc7d2348": {
+       "advertising_services_growth|unclear": 10
+      }
+     }
+    }
+   }
+  }
+ },
+ "cost_usd": {
+  "claude-haiku-4-5": 2.373,
+  "claude-sonnet-5": 8.402
+ },
+ "summary": {
+  "claude-haiku-4-5": {
+   "jaccard_mean": 0.8319,
+   "per_symbol": [
+    0.8363,
+    0.7744,
+    0.8851
+   ],
+   "cost_usd": 2.373
+  },
+  "claude-sonnet-5": {
+   "jaccard_mean": 0.9337,
+   "per_symbol": [
+    0.9263,
+    0.9006,
+    0.9741
+   ],
+   "cost_usd": 8.402
+  }
+ },
+ "verdict": "GATE PASSED by ['claude-sonnet-5']; chosen claude-sonnet-5",
+ "chosen": "claude-sonnet-5"
+}

@@ -35,8 +35,15 @@ from .store import latest_structure
 
 log = logging.getLogger(__name__)
 
-TAG_MODEL = os.getenv("DRIVER_TAG_MODEL", "claude-haiku-4-5")
-TAGGING_ENABLED = os.getenv("DRIVER_TAGGING_ENABLED", "0").lower() in ("1", "true", "yes")
+# Chosen by the Phase 5 test (docs/driver-model/seam_b_tagging_test_2026-09-06.json):
+# 3 names x 10 replicates, mean Jaccard on (claim, driver, polarity) --
+# Sonnet 5 0.934 (0.93 / 0.90 / 0.97), Haiku 4.5 0.832 (0.84 / 0.77 / 0.89);
+# gate 0.85. Sonnet 5 abstains more (none 37-50% vs 10-27%) and agrees with
+# itself more; Haiku fills more cells and moves between them.
+TAG_MODEL = os.getenv("DRIVER_TAG_MODEL", "claude-sonnet-5")
+# The read path never calls the model whatever this says; it gates tag_claims'
+# default when called without run_model (the tag route and script pass it).
+TAGGING_ENABLED = os.getenv("DRIVER_TAGGING_ENABLED", "1").lower() in ("1", "true", "yes")
 MIN_CONFIDENCE = float(os.getenv("DRIVER_TAG_MIN_CONFIDENCE", "0.5"))
 
 POLARITIES = ("higher", "lower", "unclear")
