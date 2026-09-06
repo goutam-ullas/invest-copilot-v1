@@ -46,7 +46,7 @@ def test_reprice_equals_the_kernel_at_the_users_values_and_derives_a_stance(db_e
         assert r["ignored"] == {"not_a_driver": "not a driver of this structure", "operating_margin": "not a number"}
         ctx = V.pricing_context("ACME", c)
         table = V.build_table("ACME", c, _total(), ctx)
-        trend = dict(table["trend_paths"]); trend["revenue_growth"] = [0.25] * V.HORIZON
+        trend = dict(table["trend_paths"]); trend["revenue_growth"] = V.fade_path(0.25, ctx)
         assert r["price"] == pytest.approx(V.price_drivers(ctx, table["effective_structure"], trend), rel=1e-9)
     assert r["stance"] in ("add", "hold", "trim") and "reprice" in r["stance_basis"]
     assert R.derive_stance(120.0, 100.0) == ("add", "your values reprice +20% above today's price (beyond +15%)")
@@ -102,3 +102,16 @@ def test_record_scores_authored_values_against_what_printed(db_engine):
     assert d["revenue_growth"]["authored"] == 0.14 and d["revenue_growth"]["printed"] == pytest.approx(0.09)
     assert d["revenue_growth"]["delta"] == pytest.approx(-0.05) and d["operating_margin"]["printed"] is None
     assert rec[0]["repriced_value"] == 110.0 and rec[0]["stance_action"] == "add"
+
+
+def test_the_read_carries_the_users_position(db_engine):
+    from app.engines.drivers.consultation import _position
+    with db_engine.begin() as c:
+        cols = [r[1] for r in c.execute(text("PRAGMA table_info(portfolio_positions)")).fetchall()]
+        assert {"user_id", "symbol", "qty", "avg_cost", "mkt_value"} <= set(cols)
+        c.execute(text("INSERT INTO portfolio_positions (user_id, account_id, symbol, qty, avg_cost, mkt_value) VALUES ('u1', 'a', 'ACME', 10, 90, 1000)"))
+        c.execute(text("INSERT INTO portfolio_positions (user_id, account_id, symbol, qty, avg_cost, mkt_value) VALUES ('u1', 'a', 'OTHER', 5, 10, 3000)"))
+    with db_engine.connect() as c:
+        p = _position(c, "u1", "ACME")
+        assert p["qty"] == 10 and p["weight_pct"] == pytest.approx(25.0) and p["unrealized_pnl_pct"] == pytest.approx(11.11, abs=0.01)
+        assert _position(c, "u1", "NOPE") is None

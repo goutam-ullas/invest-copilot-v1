@@ -50,7 +50,7 @@ def test_identity_the_models_own_paths_price_to_the_models_own_price():
 def test_inversion_round_trips_and_names_the_no_solution_case():
     ctx = _ctx()
     trend = {"revenue_growth": [0.08] * V.HORIZON, "operating_margin": [0.20] * V.HORIZON}
-    target = V.price_drivers(ctx, _total(), {"revenue_growth": [0.16] * V.HORIZON, "operating_margin": [0.20] * V.HORIZON})
+    target = V.price_drivers(ctx, _total(), {"revenue_growth": V.fade_path(0.16, ctx), "operating_margin": [0.20] * V.HORIZON})
     res = I.solve_driver(ctx, _total(), trend, {"id": "revenue_growth", "unit": "pct"}, target)
     assert res["value"] == pytest.approx(0.16, abs=0.01)
     assert abs(res["price_at"] / target - 1) <= I.TOL
@@ -191,3 +191,21 @@ def test_common_delta_round_trips_and_a_history_less_carrier_takes_the_model_gro
     assert carried["a"]["carrier"] == "a_growth" and all(x is not None for x in tr["a_growth"])
     assert tr["a_growth"][0] == pytest.approx(ctx["model_paths"]["growth_path"][0])
     assert V.price_drivers(ctx, eff, tr) is not None
+
+
+def test_a_typed_level_means_the_first_year_and_fades_like_trend():
+    """Reprice and inversion agree with trend on what a level means: setting a
+    driver to its own trend start reprices to the trend price, and a solved
+    first-year rate plugged back reproduces the price it was solved against."""
+    ctx = _ctx(spot=100.0)
+    trend = {"revenue_growth": V.fade_path(0.12, ctx), "operating_margin": [0.2] * V.HORIZON}
+    p_trend = V.price_drivers(ctx, _total(), trend)
+    assert V.fade_path(0.12, ctx)[0] == pytest.approx(0.12) and V.fade_path(0.12, ctx)[-1] < 0.12
+    assert V.fade_path(0.2, ctx, "ratio") == [0.2] * V.HORIZON
+    target = V.price_drivers(ctx, _total(), {"revenue_growth": V.fade_path(0.18, ctx), "operating_margin": [0.2] * V.HORIZON})
+    res = I.solve_driver(ctx, _total(), trend, {"id": "revenue_growth", "unit": "pct"}, target)
+    assert res["value"] == pytest.approx(0.18, abs=0.005) and abs(res["price_at"] / target - 1) <= I.TOL
+    assert "first-year rate" in res["basis"]
+    # and a typed value of the trend's own start is the trend price
+    paths = dict(trend); paths["revenue_growth"] = V.fade_path(0.12, ctx)
+    assert V.price_drivers(ctx, _total(), paths) == pytest.approx(p_trend)

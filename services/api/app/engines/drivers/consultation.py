@@ -66,7 +66,36 @@ def _user_context(symbol: str, region: str, conn, user_id: str | None) -> dict[s
         record = driver_scores(conn, user_id, symbol, region)
     except Exception as e:
         log.debug("consult: record unavailable: %s", e)
-    return {"occasion": occasion, "capture": capture, "record": record}
+    return {"occasion": occasion, "capture": capture, "record": record, "position": _position(conn, user_id, symbol)}
+
+
+def _position(conn, user_id: str, symbol: str) -> dict | None:
+    """The user's position in this name, from the read itself: the page must
+    not depend on how it was opened for the one fact that changes its
+    wording (hold vs watch) and its consequence block."""
+    from sqlalchemy import text as _t
+    try:
+        rows = conn.execute(_t("SELECT symbol, qty, avg_cost, mkt_value FROM portfolio_positions WHERE user_id = :u"),
+                            {"u": user_id}).fetchall()
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return None
+    total = sum(float(r[3] or 0) for r in rows) or 0.0
+    mine = [r for r in rows if str(r[0]).upper() == symbol]
+    if not mine:
+        return None
+    qty = sum(float(r[1] or 0) for r in mine)
+    mv = sum(float(r[3] or 0) for r in mine)
+    cost = None
+    try:
+        cost = sum(float(r[1] or 0) * float(r[2] or 0) for r in mine) / qty if qty else None
+    except Exception:
+        cost = None
+    return {"qty": qty, "avg_cost": cost, "mkt_value": mv, "weight_pct": (mv / total * 100.0) if total else None,
+            "unrealized_pnl_pct": ((mv / (cost * qty)) - 1.0) * 100.0 if cost and qty and mv else None}
 
 
 def _fragile(table_drivers: dict, sens: list[dict], variant: dict, limit: int = 3) -> list[dict]:

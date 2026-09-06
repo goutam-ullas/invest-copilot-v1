@@ -2442,6 +2442,7 @@ export type DriverConsultation = {
   fragile?: Array<{ driver_id: string; label: string; trend: number; price_implied: number; delta: number; span_pct: number;
                     reported?: number | null; n_observations?: number }>;
   occasion?: { kind?: string; headline?: string; detail?: Record<string, unknown> | null; id?: number | string } | null;
+  position?: { qty: number; avg_cost?: number | null; mkt_value?: number | null; weight_pct?: number | null; unrealized_pnl_pct?: number | null } | null;
   capture?: ExaminedConvictionRow | null;
   record?: Array<{ conviction_id: number | string; recorded_at: string; stance_action: string; reason: string;
                    repriced_value?: number | null; resolved_outcome?: string | null;

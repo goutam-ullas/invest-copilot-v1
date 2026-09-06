@@ -76,12 +76,16 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
     } finally { setCapturing(false); }
   }, [symbol, region, userValues, reprice, c]);
 
+  const held: HoldingSnapshot | null = holding && holding.qty != null ? holding
+    : c?.position?.qty ? ({ qty: c.position.qty, avg_cost: c.position.avg_cost ?? null, mkt_value: c.position.mkt_value ?? null,
+                            weight_pct: c.position.weight_pct ?? null, unrealized_pnl_pct: c.position.unrealized_pnl_pct ?? null } as unknown as HoldingSnapshot)
+    : null;
   if (loading) return <LoadingState message={`Building the consultation for ${symbol}…`} variant="card" />;
   if (error || !c) return <p style={{ color: "var(--muted)", fontSize: "0.85rem" }}>The consultation could not be loaded: {error || "no data"}.</p>;
   if (!c.ok) {
     return (
       <div style={{ display: "grid", gap: 12 }}>
-        <OccasionLede occasion={c.occasion ?? null} holding={holding} capture={c.capture ?? null} />
+        <OccasionLede occasion={c.occasion ?? null} holding={held} capture={c.capture ?? null} />
         <section data-rail-section="needs" data-section-label="What the price needs" style={{ padding: "14px 16px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--card)" }}>
           <p style={{ fontSize: "0.9rem", color: "var(--text-2, var(--text))", lineHeight: 1.55 }}>
             This name cannot be priced yet: {c.reason || c.error || "no model inputs"}. {c.structure ? `Its structure is ${c.structure.archetype} (${c.structure.status}).` : ""}
@@ -93,10 +97,10 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
   }
   return (
     <div style={{ display: "grid", gap: 12 }}>
-      <OccasionLede occasion={c.occasion ?? null} holding={holding} capture={c.capture ?? null} />
+      <OccasionLede occasion={c.occasion ?? null} holding={held} capture={c.capture ?? null} />
       <DriverTable c={c} userValues={userValues} onUserValue={onUserValue} editable />
       <FragileAssumptions c={c} />
-      <YourViewEditor c={c} holding={holding} userValues={userValues} reprice={reprice} repricing={repricing}
+      <YourViewEditor c={c} holding={held} userValues={userValues} reprice={reprice} repricing={repricing}
                       onReprice={onReprice} onCapture={onCapture} capturing={capturing} captured={captured} />
       <WatchPanel c={c} capture={c.capture ?? null} />
       <RecordOnThisName c={c} symbol={symbol} />

@@ -57,7 +57,8 @@ def reprice(symbol: str, user_values: dict[str, float], region: str = "us", *, c
                 ignored[did] = "not a driver of this structure"; continue
             if (table["drivers"].get(did) or {}).get("trend", {}).get("unpriceable"):
                 ignored[did] = "unpriceable until observed"; continue
-            trend[did] = [fv] * V.HORIZON
+            unit = ((table["drivers"].get(did) or {}).get("unit")) or "pct"
+            trend[did] = V.fade_path(fv, ctx, unit)
             applied[did] = fv
         price = V.price_drivers(ctx, eff, trend)
         stance, why = derive_stance(price, ctx.get("spot"))
@@ -65,7 +66,8 @@ def reprice(symbol: str, user_values: dict[str, float], region: str = "us", *, c
                 "vs_spot": (price / ctx["spot"] - 1.0) if price and ctx.get("spot") else None,
                 "at_trend": table.get("trend_price"), "applied": applied, "ignored": ignored,
                 "stance": stance, "stance_basis": why,
-                "basis": "your values held for the horizon; every other driver at trend; the same kernel as the consultation"}
+                "basis": "a growth value is your first-year rate, fading to the long run as trend does; a margin holds; "
+                         "every other driver at trend; the same kernel as the consultation"}
     except Exception as e:
         log.exception("reprice(%s): %s", sym, e)
         return {"ok": False, "error": str(e)[:200]}

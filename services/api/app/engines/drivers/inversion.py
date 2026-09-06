@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from .values import HORIZON, price_drivers
+from .values import HORIZON, fade_path, price_drivers
 
 log = logging.getLogger(__name__)
 
@@ -21,9 +21,9 @@ TOL = 0.0025          # relative price tolerance
 MAX_ITER = 60
 
 
-def _price_at(ctx, structure, trend, did, level) -> float | None:
+def _price_at(ctx, structure, trend, did, level, unit: str = "pct") -> float | None:
     paths = dict(trend)
-    paths[did] = [level] * HORIZON
+    paths[did] = fade_path(level, ctx, unit)
     return price_drivers(ctx, structure, paths)
 
 
@@ -31,7 +31,7 @@ def solve_driver(ctx: dict, structure: dict, trend: dict[str, list[float | None]
                  spot: float) -> dict[str, Any]:
     did, unit = driver["id"], driver.get("unit") or "pct"
     lo, hi = RANGES.get(unit, RANGES["pct"])
-    p_lo, p_hi = _price_at(ctx, structure, trend, did, lo), _price_at(ctx, structure, trend, did, hi)
+    p_lo, p_hi = _price_at(ctx, structure, trend, did, lo, unit), _price_at(ctx, structure, trend, did, hi, unit)
     if p_lo is None or p_hi is None:
         return {"value": None, "basis": "the model could not price this driver"}
     if p_lo == p_hi:
@@ -46,18 +46,19 @@ def solve_driver(ctx: dict, structure: dict, trend: dict[str, list[float | None]
     a, b = lo, hi
     for _ in range(MAX_ITER):
         mid = (a + b) / 2.0
-        p = _price_at(ctx, structure, trend, did, mid)
+        p = _price_at(ctx, structure, trend, did, mid, unit)
         if p is None:
             return {"value": None, "basis": "the model failed mid-solve"}
         if abs(p - spot) / spot <= TOL:
             return {"value": mid, "price_at": p, "basis": f"solved alone with every other driver at trend; "
-                                                           f"held at this level for the horizon; the model then prices at {p:.2f} vs {spot:.2f}"}
+                                                           f"{'this first-year rate, fading to the long run as trend does' if unit != 'ratio' else 'held at this level'}; "
+                                                           f"the model then prices at {p:.2f} vs {spot:.2f}"}
         if (p < spot) == increasing:
             a = mid
         else:
             b = mid
     mid = (a + b) / 2.0
-    return {"value": mid, "price_at": _price_at(ctx, structure, trend, did, mid),
+    return {"value": mid, "price_at": _price_at(ctx, structure, trend, did, mid, unit),
             "basis": "bisection reached its iteration limit; value is approximate"}
 
 
@@ -134,7 +135,8 @@ def solve_all(ctx: dict, structure: dict, table: dict) -> dict[str, dict]:
         d = {"id": carrier, "unit": "pct", "kind": "growth"}
         res = solve_driver(ctx, eff, trend, d, float(spot))
         t0 = (trend.get(carrier) or [None])[0]
-        table["drivers"][carrier] = {"label": f"{seg_id} revenue growth (carrier)", "unit": "pct", "kind": "growth",
+        seg_label = next((sg.get("label") for sg in (structure.get("segments") or []) if sg.get("id") == seg_id), None) or seg_id.replace("_", " ")
+        table["drivers"][carrier] = {"label": f"{seg_label} revenue growth", "unit": "pct", "kind": "growth",
                                      "segment": seg_id, "history_source": "company_segments", "carrier": True,
                                      "reported": {"value": t0, "basis": c.get("basis")},
                                      "trend": {"path": trend.get(carrier), "basis": c.get("basis")},

@@ -170,6 +170,18 @@ def trend_path(driver: dict, obs: list[dict], ctx: dict, segment_hint: float | N
                            f"{TREND_HALF_LIFE:.0f}-year half-life", "start": last, "long_run": long_run}
 
 
+def fade_path(level: float, ctx: dict, unit: str = "pct") -> list[float]:
+    """A level the way trend treats it: a growth rate is the FIRST year's
+    rate, fading to the model's long run with the trend half-life; a ratio
+    holds. This is what a person means by 'units grow 40%' -- 40% now, not
+    40% for ten years -- and it is the path the inversion solves for, so a
+    solved level and a typed level mean the same thing."""
+    if unit == "ratio":
+        return [float(level)] * HORIZON
+    long_run = float((ctx.get("baseline") or {}).get("terminal_growth") or DEFAULTS["pct"])
+    return [float(level) * (0.5 ** (t / TREND_HALF_LIFE)) + long_run * (1 - 0.5 ** (t / TREND_HALF_LIFE)) for t in range(HORIZON)]
+
+
 def consensus_growth(symbol: str, conn, ctx: dict) -> tuple[list[float | None], dict]:
     """Total revenue growth from the street's annual revenue estimates, chained
     from the latest reported revenue. Only the total structure can use it."""
