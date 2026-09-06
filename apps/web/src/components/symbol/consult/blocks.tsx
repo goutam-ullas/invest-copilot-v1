@@ -14,6 +14,7 @@
  */
 import React, { useMemo, useState } from "react";
 import type { DriverConsultation, DriverRow, DriverSensitivity, DriverReprice, ExaminedConvictionRow } from "@/lib/types";
+import { getDriverClaims, overrideDriverTag, reviewDriverStructure } from "@/lib/client";
 import type { HoldingSnapshot } from "@/lib/signals";
 
 // ── formatting ──────────────────────────────────────────────────────────────
@@ -436,9 +437,93 @@ export function RecordOnThisName({ c, symbol }: { c: DriverConsultation; symbol:
 }
 
 // ── 7 · Show your work ──────────────────────────────────────────────────────
+/** The review seat (gap round after Phase 6): a person activates or rejects
+ *  the structure and corrects tags. Shown only when the reader asks for it
+ *  (`?review=1` or localStorage dawo_review=1); the routes are Pro-gated. */
+function ReviewSeat({ c }: { c: DriverConsultation }) {
+  const [claims, setClaims] = useState<Array<{ claim_id: string; source: string; tier: string; claim_text: string; driver_id?: string | null; driver_polarity?: string | null; tag_source?: string | null; tag_confidence?: number | null }> | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const ids = Object.keys(c.drivers || {});
+  const st = c.structure;
+  const load = async () => {
+    setBusy(true);
+    try { const r = await getDriverClaims(c.symbol); setClaims(r.claims || []); } catch (e: any) { setStatus(e?.message || "could not load claims"); }
+    finally { setBusy(false); }
+  };
+  const review = async (action: "activate" | "reject") => {
+    if (!st) return;
+    setBusy(true);
+    try { const r = await reviewDriverStructure(c.symbol, st.version, action); setStatus(r.ok ? `Structure v${st.version} ${action}d. Reload to see it serve.` : r.reason || "review failed"); }
+    catch (e: any) { setStatus(e?.message || "review failed"); }
+    finally { setBusy(false); }
+  };
+  const fix = async (claimId: string, driverId: string | null, polarity: string, text: string) => {
+    setBusy(true);
+    try {
+      const r = await overrideDriverTag(c.symbol, claimId, driverId, polarity, text);
+      setStatus(r.ok ? "Tag saved as yours." : r.reason || "override failed");
+      setClaims((prev) => (prev || []).map((k) => (k.claim_id === claimId ? { ...k, driver_id: driverId, driver_polarity: polarity, tag_source: "human" } : k)));
+    } catch (e: any) { setStatus(e?.message || "override failed"); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div style={{ marginTop: 12, padding: "10px 12px", borderRadius: 8, border: "1px dashed var(--border-strong, rgba(255,255,255,0.28))" }}>
+      <div style={{ ...muted, fontSize: "0.68rem", letterSpacing: "0.08em", textTransform: "uppercase", fontWeight: 600 }}>Review seat</div>
+      {st && (
+        <p style={{ ...body, marginTop: 6 }}>
+          Structure v{st.version} is <b>{st.status}</b>{st.authored_by ? ` (authored by ${st.authored_by})` : ""}.{" "}
+          {st.status !== "active" && <button type="button" disabled={busy} onClick={() => review("activate")} style={{ marginRight: 8 }}>Activate</button>}
+          {st.status !== "rejected" && st.status !== "fallback" && <button type="button" disabled={busy} onClick={() => review("reject")}>Reject</button>}
+        </p>
+      )}
+      <p style={{ ...muted, marginTop: 4 }}>
+        {claims ? `${claims.length} claims, ${claims.filter((k) => k.tag_source === "model").length} tagged by the model, ${claims.filter((k) => k.tag_source === "human").length} by a person.` : "Tags are not loaded."}{" "}
+        {!claims && <button type="button" disabled={busy} onClick={load}>Load the tags</button>}
+      </p>
+      {claims && (
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.78rem" }}>
+            <thead><tr style={{ color: "var(--muted)", textAlign: "left" }}><th style={{ padding: 4 }}>Claim</th><th style={{ padding: 4 }}>Driver</th><th style={{ padding: 4 }}>Direction</th><th style={{ padding: 4 }}>By</th></tr></thead>
+            <tbody>
+              {claims.filter((k) => k.source !== "segment").map((k) => (
+                <tr key={k.claim_id} style={{ borderTop: "1px solid var(--border-soft, rgba(255,255,255,0.06))" }}>
+                  <td style={{ padding: 4, maxWidth: 420 }} title={k.claim_text}>{k.claim_text.slice(0, 140)}{k.claim_text.length > 140 ? "…" : ""} <span style={muted}>· {k.source.replace(/_/g, " ")} · {k.tier}</span></td>
+                  <td style={{ padding: 4 }}>
+                    <select aria-label={`driver for ${k.claim_id}`} value={k.driver_id || ""} disabled={busy} onChange={(e) => fix(k.claim_id, e.target.value || null, k.driver_polarity || "unclear", k.claim_text)}>
+                      <option value="">none</option>
+                      {ids.map((id) => <option key={id} value={id}>{c.drivers?.[id]?.label || humanize(id)}</option>)}
+                    </select>
+                  </td>
+                  <td style={{ padding: 4 }}>
+                    <select aria-label={`direction for ${k.claim_id}`} value={k.driver_polarity || "unclear"} disabled={busy} onChange={(e) => fix(k.claim_id, k.driver_id || null, e.target.value, k.claim_text)}>
+                      <option value="higher">higher</option><option value="lower">lower</option><option value="unclear">unclear</option>
+                    </select>
+                  </td>
+                  <td style={{ padding: 4, ...muted }}>{k.tag_source || "—"}{k.tag_confidence != null && k.tag_source === "model" ? ` ${(k.tag_confidence * 100).toFixed(0)}%` : ""}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {status && <p style={{ ...muted, marginTop: 6 }}>{status}</p>}
+    </div>
+  );
+}
+
+function reviewRequested(): boolean {
+  try {
+    if (typeof window === "undefined") return false;
+    if (new URLSearchParams(window.location.search).get("review") === "1") return true;
+    return window.localStorage.getItem("dawo_review") === "1";
+  } catch { return false; }
+}
+
 export function ModelCard({ c, children }: { c: DriverConsultation; children?: React.ReactNode }) {
   const st = c.structure;
   const [open, setOpen] = useState(false);
+  const review = reviewRequested();
   return (
     <Block id="work" eyebrowText="Model card · sources · financials" title="Show your work">
       {st ? (
@@ -463,6 +548,7 @@ export function ModelCard({ c, children }: { c: DriverConsultation; children?: R
               Observations: {c.coverage.n_meeting}/{c.coverage.n_drivers} drivers have four or more quarterly prints with provenance.
             </p>
           ) : null}
+          {review && <ReviewSeat c={c} />}
         </>
       ) : <p style={muted}>No structure could be built for this name.</p>}
       {children}

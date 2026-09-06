@@ -1,0 +1,120 @@
+"""The gap-closing round after Phase 6: filings as an observation source,
+the observability constraint on structures, a person's tag override, the
+on-demand authoring cap, and the driver.refresh job."""
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.engines.drivers import observations as O
+from app.engines.drivers import structure_author as SA
+from app.engines.drivers import tagging as T
+from app.engines.drivers.store import latest_structure, store_structure
+from tests.test_driver_model import _seed  # noqa: F401
+
+
+@pytest.fixture
+def db_engine(tmp_path, monkeypatch):
+    from app.migrations.runner import run_migrations
+    eng = create_engine(f"sqlite:///{tmp_path / 't.db'}")
+    run_migrations(engine=eng)
+    monkeypatch.setattr("app.engines.forward_model.get_engine", lambda: eng)
+    monkeypatch.setattr("app.db.get_engine", lambda: eng)
+    monkeypatch.setattr(SA, "_enrichment", lambda s: {"sector": "Technology", "industry": "Software"})
+    monkeypatch.setattr(SA, "_business_text", lambda s, c, limit=0: "")
+    monkeypatch.setattr(SA, "_transcript_text", lambda s, limit=0: "")
+    return eng
+
+
+def _authored():
+    return {"archetype": "volume_price",
+            "segments": [{"id": "cloud", "label": "Cloud", "weight": 0.6, "source": "company_segments",
+                          "drivers": [{"id": "cloud_seats", "label": "Seats", "unit": "pct", "kind": "volume", "history_source": "filing"},
+                                      {"id": "cloud_arpu", "label": "ARPU", "unit": "pct", "kind": "price", "history_source": "filing"}],
+                          "growth_expr": "(1 + cloud_seats) * (1 + cloud_arpu) - 1"},
+                         {"id": "devices", "label": "Devices", "weight": 0.4, "source": "company_segments",
+                          "drivers": [{"id": "devices_growth", "label": "Devices revenue growth", "unit": "pct", "kind": "growth",
+                                       "history_source": "company_segments"}],
+                          "growth_expr": "devices_growth"}],
+            "margin_drivers": [{"id": "operating_margin", "label": "Operating margin", "unit": "ratio", "kind": "rate", "history_source": "xbrl"}],
+            "margin_expr": "operating_margin", "rationale": "seats x arpu"}
+
+
+def test_filing_documents_join_the_management_discussion_chunks_per_filing(db_engine):
+    with db_engine.begin() as c:
+        c.execute(text("""CREATE TABLE IF NOT EXISTS company_docs (id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT, doc_type TEXT,
+                          published_at TEXT, content TEXT, metadata_json TEXT, doc_hash TEXT, chunk_index INTEGER)"""))
+        for i, body in enumerate(["cover page " * 60, "Results of Operations: seats grew " + "x " * 300, "Item 4 controls " * 60]):
+            c.execute(text("INSERT INTO company_docs (symbol, doc_type, published_at, content, metadata_json, doc_hash, chunk_index) "
+                           "VALUES ('ACME', '10-Q', '2026-05-01', :b, '{}', 'h1', :i)"), {"b": body, "i": i})
+    with db_engine.connect() as c:
+        docs = O.filing_documents("ACME", c)
+    assert len(docs) == 1 and docs[0]["ref"].startswith("10-Q:") and docs[0]["content"].startswith("Results of Operations")
+
+
+def test_extractor_admits_filing_drivers_and_filings_are_a_refresh_source(db_engine, monkeypatch):
+    _seed(db_engine)
+    calls = []
+    def fake(system, user, schema, model):
+        calls.append(user[:40])
+        return {"observations": [{"driver_id": "cloud_seats", "value": "0.12", "period": "quarter",
+                                  "quote": "Cloud seats grew 12% year over year."}]}
+    monkeypatch.setattr(O, "filing_documents", lambda s, c, limit=8: [
+        {"content": "Results of Operations. Cloud seats grew 12% year over year. " + "filler " * 100,
+         "date": "2025-04-30", "ref": "10-Q:acc1", "label": "10-Q"}])
+    with db_engine.connect() as c:
+        store_structure(c, "ACME", "us", _authored(), status="draft", identity={"ok": True}, authored_by="claude-opus-5")
+        c.commit()
+        rows, stats = O.filing_observations("ACME", c, _authored(), call=fake)
+    assert stats["calls"] == 1 and len(rows) == 1 and rows[0]["source"] == "filing" and rows[0]["driver_id"] == "cloud_seats"
+    assert "10-Q" in calls[0] or "DRIVERS" in calls[0]
+
+
+def test_observability_constraint_collapses_unobserved_decompositions(db_engine, monkeypatch):
+    _seed(db_engine)
+    with db_engine.connect() as c:
+        store_structure(c, "ACME", "us", _authored(), status="draft", identity={"ok": True}, authored_by="claude-opus-5")
+        # operating margin and the devices carrier are observed; seats and ARPU never printed
+        for did, unit in (("operating_margin", "ratio"), ("devices_growth", "pct")):
+            c.execute(text("INSERT INTO driver_kpi_observations (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote) "
+                           "VALUES ('ACME', 'us', :d, '2025-12-31', 'annual', 0.2, :u, 'xbrl', 'r', 'q')"), {"d": did, "u": unit})
+        c.commit()
+        r = SA.collapse_unobserved("ACME", "us", conn=c)
+        assert r["ok"] and r["changed"] and r["collapsed"][0] == {"segment": "cloud", "unobserved": ["cloud_seats", "cloud_arpu"]}
+        row = latest_structure(c, "ACME")
+        assert row["status"] == "draft" and row["authored_by"].startswith("observability:")
+        cloud = next(s for s in row["structure"]["segments"] if s["id"] == "cloud")
+        assert [d["id"] for d in cloud["drivers"]] == ["cloud_growth"] and cloud["growth_expr"] == "cloud_growth"
+        assert "observability:" in row["structure"]["rationale"] and "cloud" in row["structure"]["collapsed"]
+        assert SA.collapse_unobserved("ACME", "us", conn=c) == {"ok": True, "changed": False, "version": row["version"]}
+
+
+def test_a_persons_tag_replaces_the_models_and_stays_inside_the_vocabulary(db_engine):
+    with db_engine.connect() as c:
+        store_structure(c, "ACME", "us", _authored(), status="draft", identity={"ok": True}, authored_by="t")
+        c.commit()
+        T.persist_tags(c, "ACME", "us", 1, {"c1": {"driver_id": "cloud_seats", "polarity": "higher", "confidence": 0.7, "source": "model", "model": "m"}}, {"c1": {"claim_text": "x"}})
+        r = T.override_tag(c, "ACME", "us", "c1", "cloud_arpu", "lower", "project_owner")
+        assert r["ok"] and T.cached_tags(c, "ACME", "us", 1)["c1"]["source"] == "human"
+        assert T.cached_tags(c, "ACME", "us", 1)["c1"]["driver_id"] == "cloud_arpu"
+        assert not T.override_tag(c, "ACME", "us", "c1", "datacenter_units", "higher", "project_owner")["ok"]
+        r2 = T.tag_claims("ACME", "us", conn=c, claims=[{"claim_id": "c1", "source": "risk_factors", "tier": "B", "claim_text": "x", "claim_json": {}}], run_model=True)
+        assert r2["tags"]["c1"]["source"] == "human" and r2["counts"]["cached"] == 1   # the override is what the read serves
+
+
+def test_on_demand_authoring_respects_the_daily_cap(db_engine, monkeypatch):
+    _seed(db_engine)
+    monkeypatch.setattr(SA, "ON_DEMAND", True)
+    monkeypatch.setattr(SA, "DAILY_CAP", 1)
+    calls = []
+    def fake(*a, **k):
+        calls.append(1)
+        return {"archetype": "general_segments", "segments": [], "margin_drivers": [], "margin_expr": "operating_margin"}
+    monkeypatch.setattr("app.integrations.openai_llm._call_claude", fake)
+    with db_engine.connect() as c:
+        SA.ensure_structure("ACME", "us", conn=c)
+        assert calls == [1]
+        # a second name the same day: the cap holds, the fallback serves
+        _seed(db_engine, symbol="BETA")
+        row = SA.ensure_structure("BETA", "us", conn=c)
+        assert calls == [1] and row["status"] == "fallback"

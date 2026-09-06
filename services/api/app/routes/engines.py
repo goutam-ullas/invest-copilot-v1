@@ -12483,6 +12483,29 @@ def driver_case_generate(symbol: str, region: str = "us", force: bool = False, m
     return generate_for_symbol(symbol.upper(), region, model=model, force=force)
 
 
+class DriverTagOverrideReq(BaseModel):
+    driver_id: str | None = None
+    polarity: str = "unclear"
+    claim_text: str | None = None
+
+
+@router.post("/drivers/{symbol}/tag/{claim_id}", dependencies=[Depends(require_plan("pro"))])
+def driver_tag_override(symbol: str, claim_id: str, req: DriverTagOverrideReq, region: str = "us",
+                        user_id: str = Depends(get_authenticated_user_id)):
+    """A person's tag for one claim, replacing the model's for the current structure version."""
+    from app.db import get_engine
+    from app.engines.drivers.tagging import override_tag
+    with get_engine().connect() as conn:
+        return override_tag(conn, symbol.upper(), region, claim_id, req.driver_id, req.polarity, user_id, req.claim_text)
+
+
+@router.post("/drivers/{symbol}/collapse-unobserved", dependencies=[Depends(require_plan("pro"))])
+def driver_collapse_unobserved(symbol: str, region: str = "us", user_id: str = Depends(get_authenticated_user_id)):
+    """The observability constraint: collapse decompositions no observation supports. No model call."""
+    from app.engines.drivers.structure_author import collapse_unobserved
+    return collapse_unobserved(symbol.upper(), region)
+
+
 @router.post("/drivers/{symbol}/reprice")
 def driver_reprice(symbol: str, req: DriverRepriceReq, region: str = "us",
                    user_id: str = Depends(get_authenticated_user_id)):

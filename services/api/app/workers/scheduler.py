@@ -2874,6 +2874,17 @@ def job_event_driven_reanalysis():
             log.info("scheduler: no symbols need re-analysis")
             return
 
+        # Driver model (2026-09-06): a material event refreshes the driver
+        # model's inputs -- KPI observations, claim tags, the case -- through
+        # the queue, whatever the Lead Analyst gate below decides. Bounded
+        # spend per name, no Opus unless XE_CASE_V2 is on. Never breaks the job.
+        try:
+            from app.engines.drivers.refresh import enqueue_refresh
+            _n = enqueue_refresh(list(candidates), "us", source="event_driven")
+            log.info("scheduler: enqueued driver.refresh for %d names", _n)
+        except Exception as e:
+            log.warning("scheduler: driver.refresh enqueue failed (non-blocking): %s", e)
+
         # Manual gate (2026-05-24): instead of auto-running the Lead Analyst
         # on every triggered symbol (~$4-5 each on Opus, and a backlog can
         # hit all at once), surface them on the founder dashboard for a human

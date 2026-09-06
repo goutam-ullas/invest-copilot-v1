@@ -252,8 +252,8 @@ export function SymbolCard({
         industry={industry}
         price={price}
         dayChangePct={dayChange}
-        view={view}
-        conviction={conviction}
+        view={null}
+        conviction={null}
         upsidePct={upsideStr != null ? Number(upsideStr) : null}
         targetPrice={priceTargets.base ?? null}
         isEtf={isEtf}

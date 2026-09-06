@@ -1263,19 +1263,14 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
           // hero (verdict dot + uppercase label + 1rem/600 headline) + the
           // standard chat chips. NO white tile — renders directly on the chat bg.
           if (m.type === "board_greeting") {
-            const v = String(m.view || "").toUpperCase();
-            const toneColor =
-              v === "POSITIVE" ? "var(--tone-good)" : v === "NEGATIVE" ? "var(--tone-bad)" : "var(--tone-warn)";
-            const label =
-              v === "POSITIVE" ? "Constructive" : v === "NEGATIVE" ? "Cautious" : v ? "Balanced" : "My read";
+            // Driver model (2026-09-06): the verdict word and the conviction band
+            // are retired from the user path. The greeting opens with the read,
+            // not a call; `m.view` / `m.conviction` are ignored on purpose.
             return (
               <div key={m.id} style={{ margin: "2px 0 14px" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 6 }}>
-                  <span aria-hidden style={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0, background: toneColor }} />
-                  <span style={{ fontSize: "0.68rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: toneColor }}>{label}</span>
-                  {m.conviction && (
-                    <span style={{ fontSize: "0.66rem", fontWeight: 500, color: "var(--muted)" }}>· {m.conviction} conviction</span>
-                  )}
+                  <span aria-hidden style={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0, background: "var(--accent, #1A8FD4)" }} />
+                  <span style={{ fontSize: "0.68rem", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)" }}>The read</span>
                 </div>
                 <div className="rd-display" style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.4 }}>
                   {parseMessageContent(m.headline, false)}

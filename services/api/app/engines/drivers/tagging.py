@@ -355,6 +355,25 @@ def _company_name(symbol: str, conn) -> str:
         return symbol
 
 
+def override_tag(conn, symbol: str, region: str, claim_id: str, driver_id: str | None, polarity: str,
+                 reviewer: str, claim_text: str | None = None) -> dict[str, Any]:
+    """A person's tag replaces the model's for this structure version. The
+    read path serves the cache, so the override is live at once."""
+    sym = symbol.upper()
+    row = latest_structure(conn, sym, region)
+    if not row:
+        return {"ok": False, "reason": "no structure"}
+    vocab = {v["id"] for v in vocabulary(row["structure"])}
+    if driver_id and driver_id not in vocab:
+        return {"ok": False, "reason": f"driver outside the vocabulary: {driver_id}"}
+    pol = polarity if polarity in POLARITIES else "unclear"
+    tag = {"driver_id": driver_id or None, "polarity": pol, "confidence": 1.0, "scope": None,
+           "source": "human", "model": None, "reason": f"reviewed by {reviewer}"}
+    n = persist_tags(conn, sym, region, int(row["version"]), {claim_id: tag}, {claim_id: {"claim_text": claim_text or ""}})
+    conn.commit()
+    return {"ok": n == 1, "claim_id": claim_id, "tag": tag, "version": row["version"]}
+
+
 # ── the evidence read ──────────────────────────────────────────────────────
 
 def _weight(claim: dict) -> float:

@@ -139,6 +139,15 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
             return {"ok": False, "error": "missing_symbol"}
         return run_symbol_batch([sym], str(payload.get("region") or "us"), run_llm=False)
 
+    def _driver_refresh(payload: dict[str, Any]) -> Any:
+        """A material event on a name refreshes the driver model's inputs, not
+        the Lead Analyst (gap round after Phase 6). See drivers/refresh.py."""
+        from ..engines.drivers.refresh import refresh_for_event
+        sym = str(payload.get("symbol") or "").strip().upper()
+        if not sym:
+            return {"ok": False, "error": "missing_symbol"}
+        return refresh_for_event(sym, str(payload.get("region") or "us"))
+
     def _analyst_pipeline(payload: dict[str, Any]) -> Any:
         def _pick_step(agent_out: dict[str, Any], tool_name: str) -> dict[str, Any] | None:
             steps = agent_out.get("steps") if isinstance(agent_out, dict) else None
@@ -557,6 +566,7 @@ def _payload_handlers() -> dict[str, Callable[[dict[str, Any]], Any]]:
         "analyst.click": _analyst_click,
         "analyst.hybrid": _analyst_hybrid,
         "xe.symbol": _xe_symbol,
+        "driver.refresh": _driver_refresh,
         "analyst.pipeline": _analyst_pipeline,
         "analyst.run_with_ideas": _analyst_pipeline,
         "analyst.scheduled": _analyst_pipeline,

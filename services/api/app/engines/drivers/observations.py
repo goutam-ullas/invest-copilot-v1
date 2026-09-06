@@ -210,8 +210,9 @@ def segment_observations(symbol: str, conn, structure: dict) -> list[dict]:
 # ---------------------------------------------------------------------------
 # Transcripts (the only model call in this module)
 # ---------------------------------------------------------------------------
-EXTRACT_SYSTEM = """You read an earnings-call transcript and report the operating figures management
-STATED for a fixed list of drivers. You are a copyist, not an analyst.
+EXTRACT_SYSTEM = """You read a company document (an earnings-call transcript, an earnings release, or a filing's
+management discussion) and report the operating figures the company STATED for a fixed list of
+drivers. You are a copyist, not an analyst.
 
 For every figure you report:
 - driver_id: one id from the list. If a driver is not stated with a number, do not report it.
@@ -219,7 +220,7 @@ For every figure you report:
   A margin of 74.6% is 0.746. A count is the count. Never compute, average or infer.
 - period: which period the figure describes -- "quarter" (the quarter just reported),
   "year" (the fiscal year just reported), "guidance" (a forward figure) or "other".
-- quote: the ONE sentence from the transcript, copied exactly, that contains this figure.
+- quote: the ONE sentence from the document, copied exactly, that contains this figure.
 Report at most 20 figures. If nothing qualifies, return an empty list."""
 
 EXTRACT_SCHEMA = {"observations": [{"driver_id": "id from the list", "value": "number",
@@ -389,7 +390,7 @@ def extract_from_documents(symbol: str, conn, structure: dict, docs: list[dict],
     or is counted with its reason. `call(system, user, schema, model)` is
     injectable for tests."""
     drivers = {d["id"]: d for d in M.all_drivers(structure)
-               if d.get("history_source") in ("transcript", "press_release")}
+               if d.get("history_source") in ("transcript", "press_release", "filing", "none", None)}
     stats = {"calls": 0, "reported": 0, "admitted": 0, "rejected": {}, "documents": []}
     if not drivers or not docs:
         return [], stats
@@ -477,6 +478,49 @@ def press_release_observations(symbol: str, conn, structure: dict, *, model: str
     return extract_from_documents(symbol, conn, structure, docs, source="press_release", model=model, call=call)
 
 
+FILING_DOCS = int(os.getenv("DRIVER_KPI_FILING_DOCS", "8"))
+_MDNA_MARK = re.compile(r"results of operations|management.s discussion", re.I)
+
+
+def filing_documents(symbol: str, conn, *, limit: int = FILING_DOCS) -> list[dict]:
+    """The 10-K and 10-Q text already ingested (company_docs holds each filing
+    as chunks): the chunks of one accession that read as management's
+    discussion, joined into one document, newest filings first."""
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    acc_expr = ("COALESCE(json_extract(metadata_json, '$.accession_no'), doc_hash, CAST(id AS TEXT))" if is_sqlite
+                else "COALESCE(metadata_json->>'accession_no', doc_hash, id::text)")
+    try:
+        rows = conn.execute(text(f"""
+            SELECT doc_type, published_at, content, {acc_expr} AS acc, chunk_index
+            FROM company_docs WHERE symbol = :s AND doc_type IN ('10-K', '10-Q', '20-F') AND content IS NOT NULL
+            ORDER BY published_at DESC, chunk_index ASC"""), {"s": symbol.upper()}).fetchall()
+    except Exception as e:
+        conn.rollback()
+        log.debug("filing_documents(%s): %s", symbol, e)
+        return []
+    by_acc: dict[str, dict] = {}
+    for doc_type, published, content, acc, idx in rows:
+        d = by_acc.setdefault(acc, {"doc_type": doc_type, "date": str(published)[:10] if published else None, "parts": [], "all": []})
+        d["all"].append(content or "")
+        if _MDNA_MARK.search(content or ""):
+            d["parts"].append(content or "")
+    out = []
+    for acc, d in list(by_acc.items())[:limit]:
+        body = "\n\n".join(d["parts"] or d["all"])
+        if len(body) < 500:
+            continue
+        out.append({"content": body[:TRANSCRIPT_MAX_CHARS], "date": d["date"], "ref": f"{d['doc_type']}:{acc}",
+                    "label": f"{d['doc_type']} management discussion filed {d['date']}"})
+    return out
+
+
+def filing_observations(symbol: str, conn, structure: dict, *, model: str | None = None, call=None) -> tuple[list[dict], dict]:
+    """KPIs stated in the filings' own text (Item 7 / Part I Item 2), the
+    source that costs no vendor call."""
+    docs = filing_documents(symbol, conn)
+    return extract_from_documents(symbol, conn, structure, docs, source="filing", model=model, call=call)
+
+
 # ---------------------------------------------------------------------------
 # Persist + refresh + coverage
 # ---------------------------------------------------------------------------
@@ -507,8 +551,8 @@ def persist(conn, rows: list[dict], region: str = "us") -> int:
 
 
 def refresh_driver_kpis(symbol: str, region: str = "us", *, conn=None, transcripts: bool = True,
-                        model: str | None = None) -> dict[str, Any]:
-    """All three sources for the structure that serves. Never raises."""
+                        model: str | None = None, filings: bool = True) -> dict[str, Any]:
+    """Every source for the structure that serves. Never raises."""
     sym = symbol.upper()
     owns = conn is None
     if owns:
@@ -543,6 +587,12 @@ def refresh_driver_kpis(symbol: str, region: str = "us", *, conn=None, transcrip
                 _replace_source(conn, sym, region, "transcript")
             out["transcript"] = persist(conn, t, region)
             out["transcript_stats"] = stats
+        if filings:
+            f, fstats = filing_observations(sym, conn, structure, model=model)
+            if fstats.get("calls"):
+                _replace_source(conn, sym, region, "filing")
+            out["filing"] = persist(conn, f, region)
+            out["filing_stats"] = fstats
         out["coverage"] = coverage(sym, conn, region)
         return out
     except Exception as e:

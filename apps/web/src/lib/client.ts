@@ -6644,6 +6644,17 @@ export async function getImpliedExpectations(
 
 
 // ── Driver model (Phase 3/4): the consultation read + reprice ───────────────
+export async function reviewDriverStructure(symbol: string, version: number, action: "activate" | "reject", region = "us"): Promise<{ ok: boolean; reason?: string }> {
+  return fetchJson(`/engines/drivers/${encodeURIComponent(symbol.toUpperCase())}/review?region=${region}`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version, action }) }, { directBackend: true });
+}
+export async function getDriverClaims(symbol: string, region = "us"): Promise<{ ok: boolean; claims: Array<{ claim_id: string; source: string; tier: string; claim_text: string; driver_id?: string | null; driver_polarity?: string | null; tag_source?: string | null; tag_confidence?: number | null }>; driver_tags?: Record<string, number> }> {
+  return fetchJson(`/engines/drivers/${encodeURIComponent(symbol.toUpperCase())}/claims?region=${region}`, undefined, { directBackend: true, timeoutMs: 45_000 });
+}
+export async function overrideDriverTag(symbol: string, claimId: string, driverId: string | null, polarity: string, claimText?: string, region = "us"): Promise<{ ok: boolean; reason?: string }> {
+  return fetchJson(`/engines/drivers/${encodeURIComponent(symbol.toUpperCase())}/tag/${encodeURIComponent(claimId)}?region=${region}`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ driver_id: driverId, polarity, claim_text: claimText }) }, { directBackend: true });
+}
 export async function getDriverConsultation(symbol: string, region = "us"): Promise<DriverConsultation> {
   return fetchJson<DriverConsultation>(
     `/engines/drivers/${encodeURIComponent(symbol.toUpperCase())}?region=${region}`,

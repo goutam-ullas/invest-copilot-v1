@@ -18,6 +18,7 @@ unreviewed until a person marks it active.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 from typing import Any
@@ -32,7 +33,8 @@ from .store import ensure_fallback, latest_structure, store_structure
 log = logging.getLogger(__name__)
 
 AUTHOR_MODEL = os.getenv("DRIVER_AUTHOR_MODEL", "claude-opus-5")
-ON_DEMAND = os.getenv("DRIVER_AUTHOR_ON_DEMAND", "0").lower() in ("1", "true", "yes")
+ON_DEMAND = os.getenv("DRIVER_AUTHOR_ON_DEMAND", "1").lower() in ("1", "true", "yes")
+DAILY_CAP = int(os.getenv("DRIVER_AUTHOR_DAILY_CAP", "20"))     # Opus calls per UTC day across all names
 MAX_DRIVERS_PER_SEGMENT = 3
 MAX_DRIVERS_TOTAL = 10
 
@@ -255,6 +257,87 @@ def author_structure(symbol: str, region: str = "us", *, conn=None, force: bool 
                 pass
 
 
+def collapse_unobserved(symbol: str, region: str = "us", *, conn=None, min_observations: int = 1) -> dict[str, Any]:
+    """The observability constraint, applied after a KPI refresh: a segment
+    whose decomposition has a driver with no observation at all cannot be
+    priced, so the segment collapses to its own revenue growth; a margin
+    driver with no observation is dropped from the margin expression in
+    favour of the fallback's operating margin. Deterministic, no model call;
+    stores a new draft version with the reasons, or reports nothing to do."""
+    from .observations import coverage
+    sym = symbol.upper()
+    owns = conn is None
+    if owns:
+        from ...db import get_engine
+        conn = get_engine().connect()
+    try:
+        row = latest_structure(conn, sym, region, statuses=("active", "draft"))
+        if not row:
+            return {"ok": False, "reason": "no authored structure"}
+        structure = json.loads(json.dumps(row["structure"]))
+        cov = (coverage(sym, conn, region) or {}).get("drivers") or {}
+        collapsed, dropped = [], []
+        for seg in structure.get("segments") or []:
+            dids = [d["id"] for d in seg.get("drivers") or []]
+            unobserved = [d for d in dids if (cov.get(d) or {}).get("n", 0) < min_observations]
+            if not unobserved or (len(dids) == 1 and dids[0] == f"{seg['id']}_growth"):
+                continue
+            seg["drivers"] = [{"id": f"{seg['id']}_growth", "label": f"{seg.get('label') or seg['id']} revenue growth",
+                               "unit": "pct", "kind": "growth", "history_source": "company_segments"}]
+            seg["growth_expr"] = f"{seg['id']}_growth"
+            collapsed.append({"segment": seg["id"], "unobserved": unobserved})
+        mids = [d["id"] for d in structure.get("margin_drivers") or []]
+        unobserved_m = [m for m in mids if (cov.get(m) or {}).get("n", 0) < min_observations]
+        if unobserved_m:
+            structure["margin_drivers"] = [{"id": "operating_margin", "label": "Operating margin", "unit": "ratio",
+                                            "kind": "rate", "history_source": "xbrl"}]
+            structure["margin_expr"] = "operating_margin"
+            dropped = unobserved_m
+        if not collapsed and not dropped:
+            return {"ok": True, "changed": False, "version": row["version"]}
+        structure["collapsed"] = sorted(set((structure.get("collapsed") or []) + [c["segment"] for c in collapsed]))
+        note = ("observability: " + "; ".join(f"{c['segment']} carried by its revenue growth ({', '.join(c['unobserved'])} unobserved)" for c in collapsed)
+                + ("; margin on operating margin (" + ", ".join(dropped) + " unobserved)" if dropped else ""))
+        structure["rationale"] = ((structure.get("rationale") or "") + " " + note).strip()
+        problems = validate_structure(structure)
+        pack = build_pack(sym, conn)
+        layer = pack["_layer"]
+        reported = reported_segment_growth(layer)
+        reported["operating_margin"] = operating_margin_by_fy(sym, conn)
+        identity = identity_check(structure, reported, layer.get("revenue_by_fy") or {}, layer.get("segment_revenue_by_fy"))
+        if not problems and not identity.get("ok"):
+            problems.append(str(identity.get("reason")))
+        status = "rejected" if problems else "draft"
+        version = store_structure(conn, sym, region, structure, status=status, identity=identity,
+                                  authored_by=f"observability:v{row['version']}", reason="; ".join(problems) if problems else note)
+        conn.commit()
+        return {"ok": not problems, "changed": True, "version": version, "status": status, "collapsed": collapsed,
+                "dropped_margin_drivers": dropped, "reasons": problems, "identity": identity}
+    except Exception as e:
+        log.exception("collapse_unobserved(%s): %s", sym, e)
+        return {"ok": False, "error": str(e)[:200]}
+    finally:
+        if owns:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def _under_daily_cap(conn) -> bool:
+    """At most DAILY_CAP model-authored versions per UTC day, across names --
+    a real user's first visit costs one Opus call and a burst should not."""
+    try:
+        n = conn.execute(text("""
+            SELECT COUNT(*) FROM company_driver_models
+            WHERE authored_by LIKE 'claude%' AND created_at >= CURRENT_DATE""")).scalar() or 0
+        return int(n) < DAILY_CAP
+    except Exception as e:
+        conn.rollback()
+        log.debug("daily cap check failed: %s", e)
+        return False
+
+
 def ensure_structure(symbol: str, region: str = "us", *, conn=None) -> dict[str, Any] | None:
     """The row that serves for a name. Creates the fallback if nothing exists
     and, when DRIVER_AUTHOR_ON_DEMAND is on, authors at first visit."""
@@ -264,7 +347,7 @@ def ensure_structure(symbol: str, region: str = "us", *, conn=None) -> dict[str,
         conn = get_engine().connect()
     try:
         row = ensure_fallback(conn, symbol, region)
-        if ON_DEMAND and row and row.get("status") == "fallback":
+        if ON_DEMAND and row and row.get("status") == "fallback" and _under_daily_cap(conn):
             try:
                 author_structure(symbol, region, conn=conn)
             except Exception as e:
