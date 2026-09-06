@@ -121,3 +121,51 @@ def test_values_persist_by_source_and_horizon(db_engine):
     assert n == 1 + 2 + V.HORIZON
     assert [r for r in rows if r[0] == "reported"] == [("reported", 0, 0.12)]
     assert [(r[1], r[2]) for r in rows if r[0] == "trend"] == [(1, 0.1), (2, 0.09)]
+
+
+def test_an_unobserved_decomposition_is_carried_by_the_segments_own_growth():
+    """A segment whose drivers have no observations cannot be priced through
+    them; it is carried by its reported revenue growth, said so, and the
+    unobserved drivers are marked unpriceable rather than falling silently to
+    the model's default."""
+    ctx = _ctx(spot=100.0)
+    structure = {"archetype": "volume_price",
+                 "segments": [{"id": "dc", "label": "Data Center", "weight": 1.0, "source": "company_segments",
+                               "drivers": [{"id": "units", "unit": "pct", "kind": "volume"}, {"id": "mix", "unit": "ratio", "kind": "mix"}],
+                               "growth_expr": "(1 + units) * (1 + mix) - 1"}],
+                 "margin_drivers": [{"id": "operating_margin", "unit": "ratio", "kind": "rate"}],
+                 "margin_expr": "operating_margin", "constants": {}}
+    table = {"units": {"reported": {"value": None}, "trend": {}}, "mix": {"reported": {"value": None}, "trend": {}},
+             "operating_margin": {"reported": {"value": 0.2}, "trend": {}}}
+    trend = {"units": [None] * V.HORIZON, "mix": [None] * V.HORIZON, "operating_margin": [0.2] * V.HORIZON}
+    eff, carried = V.effective_structure(structure, table, trend, {"dc_growth": {"2024-12-31": 0.20, "2025-12-31": 0.30}}, ctx)
+    assert eff["segments"][0]["growth_expr"] == "dc_growth" and carried["dc"]["unobserved"] == ["units", "mix"]
+    assert trend["dc_growth"][0] == pytest.approx(0.30) and table["units"]["trend"]["unpriceable"]
+    p = V.price_drivers(ctx, eff, trend)
+    assert p is not None and p != ctx["baseline_price"]          # priced through the carrier, not the model default
+    # the margin layer: an unobserved margin driver -> the model's own margin path
+    table["operating_margin"]["reported"]["value"] = None
+    eff, carried = V.effective_structure(structure, table, trend, {}, ctx)
+    assert "margin" in carried and table["operating_margin"]["trend"]["unpriceable"]
+
+
+def test_pricing_context_uses_the_spines_scaled_terminal(monkeypatch, db_engine):
+    """One kernel: the driver model prices with the forward model's own sector
+    multiple times the per-sector scale committed in Phase 0, exactly as the
+    published spine does."""
+    from app.engines.forward_model import _project_scenario
+    hist = dict(HIST, sector="Technology")
+    monkeypatch.setattr("app.engines.forward_model._extract_historical", lambda s, c: hist)
+    monkeypatch.setattr("app.engines.forward_model._compute_wacc", lambda *a, **k: {"wacc": 0.09})
+    monkeypatch.setattr("app.engines.analyst_tools._fetch_market_cap", lambda s, c: 1e10)
+    monkeypatch.setattr("app.engines.expectations.expectations_inversion._fetch_spot", lambda *a, **k: 100.0)
+    monkeypatch.setenv("XE_FV_EXIT_MULT_SCALE_BY_SECTOR", "Technology:1.5")
+    with db_engine.connect() as c:
+        ctx = V.pricing_context("ACME", c)
+    unscaled = _project_scenario(hist, "base", None, wacc=0.09)["exit_multiple_used"]
+    assert ctx["terminal"]["scale"] == pytest.approx(1.5)
+    assert ctx["baseline"]["exit_multiple_used"] == pytest.approx(min(30.0, unscaled * 1.5))
+    assert ctx["baseline_price"] > _project_scenario(hist, "base", None, wacc=0.09)["implied_price"]
+    # and price_paths carries the same terminal: the identity still holds against THIS baseline
+    mp = ctx["model_paths"]
+    assert V.price_paths(ctx, mp["growth_path"], mp["margin_path"]) == pytest.approx(ctx["baseline_price"], rel=1e-6)

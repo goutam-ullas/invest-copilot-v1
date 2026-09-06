@@ -228,7 +228,43 @@ EXTRACT_SCHEMA = {"observations": [{"driver_id": "id from the list", "value": "n
 
 
 def _norm(s: str) -> str:
-    return re.sub(r"\s+", " ", str(s or "")).strip().lower()
+    """Whitespace- and punctuation-insensitive: a sentence read out of a table
+    loses its cell separators when the model copies it, and that is not a
+    fabrication. Digits, letters, '%', '.' and '$' survive; the rest collapses."""
+    t = str(s or "").lower().replace("\xa0", " ")
+    t = re.sub(r"[^a-z0-9%$.]+", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+_NUM_RE = re.compile(r"^\s*(?:up|down|increase(?:d)? of|decrease(?:d)? of|approximately|about|~)?\s*([+-]?\$?[\d,]*\.?\d+)\s*(%|percent|bn|billion|m|million|k|thousand|x)?\s*$", re.I)
+
+
+def coerce_number(value: Any, unit: str) -> float | None:
+    """A number the model returned as text: '22%' -> 0.22 (pct/ratio),
+    '$15.2 billion' -> 15.2e9, '1,234' -> 1234. None when it is not a number."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    m = _NUM_RE.match(str(value or ""))
+    if not m:
+        return None
+    try:
+        n = float(m.group(1).replace("$", "").replace(",", ""))
+    except ValueError:
+        return None
+    suf = (m.group(2) or "").lower()
+    if suf in ("%", "percent"):
+        return n / 100.0
+    if suf in ("bn", "billion"):
+        return n * 1e9
+    if suf in ("m", "million"):
+        return n * 1e6
+    if suf in ("k", "thousand"):
+        return n * 1e3
+    if unit in ("pct", "ratio") and abs(n) > 5:
+        return n / 100.0          # '22' for a rate means 22%
+    return n
 
 
 def _number_tokens(value: float, unit: str) -> list[str]:
@@ -289,10 +325,10 @@ def validate_extraction(item: dict, transcript: str, drivers: dict[str, dict]) -
     did = str(item.get("driver_id") or "")
     if did not in drivers:
         return False, f"driver {did!r} not in the vocabulary"
-    try:
-        value = float(item.get("value"))
-    except (TypeError, ValueError):
+    value = coerce_number(item.get("value"), drivers[did].get("unit") or "pct")
+    if value is None:
         return False, "value is not a number"
+    item["value"] = value
     quote = str(item.get("quote") or "").strip()
     if len(quote) < 12:
         return False, "no quote"

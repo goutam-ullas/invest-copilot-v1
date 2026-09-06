@@ -37,18 +37,26 @@ def measure(ctx: dict, structure: dict, table: dict, obs: dict[str, list[dict]])
     from .model import all_drivers
     trend = table["trend_paths"]
     base = table.get("trend_price")
+    eff = table.get("effective_structure") or structure
     out = []
-    for d in all_drivers(structure):
+    drivers = list(all_drivers(structure)) + [{"id": c["carrier"], "unit": "pct", "kind": "growth", "carrier": True}
+                                              for c in (table.get("carried") or {}).values() if c.get("carrier")]
+    for d in drivers:
         did = d["id"]
         size, basis = shock_for(d, obs.get(did, []))
         tp = trend.get(did) or [None] * HORIZON
+        row = (table.get("drivers") or {}).get(did) or {}
+        if row.get("trend", {}).get("unpriceable"):
+            out.append({"driver_id": did, "shock_size": size, "shock_basis": basis, "price_up": None, "price_down": None,
+                        "unavailable": "unpriceable until observed"})
+            continue
         if any(x is None for x in tp) or base is None:
             out.append({"driver_id": did, "shock_size": size, "shock_basis": basis, "price_up": None, "price_down": None,
                         "unavailable": "no trend path to shock"})
             continue
         up = dict(trend); up[did] = [x + size for x in tp]
         dn = dict(trend); dn[did] = [x - size for x in tp]
-        p_up, p_dn = price_drivers(ctx, structure, up), price_drivers(ctx, structure, dn)
+        p_up, p_dn = price_drivers(ctx, eff, up), price_drivers(ctx, eff, dn)
         entry = {"driver_id": did, "shock_size": size, "shock_basis": basis, "price_up": p_up, "price_down": p_dn}
         if p_up is not None and p_dn is not None and base:
             entry["up_pct"] = (p_up / base - 1.0)

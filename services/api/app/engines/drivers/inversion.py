@@ -71,12 +71,32 @@ def solve_all(ctx: dict, structure: dict, table: dict) -> dict[str, dict]:
             row["price_implied"] = {"value": None, "basis": "no spot price"}
         return {}
     trend = table["trend_paths"]
+    eff = table.get("effective_structure") or structure
     variant: dict[str, dict] = {}
     for d in all_drivers(structure):
         row = table["drivers"][d["id"]]
-        res = solve_driver(ctx, structure, trend, d, float(spot))
+        if row["trend"].get("unpriceable"):
+            row["price_implied"] = {"value": None, "basis": "unpriceable until observed: " + row["trend"]["basis"]}
+            continue
+        res = solve_driver(ctx, eff, trend, d, float(spot))
         row["price_implied"] = res
         t0 = (trend.get(d["id"]) or [None])[0]
         if res.get("value") is not None and t0 is not None:
             variant[d["id"]] = {"price_implied": res["value"], "trend": t0, "delta": res["value"] - t0}
+    for seg_id, c in (table.get("carried") or {}).items():
+        carrier = c.get("carrier")
+        if not carrier or carrier in table["drivers"]:
+            continue
+        d = {"id": carrier, "unit": "pct", "kind": "growth"}
+        res = solve_driver(ctx, eff, trend, d, float(spot))
+        t0 = (trend.get(carrier) or [None])[0]
+        table["drivers"][carrier] = {"label": f"{seg_id} revenue growth (carrier)", "unit": "pct", "kind": "growth",
+                                     "segment": seg_id, "history_source": "company_segments", "carrier": True,
+                                     "reported": {"value": t0, "basis": c.get("basis")},
+                                     "trend": {"path": trend.get(carrier), "basis": c.get("basis")},
+                                     "consensus": {"path": [None] * len(trend.get(carrier) or []), "basis": "-"},
+                                     "price_implied": res, "evidence_implied": {"lean": None, "basis": "-"},
+                                     "user": {"value": None, "basis": "-"}}
+        if res.get("value") is not None and t0 is not None:
+            variant[carrier] = {"price_implied": res["value"], "trend": t0, "delta": res["value"] - t0}
     return dict(sorted(variant.items(), key=lambda kv: -abs(kv[1]["delta"])))

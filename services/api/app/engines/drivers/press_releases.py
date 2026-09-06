@@ -48,6 +48,20 @@ def _is_ex99(item: dict) -> bool:
     return bool(re.search(r"ex[-_]?99|exhibit99|99\.?1", name))
 
 
+def exhibit_by_type(index_html: str, ex_type: str) -> str | None:
+    """The document filename whose Type column starts with `ex_type` on an EDGAR
+    filing-index page. Rows look like: <td>1</td><td>PRESS RELEASE</td>
+    <td><a href="/Archives/.../q2fy27pr.htm">q2fy27pr.htm</a></td><td>EX-99.1</td>."""
+    for row in re.findall(r"(?is)<tr[^>]*>(.*?)</tr>", index_html or ""):
+        cells = [re.sub(r"<[^>]+>", " ", c).strip() for c in re.findall(r"(?is)<td[^>]*>(.*?)</td>", row)]
+        if not cells or not any(c.upper().startswith(ex_type.upper()) for c in cells):
+            continue
+        m = re.search(r'href="[^"]*/([^/"]+\.html?)"', row, re.I)
+        if m:
+            return m.group(1)
+    return None
+
+
 def list_earnings_8ks(symbol: str, max_n: int = 8, *, submissions=None) -> list[dict]:
     """The company's recent 8-Ks whose items include 2.02, newest first:
     [{accession, filed, primary, items, cik}]. `submissions` is injectable."""
@@ -81,11 +95,21 @@ def fetch_exhibit_99(filing: dict, *, get=None) -> dict | None:
         log.warning("edgar index %s: %s", filing.get("accession"), e)
         return None
     items = (idx.get("directory") or {}).get("item") or []
-    ex = [i for i in items if _is_ex99(i)]
-    if not ex:
-        return None
-    ex.sort(key=lambda i: str(i.get("name")))
-    name = ex[0]["name"]
+    # The filing index PAGE carries the exhibit TYPE per document (EX-99.1);
+    # filenames do not always say so (NVDA's is q2fy27pr.htm). Prefer the type.
+    name = None
+    try:
+        time.sleep(_SLEEP)
+        page = get(f"{base}/{filing['accession']}-index.html")
+        name = exhibit_by_type(page, "EX-99.1") or exhibit_by_type(page, "EX-99")
+    except Exception as e:
+        log.debug("edgar index page %s: %s", filing.get("accession"), e)
+    if not name:
+        ex = [i for i in items if _is_ex99(i)]
+        if not ex:
+            return None
+        ex.sort(key=lambda i: str(i.get("name")))
+        name = ex[0]["name"]
     time.sleep(_SLEEP)
     try:
         raw = get(f"{base}/{name}")

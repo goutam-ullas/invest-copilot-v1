@@ -193,3 +193,17 @@ def test_the_sentence_must_measure_the_drivers_kind():
     assert ok("cloud_growth", 0.34, "Google Cloud revenues increased 34% to $15.2 billion.")[0]
     assert ok("fam_dap_growth", 0.04, "DAP was 3.56 billion on average, an increase of 4% year-over-year.")[0]
     assert ok("cloud_arpu_growth", 0.12, "Average revenue per customer in Cloud rose 12% this quarter.")[0]
+
+
+def test_numbers_as_text_and_table_quotes_are_admitted():
+    drivers = {"units": {"unit": "pct", "kind": "volume", "label": "Units growth"}, "gm": {"unit": "ratio", "kind": "rate", "label": "Gross margin"},
+               "rev": {"unit": "usd", "kind": "growth", "label": "Segment revenue"}}
+    txt = "Units | grew | 22% | year over year. Gross margin | 46.9% | of revenue. Segment revenue was $15.2 billion in the quarter."
+    ok = lambda d, v, q: O.validate_extraction({"driver_id": d, "value": v, "quote": q}, txt, drivers)
+    r = ok("units", "22%", "Units grew 22% year over year.")          # text value, pipes dropped
+    assert r[0] and r[1] == "ok"
+    assert ok("gm", "46.9 percent", "Gross margin 46.9% of revenue")[0]
+    assert ok("rev", "$15.2 billion", "Segment revenue was $15.2 billion in the quarter.")[0]
+    assert O.coerce_number("22%", "pct") == pytest.approx(0.22) and O.coerce_number("22", "pct") == pytest.approx(0.22)
+    assert O.coerce_number("$15.2 billion", "usd") == pytest.approx(15.2e9) and O.coerce_number("1,234", "count") == 1234
+    assert O.coerce_number("twenty", "pct") is None and O.coerce_number(True, "pct") is None

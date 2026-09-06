@@ -47,11 +47,26 @@ def pricing_context(symbol: str, conn, region: str = "us") -> dict[str, Any] | N
         wacc = (_compute_wacc(sym, conn, mcap, historical=hist) or {}).get("wacc")
         if not wacc:
             return None
-        base = _project_scenario(hist, "base", None, wacc=wacc, return_projection=True) or {}
+        # ONE KERNEL. The forward-model DCF and the published spine choose the
+        # same sector multiple; the spine then applies the per-sector scale
+        # committed in Phase 0 and the forward model did not. Read the multiple
+        # the projection chose for itself, scale it the same way, and price
+        # everything here with that terminal, so "what the price needs" is
+        # measured against the fair value the product publishes.
+        from ..forward_model import _exit_mult_scale_for_sector, _clamp
+        probe = _project_scenario(hist, "base", None, wacc=wacc) or {}
+        used = probe.get("exit_multiple_used")
+        scale = _exit_mult_scale_for_sector(hist.get("sector"))
+        assumptions = None
+        terminal = {"sector": hist.get("sector"), "multiple": used, "scale": scale}
+        if used and scale and abs(scale - 1.0) > 1e-9:
+            assumptions = {"exit_multiple": _clamp(float(used) * float(scale), 5.0, 30.0)}
+            terminal["effective"] = assumptions["exit_multiple"]
+        base = _project_scenario(hist, "base", None, wacc=wacc, assumptions=assumptions, return_projection=True) or {}
         spot = _fetch_spot(conn, sym, region)
         return {"symbol": sym, "hist": hist, "wacc": float(wacc), "spot": float(spot) if spot else None,
-                "baseline_price": base.get("implied_price"), "baseline": base,
-                "model_paths": model_paths(base)}
+                "baseline_price": base.get("implied_price"), "baseline": base, "assumptions": assumptions,
+                "terminal": terminal, "model_paths": model_paths(base)}
     except Exception as e:
         log.warning("pricing_context(%s): %s", symbol, e)
         return None
@@ -82,7 +97,7 @@ def price_paths(ctx: dict, growth_path: list[float | None], margin_path: list[fl
     m = [x if x is not None else (mp["margin_path"][i] if i < len(mp.get("margin_path", [])) else None)
          for i, x in enumerate(margin_path)]
     try:
-        out = _project_scenario(ctx["hist"], "base", None, wacc=ctx["wacc"],
+        out = _project_scenario(ctx["hist"], "base", None, wacc=ctx["wacc"], assumptions=ctx.get("assumptions"),
                                 growth_path=[x for x in g] if any(x is not None for x in g) else None,
                                 margin_path=m if any(x is not None for x in m) else None) or {}
         p = out.get("implied_price")
@@ -224,9 +239,60 @@ def build_table(symbol: str, conn, structure: dict, ctx: dict, region: str = "us
     if "revenue_growth" in table:
         cp, cb = consensus_growth(symbol, conn, ctx)
         table["revenue_growth"]["consensus"] = {"path": cp, **cb}
-    trend_price = price_drivers(ctx, structure, trend)
+    effective, carried = effective_structure(structure, table, trend, seg_growth, ctx)
+    trend_price = price_drivers(ctx, effective, trend)
     return {"symbol": symbol.upper(), "drivers": table, "trend_paths": trend, "trend_price": trend_price,
+            "effective_structure": effective, "carried": carried,
             "spot": ctx.get("spot"), "baseline_price": ctx.get("baseline_price")}
+
+
+def effective_structure(structure: dict, table: dict, trend: dict[str, list[float | None]],
+                        seg_growth: dict[str, dict[str, float]], ctx: dict) -> tuple[dict, dict[str, dict]]:
+    """A decomposition you have not observed cannot be priced. A segment with
+    any unobserved driver is CARRIED by its own reported revenue growth: its
+    growth expression becomes that single quantity, the unobserved drivers'
+    trend is marked unpriceable, and the carry is recorded. The margin
+    expression is treated the same way: any unobserved margin driver and the
+    model's own margin path applies. Nothing falls silently to a default."""
+    import copy
+    eff = copy.deepcopy(structure)
+    carried: dict[str, dict] = {}
+    long_run = float((ctx.get("baseline") or {}).get("terminal_growth") or DEFAULTS["pct"])
+    for seg in eff.get("segments") or []:
+        dids = [d["id"] for d in seg.get("drivers") or []]
+        unobserved = [d for d in dids if table[d]["reported"].get("value") is None]
+        if not unobserved:
+            continue
+        g = seg_growth.get(f"{seg['id']}_growth") or {}
+        carrier = f"{seg['id']}_growth"
+        if g:
+            last = g[max(g)]
+            path = [last * (0.5 ** (t / TREND_HALF_LIFE)) + long_run * (1 - 0.5 ** (t / TREND_HALF_LIFE)) for t in range(HORIZON)]
+            basis = f"segment revenue growth {last:+.1%} (latest fiscal year) fading to {long_run:.1%}"
+        else:
+            path = [None] * HORIZON
+            basis = "no segment history either; the model's own growth path applies"
+        seg["drivers"] = [{"id": carrier, "label": f"{seg.get('label') or seg['id']} revenue growth", "unit": "pct",
+                           "kind": "growth", "history_source": "company_segments", "carrier": True}]
+        seg["growth_expr"] = carrier
+        trend[carrier] = path
+        for d in dids:
+            table[d]["trend"] = {"path": [None] * HORIZON, "basis": f"unobserved; this segment is carried by its reported "
+                                                                    f"revenue growth until {', '.join(unobserved)} are observed",
+                                 "unpriceable": True}
+            trend[d] = [None] * HORIZON
+        carried[seg["id"]] = {"carrier": carrier, "unobserved": unobserved, "basis": basis}
+    mids = [d["id"] for d in eff.get("margin_drivers") or []]
+    if any(table[m]["reported"].get("value") is None for m in mids):
+        unobserved = [m for m in mids if table[m]["reported"].get("value") is None]
+        eff["margin_drivers"] = []
+        eff["margin_expr"] = "0 * 0 + margin_placeholder"     # never evaluable -> None -> the model's own margin path
+        for m in mids:
+            table[m]["trend"] = {"path": [None] * HORIZON, "basis": f"unobserved margin driver ({', '.join(unobserved)}); "
+                                                                    f"the model's own margin path applies", "unpriceable": True}
+            trend[m] = [None] * HORIZON
+        carried["margin"] = {"unobserved": unobserved, "basis": "the model's own margin path applies"}
+    return eff, carried
 
 
 def persist_values(conn, symbol: str, model_version: int, table: dict, region: str = "us") -> int:

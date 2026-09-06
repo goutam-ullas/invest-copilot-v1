@@ -35,10 +35,15 @@ def test_fetches_exhibit_99_1_and_strips_it_to_text():
     calls = []
     def get(url):
         calls.append(url)
-        return json.dumps(INDEX) if url.endswith("index.json") else RELEASE_HTML
+        if url.endswith("index.json"):
+            return json.dumps(INDEX)
+        if url.endswith("-index.html"):
+            return "<table><tr><td>1</td><td>8-K</td><td><a href=\"/Archives/x/a.htm\">a.htm</a></td><td>8-K</td></tr>" \
+                   "<tr><td>2</td><td>PRESS RELEASE</td><td><a href=\"/Archives/x/q2fy27pr.htm\">q2fy27pr.htm</a></td><td>EX-99.1</td></tr></table>"
+        return RELEASE_HTML
     d = P.fetch_exhibit_99({"cik": "320193", "accession": "0000320193-25-000002", "accession_nodash": "000032019325000002",
                             "filed": "2025-07-31"}, get=get)
-    assert calls[1].endswith("/a8-kex991.htm")                      # the 99.1, not 99-2, not the primary
+    assert calls[2].endswith("/q2fy27pr.htm")                      # the EX-99.1 by TYPE, whatever its filename
     assert "iPhone units grew 22% year over year." in d["content"] and "x()" not in d["content"]
     assert "Gross margin | 46.9% |" in d["content"]
     assert d["source"] == "edgar_8k_ex99" and d["published_at"] == "2025-07-31"
@@ -115,3 +120,17 @@ def test_refresh_replaces_model_read_rows_rather_than_accumulating(db_engine, mo
         kinds = c.execute(text("SELECT DISTINCT driver_id FROM driver_kpi_observations WHERE symbol='AAPL' AND source='press_release'")).fetchall()
     assert r1["press_release"] == 4 and r2["press_release"] == 2
     assert {k[0] for k in kinds} == {"gross_margin"}          # the units rows from run 1 did not survive run 2
+
+
+def test_exhibit_by_type_falls_back_to_the_filename_when_the_index_page_is_silent():
+    calls = []
+    def get(url):
+        calls.append(url)
+        if url.endswith("index.json"):
+            return json.dumps(INDEX)
+        if url.endswith("-index.html"):
+            return "<table><tr><td>no types here</td></tr></table>"
+        return RELEASE_HTML
+    d = P.fetch_exhibit_99({"cik": "320193", "accession": "0000320193-25-000002", "accession_nodash": "000032019325000002",
+                            "filed": "2025-07-31"}, get=get)
+    assert calls[-1].endswith("/a8-kex991.htm") and d["content"]
