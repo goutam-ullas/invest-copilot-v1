@@ -92,10 +92,17 @@ SCHEMA = {
 
 
 def _product_rows(symbol: str, conn) -> list[dict]:
+    """The raw fiscal-year segment rows (every reported line, parents and
+    children alike) with their revenue. The segment engine's
+    fraction_of_revenue is computed over a denominator that double-counts
+    parents and halved Microsoft's lines; the revenue itself is the fact."""
     try:
-        from ..segment_engine import get_segment_historicals
-        return get_segment_historicals(symbol, conn=conn, axis="product") or []
+        rows = conn.execute(text("""
+            SELECT segment_name, fy, period_end, revenue FROM company_segments
+            WHERE symbol = :s AND fp = 'FY' AND revenue IS NOT NULL ORDER BY period_end DESC"""), {"s": symbol.upper()}).fetchall()
+        return [{"name": r[0], "fy": r[1], "period_end": str(r[2])[:10], "revenue": float(r[3])} for r in rows]
     except Exception:
+        conn.rollback()
         return []
 
 
@@ -267,10 +274,9 @@ def _line_share(driver: dict, seg_id: str, layer: dict, product_rows: list[dict]
     core = "".join(sorted(toks)) if len(toks) == 1 else ""
     # (a) the product-axis row for the same fiscal year: the driver's content
     # tokens are (nearly) all in the row's name, or a one-word name is inside it
-    year = fy[:4] if fy else None
     best, best_cov = None, 0.0
     for r in product_rows or []:
-        if year and str(r.get("fy")) != year:
+        if fy and str(r.get("period_end") or "")[:10] != fy[:10] and str(r.get("fy")) != fy[:4]:
             continue
         rname = (r.get("name") or "").lower()
         for w, d in _NUMBER_WORDS.items():
@@ -284,8 +290,12 @@ def _line_share(driver: dict, seg_id: str, layer: dict, product_rows: list[dict]
         required_ok = all(t in rtoks for t in toks if len(t) >= 6) or (core and core in re.sub(r"[^a-z0-9]", "", rname))
         hit = required_ok and ((len(shared) >= 2 and cov >= 0.6) or (len(shared) == 1 and cov >= 0.5 and distinctive)
                                or (core and len(core) >= 6 and core in re.sub(r"[^a-z0-9]", "", rname)))
-        if hit and r.get("fraction_of_revenue") is not None and total:
+        cand = None
+        if r.get("revenue") is not None:
+            cand = float(r["revenue"])
+        elif r.get("fraction_of_revenue") is not None and total:
             cand = float(r["fraction_of_revenue"]) * total
+        if hit and cand is not None:
             if best is None or cov > best_cov or (cov == best_cov and cand > best):
                 best, best_cov = cand, cov
     if best is not None:
@@ -300,7 +310,7 @@ def _line_share(driver: dict, seg_id: str, layer: dict, product_rows: list[dict]
     fy_end = _date.fromisoformat(fy[:10])
     fy_start = fy_end - _td(days=365)
     e = stated.get(key) or {}
-    annual, quarterly = [], []
+    annual, quarterly = [], {}
     for ex in e.get("examples") or ([{"date": None, "sentence": e.get("example"), "name": e.get("name")}] if e.get("example") else []):
         lvl = _dollar_level(ex.get("sentence") or "")
         if lvl is None:
@@ -316,11 +326,16 @@ def _line_share(driver: dict, seg_id: str, layer: dict, product_rows: list[dict]
         if is_annual and fy_end <= d <= fy_end + _td(days=120):
             annual.append(lvl)
         elif not is_annual and fy_start < d <= fy_end + _td(days=45):
-            quarterly.append(lvl)
+            quarterly[str(d)] = lvl                # one level per release date
     if annual:
         return min(1.0, max(annual) / seg_total), "stated_level"
-    if quarterly:
-        return min(1.0, 4.0 * (sum(quarterly) / len(quarterly)) / seg_total), "stated_level_annualised"
+    # Four quarters inside the year sum to the year; three annualise on their
+    # mean; fewer cannot place a hyper-growth line (two late quarters of
+    # NVIDIA's Data Center run-rate exceeded the whole year).
+    if len(quarterly) >= 4:
+        return min(1.0, sum(sorted(quarterly.values())[-4:]) / seg_total), "stated_level_quarters"
+    if len(quarterly) == 3:
+        return min(1.0, 4.0 * (sum(quarterly.values()) / 3.0) / seg_total), "stated_level_annualised"
     return None, None
 
 

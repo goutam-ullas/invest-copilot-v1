@@ -26,7 +26,7 @@ from sqlalchemy import text
 log = logging.getLogger(__name__)
 
 LIST_MODEL = os.getenv("DRIVER_STATED_KPI_MODEL", "claude-haiku-4-5")
-MAX_RELEASES = int(os.getenv("DRIVER_STATED_KPI_RELEASES", "4"))
+MAX_RELEASES = int(os.getenv("DRIVER_STATED_KPI_RELEASES", "8"))   # a full fiscal year of quarters plus the year before
 
 SYSTEM = """You read one earnings release and list every OPERATING metric the company states with a number.
 Operating metrics are business quantities: units, subscribers, seats, daily active people, impressions,

@@ -324,9 +324,10 @@ def test_shares_come_from_the_product_rows_or_the_stated_level_never_the_author(
               "dynamics revenue": {"name": "Dynamics revenue", "unit": "usd", "n_releases_stated": 2, "example": "Dynamics revenue was $2.0 billion",
                                    "examples": [{"date": "2025-04-30", "sentence": "Dynamics revenue was $2.0 billion", "name": "Dynamics revenue"},
                                                 {"date": "2025-07-30", "sentence": "Full-year Dynamics revenue was $9.6 billion", "name": "FY25 Dynamics revenue"}]}}
-    rows = [{"name": "Microsoft Three Six Five Commercial Products And Cloud Services", "fy": 2025, "fraction_of_revenue": 0.30},
-            {"name": "Microsoft Three Six Five Consumer Products and Cloud Services", "fy": 2025, "fraction_of_revenue": 0.03},
-            {"name": "Linked In Corporation", "fy": 2025, "fraction_of_revenue": 0.06}]
+    rows = [{"name": "Microsoft Three Six Five Commercial Products And Cloud Services", "fy": 2025, "period_end": "2025-06-30", "revenue": 84.0e9},
+            {"name": "Microsoft Three Six Five Consumer Products and Cloud Services", "fy": 2025, "period_end": "2025-06-30", "revenue": 8.4e9},
+            {"name": "Linked In Corporation", "fy": 2025, "period_end": "2025-06-30", "revenue": 16.8e9},
+            {"name": "Linked In Corporation", "fy": 2024, "period_end": "2024-06-30", "revenue": 99.0e9}]     # another year: ignored
     st = {"segments": [{"id": "pbp", "label": "Productivity",
                         "drivers": [{"id": "m365_commercial_cloud_growth", "label": "Microsoft 365 Commercial cloud revenue growth", "unit": "pct", "kind": "growth"},
                                     {"id": "m365_consumer_cloud_growth", "label": "Microsoft 365 Consumer cloud revenue growth", "unit": "pct", "kind": "growth"},
@@ -350,7 +351,7 @@ def test_shares_come_from_the_product_rows_or_the_stated_level_never_the_author(
 def test_a_line_without_a_verified_share_is_dropped_and_the_rest_carried():
     stated = {"search and other revenue": {"name": "Google Search & other revenue", "unit": "usd", "n_releases_stated": 2},
               "mystery line": {"name": "Mystery line", "unit": "usd", "n_releases_stated": 2}}
-    rows = [{"name": "Google Search & Other", "fy": 2025, "fraction_of_revenue": 0.50}]
+    rows = [{"name": "Google Search & Other", "fy": 2025, "period_end": "2025-12-31", "revenue": 150.0e9}]
     layer = {"segments": [{"id": "gs", "label": "Google Services", "weight": 0.85}],
              "segment_revenue_by_fy": {"2025-12-31": {"gs": 200.0e9}}, "revenue_by_fy": {"2025-12-31": 300.0e9}}
     st = {"segments": [{"id": "gs", "label": "Google Services",
@@ -384,3 +385,16 @@ def test_stated_keys_merge_periods_and_generic_tokens_do_not_match():
             "automotive revenue": {"name": "Automotive revenue", "unit": "usd"}}
     assert K.matches_stated({"id": "ai_semiconductor_revenue_growth", "label": "AI semiconductor revenue growth", "unit": "pct"}, kpis) == "ai semiconductor revenue"
     assert K.matches_stated({"id": "non_dc_compute_networking_growth", "label": "Non-data-center compute and networking revenue growth", "unit": "pct"}, kpis) is None
+
+
+def test_quarterly_levels_need_a_full_year_or_three_quarters():
+    layer = {"segments": [{"id": "cn", "label": "CN", "weight": 0.9}], "segment_revenue_by_fy": {"2026-01-25": {"cn": 193.5e9}}, "revenue_by_fy": {"2026-01-25": 215.9e9}}
+    def kpis(dates_levels):
+        return {"data center revenue": {"name": "Data Center revenue", "unit": "usd", "n_releases_stated": len(dates_levels),
+                                        "examples": [{"date": d, "sentence": f"Quarterly revenue was ${v} billion", "name": "Data Center revenue"} for d, v in dates_levels]}}
+    drv = {"id": "data_center_revenue_growth", "label": "Data Center revenue growth", "unit": "pct", "kind": "growth"}
+    two = kpis([("2025-11-19", 51.2), ("2026-02-25", 62.3), ("2026-05-20", 75.2), ("2026-08-26", 89.0)])   # only two inside FY26 (+45d)
+    assert SA._line_share(drv, "cn", layer, [], two) == (None, None)
+    four = kpis([("2025-05-28", 39.1), ("2025-08-27", 41.1), ("2025-11-19", 51.2), ("2026-02-25", 62.3)])
+    w, src = SA._line_share(drv, "cn", layer, [], four)
+    assert src == "stated_level_quarters" and abs(w - min(1.0, (39.1 + 41.1 + 51.2 + 62.3) / 193.5)) < 1e-6   # the line is the whole segment
