@@ -451,6 +451,13 @@ def _enforce_effective(structure: dict) -> list[str]:
                 inert.append(d["id"])
         if inert and len(inert) < len(ds):
             seg["drivers"] = [d for d in ds if d["id"] not in inert]
+            expr = seg.get("growth_expr") or ""
+            if len(seg["drivers"]) == 1:
+                expr = seg["drivers"][0]["id"]
+            else:
+                for did in inert:
+                    expr = re.sub(r"\b" + re.escape(did) + r"\b", "0", expr)
+            seg["growth_expr"] = expr
             notes.append(f"{seg['id']}: {', '.join(inert)} dropped (the expression ignores it)")
     return notes
 

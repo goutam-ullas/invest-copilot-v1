@@ -462,6 +462,7 @@ def test_a_driver_the_expression_ignores_is_dropped():
                         "growth_expr": "(1 + seats) * (1 + arpu) - 1"}]}
     notes = SA._enforce_effective(st)
     assert [d["id"] for d in st["segments"][0]["drivers"]] == ["online_growth"] and "units dropped" in notes[0]
+    assert st["segments"][0]["growth_expr"] == "online_growth"                       # the expression no longer names the dropped driver
     assert len(st["segments"][1]["drivers"]) == 2
 
 
