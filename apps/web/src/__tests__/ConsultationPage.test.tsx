@@ -50,9 +50,15 @@ describe("ConsultationPage states", () => {
     render(<ConsultationPage symbol="ACME" initial={{ ...base, structure: { ...base.structure!, status: "fallback" } }} />);
     expect(screen.getByText(/No authored structure yet/)).toBeTruthy();
   });
+  it("a driver that cannot reach the price alone says so, and no claims reads without a promise", () => {
+    render(<ConsultationPage symbol="ACME" initial={base} />);
+    expect(screen.getAllByText(/can't reach it alone/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/out of range/)).toBeNull();
+    expect(screen.getAllByText(/^no claims$/).length).toBeGreaterThan(0);
+  });
   it("inversion with no solution is a sentence, not a blank", () => {
     render(<ConsultationPage symbol="ACME" initial={base} />);
-    expect(screen.getByText("out of range")).toBeTruthy();
+    expect(screen.getByText("can't reach it alone")).toBeTruthy();
   });
   it("an unobserved driver is marked unpriceable and cannot be edited", () => {
     const c = { ...base, drivers: { ...base.drivers, units: row("Units", { reported: { value: null, n_observations: 0 }, trend: { path: [null], basis: "unobserved", unpriceable: true }, price_implied: { value: null, basis: "unpriceable until observed" } }) } };

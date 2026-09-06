@@ -138,6 +138,22 @@ def _evidence(symbol: str, region: str, conn, structure: dict, version: int, tab
                                              driver_signs(structure, seg_id))
     except Exception as e:
         log.debug("consult(%s): carrier evidence: %s", symbol, e)
+    # A structural remainder carrier (<seg>_growth beside stated lines, the
+    # part of the segment the lines do not cover) has no claims of its own:
+    # a claim about the segment lands on a line. It shows the segment's
+    # evidence, each claim once, and says so.
+    try:
+        from .tagging import aggregate_evidence, driver_signs
+        for seg in structure.get("segments") or []:
+            ids = [d["id"] for d in seg.get("drivers") or []]
+            car = f"{seg.get('id')}_growth"
+            if len(ids) > 1 and car in ids and car in (table.get("drivers") or {}) and ev:
+                parts = [ev[d] for d in ids if d != car and d in ev]
+                agg = aggregate_evidence(parts, f"segment-level: the claims on this segment's {len(parts)} lines", driver_signs(structure, seg["id"]))
+                agg["segment_level"] = True
+                ev[car] = agg
+    except Exception as e:
+        log.debug("consult(%s): remainder evidence: %s", symbol, e)
     for did, row in (table.get("drivers") or {}).items():
         e = ev.get(did)
         if e:

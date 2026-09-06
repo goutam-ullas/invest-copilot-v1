@@ -425,3 +425,17 @@ def test_a_row_that_is_the_segment_itself_is_not_a_line_and_every_driver_word_mu
     from app.engines.drivers import stated_kpis as K
     kpis = {"semiconductor revenue": {"name": "Semiconductor revenue", "unit": "usd"}, "ai semiconductor revenue": {"name": "AI semiconductor revenue", "unit": "usd"}}
     assert K.matches_stated(ai, kpis) == "ai semiconductor revenue"
+
+
+def test_a_remainder_carrier_shows_its_segments_evidence(monkeypatch):
+    from app.engines.drivers import consultation as C
+    structure = {"segments": [{"id": "g", "label": "Graphics", "weight": 1.0, "growth_expr": "0.7 * gaming_growth + 0.3 * g_growth",
+                               "drivers": [{"id": "gaming_growth", "unit": "pct", "kind": "growth"}, {"id": "g_growth", "unit": "pct", "kind": "growth"}]}],
+                 "margin_drivers": [], "margin_expr": "0"}
+    table = {"drivers": {"gaming_growth": {"unit": "pct"}, "g_growth": {"unit": "pct"}}, "carried": {}}
+    monkeypatch.setattr("app.engines.drivers.tagging.evidence_for_table", lambda *a, **k: {
+        "gaming_growth": {"driver_id": "gaming_growth", "lean": "higher", "basis": "2 claims for, 0 against", "net": 1.5, "for": 2, "against": 0, "unclear": 0,
+                          "claims": [{"claim_id": "a", "polarity": "higher", "weight": 1.0}, {"claim_id": "b", "polarity": "higher", "weight": 0.5}]}})
+    ev = C._evidence("ACME", "us", None, structure, 1, table)
+    assert ev["g_growth"]["segment_level"] and ev["g_growth"]["for"] == 2 and ev["g_growth"]["lean"] == "higher"
+    assert table["drivers"]["g_growth"]["evidence_implied"]["lean"] == "higher" and "segment-level" in table["drivers"]["g_growth"]["evidence_implied"]["basis"]

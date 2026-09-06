@@ -173,7 +173,7 @@ export function DriverTable({ c, userValues, onUserValue, editable }: {
         </table>
       </div>
       <p style={{ ...muted, marginTop: 8 }}>
-        Price needs: each driver solved alone with the others at trend. Bars: how far the price moves for a shock of the driver&apos;s own history.
+        Price needs: each driver solved alone with the others at trend; a small line that cannot move the model to today&apos;s price on its own says so. Bars: how far the price moves for a shock of the driver&apos;s own history.
         {c.price?.terminal?.effective ? ` Terminal ${c.price.terminal.effective.toFixed(1)}× EBITDA (sector multiple × the committed scale).` : ""}
       </p>
     </Block>
@@ -182,7 +182,7 @@ export function DriverTable({ c, userValues, onUserValue, editable }: {
 
 function shortBasis(b?: string | null): string {
   if (!b) return "—";
-  if (b.startsWith("no value")) return "out of range";
+  if (b.startsWith("no value")) return "can't reach it alone";
   if (b.startsWith("the price does not respond")) return "no response";
   if (b.startsWith("unpriceable")) return "unpriceable";
   return b.slice(0, 24);
@@ -190,7 +190,7 @@ function shortBasis(b?: string | null): string {
 
 /** The evidence column: a lean word with its count, never a number the reader could mistake for a magnitude. */
 function EvidenceLean({ ev }: { ev?: DriverRow["evidence_implied"] | null }) {
-  if (!ev || !ev.lean) return <span style={muted}>{ev?.pending ? "claims not yet tagged" : "no claims yet"}</span>;
+  if (!ev || !ev.lean) return <span style={muted}>{ev?.pending ? "claims not yet tagged" : "no claims"}</span>;
   const tone = ev.lean === "higher" ? "var(--tone-good, #4ade80)" : ev.lean === "lower" ? "var(--tone-bad, #f87171)" : "var(--muted)";
   const arrow = ev.lean === "higher" ? "↑" : ev.lean === "lower" ? "↓" : ev.lean === "mixed" ? "↕" : "·";
   const count = (ev.for || 0) + (ev.against || 0);
