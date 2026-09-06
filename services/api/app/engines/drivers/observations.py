@@ -50,11 +50,12 @@ XBRL_DERIVED: dict[str, tuple[str, str | None]] = {
     "operating_margin": ("operating_income", "revenue"),
 }
 _CONCEPTS = {
+    # us-gaap first, then the ifrs-full names a 20-F filer carries (fix plan, step 5)
     "revenue": ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax",
-                "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueNet"],
+                "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueNet", "Revenue"],
     "gross_profit": ["GrossProfit"],
-    "operating_expenses": ["OperatingExpenses", "CostsAndExpenses"],
-    "operating_income": ["OperatingIncomeLoss"],
+    "operating_expenses": ["OperatingExpenses", "CostsAndExpenses", "OperatingExpense"],
+    "operating_income": ["OperatingIncomeLoss", "ProfitLossFromOperatingActivities"],
 }
 
 
@@ -233,6 +234,10 @@ def _norm(s: str) -> str:
     loses its cell separators when the model copies it, and that is not a
     fabrication. Digits, letters, '%', '.' and '$' survive; the rest collapses."""
     t = str(s or "").lower().replace("\xa0", " ")
+    # A period survives only inside a number ($16.7, 74.6%): a sentence-final
+    # period the model adds where the source has a comma or a closing quote
+    # ("...quarter-over-quarter," said Hock Tan) must not fail the check.
+    t = re.sub(r"(?<!\d)\.|\.(?!\d)", " ", t)
     t = re.sub(r"[^a-z0-9%$.]+", " ", t)
     return re.sub(r"\s+", " ", t).strip()
 
@@ -367,6 +372,15 @@ def _fiscal_period_before(symbol: str, conn, call_date: date) -> str | None:
         pe = date.fromisoformat(str(r[0])[:10])
         if (call_date - pe).days <= 120:
             return pe.isoformat()
+    # A release precedes its own 10-Q by weeks, so the quarter it reports is
+    # not in the facts table yet. Extrapolate one quarter from the newest
+    # known period end on the company's own cadence.
+    if rows:
+        from datetime import timedelta
+        last = date.fromisoformat(str(rows[0][0])[:10])
+        nxt = last + timedelta(days=91)
+        if 0 < (call_date - nxt).days <= 120:
+            return nxt.isoformat()
     return None
 
 

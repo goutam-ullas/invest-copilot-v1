@@ -19,6 +19,19 @@ def refresh_for_event(symbol: str, region: str = "us") -> dict[str, Any]:
     from .tagging import tag_claims
     sym = symbol.upper()
     out: dict[str, Any] = {"symbol": sym}
+    # The kernel's own inputs first: a beta older than the 45-day window falls
+    # back to a volatility proxy, and a stale close prices against last week.
+    try:
+        from ..pipeline_orchestrator import _refresh_price
+        out["price"] = bool(_refresh_price(sym, region))
+    except Exception as e:
+        out["price"] = f"failed: {str(e)[:80]}"
+    try:
+        from ..symbol_beta import compute_levered_beta
+        b = compute_levered_beta(sym, region, persist=True) or {}
+        out["beta"] = b.get("beta") if b.get("ok") else f"failed: {b.get('error')}"
+    except Exception as e:
+        out["beta"] = f"failed: {str(e)[:80]}"
     out["kpis"] = refresh_driver_kpis(sym, region)
     try:
         out["tags"] = (tag_claims(sym, region, run_model=True) or {}).get("counts")

@@ -20,6 +20,12 @@ def db_engine(tmp_path, monkeypatch):
     monkeypatch.setattr(SA, "_enrichment", lambda s: {"sector": "Technology", "industry": "Semiconductors"})
     monkeypatch.setattr(SA, "_business_text", lambda s, c, limit=0: "")
     monkeypatch.setattr(SA, "_transcript_text", lambda s, limit=0: "")
+    # The stated-metric rule (fix plan, step 1): these decompositions are admitted
+    # because the company states seats, ARPU and units in its releases.
+    monkeypatch.setattr("app.engines.drivers.stated_kpis.stated_kpis", lambda s, c, region="us", **k: {
+        "seats": {"name": "Seats", "unit": "pct", "n_releases_stated": 4, "example": "Seats grew 12%."},
+        "arpu": {"name": "ARPU", "unit": "pct", "n_releases_stated": 4, "example": "ARPU grew 3%."},
+        "units": {"name": "Units", "unit": "pct", "n_releases_stated": 4, "example": "Units grew 5%."}})
     return eng
 
 

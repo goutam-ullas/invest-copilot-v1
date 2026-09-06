@@ -56,9 +56,11 @@ Rules
    and min/max/abs. It must yield the segment's revenue growth as a fraction.
 5. margin_drivers (two at most) and margin_expr yield the operating margin as a fraction.
 6. No numbers anywhere except inside arithmetic (e.g. '- 1'). No probabilities, no forecasts.
-7. Prefer drivers the company actually discloses (units, ASP, subscribers, GMV, backlog). If a
-   segment has no disclosed decomposition, use a single growth driver for it and say so in
-   rationale.
+7. A decomposition driver must be a metric the company STATES in its earnings releases -- the
+   list "Operating metrics this company states" below is the whole allowed set. Copy the stated
+   name into the driver's label. A segment with no stated metric of its own gets ONE growth
+   driver named <segment_id>_growth (history_source company_segments) and you say so in
+   rationale. Do not name units, ASP, subscribers or customers the company does not state.
 8. BUDGET: at most 10 drivers in total, margin drivers included. With many segments, decompose
    only the two or three largest by weight and give every other segment ONE growth driver named
    <segment_id>_growth. The vocabulary must stay small enough for a person to hold in mind.
@@ -134,7 +136,13 @@ def build_pack(symbol: str, conn) -> dict[str, Any]:
     fys = sorted(rev)
     growth = {fys[i][:4]: round(rev[fys[i]] / rev[fys[i - 1]] - 1, 3) for i in range(1, len(fys)) if rev[fys[i - 1]]}
     margins = {k[:4]: round(v, 3) for k, v in operating_margin_by_fy(sym, conn).items()}
-    return {"symbol": sym, "sector": enr.get("sector"), "industry": enr.get("industry"),
+    try:
+        from .stated_kpis import stated_kpis
+        stated = stated_kpis(sym, conn)
+    except Exception as e:
+        log.debug("build_pack(%s): stated kpis unavailable: %s", sym, e)
+        stated = {}
+    return {"symbol": sym, "sector": enr.get("sector"), "industry": enr.get("industry"), "stated_kpis": stated,
             "framework": fw, "suggested_archetype": A.archetype_for_framework(fw), "industry_kpis": kpis,
             "segment_layer": layer.get("segments") or [], "segment_note": layer.get("note"),
             "segment_growth_history": {k: {fy[:4]: round(v, 3) for fy, v in s.items()}
@@ -155,8 +163,39 @@ def _pack_text(pack: dict) -> str:
             f"Segment revenue growth history (fraction, by fiscal year):\n{hist or '  -'}\n"
             f"Consolidated revenue growth: {pack['revenue_growth_by_fy']}\n"
             f"Operating margin: {pack['operating_margin_by_fy']}\n\n"
+            f"Operating metrics this company states (the ONLY allowed decomposition drivers):\n{_stated_text(pack)}\n\n"
             f"From the latest annual report:\n{pack['business_text'] or '(none on file)'}\n\n"
             f"From the latest earnings call:\n{pack['transcript'] or '(none on file)'}\n")
+
+
+def _stated_text(pack: dict) -> str:
+    from .stated_kpis import text_for_author
+    return text_for_author(pack.get("stated_kpis") or {})
+
+
+def _enforce_stated(structure: dict, stated: dict[str, dict]) -> list[str]:
+    """The observability constraint at authoring time: a decomposition driver
+    that matches no stated metric collapses its segment to the segment's own
+    growth. Returns what was collapsed and why. Deterministic."""
+    from .stated_kpis import matches_stated
+    notes: list[str] = []
+    for seg in structure.get("segments") or []:
+        ds = seg.get("drivers") or []
+        carrier = f"{seg['id']}_growth"
+        if len(ds) == 1 and ds[0].get("id") == carrier:
+            continue
+        unstated = [d["id"] for d in ds if d.get("history_source") not in ("company_segments", "xbrl") and not matches_stated(d, stated)]
+        if unstated:
+            seg["drivers"] = [{"id": carrier, "label": f"{seg.get('label') or seg['id']} revenue growth", "unit": "pct",
+                               "kind": "growth", "history_source": "company_segments"}]
+            seg["growth_expr"] = carrier
+            notes.append(f"{seg['id']}: {', '.join(unstated)} not stated in any release")
+        else:
+            for d in ds:
+                if d.get("history_source") not in ("company_segments", "xbrl"):
+                    d["stated_as"] = matches_stated(d, stated)
+                    d["history_source"] = "press_release"
+    return notes
 
 
 def _merge(pack: dict, out: dict) -> dict:
@@ -235,6 +274,11 @@ def author_structure(symbol: str, region: str = "us", *, conn=None, force: bool 
         structure = _merge(pack, out or {})
         if structure["archetype"] not in A.ARCHETYPES:
             structure["archetype"] = pack["suggested_archetype"]
+        unstated = _enforce_stated(structure, pack.get("stated_kpis") or {})
+        if unstated:
+            structure["unstated"] = unstated
+            structure["rationale"] = ((structure.get("rationale") or "") + " Collapsed to the segment's growth where the "
+                                      "named drivers are not stated in any release: " + "; ".join(unstated)).strip()
         problems = validate_structure(structure)
         layer = pack["_layer"]
         reported = reported_segment_growth(layer)

@@ -23,8 +23,9 @@ _REVENUE_CONCEPTS = [
     "Revenues",
     "RevenueFromContractWithCustomerExcludingAssessedTax",
     "SalesRevenueNet",
+    "Revenue",                               # ifrs-full (20-F filers)
 ]
-_OPERATING_INCOME_CONCEPTS = ["OperatingIncomeLoss"]
+_OPERATING_INCOME_CONCEPTS = ["OperatingIncomeLoss", "ProfitLossFromOperatingActivities"]
 _DA_CONCEPTS = [
     "DepreciationDepletionAndAmortization",
     "DepreciationAndAmortization",

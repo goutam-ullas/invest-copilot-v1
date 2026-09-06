@@ -150,6 +150,9 @@ def test_fiscal_period_ignores_cover_page_instants(db_engine):
         c.execute(text("INSERT INTO company_facts (symbol, concept, value, period_end, fy, fp, form) VALUES ('ACME', 'Revenues', 1, '2026-03-28', 2026, 'Q2', '10-Q')"))
     with db_engine.connect() as c:
         assert O._fiscal_period_before("ACME", c, date(2026, 5, 1)) == "2026-03-28"
+        # a release six weeks after the NEXT quarter end, before its 10-Q: one quarter extrapolated
+        assert O._fiscal_period_before("ACME", c, date(2026, 8, 10)) == "2026-06-27"
+        assert O._fiscal_period_before("ACME", c, date(2027, 3, 1)) is None            # too far to guess
 
 
 def test_every_persisted_run_carries_the_kernel_stamp(db_engine, monkeypatch):
@@ -172,3 +175,46 @@ def test_every_persisted_run_carries_the_kernel_stamp(db_engine, monkeypatch):
         V.persist_values(c, "STAMP", 1, table, "us")
         row = c.execute(text("SELECT value, basis_json FROM driver_values WHERE symbol='STAMP' AND driver_id='__context__'")).fetchone()
         assert row is not None and row[0] == 100.0 and "beta_source" in str(row[1])
+
+
+def test_authoring_keeps_only_decompositions_the_company_states(db_engine, monkeypatch):
+    _seed(db_engine)
+    stated = {"cloud seats": {"name": "Cloud seats", "unit": "pct", "segment": "Cloud", "n_releases_stated": 4, "example": "Cloud seats grew 12%."}}
+    monkeypatch.setattr("app.engines.drivers.stated_kpis.stated_kpis", lambda s, c, region="us", **k: stated)
+    def llm(*a, **k):
+        return {"archetype": "volume_price",
+                "segments": [{"id": "cloud", "drivers": [{"id": "cloud_seats", "label": "Cloud seats growth", "unit": "pct", "kind": "volume", "history_source": "transcript"},
+                                                         {"id": "cloud_arpu", "label": "Cloud ARPU growth", "unit": "pct", "kind": "price", "history_source": "transcript"}],
+                              "growth_expr": "(1 + cloud_seats) * (1 + cloud_arpu) - 1"},
+                             {"id": "devices", "drivers": [{"id": "device_units", "label": "Device units", "unit": "pct", "kind": "volume", "history_source": "none"}],
+                              "growth_expr": "device_units"}],
+                "margin_drivers": [{"id": "operating_margin", "label": "Operating margin", "unit": "ratio", "kind": "rate", "history_source": "xbrl"}],
+                "margin_expr": "operating_margin", "rationale": "x"}
+    monkeypatch.setattr("app.integrations.openai_llm._call_claude", llm)
+    with db_engine.connect() as c:
+        r = SA.author_structure("ACME", "us", conn=c, force=True)
+        row = latest_structure(c, "ACME", statuses=("draft", "rejected"))
+    segs = {s["id"]: s for s in row["structure"]["segments"]}
+    # cloud_arpu is not stated -> the whole cloud decomposition collapses (a partial decomposition cannot be priced)
+    assert [d["id"] for d in segs["cloud"]["drivers"]] == ["cloud_growth"]
+    assert [d["id"] for d in segs["devices"]["drivers"]] == ["devices_growth"]
+    assert any("cloud_arpu" in n for n in row["structure"]["unstated"]) and "not stated" in row["structure"]["rationale"]
+
+
+def test_a_ratio_driver_follows_the_models_margin_delta():
+    from app.engines.drivers import values as V
+    ctx = {"baseline": {"terminal_growth": 0.025}, "model_paths": {"margin_path": [0.20, 0.22, 0.24, 0.24]}}
+    obs = [{"period_end": "2025-12-31", "value": 0.10, "unit": "ratio", "source": "xbrl", "cadence": "annual"}]
+    path, basis = V.trend_path({"id": "gm", "unit": "ratio", "kind": "rate"}, obs, ctx)
+    assert [round(x, 3) for x in path[:3]] == [0.10, 0.12, 0.14] and basis["follows_model_margin"]
+    path_c, _ = V.trend_path({"id": "opex", "unit": "ratio", "kind": "cost"}, obs, ctx)
+    assert [round(x, 3) for x in path_c[:3]] == [0.10, 0.08, 0.06]        # a cost ratio moves the other way
+    flat, b2 = V.trend_path({"id": "gm", "unit": "ratio", "kind": "rate"}, obs, {"baseline": {}, "model_paths": {}})
+    assert flat[0] == 0.10 and "held" in b2["basis"]
+
+
+def test_verbatim_check_ignores_a_sentence_final_period_but_keeps_decimal_points():
+    text_ = "Demand continues to be very strong. Q3 AI semiconductor revenue of $16.7 billion grew 221% year-over-year, and 54% quarter-over-quarter,\u201d said Hock Tan."
+    quote = "Q3 AI semiconductor revenue of $16.7 billion grew 221% year-over-year, and 54% quarter-over-quarter."
+    assert O._norm(quote) in O._norm(text_)
+    assert O._norm("revenue of $16.7 billion") not in O._norm("revenue of $167 billion")     # the decimal point still counts

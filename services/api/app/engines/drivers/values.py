@@ -206,6 +206,17 @@ def trend_path(driver: dict, obs: list[dict], ctx: dict, segment_hint: float | N
     if unit == "ratio":
         if last is None:
             return [None] * HORIZON, {"basis": "no observations; the model's own margin path applies"}
+        # A ratio held flat at the last print is a stronger claim than the spine
+        # makes: its own margin path expands or contracts from the same start.
+        # Carry the spine's year-on-year margin DELTA onto the last print, so a
+        # gross margin or a cost ratio moves the way the model's operating
+        # margin moves (fix plan, step 3; AMZN's delta swung 25 points on this).
+        mp = (ctx.get("model_paths") or {}).get("margin_path") or []
+        if len(mp) >= 2 and mp[0] is not None:
+            sign = -1.0 if (driver.get("kind") == "cost") else 1.0
+            path = [max(0.0, min(1.0, last + sign * (float(mp[min(t, len(mp) - 1)]) - float(mp[0])))) for t in range(HORIZON)]
+            return path, {"basis": f"{basis['basis']}, then moving by the model's own margin path "
+                                   f"({mp[0]:.1%} -> {mp[min(HORIZON - 1, len(mp) - 1)]:.1%})", "level": last, "follows_model_margin": True}
         return [last] * HORIZON, {"basis": f"held at the last reported level; {basis['basis']}", "level": last}
     if last is None:
         if segment_hint is not None:
