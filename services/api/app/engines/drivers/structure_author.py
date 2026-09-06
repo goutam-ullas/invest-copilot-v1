@@ -312,7 +312,10 @@ def _line_share(driver: dict, seg_id: str, layer: dict, product_rows: list[dict]
     e = stated.get(key) or {}
     annual, quarterly = [], {}
     for ex in e.get("examples") or ([{"date": None, "sentence": e.get("example"), "name": e.get("name")}] if e.get("example") else []):
-        lvl = _dollar_level(ex.get("sentence") or "")
+        sent = ex.get("sentence") or ""
+        if re.search(r"\b(expect|expects|expected|guidance|outlook|anticipate|anticipates|forecast|target)\b", sent, re.I):
+            continue                          # a forward figure is not a level
+        lvl = _dollar_level(sent)
         if lvl is None:
             continue
         try:
@@ -380,6 +383,13 @@ def _enforce_lines(structure: dict, stated: dict[str, dict], layer: dict | None 
             if w is not None and w > 0.01:
                 shares[d["id"]] = (w, src)
         if not shares:
+            has_carrier = any(d.get("id") == carrier for d in ds)
+            if has_carrier:
+                # the segment's own growth is observed and verified; the lines are not placeable
+                seg["drivers"] = [dict(next(d for d in ds if d.get("id") == carrier), kind="growth")]
+                seg["growth_expr"] = carrier
+                notes.append(f"{seg['id']}: no verified share for any line; carried by its own growth ({', '.join(d['id'] for d in lines)} dropped)")
+                continue
             def weight(d: dict) -> int:
                 m = matches_stated(d, stated)
                 return int((stated.get(m) or {}).get("n_releases_stated") or 0) if m else 0

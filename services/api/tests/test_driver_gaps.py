@@ -398,3 +398,17 @@ def test_quarterly_levels_need_a_full_year_or_three_quarters():
     four = kpis([("2025-05-28", 39.1), ("2025-08-27", 41.1), ("2025-11-19", 51.2), ("2026-02-25", 62.3)])
     w, src = SA._line_share(drv, "cn", layer, [], four)
     assert src == "stated_level_quarters" and abs(w - min(1.0, (39.1 + 41.1 + 51.2 + 62.3) / 193.5)) < 1e-6   # the line is the whole segment
+
+
+def test_a_guidance_sentence_is_not_a_level_and_a_carrier_beats_an_unplaceable_line():
+    layer = {"segments": [{"id": "semi", "label": "Semis", "weight": 0.6}], "segment_revenue_by_fy": {"2025-11-02": {"semi": 36.9e9}}, "revenue_by_fy": {"2025-11-02": 63.9e9}}
+    stated = {"ai semiconductor revenue": {"name": "AI semiconductor revenue", "unit": "usd", "n_releases_stated": 1,
+                                           "examples": [{"date": "2025-12-11", "sentence": "We expect AI semiconductor revenue to double to $8.2 billion", "name": "AI semiconductor revenue"}]}}
+    drv = {"id": "ai_semiconductor_revenue_growth", "label": "AI semiconductor revenue growth", "unit": "pct", "kind": "growth"}
+    assert SA._line_share(drv, "semi", layer, [], stated) == (None, None)
+    st = {"segments": [{"id": "semi", "label": "Semis", "drivers": [drv, {"id": "semi_growth", "label": "Semis revenue growth", "unit": "pct", "kind": "growth", "history_source": "company_segments"}],
+                        "growth_expr": "max(semi_growth, ai_semiconductor_revenue_growth * 0 + semi_growth)"}]}
+    notes = SA._enforce_lines(st, stated, layer, [])
+    seg = st["segments"][0]
+    assert [d["id"] for d in seg["drivers"]] == ["semi_growth"] and seg["growth_expr"] == "semi_growth"
+    assert any("carried by its own growth" in n for n in notes)
