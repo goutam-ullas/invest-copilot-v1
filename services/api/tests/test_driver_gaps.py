@@ -269,3 +269,45 @@ def test_a_statement_driver_ignores_document_observations(db_engine, monkeypatch
         ctx = V.pricing_context("STMT", c, "us")
         table = V.build_table("STMT", c, _total(), ctx, "us")
     assert table["drivers"]["operating_margin"]["reported"]["value"] == 0.20       # the later release print did not win
+
+
+def test_a_hyper_growth_print_starts_the_trend_at_the_kernels_ceiling():
+    from app.engines.drivers import values as V
+    ctx = {"baseline": {"terminal_growth": 0.025}, "model_paths": {}}
+    lo, hi = V.growth_bounds(ctx)
+    obs = [{"period_end": "2026-01-25", "value": 0.68, "unit": "pct", "source": "filing", "cadence": "annual"}]
+    path, basis = V.trend_path({"id": "dc", "unit": "pct", "kind": "growth"}, obs, ctx)
+    assert path[0] == pytest.approx(hi) and basis["capped_from"] == 0.68 and "ceiling" in basis["basis"]
+    assert V.reported_value(obs)[0] == 0.68                                            # the print itself is untouched
+    path2, b2 = V.trend_path({"id": "dc", "unit": "pct", "kind": "growth"}, [{"period_end": "2026-01-25", "value": 0.20, "unit": "pct", "source": "filing", "cadence": "annual"}], ctx)
+    assert path2[0] == pytest.approx(0.20) and "capped_from" not in b2
+    path3, b3 = V.trend_path({"id": "dc", "unit": "pct", "kind": "growth"}, [], ctx, segment_hint=1.46)
+    assert path3[0] == pytest.approx(hi) and b3["carried"]
+
+
+def test_an_extreme_trend_read_is_flagged():
+    from app.engines.drivers.consultation import _extreme
+    assert _extreme(4540.0, 230.0)["ratio"] > 3 and "outside the range" in _extreme(4540.0, 230.0)["note"]
+    assert _extreme(60.0, 230.0) is not None and _extreme(400.0, 320.0) is None and _extreme(None, 230.0) is None
+
+
+def test_revenue_lines_do_not_multiply_but_a_volume_price_pair_may():
+    stated = {"data center revenue": {"name": "Data Center revenue", "unit": "usd", "n_releases_stated": 4},
+              "networking revenue": {"name": "Networking revenue", "unit": "usd", "n_releases_stated": 2},
+              "ad impressions growth": {"name": "Ad impressions growth", "unit": "pct", "n_releases_stated": 4},
+              "average price per ad growth": {"name": "Average price per ad growth", "unit": "pct", "n_releases_stated": 4}}
+    st = {"segments": [
+        {"id": "cn", "drivers": [{"id": "data_center_revenue_growth", "label": "Data Center revenue growth", "unit": "pct", "kind": "growth"},
+                                 {"id": "networking_revenue_growth", "label": "Networking revenue growth", "unit": "pct", "kind": "growth"}],
+         "growth_expr": "(1 + data_center_revenue_growth) * (1 + networking_revenue_growth) - 1"},
+        {"id": "foa", "drivers": [{"id": "ad_impressions_growth", "label": "Ad impressions growth", "unit": "pct", "kind": "volume"},
+                                  {"id": "average_price_per_ad_growth", "label": "Average price per ad growth", "unit": "pct", "kind": "price"}],
+         "growth_expr": "(1 + ad_impressions_growth) * (1 + average_price_per_ad_growth) - 1"},
+        {"id": "lin", "drivers": [{"id": "a_growth", "label": "A revenue growth", "unit": "pct", "kind": "growth"},
+                                  {"id": "b_growth", "label": "B revenue growth", "unit": "pct", "kind": "growth"}],
+         "growth_expr": "0.7 * a_growth + 0.3 * b_growth"}]}
+    notes = SA._enforce_linear(st, stated)
+    cn, foa, lin = st["segments"]
+    assert [d["id"] for d in cn["drivers"]] == ["data_center_revenue_growth"] and cn["growth_expr"] == "data_center_revenue_growth"
+    assert len(foa["drivers"]) == 2 and "*" in foa["growth_expr"]                   # impressions x price is a real product
+    assert len(lin["drivers"]) == 2 and notes and "cn:" in notes[0]                 # a weighted sum passes

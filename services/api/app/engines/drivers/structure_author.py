@@ -64,6 +64,10 @@ Rules
    Decomposition drivers are GROWTH RATES of stated metrics (unit 'pct'). Do not name a mix,
    share or contribution driver (unit 'ratio') unless the company states that share itself.
    A segment's own revenue growth driver is always named exactly <segment_id>_growth.
+   REVENUE LINES DO NOT MULTIPLY. Only a volume driver and a price driver combine as
+   (1 + v) * (1 + p) - 1. Two stated revenue lines inside one segment (Data Center and
+   networking; Search and YouTube) combine by their shares, and since you do not know the
+   shares, name the DOMINANT stated line alone as the segment's driver (kind 'growth').
 8. BUDGET: at most 10 drivers in total, margin drivers included. With many segments, decompose
    only the two or three largest by weight and give every other segment ONE growth driver named
    <segment_id>_growth. The vocabulary must stay small enough for a person to hold in mind.
@@ -207,6 +211,45 @@ def _enforce_stated(structure: dict, stated: dict[str, dict]) -> list[str]:
     return notes
 
 
+def _enforce_linear(structure: dict, stated: dict[str, dict]) -> list[str]:
+    """A decomposition made of revenue lines must return g when every line
+    grows at g. Seam A wrote NVIDIA's Compute & Networking as
+    (1 + data_center) * (1 + non_dc) - 1 -- the volume x price form applied to
+    two lines that add -- and two 40 % lines became 95 %. Where the invariant
+    fails and the drivers are all revenue lines, the segment keeps its
+    dominant stated line alone. Deterministic."""
+    from .model import evaluate
+    from .stated_kpis import matches_stated
+    notes: list[str] = []
+    for seg in structure.get("segments") or []:
+        ds = seg.get("drivers") or []
+        if len(ds) < 2:
+            continue
+        env = {d["id"]: 0.1 for d in ds}
+        try:
+            g = evaluate(seg.get("growth_expr") or "", env)
+        except Exception:
+            continue                          # not evaluable: validate_structure rejects it with its own reason
+        if g is not None and abs(g - 0.1) < 1e-6:
+            continue
+        def is_line(d: dict) -> bool:
+            if d.get("kind") in ("volume", "price", "mix"):
+                m = matches_stated(d, stated)
+                return bool(m) and str((stated.get(m) or {}).get("unit") or "").lower() == "usd"
+            return True
+        if not all(is_line(d) for d in ds):
+            continue                          # a genuine volume x price pair may multiply
+        def weight(d: dict) -> int:
+            m = matches_stated(d, stated)
+            return int((stated.get(m) or {}).get("n_releases_stated") or 0) if m else 0
+        keep = max(ds, key=weight)
+        dropped = [d["id"] for d in ds if d is not keep]
+        seg["drivers"] = [dict(keep, kind="growth")]
+        seg["growth_expr"] = keep["id"]
+        notes.append(f"{seg['id']}: revenue lines do not multiply; carried by {keep['id']} alone ({', '.join(dropped)} dropped)")
+    return notes
+
+
 def _merge(pack: dict, out: dict) -> dict:
     """The model's drivers and arithmetic onto OUR segment layer. Ids, labels
     and weights come from the data; only what the model was asked for is taken."""
@@ -288,6 +331,10 @@ def author_structure(symbol: str, region: str = "us", *, conn=None, force: bool 
             structure["unstated"] = unstated
             structure["rationale"] = ((structure.get("rationale") or "") + " Collapsed to the segment's growth where the "
                                       "named drivers are not stated in any release: " + "; ".join(unstated)).strip()
+        nonlinear = _enforce_linear(structure, pack.get("stated_kpis") or {})
+        if nonlinear:
+            structure["nonlinear"] = nonlinear
+            structure["rationale"] = ((structure.get("rationale") or "") + " " + "; ".join(nonlinear)).strip()
         problems = validate_structure(structure)
         layer = pack["_layer"]
         reported = reported_segment_growth(layer)
@@ -339,6 +386,11 @@ def collapse_unobserved(symbol: str, region: str = "us", *, conn=None, min_obser
         cov = {r[0]: {"n": int(r[1])} for r in conn.execute(text(
             "SELECT driver_id, COUNT(*) FROM driver_kpi_observations WHERE symbol = :s AND region = :r GROUP BY driver_id"),
             {"s": sym, "r": region}).fetchall()}
+        try:
+            from .stated_kpis import cached as _stated_cached
+            nonlinear = _enforce_linear(structure, _stated_cached(conn, sym, region) or {})
+        except Exception:
+            nonlinear = []
         collapsed, dropped = [], []
         for seg in structure.get("segments") or []:
             dids = [d["id"] for d in seg.get("drivers") or []]
@@ -359,11 +411,12 @@ def collapse_unobserved(symbol: str, region: str = "us", *, conn=None, min_obser
         def _shape(st: dict) -> tuple:
             return (tuple((sg.get("id"), tuple(d["id"] for d in sg.get("drivers") or []), sg.get("growth_expr")) for sg in st.get("segments") or []),
                     tuple(d["id"] for d in st.get("margin_drivers") or []), st.get("margin_expr"))
-        if (not collapsed and not dropped) or _shape(structure) == _shape(row["structure"]):
+        if (not collapsed and not dropped and not nonlinear) or _shape(structure) == _shape(row["structure"]):
             return {"ok": True, "changed": False, "version": row["version"]}      # already what serves
         structure["collapsed"] = sorted(set((structure.get("collapsed") or []) + [c["segment"] for c in collapsed]))
         note = ("observability: " + "; ".join(f"{c['segment']} carried by its revenue growth ({', '.join(c['unobserved'])} unobserved)" for c in collapsed)
-                + ("; margin on operating margin (" + ", ".join(dropped) + " unobserved)" if dropped else ""))
+                + ("; margin on operating margin (" + ", ".join(dropped) + " unobserved)" if dropped else "")
+                + ("; " + "; ".join(nonlinear) if nonlinear else ""))
         structure["rationale"] = ((structure.get("rationale") or "") + " " + note).strip()
         problems = validate_structure(structure)
         pack = build_pack(sym, conn)

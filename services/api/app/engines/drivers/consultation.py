@@ -147,6 +147,25 @@ def _evidence(symbol: str, region: str, conn, structure: dict, version: int, tab
     return ev
 
 
+EXTREME_RATIO = 3.0
+
+
+def _extreme(at_trend, spot) -> dict | None:
+    """A trend read more than 3x either side of the price is outside the range
+    the model can defend and is said so, rather than printed as a number a
+    reader might take literally."""
+    try:
+        if not at_trend or not spot:
+            return None
+        r = float(at_trend) / float(spot)
+        if r > EXTREME_RATIO or r < 1.0 / EXTREME_RATIO:
+            return {"ratio": round(r, 2), "note": f"the trend read is {r:.1f}x today's price, outside the range the model can defend; "
+                                                   "read the common delta and the per-driver needs, not the level"}
+    except (TypeError, ValueError):
+        return None
+    return None
+
+
 def _fragile(table_drivers: dict, sens: list[dict], variant: dict, limit: int = 3) -> list[dict]:
     """Where it breaks: the priced drivers where the price-implied value sits
     farthest from trend, weighted by how much the price responds to them."""
@@ -206,6 +225,7 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
                 "price": {"spot": ctx.get("spot"), "model_baseline": ctx.get("baseline_price"),
                           "at_trend": table.get("trend_price"), "wacc": ctx.get("wacc"), "terminal": ctx.get("terminal"),
                           "needs_common_growth_delta": table.get("common_growth_delta"),
+                          "extreme": _extreme(table.get("trend_price"), ctx.get("spot")),
                           "stamp": ctx.get("stamp")},
                 "carried": table.get("carried") or {},
                 "drivers": table["drivers"],

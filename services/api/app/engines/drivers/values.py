@@ -194,6 +194,35 @@ def reported_value(obs: list[dict]) -> tuple[float | None, dict]:
     return a["value"], {"basis": f"annual observation for {a['period_end']} ({a['source']})", "period_end": a["period_end"]}
 
 
+def growth_bounds(ctx: dict | None = None) -> tuple[float, float]:
+    """The kernel's own base-growth floor and ceiling (forward_model.GROWTH_CAPS),
+    the same bounds the spine applies to its prior. One kernel: a driver's
+    neutral trend may not start outside the range the model itself will
+    project. DRIVER_TREND_GROWTH_CAP overrides the ceiling."""
+    import os as _os
+    try:
+        from ..forward_model import GROWTH_CAPS
+        lo, hi = GROWTH_CAPS.get("base", (-0.10, 0.40))
+    except Exception:
+        lo, hi = -0.10, 0.40
+    env = _os.getenv("DRIVER_TREND_GROWTH_CAP")
+    if env:
+        try:
+            hi = float(env)
+        except ValueError:
+            pass
+    return float(lo), float(hi)
+
+
+def _bounded_start(level: float, ctx: dict) -> tuple[float, str | None]:
+    lo, hi = growth_bounds(ctx)
+    if level > hi:
+        return hi, f"the last print ({level:+.1%}) is above the model's {hi:+.0%} growth ceiling; the trend starts at the ceiling"
+    if level < lo:
+        return lo, f"the last print ({level:+.1%}) is below the model's {lo:+.0%} growth floor; the trend starts at the floor"
+    return level, None
+
+
 def trend_path(driver: dict, obs: list[dict], ctx: dict, segment_hint: float | None = None) -> tuple[list[float | None], dict]:
     """The neutral path. Growth drivers fade from the last reported level toward
     the model's long-run rate with a three-year half-life; ratio drivers hold
@@ -220,13 +249,21 @@ def trend_path(driver: dict, obs: list[dict], ctx: dict, segment_hint: float | N
         return [last] * HORIZON, {"basis": f"held at the last reported level; {basis['basis']}", "level": last}
     if last is None:
         if segment_hint is not None:
-            return [segment_hint * (0.5 ** (t / TREND_HALF_LIFE)) + long_run * (1 - 0.5 ** (t / TREND_HALF_LIFE))
+            start, note = _bounded_start(float(segment_hint), ctx)
+            return [start * (0.5 ** (t / TREND_HALF_LIFE)) + long_run * (1 - 0.5 ** (t / TREND_HALF_LIFE))
                     for t in range(HORIZON)], {"basis": "no observations; carries the segment's own revenue growth "
-                                                       f"({segment_hint:+.1%}) fading to {long_run:.1%}", "carried": True}
+                                                       f"({segment_hint:+.1%}) fading to {long_run:.1%}" + (f"; {note}" if note else ""),
+                                               "carried": True, "start": start, **({"capped_from": segment_hint} if note else {})}
         return [0.0] * HORIZON, {"basis": "no observations; held at zero change (unobserved decomposition)", "unobserved": True}
-    path = [last * (0.5 ** (t / TREND_HALF_LIFE)) + long_run * (1 - 0.5 ** (t / TREND_HALF_LIFE)) for t in range(HORIZON)]
+    # A neutral trend does not extrapolate a hyper-growth print: the start is
+    # bounded by the kernel's own growth ceiling (NVIDIA's Data Center line
+    # printed +68% and, fading over three years, priced the name at 20x spot).
+    # The print stays in the reported column; the cap is said here.
+    start, note = _bounded_start(float(last), ctx)
+    path = [start * (0.5 ** (t / TREND_HALF_LIFE)) + long_run * (1 - 0.5 ** (t / TREND_HALF_LIFE)) for t in range(HORIZON)]
     return path, {"basis": f"{basis['basis']}, fading to the model's long-run {long_run:.1%} with a "
-                           f"{TREND_HALF_LIFE:.0f}-year half-life", "start": last, "long_run": long_run}
+                           f"{TREND_HALF_LIFE:.0f}-year half-life" + (f"; {note}" if note else ""),
+                  "start": start, "long_run": long_run, **({"capped_from": last} if note else {})}
 
 
 def fade_path(level: float, ctx: dict, unit: str = "pct") -> list[float]:
@@ -345,8 +382,9 @@ def effective_structure(structure: dict, table: dict, trend: dict[str, list[floa
         carrier = f"{seg['id']}_growth"
         if g:
             last = g[max(g)]
-            path = [last * (0.5 ** (t / TREND_HALF_LIFE)) + long_run * (1 - 0.5 ** (t / TREND_HALF_LIFE)) for t in range(HORIZON)]
-            basis = f"segment revenue growth {last:+.1%} (latest fiscal year) fading to {long_run:.1%}"
+            start, note = _bounded_start(float(last), ctx)
+            path = [start * (0.5 ** (t / TREND_HALF_LIFE)) + long_run * (1 - 0.5 ** (t / TREND_HALF_LIFE)) for t in range(HORIZON)]
+            basis = f"segment revenue growth {last:+.1%} (latest fiscal year) fading to {long_run:.1%}" + (f"; {note}" if note else "")
         else:
             mg = (ctx.get("model_paths") or {}).get("growth_path") or []
             path = [(mg[t] if t < len(mg) else (mg[-1] if mg else None)) for t in range(HORIZON)]
