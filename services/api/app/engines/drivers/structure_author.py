@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import os
 from typing import Any
 
@@ -88,6 +89,14 @@ SCHEMA = {
     "margin_expr": "arithmetic over the margin driver ids",
     "rationale": "2-4 sentences: why this decomposition, and which segments lack a disclosed one",
 }
+
+
+def _product_rows(symbol: str, conn) -> list[dict]:
+    try:
+        from ..segment_engine import get_segment_historicals
+        return get_segment_historicals(symbol, conn=conn, axis="product") or []
+    except Exception:
+        return []
 
 
 def _enrichment(symbol: str) -> dict[str, Any]:
@@ -211,26 +220,107 @@ def _enforce_stated(structure: dict, stated: dict[str, dict]) -> list[str]:
     return notes
 
 
-def _enforce_linear(structure: dict, stated: dict[str, dict]) -> list[str]:
-    """A decomposition made of revenue lines must return g when every line
-    grows at g. Seam A wrote NVIDIA's Compute & Networking as
-    (1 + data_center) * (1 + non_dc) - 1 -- the volume x price form applied to
-    two lines that add -- and two 40 % lines became 95 %. Where the invariant
-    fails and the drivers are all revenue lines, the segment keeps its
-    dominant stated line alone. Deterministic."""
+_NUMBER_WORDS = {"three six five": "365", "three sixty five": "365", "twenty four": "24"}
+_LINE_STOP = {"revenue", "revenues", "growth", "net", "sales", "and", "the", "of", "other", "services", "products", "corporation", "inc"}
+
+
+def _compact(name: str) -> str:
+    t = re.sub(r"[^a-z0-9 ]+", " ", (name or "").lower())
+    for w, d in _NUMBER_WORDS.items():
+        t = t.replace(w, d)
+    return re.sub(r"\s+", "", t)
+
+
+def _dollar_level(sentence: str) -> float | None:
+    """The first dollar amount in a stated sentence, in USD. Table rows print
+    thousands without a unit ('Advertising | $ | 59,363') and are not read."""
+    m = re.search(r"\$\s?([\d,]+(?:\.\d+)?)\s*(billion|million|bn|mn|b|m)\b", sentence or "", re.I)
+    if not m:
+        return None
+    v = float(m.group(1).replace(",", ""))
+    u = m.group(2).lower()
+    return v * (1e9 if u in ("billion", "bn", "b") else 1e6)
+
+
+def _latest_fy(layer: dict) -> tuple[str | None, float | None, dict]:
+    srb = layer.get("segment_revenue_by_fy") or {}
+    if not srb:
+        return None, None, {}
+    fy = max(srb)
+    total = (layer.get("revenue_by_fy") or {}).get(fy)
+    return fy, (float(total) if total else None), srb[fy]
+
+
+def _line_share(driver: dict, seg_id: str, layer: dict, product_rows: list[dict], stated: dict[str, dict]) -> tuple[float | None, str | None]:
+    """A stated revenue line's share of its segment, from a verified source:
+    the XBRL product-axis row first, the stated dollar level second. None when
+    neither exists -- an author's guess is not a third source."""
+    from .stated_kpis import matches_stated
+    fy, total, seg_rev = _latest_fy(layer)
+    seg_total = float(seg_rev.get(seg_id) or 0) if seg_rev else 0.0
+    if not seg_total:
+        return None, None
+    label = (driver.get("label") or "").lower()
+    for w, d in _NUMBER_WORDS.items():
+        label = label.replace(w, d)
+    toks = {t for t in re.findall(r"[a-z0-9]+", label)} - _LINE_STOP
+    core = "".join(sorted(toks)) if len(toks) == 1 else ""
+    # (a) the product-axis row for the same fiscal year: the driver's content
+    # tokens are (nearly) all in the row's name, or a one-word name is inside it
+    year = fy[:4] if fy else None
+    best = None
+    for r in product_rows or []:
+        if year and str(r.get("fy")) != year:
+            continue
+        rname = (r.get("name") or "").lower()
+        for w, d in _NUMBER_WORDS.items():
+            rname = rname.replace(w, d)
+        rtoks = set(re.findall(r"[a-z0-9]+", rname))
+        shared = len(toks & rtoks)
+        hit = (toks and shared >= 2 and shared / len(toks) >= 0.6) or (core and len(core) >= 6 and core in re.sub(r"[^a-z0-9]", "", rname))
+        if hit and r.get("fraction_of_revenue") is not None and total:
+            cand = float(r["fraction_of_revenue"]) * total
+            if best is None or abs(cand) > abs(best):
+                best = cand
+    if best is not None:
+        return min(1.0, best / seg_total), "company_segments"
+    # (b) a stated dollar level: annual if a full-year sentence exists, else a quarter x 4
+    key = matches_stated(driver, stated)
+    if not key:
+        return None, None
+    annual, quarterly = [], []
+    for k, e in stated.items():
+        if key in k or k in key:
+            lvl = _dollar_level(e.get("example") or "")
+            if lvl is None:
+                continue
+            txt = (k + " " + (e.get("example") or "")).lower()
+            (annual if ("full-year" in txt or "full year" in txt or re.search(r"\bfy\d\d", txt)) else quarterly).append(lvl)
+    if annual:
+        return min(1.0, max(annual) / seg_total), "stated_level"
+    if quarterly:
+        return min(1.0, 4.0 * max(quarterly) / seg_total), "stated_level_annualised"
+    return None, None
+
+
+def _enforce_lines(structure: dict, stated: dict[str, dict], layer: dict | None = None,
+                   product_rows: list[dict] | None = None) -> list[str]:
+    """Revenue lines inside a segment combine by their SHARES, and the shares
+    come from a verified source, never from the author. For every segment
+    whose drivers are all revenue lines (a genuine volume x price pair is
+    exempt): each line's share of the segment is derived from the XBRL
+    product-axis row or the stated dollar level; lines with a share stay
+    with it, lines without one are dropped, and what the kept lines do not
+    cover is carried by the segment's own growth. Where no line has a share
+    the segment keeps its dominant stated line alone. An author's own
+    weights are replaced whatever they were. Deterministic."""
     from .model import evaluate
     from .stated_kpis import matches_stated
+    layer = layer or {}
     notes: list[str] = []
     for seg in structure.get("segments") or []:
         ds = seg.get("drivers") or []
         if len(ds) < 2:
-            continue
-        env = {d["id"]: 0.1 for d in ds}
-        try:
-            g = evaluate(seg.get("growth_expr") or "", env)
-        except Exception:
-            continue                          # not evaluable: validate_structure rejects it with its own reason
-        if g is not None and abs(g - 0.1) < 1e-6:
             continue
         def is_line(d: dict) -> bool:
             if d.get("kind") in ("volume", "price", "mix"):
@@ -238,16 +328,59 @@ def _enforce_linear(structure: dict, stated: dict[str, dict]) -> list[str]:
                 return bool(m) and str((stated.get(m) or {}).get("unit") or "").lower() == "usd"
             return True
         if not all(is_line(d) for d in ds):
+            env = {d["id"]: 0.1 for d in ds}
+            try:
+                g = evaluate(seg.get("growth_expr") or "", env)
+            except Exception:
+                g = None
+            if g is not None and abs(g - 0.1) < 1e-6:
+                notes.append(f"{seg['id']}: a linear expression over non-line drivers kept as written")
             continue                          # a genuine volume x price pair may multiply
-        def weight(d: dict) -> int:
-            m = matches_stated(d, stated)
-            return int((stated.get(m) or {}).get("n_releases_stated") or 0) if m else 0
-        keep = max(ds, key=weight)
-        dropped = [d["id"] for d in ds if d is not keep]
-        seg["drivers"] = [dict(keep, kind="growth")]
-        seg["growth_expr"] = keep["id"]
-        notes.append(f"{seg['id']}: revenue lines do not multiply; carried by {keep['id']} alone ({', '.join(dropped)} dropped)")
+        carrier = f"{seg['id']}_growth"
+        lines = [d for d in ds if d.get("id") != carrier]
+        shares: dict[str, tuple[float, str]] = {}
+        for d in lines:
+            w, src = _line_share(d, seg["id"], layer, product_rows or [], stated)
+            if w is not None and w > 0.01:
+                shares[d["id"]] = (w, src)
+        if not shares:
+            def weight(d: dict) -> int:
+                m = matches_stated(d, stated)
+                return int((stated.get(m) or {}).get("n_releases_stated") or 0) if m else 0
+            keep = max(lines, key=weight)
+            dropped = [d["id"] for d in lines if d is not keep]
+            seg["drivers"] = [dict(keep, kind="growth")]
+            seg["growth_expr"] = keep["id"]
+            notes.append(f"{seg['id']}: no verified share for any line; carried by {keep['id']} alone ({', '.join(dropped)} dropped)")
+            continue
+        total = sum(w for w, _ in shares.values())
+        if total > 1.0:                       # shares from two sources can overshoot; normalise, say so
+            shares = {k: (w / total, src + ",normalised") for k, (w, src) in shares.items()}
+            total = 1.0
+        kept = [dict(d, kind="growth") for d in lines if d["id"] in shares]
+        dropped = [d["id"] for d in lines if d["id"] not in shares]
+        terms = [f"{shares[d['id']][0]:.3f} * {d['id']}" for d in kept]
+        rest = round(1.0 - total, 3)
+        if rest > 0.05:
+            kept.append({"id": carrier, "label": f"{seg.get('label') or seg['id']} revenue growth (rest of segment)", "unit": "pct",
+                         "kind": "growth", "history_source": "company_segments"})
+            terms.append(f"{rest:.3f} * {carrier}")
+        elif rest > 0 and terms:              # a sliver: fold it into the largest line so the shares sum to one
+            big = max(kept, key=lambda d: shares.get(d["id"], (0, ""))[0])
+            shares[big["id"]] = (shares[big["id"]][0] + rest, shares[big["id"]][1])
+            terms = [f"{shares[d['id']][0]:.3f} * {d['id']}" for d in kept]
+        seg["drivers"] = kept
+        seg["growth_expr"] = " + ".join(terms)
+        seg["weights"] = {d["id"]: {"share": round(shares[d["id"]][0], 3), "source": shares[d["id"]][1]} for d in kept if d["id"] in shares}
+        notes.append(f"{seg['id']}: shares from {', '.join(sorted({src.split(',')[0] for _, src in shares.values()}))}"
+                     + (f"; {', '.join(dropped)} dropped (no verified share)" if dropped else "")
+                     + (f"; {rest:.0%} carried by the segment's own growth" if rest > 0.05 else ""))
     return notes
+
+
+# kept for callers and tests that use the old name
+def _enforce_linear(structure: dict, stated: dict[str, dict]) -> list[str]:
+    return _enforce_lines(structure, stated, None, None)
 
 
 def _merge(pack: dict, out: dict) -> dict:
@@ -331,7 +464,7 @@ def author_structure(symbol: str, region: str = "us", *, conn=None, force: bool 
             structure["unstated"] = unstated
             structure["rationale"] = ((structure.get("rationale") or "") + " Collapsed to the segment's growth where the "
                                       "named drivers are not stated in any release: " + "; ".join(unstated)).strip()
-        nonlinear = _enforce_linear(structure, pack.get("stated_kpis") or {})
+        nonlinear = _enforce_lines(structure, pack.get("stated_kpis") or {}, pack.get("_layer"), _product_rows(sym, conn))
         if nonlinear:
             structure["nonlinear"] = nonlinear
             structure["rationale"] = ((structure.get("rationale") or "") + " " + "; ".join(nonlinear)).strip()
@@ -388,8 +521,10 @@ def collapse_unobserved(symbol: str, region: str = "us", *, conn=None, min_obser
             {"s": sym, "r": region}).fetchall()}
         try:
             from .stated_kpis import cached as _stated_cached
-            nonlinear = _enforce_linear(structure, _stated_cached(conn, sym, region) or {})
-        except Exception:
+            from .model import segment_layer_from_data as _layer_fn
+            nonlinear = _enforce_lines(structure, _stated_cached(conn, sym, region) or {}, _layer_fn(sym, conn), _product_rows(sym, conn))
+        except Exception as e:
+            log.debug("collapse_unobserved(%s): shares: %s", sym, e)
             nonlinear = []
         collapsed, dropped = [], []
         for seg in structure.get("segments") or []:

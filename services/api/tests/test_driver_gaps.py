@@ -310,4 +310,50 @@ def test_revenue_lines_do_not_multiply_but_a_volume_price_pair_may():
     cn, foa, lin = st["segments"]
     assert [d["id"] for d in cn["drivers"]] == ["data_center_revenue_growth"] and cn["growth_expr"] == "data_center_revenue_growth"
     assert len(foa["drivers"]) == 2 and "*" in foa["growth_expr"]                   # impressions x price is a real product
-    assert len(lin["drivers"]) == 2 and notes and "cn:" in notes[0]                 # a weighted sum passes
+    assert len(lin["drivers"]) == 1 and any("no verified share" in n for n in notes)   # an author's weighted sum is not admitted without shares
+
+
+def _layer_for_shares():
+    return {"segments": [{"id": "pbp", "label": "Productivity", "weight": 0.43}],
+            "segment_revenue_by_fy": {"2025-06-30": {"pbp": 120.0e9}}, "revenue_by_fy": {"2025-06-30": 280.0e9}}
+
+
+def test_shares_come_from_the_product_rows_or_the_stated_level_never_the_author():
+    stated = {"microsoft 365 commercial cloud revenue growth": {"name": "Microsoft 365 Commercial cloud revenue growth", "unit": "pct", "n_releases_stated": 4},
+              "linkedin revenue growth": {"name": "LinkedIn revenue growth", "unit": "pct", "n_releases_stated": 4},
+              "dynamics revenue": {"name": "Dynamics revenue", "unit": "usd", "n_releases_stated": 1, "example": "Dynamics revenue was $2.0 billion"},
+              "fy25 dynamics revenue": {"name": "FY25 Dynamics revenue", "unit": "usd", "n_releases_stated": 1, "example": "Full-year Dynamics revenue was $9.6 billion"}}
+    rows = [{"name": "Microsoft Three Six Five Commercial Products And Cloud Services", "fy": 2025, "fraction_of_revenue": 0.30},
+            {"name": "Linked In Corporation", "fy": 2025, "fraction_of_revenue": 0.06}]
+    st = {"segments": [{"id": "pbp", "label": "Productivity",
+                        "drivers": [{"id": "m365_commercial_cloud_growth", "label": "Microsoft 365 Commercial cloud revenue growth", "unit": "pct", "kind": "growth"},
+                                    {"id": "linkedin_revenue_growth", "label": "LinkedIn revenue growth", "unit": "pct", "kind": "growth"},
+                                    {"id": "dynamics_revenue_growth", "label": "Dynamics revenue growth", "unit": "pct", "kind": "growth"}],
+                        "growth_expr": "0.7 * m365_commercial_cloud_growth + 0.2 * linkedin_revenue_growth + 0.1 * dynamics_revenue_growth"}]}
+    notes = SA._enforce_lines(st, stated, _layer_for_shares(), rows)
+    seg = st["segments"][0]
+    w = seg["weights"]
+    assert w["m365_commercial_cloud_growth"] == {"share": 0.7, "source": "company_segments"}        # 0.30 x 280 / 120
+    assert w["linkedin_revenue_growth"] == {"share": 0.14, "source": "company_segments"}
+    assert w["dynamics_revenue_growth"] == {"share": 0.08, "source": "stated_level"}                 # 9.6 / 120, the full-year sentence
+    assert [d["id"] for d in seg["drivers"]] == ["m365_commercial_cloud_growth", "linkedin_revenue_growth", "dynamics_revenue_growth", "pbp_growth"]
+    assert "0.080 * pbp_growth" in seg["growth_expr"] and "0.700 * m365" in seg["growth_expr"]
+    from app.engines.drivers.model import evaluate
+    assert abs(evaluate(seg["growth_expr"], {d["id"]: 0.1 for d in seg["drivers"]}) - 0.1) < 1e-9
+    assert any("shares from company_segments, stated_level" in n for n in notes)
+
+
+def test_a_line_without_a_verified_share_is_dropped_and_the_rest_carried():
+    stated = {"search and other revenue": {"name": "Google Search & other revenue", "unit": "usd", "n_releases_stated": 2},
+              "mystery line": {"name": "Mystery line", "unit": "usd", "n_releases_stated": 2}}
+    rows = [{"name": "Google Search & Other", "fy": 2025, "fraction_of_revenue": 0.50}]
+    layer = {"segments": [{"id": "gs", "label": "Google Services", "weight": 0.85}],
+             "segment_revenue_by_fy": {"2025-12-31": {"gs": 200.0e9}}, "revenue_by_fy": {"2025-12-31": 300.0e9}}
+    st = {"segments": [{"id": "gs", "label": "Google Services",
+                        "drivers": [{"id": "search_and_other_revenue_growth", "label": "Google Search & other revenue growth", "unit": "pct", "kind": "growth"},
+                                    {"id": "mystery_line_growth", "label": "Mystery line growth", "unit": "pct", "kind": "growth"}],
+                        "growth_expr": "(1 + search_and_other_revenue_growth) * (1 + mystery_line_growth) - 1"}]}
+    SA._enforce_lines(st, stated, layer, rows)
+    seg = st["segments"][0]
+    assert [d["id"] for d in seg["drivers"]] == ["search_and_other_revenue_growth", "gs_growth"]
+    assert seg["weights"]["search_and_other_revenue_growth"]["share"] == 0.75 and "0.250 * gs_growth" in seg["growth_expr"]
