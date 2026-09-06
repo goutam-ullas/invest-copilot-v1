@@ -296,8 +296,15 @@ def build_table(symbol: str, conn, structure: dict, ctx: dict, region: str = "us
             g = seg_growth.get(f"{seg}_growth") or {}
             if g and first_in_segment and (d.get("unit") or "pct") == "pct":
                 hint = g[max(g)]
-        rep_v, rep_b = reported_value(obs.get(did, []))
-        tp, tb = trend_path(d, obs.get(did, []), ctx, segment_hint=hint)
+        # A driver whose history is the financial statements takes only statement
+        # observations: a release sentence about a SEGMENT's gross margin (Apple's
+        # Services at 75%) must not stand in for the consolidated line.
+        d_obs = obs.get(did, [])
+        if d.get("history_source") in ("xbrl", "company_segments"):
+            stmt = [o for o in d_obs if o.get("source") in ("xbrl", "company_segments")]
+            d_obs = stmt or d_obs
+        rep_v, rep_b = reported_value(d_obs)
+        tp, tb = trend_path(d, d_obs, ctx, segment_hint=hint)
         trend[did] = tp
         table[did] = {"label": d.get("label") or did, "unit": d.get("unit") or "pct", "kind": d.get("kind"),
                       "segment": seg, "history_source": d.get("history_source"),

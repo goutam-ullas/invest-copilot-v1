@@ -247,3 +247,25 @@ def test_a_renamed_segment_carrier_is_canonicalised(db_engine, monkeypatch):
         row = latest_structure(c, "ACME", statuses=("draft", "rejected"))
     cloud = next(s for s in row["structure"]["segments"] if s["id"] == "cloud")
     assert cloud["drivers"][0]["id"] == "cloud_growth" and cloud["growth_expr"] == "cloud_growth"
+
+
+def test_a_statement_driver_ignores_document_observations(db_engine, monkeypatch):
+    from app.engines.drivers import values as V
+    from tests.test_driver_values import HIST, _total
+    monkeypatch.setattr("app.engines.forward_model._extract_historical", lambda s, c: dict(HIST))
+    monkeypatch.setattr("app.engines.forward_model._compute_wacc", lambda *a, **k: {"wacc": 0.09})
+    monkeypatch.setattr("app.engines.analyst_tools._fetch_market_cap", lambda s, c: 1e10)
+    monkeypatch.setattr("app.engines.expectations.expectations_inversion._fetch_spot", lambda *a, **k: 100.0)
+    monkeypatch.setattr("app.engines.drivers.model.segment_layer_from_data", lambda s, c: {"segments": [], "segment_revenue_by_fy": {}, "revenue_by_fy": {}})
+    monkeypatch.setenv("XE_FV_EXIT_MULT_SCALE_BY_SECTOR", "none")
+    with db_engine.begin() as c:
+        c.execute(text("CREATE TABLE IF NOT EXISTS consensus_estimates (symbol TEXT, region TEXT, period_type TEXT, period_end TEXT, eps_est_mean REAL, eps_est_high REAL, eps_est_low REAL, rev_est_mean REAL, num_analysts INTEGER, fetched_at TEXT)"))
+        for pe, v, src in (("2025-12-31", 0.20, "xbrl"), ("2026-03-31", 0.75, "press_release")):
+            c.execute(text("INSERT INTO driver_kpi_observations (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote) "
+                           "VALUES ('STMT', 'us', 'operating_margin', :pe, 'quarterly', :v, 'ratio', :src, 'r', 'q')"), {"pe": pe, "v": v, "src": src})
+    with db_engine.connect() as c:
+        store_structure(c, "STMT", "us", _total(), status="draft", identity={"ok": True}, authored_by="t")
+        c.commit()
+        ctx = V.pricing_context("STMT", c, "us")
+        table = V.build_table("STMT", c, _total(), ctx, "us")
+    assert table["drivers"]["operating_margin"]["reported"]["value"] == 0.20       # the later release print did not win
