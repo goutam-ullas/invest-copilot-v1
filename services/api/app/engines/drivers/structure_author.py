@@ -264,7 +264,6 @@ def collapse_unobserved(symbol: str, region: str = "us", *, conn=None, min_obser
     driver with no observation is dropped from the margin expression in
     favour of the fallback's operating margin. Deterministic, no model call;
     stores a new draft version with the reasons, or reports nothing to do."""
-    from .observations import coverage
     sym = symbol.upper()
     owns = conn is None
     if owns:
@@ -274,8 +273,19 @@ def collapse_unobserved(symbol: str, region: str = "us", *, conn=None, min_obser
         row = latest_structure(conn, sym, region, statuses=("active", "draft"))
         if not row:
             return {"ok": False, "reason": "no authored structure"}
-        structure = json.loads(json.dumps(row["structure"]))
-        cov = (coverage(sym, conn, region) or {}).get("drivers") or {}
+        # Start from the newest MODEL-AUTHORED version, not the serving one: an
+        # observation that arrives later restores a decomposition the previous
+        # collapse removed, instead of the collapse compounding on itself.
+        base = conn.execute(text("""
+            SELECT structure_json FROM company_driver_models
+            WHERE symbol = :s AND region = :r AND authored_by LIKE 'claude%'
+            ORDER BY version DESC LIMIT 1"""), {"s": sym, "r": region}).fetchone()
+        structure = json.loads(base[0]) if base and isinstance(base[0], str) else (json.loads(json.dumps(base[0])) if base else json.loads(json.dumps(row["structure"])))
+        # Count observations per driver id directly: coverage() only reports the
+        # serving structure's drivers, and the authored one may name others.
+        cov = {r[0]: {"n": int(r[1])} for r in conn.execute(text(
+            "SELECT driver_id, COUNT(*) FROM driver_kpi_observations WHERE symbol = :s AND region = :r GROUP BY driver_id"),
+            {"s": sym, "r": region}).fetchall()}
         collapsed, dropped = [], []
         for seg in structure.get("segments") or []:
             dids = [d["id"] for d in seg.get("drivers") or []]
@@ -293,8 +303,11 @@ def collapse_unobserved(symbol: str, region: str = "us", *, conn=None, min_obser
                                             "kind": "rate", "history_source": "xbrl"}]
             structure["margin_expr"] = "operating_margin"
             dropped = unobserved_m
-        if not collapsed and not dropped:
-            return {"ok": True, "changed": False, "version": row["version"]}
+        def _shape(st: dict) -> tuple:
+            return (tuple((sg.get("id"), tuple(d["id"] for d in sg.get("drivers") or []), sg.get("growth_expr")) for sg in st.get("segments") or []),
+                    tuple(d["id"] for d in st.get("margin_drivers") or []), st.get("margin_expr"))
+        if (not collapsed and not dropped) or _shape(structure) == _shape(row["structure"]):
+            return {"ok": True, "changed": False, "version": row["version"]}      # already what serves
         structure["collapsed"] = sorted(set((structure.get("collapsed") or []) + [c["segment"] for c in collapsed]))
         note = ("observability: " + "; ".join(f"{c['segment']} carried by its revenue growth ({', '.join(c['unobserved'])} unobserved)" for c in collapsed)
                 + ("; margin on operating margin (" + ", ".join(dropped) + " unobserved)" if dropped else ""))

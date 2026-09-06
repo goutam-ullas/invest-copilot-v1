@@ -568,7 +568,11 @@ def refresh_driver_kpis(symbol: str, region: str = "us", *, conn=None, transcrip
         if not row:
             return {"ok": False, "reason": "no structure"}
         structure = row["structure"]
-        ids = {d["id"] for d in M.all_drivers(structure)}
+        # Documents are read against the AUTHORED structure: the observability
+        # collapse removes the very drivers (units, ASP, seats) a filing might
+        # state, and reading only the collapsed one would find nothing to observe.
+        doc_structure = authored_structure(conn, sym, region) or structure
+        ids = {d["id"] for d in M.all_drivers(structure)} | {d["id"] for d in M.all_drivers(doc_structure)}
         out: dict[str, Any] = {"ok": True, "symbol": sym, "structure_version": row["version"]}
         x = xbrl_observations(sym, conn, ids)
         out["xbrl"] = persist(conn, x, region)
@@ -583,17 +587,17 @@ def refresh_driver_kpis(symbol: str, region: str = "us", *, conn=None, transcrip
             # Model-read sources are re-read in full from the cached documents, so
             # the previous run's rows are REPLACED: a figure the admission now
             # rejects must not survive from a run before the rule existed.
-            p, pstats = press_release_observations(sym, conn, structure, model=model, region=region)
+            p, pstats = press_release_observations(sym, conn, doc_structure, model=model, region=region)
             _replace_source(conn, sym, region, "press_release")
             out["press_release"] = persist(conn, p, region)
             out["press_release_stats"] = pstats
-            t, stats = transcript_observations(sym, conn, structure, model=model)
+            t, stats = transcript_observations(sym, conn, doc_structure, model=model)
             if stats.get("calls"):
                 _replace_source(conn, sym, region, "transcript")
             out["transcript"] = persist(conn, t, region)
             out["transcript_stats"] = stats
         if filings:
-            f, fstats = filing_observations(sym, conn, structure, model=model)
+            f, fstats = filing_observations(sym, conn, doc_structure, model=model)
             if fstats.get("calls"):
                 _replace_source(conn, sym, region, "filing")
             out["filing"] = persist(conn, f, region)
@@ -609,6 +613,24 @@ def refresh_driver_kpis(symbol: str, region: str = "us", *, conn=None, transcrip
                 conn.close()
             except Exception:
                 pass
+
+
+def authored_structure(conn, symbol: str, region: str = "us") -> dict | None:
+    """The newest model-authored version (draft, active or rejected), whatever
+    serves: the structure whose decompositions documents can be read against."""
+    try:
+        row = conn.execute(text("""
+            SELECT structure_json FROM company_driver_models
+            WHERE symbol = :s AND region = :r AND authored_by LIKE 'claude%'
+            ORDER BY version DESC LIMIT 1"""), {"s": symbol.upper(), "r": region}).fetchone()
+    except Exception:
+        conn.rollback()
+        return None
+    if not row:
+        return None
+    import json as _json
+    v = row[0]
+    return _json.loads(v) if isinstance(v, str) else v
 
 
 def _replace_source(conn, symbol: str, region: str, source: str) -> None:
