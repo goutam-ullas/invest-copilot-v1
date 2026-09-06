@@ -61,6 +61,9 @@ Rules
    name into the driver's label. A segment with no stated metric of its own gets ONE growth
    driver named <segment_id>_growth (history_source company_segments) and you say so in
    rationale. Do not name units, ASP, subscribers or customers the company does not state.
+   Decomposition drivers are GROWTH RATES of stated metrics (unit 'pct'). Do not name a mix,
+   share or contribution driver (unit 'ratio') unless the company states that share itself.
+   A segment's own revenue growth driver is always named exactly <segment_id>_growth.
 8. BUDGET: at most 10 drivers in total, margin drivers included. With many segments, decompose
    only the two or three largest by weight and give every other segment ONE growth driver named
    <segment_id>_growth. The vocabulary must stay small enough for a person to hold in mind.
@@ -182,6 +185,12 @@ def _enforce_stated(structure: dict, stated: dict[str, dict]) -> list[str]:
     for seg in structure.get("segments") or []:
         ds = seg.get("drivers") or []
         carrier = f"{seg['id']}_growth"
+        # A segment's own growth is observed under ONE id. An author that renames
+        # it (iphone_revenue_growth) loses the observations; canonicalise.
+        if len(ds) == 1 and ds[0].get("history_source") == "company_segments" and ds[0].get("id") != carrier:
+            old_id = ds[0]["id"]
+            ds[0]["id"] = carrier
+            seg["growth_expr"] = carrier if seg.get("growth_expr") == old_id else seg.get("growth_expr", carrier).replace(old_id, carrier)
         if len(ds) == 1 and ds[0].get("id") == carrier:
             continue
         unstated = [d["id"] for d in ds if d.get("history_source") not in ("company_segments", "xbrl") and not matches_stated(d, stated)]

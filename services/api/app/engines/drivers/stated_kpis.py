@@ -127,24 +127,42 @@ def text_for_author(kpis: dict[str, dict]) -> str:
 
 
 def matches_stated(driver: dict, kpis: dict[str, dict]) -> str | None:
-    """The stated metric a driver corresponds to, by name overlap, or None.
-    Deterministic; the author is asked to copy the stated name into the
-    driver's label so this is a near-exact match in practice."""
+    """The stated metric a driver corresponds to, or None. Deterministic.
+
+    Name overlap is on content tokens with two rules learned on the first
+    rebuild: (1) a generic top line ("total revenue", "net sales") matches
+    nothing -- with stop-words removed it matched every driver containing
+    "revenue"; (2) at least two content tokens must be shared unless the
+    stated name is a single token the driver carries. And the units must be
+    compatible: a growth driver ('pct') can be observed from a stated rate,
+    dollar level or count (two prints give a growth), but a level driver
+    ('ratio' -- a mix, a share, a margin) needs a stated ratio."""
     if not kpis:
         return None
     lab = _key(driver.get("label") or "")
     did = _key((driver.get("id") or "").replace("_", " "))
     toks_l = set(lab.split()) - _STOP
     toks_i = set(did.split()) - _STOP
+    unit = driver.get("unit") or "pct"
     best, best_score = None, 0.0
     for k, e in kpis.items():
+        if k in _GENERIC:
+            continue
+        su = str(e.get("unit") or "pct").lower()
+        if unit == "ratio" and su != "ratio":
+            continue
         toks_k = set(k.split()) - _STOP
         if not toks_k:
             continue
-        score = max(len(toks_k & toks_l) / len(toks_k), len(toks_k & toks_i) / len(toks_k))
+        shared = max(len(toks_k & toks_l), len(toks_k & toks_i))
+        if shared < 2 and not (len(toks_k) == 1 and shared == 1):
+            continue
+        score = shared / len(toks_k)
         if score > best_score:
             best, best_score = k, score
     return best if best_score >= 0.6 else None
 
 
-_STOP = {"growth", "rate", "of", "the", "and", "per", "in", "a", "total", "change", "yoy", "year", "over"}
+_STOP = {"growth", "rate", "of", "the", "and", "per", "in", "a", "total", "change", "yoy", "year", "over", "q1", "q2", "q3", "q4",
+         "fy24", "fy25", "fy26", "fy27", "2024", "2025", "2026", "guidance"}
+_GENERIC = {"revenue", "total revenue", "net sales", "total net sales", "revenues", "net revenue", "total revenues", "sales"}

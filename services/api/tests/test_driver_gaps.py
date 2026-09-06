@@ -218,3 +218,32 @@ def test_verbatim_check_ignores_a_sentence_final_period_but_keeps_decimal_points
     quote = "Q3 AI semiconductor revenue of $16.7 billion grew 221% year-over-year, and 54% quarter-over-quarter."
     assert O._norm(quote) in O._norm(text_)
     assert O._norm("revenue of $16.7 billion") not in O._norm("revenue of $167 billion")     # the decimal point still counts
+
+
+def test_stated_match_rejects_generic_top_lines_loose_overlap_and_unit_mismatch():
+    from app.engines.drivers import stated_kpis as K
+    kpis = {"total revenue": {"name": "Total revenue", "unit": "usd"},
+            "data center revenue": {"name": "Data Center revenue", "unit": "usd"},
+            "ad impressions growth": {"name": "Ad impressions growth", "unit": "pct"},
+            "installed base": {"name": "installed base", "unit": "count"}}
+    assert K.matches_stated({"id": "services_revenue_per_device_growth", "label": "Services revenue per device growth", "unit": "pct"}, kpis) is None
+    assert K.matches_stated({"id": "data_center_revenue_growth", "label": "Data Center revenue growth", "unit": "pct"}, kpis) == "data center revenue"
+    assert K.matches_stated({"id": "data_center_revenue_mix", "label": "Data Center revenue mix", "unit": "ratio"}, kpis) is None   # a level needs a stated ratio
+    assert K.matches_stated({"id": "ad_impressions_growth", "label": "Ad impressions growth", "unit": "pct"}, kpis) == "ad impressions growth"
+    assert K.matches_stated({"id": "installed_base_growth", "label": "Installed base growth", "unit": "pct"}, kpis) == "installed base"
+
+
+def test_a_renamed_segment_carrier_is_canonicalised(db_engine, monkeypatch):
+    _seed(db_engine)
+    monkeypatch.setattr("app.engines.drivers.stated_kpis.stated_kpis", lambda s, c, region="us", **k: {})
+    monkeypatch.setattr("app.integrations.openai_llm._call_claude", lambda *a, **k: {
+        "archetype": "general_segments",
+        "segments": [{"id": "cloud", "drivers": [{"id": "cloud_revenue_growth", "label": "Cloud revenue growth", "unit": "pct", "kind": "growth", "history_source": "company_segments"}], "growth_expr": "cloud_revenue_growth"},
+                     {"id": "devices", "drivers": [{"id": "devices_growth", "label": "Devices", "unit": "pct", "kind": "growth", "history_source": "company_segments"}], "growth_expr": "devices_growth"}],
+        "margin_drivers": [{"id": "operating_margin", "label": "Operating margin", "unit": "ratio", "kind": "rate", "history_source": "xbrl"}],
+        "margin_expr": "operating_margin", "rationale": "x"})
+    with db_engine.connect() as c:
+        SA.author_structure("ACME", "us", conn=c, force=True)
+        row = latest_structure(c, "ACME", statuses=("draft", "rejected"))
+    cloud = next(s for s in row["structure"]["segments"] if s["id"] == "cloud")
+    assert cloud["drivers"][0]["id"] == "cloud_growth" and cloud["growth_expr"] == "cloud_growth"
