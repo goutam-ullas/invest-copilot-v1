@@ -61,6 +61,48 @@ def solve_driver(ctx: dict, structure: dict, trend: dict[str, list[float | None]
             "basis": "bisection reached its iteration limit; value is approximate"}
 
 
+def solve_common_delta(ctx: dict, structure: dict, trend: dict[str, list[float | None]], spot: float,
+                       growth_ids: list[str]) -> dict[str, Any]:
+    """The one-number bar: the same absolute delta added to EVERY priceable
+    growth driver's trend path such that the DCF equals spot. A per-driver
+    solve loads the whole level gap onto one segment (an iPad line 'needing'
+    100% a year); the common delta is the honest aggregate."""
+    ids = [d for d in growth_ids if trend.get(d) and all(x is not None for x in trend[d])]
+    if not ids:
+        return {"value": None, "basis": "no priceable growth driver"}
+    def price_at(delta: float) -> float | None:
+        paths = dict(trend)
+        for d in ids:
+            paths[d] = [x + delta for x in trend[d]]
+        return price_drivers(ctx, structure, paths)
+    lo, hi = -0.40, 0.60
+    p_lo, p_hi = price_at(lo), price_at(hi)
+    if p_lo is None or p_hi is None or p_lo == p_hi:
+        return {"value": None, "basis": "the model could not price the common shift"}
+    if not (min(p_lo, p_hi) <= spot <= max(p_lo, p_hi)):
+        side = "above" if spot > max(p_lo, p_hi) else "below"
+        return {"value": None, "drivers": ids,
+                "basis": f"no common shift between {lo:+.0%} and {hi:+.0%} reaches today's price; the price sits {side} "
+                         f"what growth alone can explain (model spans {min(p_lo, p_hi):.2f}..{max(p_lo, p_hi):.2f})"}
+    increasing = p_hi > p_lo
+    a, b = lo, hi
+    for _ in range(MAX_ITER):
+        mid = (a + b) / 2.0
+        p = price_at(mid)
+        if p is None:
+            break
+        if abs(p - spot) / spot <= TOL:
+            return {"value": mid, "price_at": p, "drivers": ids,
+                    "basis": f"the same {mid:+.1%} added to every priced growth driver's trend path, all years; "
+                             f"the model then prices at {p:.2f} vs {spot:.2f}"}
+        if (p < spot) == increasing:
+            a = mid
+        else:
+            b = mid
+    mid = (a + b) / 2.0
+    return {"value": mid, "price_at": price_at(mid), "drivers": ids, "basis": "bisection reached its iteration limit"}
+
+
 def solve_all(ctx: dict, structure: dict, table: dict) -> dict[str, dict]:
     """Fill table['drivers'][*]['price_implied'] and return the variant
     perception: per driver, price-implied minus trend start, ranked."""
@@ -83,6 +125,8 @@ def solve_all(ctx: dict, structure: dict, table: dict) -> dict[str, dict]:
         t0 = (trend.get(d["id"]) or [None])[0]
         if res.get("value") is not None and t0 is not None:
             variant[d["id"]] = {"price_implied": res["value"], "trend": t0, "delta": res["value"] - t0}
+    growth_ids = [d["id"] for d in all_drivers(eff) if (d.get("unit") or "pct") == "pct" and d.get("segment")]
+    table["common_growth_delta"] = solve_common_delta(ctx, eff, trend, float(spot), growth_ids)
     for seg_id, c in (table.get("carried") or {}).items():
         carrier = c.get("carrier")
         if not carrier or carrier in table["drivers"]:

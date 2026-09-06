@@ -169,3 +169,25 @@ def test_pricing_context_uses_the_spines_scaled_terminal(monkeypatch, db_engine)
     # and price_paths carries the same terminal: the identity still holds against THIS baseline
     mp = ctx["model_paths"]
     assert V.price_paths(ctx, mp["growth_path"], mp["margin_path"]) == pytest.approx(ctx["baseline_price"], rel=1e-6)
+
+
+def test_common_delta_round_trips_and_a_history_less_carrier_takes_the_model_growth():
+    ctx = _ctx()
+    two = {"archetype": "general_segments",
+           "segments": [{"id": "a", "label": "A", "weight": 0.7, "source": "company_segments",
+                         "drivers": [{"id": "a_growth", "unit": "pct", "kind": "growth"}], "growth_expr": "a_growth"},
+                        {"id": "b", "label": "B", "weight": 0.3, "source": "company_segments",
+                         "drivers": [{"id": "b_growth", "unit": "pct", "kind": "growth"}], "growth_expr": "b_growth"}],
+           "margin_drivers": [{"id": "operating_margin", "unit": "ratio", "kind": "rate"}], "margin_expr": "operating_margin", "constants": {}}
+    trend = {"a_growth": [0.10] * V.HORIZON, "b_growth": [0.05] * V.HORIZON, "operating_margin": [0.20] * V.HORIZON}
+    target = V.price_drivers(ctx, two, {"a_growth": [0.13] * V.HORIZON, "b_growth": [0.08] * V.HORIZON, "operating_margin": [0.20] * V.HORIZON})
+    res = I.solve_common_delta(ctx, two, trend, target, ["a_growth", "b_growth"])
+    assert res["value"] == pytest.approx(0.03, abs=0.003) and abs(res["price_at"] / target - 1) <= I.TOL
+    # a segment with no observations AND no segment history takes the model's own growth, not None
+    table = {"a_growth": {"reported": {"value": None}, "trend": {}}, "b_growth": {"reported": {"value": 0.05}, "trend": {}},
+             "operating_margin": {"reported": {"value": 0.2}, "trend": {}}}
+    tr = {"a_growth": [None] * V.HORIZON, "b_growth": [0.05] * V.HORIZON, "operating_margin": [0.2] * V.HORIZON}
+    eff, carried = V.effective_structure(two, table, tr, {}, ctx)
+    assert carried["a"]["carrier"] == "a_growth" and all(x is not None for x in tr["a_growth"])
+    assert tr["a_growth"][0] == pytest.approx(ctx["model_paths"]["growth_path"][0])
+    assert V.price_drivers(ctx, eff, tr) is not None

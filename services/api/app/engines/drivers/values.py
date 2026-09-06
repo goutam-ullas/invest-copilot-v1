@@ -270,13 +270,17 @@ def effective_structure(structure: dict, table: dict, trend: dict[str, list[floa
             path = [last * (0.5 ** (t / TREND_HALF_LIFE)) + long_run * (1 - 0.5 ** (t / TREND_HALF_LIFE)) for t in range(HORIZON)]
             basis = f"segment revenue growth {last:+.1%} (latest fiscal year) fading to {long_run:.1%}"
         else:
-            path = [None] * HORIZON
-            basis = "no segment history either; the model's own growth path applies"
+            mg = (ctx.get("model_paths") or {}).get("growth_path") or []
+            path = [(mg[t] if t < len(mg) else (mg[-1] if mg else None)) for t in range(HORIZON)]
+            basis = "no segment history either; this segment takes the model's own growth path"
         seg["drivers"] = [{"id": carrier, "label": f"{seg.get('label') or seg['id']} revenue growth", "unit": "pct",
                            "kind": "growth", "history_source": "company_segments", "carrier": True}]
         seg["growth_expr"] = carrier
         trend[carrier] = path
         for d in dids:
+            if d == carrier:
+                table[d]["trend"] = {"path": path, "basis": basis, "carried": True}
+                continue
             table[d]["trend"] = {"path": [None] * HORIZON, "basis": f"unobserved; this segment is carried by its reported "
                                                                     f"revenue growth until {', '.join(unobserved)} are observed",
                                  "unpriceable": True}

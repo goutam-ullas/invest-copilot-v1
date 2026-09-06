@@ -37,6 +37,9 @@ def main() -> int:
             if pi.get("value") is not None and pi.get("price_at") and pr["spot"]:
                 rt_ok.append(abs(pi["price_at"] / pr["spot"] - 1) <= 0.005)
             print(f"   {did:40s} {f(rep):>9s} {f(t0):>8s} {f(pi.get('value')):>11s}  {note}")
+        cg = pr.get("needs_common_growth_delta") or {}
+        cgv = cg.get("value")
+        print(f"   price needs (common shift on every priced growth driver): {'-' if cgv is None else format(cgv, '+.1%')}  {str(cg.get('basis'))[:110]}")
         print("   sensitivities:", ", ".join(f"{e['driver_id']}={e.get('span_pct', 0):.0%}" for e in r["sensitivities"][:5]))
         cov = r["coverage"]; share = cov.get("share_with_4_quarterly")
         print(f"   coverage gate: {share if share is None else f'{share:.0%}'}   round-trips ok: {sum(rt_ok)}/{len(rt_ok)}   solved: {len(r['variant_perception'])}/{len(r['drivers'])}")
