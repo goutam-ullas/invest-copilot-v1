@@ -19,7 +19,8 @@ log = logging.getLogger(__name__)
 
 
 def _case(symbol: str, region: str, conn) -> dict | None:
-    """Case v1 (story, mechanisms, where we differ) until Seam C in Phase 6."""
+    """Case v1 (story, mechanisms, where we differ); v2 replaces it in the
+    read below when XE_CASE_V2 is on and a v2 case exists."""
     try:
         from ..expectations.case_layer import case_for_symbol
         c = case_for_symbol(symbol, region, conn=conn)
@@ -29,6 +30,20 @@ def _case(symbol: str, region: str, conn) -> dict | None:
                                        "street_where_we_differ", "street_driving_assumption", "drivers")}
     except Exception as e:
         log.debug("consult: no case for %s: %s", symbol, e)
+        return None
+
+
+def _case_v2(read: dict, region: str, conn) -> dict | None:
+    """Seam C v2 (Phase 6): the case on driver deltas, from the cache only.
+    Off unless XE_CASE_V2; a read never spends."""
+    try:
+        from .case import CASE_V2, case_for_consultation
+        if not CASE_V2:
+            return None
+        c = case_for_consultation(read, conn=conn, region=region, allow_generate=False)
+        return c if c.get("ok") else None
+    except Exception as e:
+        log.debug("consult(%s): case v2 unavailable: %s", read.get("symbol"), e)
         return None
 
 
@@ -174,8 +189,13 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
                 log.warning("consult(%s): persist failed: %s", sym, e)
                 conn.rollback()
         user_ctx = _user_context(sym, region, conn, user_id)
+        read = {"ok": True, "symbol": sym, "structure": {"version": row["version"]}, "drivers": table["drivers"],
+                "sensitivities": sens, "evidence": evidence, "variant_perception": variant,
+                "fragile": _fragile(table["drivers"], sens, variant), "price": {"spot": ctx.get("spot"), "at_trend": table.get("trend_price"),
+                                                                                "needs_common_growth_delta": table.get("common_growth_delta")}}
+        case = _case_v2(read, region, conn) or _case(sym, region, conn)
         return {"ok": True, "symbol": sym,
-                "case": _case(sym, region, conn),
+                "case": case,
                 "fragile": _fragile(table["drivers"], sens, variant),
                 **user_ctx,
                 "structure": {"archetype": structure.get("archetype"), "status": row["status"], "version": row["version"],

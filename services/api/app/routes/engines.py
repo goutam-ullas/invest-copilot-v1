@@ -12474,6 +12474,15 @@ def driver_claims(symbol: str, region: str = "us", user_id: str = Depends(get_au
     return type_claims(symbol.upper(), region, with_driver_tags=True)
 
 
+@router.post("/drivers/{symbol}/case", dependencies=[Depends(require_plan("pro"))])
+def driver_case_generate(symbol: str, region: str = "us", force: bool = False, model: str | None = None,
+                         user_id: str = Depends(get_authenticated_user_id)):
+    """Seam C v2 on demand: one Opus call over the driver table, guarded and
+    cached by what the read says. The consultation read never spends; this does."""
+    from app.engines.drivers.case import generate_for_symbol
+    return generate_for_symbol(symbol.upper(), region, model=model, force=force)
+
+
 @router.post("/drivers/{symbol}/reprice")
 def driver_reprice(symbol: str, req: DriverRepriceReq, region: str = "us",
                    user_id: str = Depends(get_authenticated_user_id)):

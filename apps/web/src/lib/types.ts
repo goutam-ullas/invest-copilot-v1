@@ -2441,9 +2441,16 @@ export type DriverConsultation = {
   carried?: Record<string, { carrier?: string; unobserved?: string[]; basis?: string }>;
   coverage?: { drivers?: Record<string, { n: number; quarterly: number; sources: string[]; provenance: boolean; meets_gate: boolean }>;
                n_drivers?: number; n_meeting?: number; share_with_4_quarterly?: number | null };
-  case?: { story?: string | null; bear_mechanism?: string | null; base_mechanism?: string | null; bull_mechanism?: string | null;
+  case?: { version?: number; stale?: boolean; created_at?: string; leaks_caught?: number;
+           story?: string | null; bear_mechanism?: string | null; base_mechanism?: string | null; bull_mechanism?: string | null;
            street_where_we_differ?: string | null; street_driving_assumption?: string | null;
-           drivers?: Array<{ name?: string; direction?: string; mechanism?: string; maps_to?: string | null }> } | null;
+           drivers?: Array<{ name?: string; direction?: string; mechanism?: string; maps_to?: string | null }>;
+           /** Seam C v2: the case on driver deltas. Every field is prose or a driver reference. */
+           fragile?: Array<{ driver_id: string; mechanism?: string | null; what_the_claims_say?: string | null }>;
+           bear_weighting?: string | null; bear_drivers?: string[];
+           bull_weighting?: string | null; bull_drivers?: string[];
+           watch?: Array<{ driver_id: string; observable: string; why?: string | null }>;
+           variant_perception?: string | null } | null;
   fragile?: Array<{ driver_id: string; label: string; trend: number; price_implied: number; delta: number; span_pct: number;
                     reported?: number | null; n_observations?: number }>;
   occasion?: { kind?: string; headline?: string; detail?: Record<string, unknown> | null; id?: number | string } | null;

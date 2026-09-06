@@ -83,6 +83,29 @@ describe("ConsultationPage states", () => {
     expect(screen.getByText(/The filings and calls lean/)).toBeTruthy();
     expect(screen.queryByText(/revenue direction: raised/)).toBeNull();      // a broadcast guidance is not "the claim behind" one driver
   });
+  it("case v2 renders the mechanism under its fragile driver, the two weightings, and what to watch", () => {
+    const withCase: DriverConsultation = {
+      ...base,
+      case: { version: 2, story: "The argument turns on seats.",
+              fragile: [{ driver_id: "revenue_growth", mechanism: "Seats must keep compounding while a rival bundles them.", what_the_claims_say: "The filing names the bundle." }],
+              bear_weighting: "A bear leans on revenue_growth and the bundle.", bear_drivers: ["revenue_growth"],
+              bull_weighting: "A bull leans on margin holding.", bull_drivers: ["operating_margin"],
+              watch: [{ driver_id: "revenue_growth", observable: "the seat count in the next release", why: "it settles the bundle question" }],
+              variant_perception: "The price believes seats compound faster than the trend shows." },
+    };
+    render(<ConsultationPage symbol="ACME" initial={withCase} />);
+    expect(screen.getByText(/Seats must keep compounding/)).toBeTruthy();
+    expect(screen.getByText(/Bear weighting\./)).toBeTruthy();
+    expect(screen.getByText(/A bear leans on revenue growth and the bundle/)).toBeTruthy();   // ids read as labels
+    expect(screen.getByText(/the seat count in the next release/)).toBeTruthy();
+    expect(screen.getByText(/What the price believes\./)).toBeTruthy();
+    expect(screen.queryByText(/Case v1/)).toBeNull();
+  });
+  it("case v1 is labelled as such and shows no v2 fields", () => {
+    render(<ConsultationPage symbol="ACME" initial={{ ...base, case: { story: "v1 story", bear_mechanism: "old bear" } }} />);
+    expect(screen.getByText(/Case v1/)).toBeTruthy();
+    expect(screen.getByText(/Bear case\./)).toBeTruthy();
+  });
   it("a name that cannot be priced says why and still shows the model card", () => {
     render(<ConsultationPage symbol="TSM" initial={{ ok: false, symbol: "TSM", reason: "no DCF inputs for this name", structure: { archetype: "general_total", status: "fallback", version: 1 } }} />);
     expect(screen.getByText(/cannot be priced yet: no DCF inputs/)).toBeTruthy();

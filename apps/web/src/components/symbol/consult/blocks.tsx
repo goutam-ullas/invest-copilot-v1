@@ -217,34 +217,81 @@ function ClaimsBehind({ c, driverId }: { c: DriverConsultation; driverId: string
 }
 
 // ── 3 · Where it breaks ─────────────────────────────────────────────────────
+/** The case refers to drivers by id; the reader sees the label. */
+function labelIds(text: string | null | undefined, c: DriverConsultation): string {
+  if (!text) return "";
+  const ids = Object.keys(c.drivers || {}).sort((a, b) => b.length - a.length);
+  let out = text;
+  for (const id of ids) {
+    const label = c.drivers?.[id]?.label || humanize(id);
+    out = out.replace(new RegExp(`\\b${id}\\b`, "g"), label.toLowerCase());
+  }
+  return out;
+}
+
+function DriverChips({ ids, c }: { ids?: string[]; c: DriverConsultation }) {
+  if (!ids || ids.length === 0) return null;
+  return (
+    <span style={{ display: "inline-flex", gap: 4, flexWrap: "wrap", verticalAlign: "middle" }}>
+      {ids.map((id) => (
+        <span key={id} style={{ ...muted, fontSize: "0.7rem", padding: "1px 6px", borderRadius: 999, border: "1px solid var(--border-soft, rgba(255,255,255,0.1))" }}>
+          {c.drivers?.[id]?.label || humanize(id)}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 export function FragileAssumptions({ c }: { c: DriverConsultation }) {
   const fr = c.fragile || [];
   const cs = c.case;
+  const v2 = cs?.version === 2;
   return (
     <Block id="breaks" eyebrowText="The case · the engine prints every number" title="Where does it break?">
       {fr.length === 0 && <p style={muted}>No priced driver sits far from its trend, or nothing could be priced yet.</p>}
-      {fr.map((f) => (
-        <div key={f.driver_id} style={{ marginBottom: 10 }}>
-          <div style={{ ...body, fontWeight: 600 }}>{f.label || humanize(f.driver_id)}</div>
-          <div style={body}>
-            The price needs <b>{fmtPct(f.price_implied)}</b> where the trend runs {fmtPct(f.trend)}
-            {f.reported != null ? ` and the last print was ${fmtPct(f.reported)}` : ""}.
-            {" "}<span style={muted}>Price moves {fmtPct(f.span_pct, 0)} for a shock of its own history{f.n_observations ? ` · ${f.n_observations} observations` : ""}.</span>
-            {c.evidence?.[f.driver_id]?.lean && (
-              <span style={muted}> The filings and calls lean <b>{c.evidence[f.driver_id].lean}</b> on it ({c.evidence[f.driver_id].basis}).</span>
-            )}
+      {v2 && cs?.story && <p style={{ ...body, marginBottom: 10 }}>{labelIds(cs.story, c)}</p>}
+      {fr.map((f) => {
+        const mech = v2 ? (cs?.fragile || []).find((x) => x.driver_id === f.driver_id) : null;
+        return (
+          <div key={f.driver_id} style={{ marginBottom: 10 }}>
+            <div style={{ ...body, fontWeight: 600 }}>{f.label || humanize(f.driver_id)}</div>
+            <div style={body}>
+              The price needs <b>{fmtPct(f.price_implied)}</b> where the trend runs {fmtPct(f.trend)}
+              {f.reported != null ? ` and the last print was ${fmtPct(f.reported)}` : ""}.
+              {" "}<span style={muted}>Price moves {fmtPct(f.span_pct, 0)} for a shock of its own history{f.n_observations ? ` · ${f.n_observations} observations` : ""}.</span>
+              {c.evidence?.[f.driver_id]?.lean && (
+                <span style={muted}> The filings and calls lean <b>{c.evidence[f.driver_id].lean}</b> on it ({c.evidence[f.driver_id].basis}).</span>
+              )}
+            </div>
+            {mech?.mechanism && <p style={{ ...body, marginTop: 4 }}>{labelIds(mech.mechanism, c)}{mech.what_the_claims_say ? ` ${labelIds(mech.what_the_claims_say, c)}` : ""}</p>}
+            <ClaimsBehind c={c} driverId={f.driver_id} />
           </div>
-          <ClaimsBehind c={c} driverId={f.driver_id} />
-        </div>
-      ))}
-      {cs?.story && <p style={{ ...body, marginTop: 8 }}>{cs.story}</p>}
-      {(cs?.bear_mechanism || cs?.bull_mechanism) && (
-        <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 8, marginTop: 8 }}>
-          {cs.bear_mechanism && <p style={body}><b>Bear weighting.</b> {cs.bear_mechanism}</p>}
-          {cs.bull_mechanism && <p style={body}><b>Bull weighting.</b> {cs.bull_mechanism}</p>}
-        </div>
+        );
+      })}
+      {!v2 && cs?.story && <p style={{ ...body, marginTop: 8 }}>{cs.story}</p>}
+      {v2 ? (
+        (cs?.bear_weighting || cs?.bull_weighting) && (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 8, marginTop: 8 }}>
+            {cs.bear_weighting && <p style={body}><b>Bear weighting.</b> {labelIds(cs.bear_weighting, c)} <DriverChips ids={cs.bear_drivers} c={c} /></p>}
+            {cs.bull_weighting && <p style={body}><b>Bull weighting.</b> {labelIds(cs.bull_weighting, c)} <DriverChips ids={cs.bull_drivers} c={c} /></p>}
+          </div>
+        )
+      ) : (
+        (cs?.bear_mechanism || cs?.bull_mechanism) && (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 8, marginTop: 8 }}>
+            {cs.bear_mechanism && <p style={body}><b>Bear case.</b> {cs.bear_mechanism}</p>}
+            {cs.bull_mechanism && <p style={body}><b>Bull case.</b> {cs.bull_mechanism}</p>}
+          </div>
+        )
       )}
-      {cs?.street_where_we_differ && <p style={{ ...muted, marginTop: 6 }}>Where we differ from the street: {cs.street_where_we_differ}</p>}
+      {v2 && cs?.variant_perception && <p style={{ ...body, marginTop: 8 }}><b>What the price believes.</b> {labelIds(cs.variant_perception, c)}</p>}
+      {!v2 && cs?.street_where_we_differ && <p style={{ ...muted, marginTop: 6 }}>Where we differ from the street: {cs.street_where_we_differ}</p>}
+      {cs && (
+        <p style={{ ...muted, marginTop: 8, fontSize: "0.72rem" }}>
+          {v2 ? "The case reads the driver table; every number above is the engine's." : "Case v1: written from the price-implied path, not yet from the driver table."}
+          {cs.stale ? " Written for an earlier read of this name; the numbers above are current." : ""}
+        </p>
+      )}
     </Block>
   );
 }
@@ -348,6 +395,15 @@ export function WatchPanel({ c, capture }: { c: DriverConsultation; capture?: Ex
           ? <>Your condition watches <b>{humanize(capture.revisit_driver_id)}</b>{capture.revisit_comparator && capture.revisit_threshold != null ? ` ${capture.revisit_comparator} ${fmtPct(capture.revisit_threshold)}` : ""}. When it prints, this appears on Today. Nothing else happens.</>
           : <>You have no revisit condition on this name. Set one above and it appears on Today when it prints.</>}
       </p>
+      {c.case?.version === 2 && (c.case.watch || []).length > 0 && (
+        <ul style={{ ...body, margin: "8px 0 0 0", paddingLeft: 18 }}>
+          {c.case.watch!.map((w) => (
+            <li key={w.driver_id} style={{ marginBottom: 4 }}>
+              <b>{c.drivers?.[w.driver_id]?.label || humanize(w.driver_id)}:</b> {labelIds(w.observable, c)}{w.why ? <span style={muted}> — {labelIds(w.why, c)}</span> : null}
+            </li>
+          ))}
+        </ul>
+      )}
     </Block>
   );
 }
