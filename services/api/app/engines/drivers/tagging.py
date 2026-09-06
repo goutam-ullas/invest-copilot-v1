@@ -234,6 +234,42 @@ def cached_tags(conn, symbol: str, region: str, version: int) -> dict[str, dict]
                    "source": r[5], "model": r[6], "reason": r[7]} for r in rows}
 
 
+def carry_forward_tags(conn, symbol: str, region: str, version: int, vocab_ids: set[str]) -> int:
+    """A new structure version starts with an empty cache. Where the newest
+    earlier version tagged a claim to a driver that still exists (or to none),
+    that tag carries forward marked 'model:carried'; a claim tagged to a
+    driver the new version dropped is left for the model to re-tag. No spend."""
+    sym = symbol.upper()
+    try:
+        prev = conn.execute(text("SELECT MAX(structure_version) FROM driver_claim_tags WHERE symbol = :s AND region = :r "
+                                 "AND structure_version < :v"), {"s": sym, "r": region, "v": int(version)}).scalar()
+        if prev is None:
+            return 0
+        rows = conn.execute(text("""
+            SELECT claim_id, driver_id, polarity, confidence, scope, source, model, reason, claim_text
+            FROM driver_claim_tags WHERE symbol = :s AND region = :r AND structure_version = :p"""),
+            {"s": sym, "r": region, "p": int(prev)}).fetchall()
+    except Exception as e:
+        conn.rollback()
+        log.debug("carry_forward_tags(%s): %s", sym, e)
+        return 0
+    carried: dict[str, dict] = {}
+    claims: dict[str, dict] = {}
+    for cid, did, pol, conf, scope, src, mdl, reason, ctext in rows:
+        if src in ("pending", "model:unavailable") or src.startswith("rule:"):
+            continue                      # rules are recomputed; outages are not answers
+        if did and did not in vocab_ids:
+            continue                      # the driver is gone; the model re-tags
+        carried[cid] = {"driver_id": did, "polarity": pol, "confidence": conf, "scope": scope,
+                        "source": "human" if src == "human" else "model:carried", "model": mdl,
+                        "reason": f"carried from v{prev}: {reason or ''}"[:240]}
+        claims[cid] = {"claim_text": ctext}
+    n = persist_tags(conn, sym, region, version, carried, claims) if carried else 0
+    if n:
+        conn.commit()
+    return n
+
+
 def persist_tags(conn, symbol: str, region: str, version: int, tags: dict[str, dict], claims: dict[str, dict]) -> int:
     n = 0
     now = datetime.now(timezone.utc).isoformat()
@@ -289,6 +325,9 @@ def tag_claims(symbol: str, region: str = "us", *, conn=None, model: str | None 
         use_model = TAGGING_ENABLED if run_model is None else bool(run_model)
         try:
             cache = cached_tags(conn, sym, region, version)
+            if not cache and persist:
+                if carry_forward_tags(conn, sym, region, version, {v["id"] for v in vocab}):
+                    cache = cached_tags(conn, sym, region, version)
         except Exception as e:
             log.debug("tag_claims(%s): cache read failed: %s", sym, e)
             conn.rollback()
@@ -478,11 +517,19 @@ def aggregate_evidence(parts: list[dict], label: str, signs: dict[str, float] | 
 
 def evidence_for_table(symbol: str, conn, structure: dict, version: int, region: str = "us",
                        claims: list[dict] | None = None) -> dict[str, dict[str, Any]]:
-    """The read path: rules plus the cache, never the model. Empty on any failure."""
+    """The read path: rules plus the cache, never the model. A new structure
+    version inherits the previous version's tags where the driver survives
+    (a write, but not a spend). Empty on any failure."""
     try:
         if claims is None:
             from ..expectations.claim_typer import type_claims
             claims = (type_claims(symbol, region, conn=conn) or {}).get("claims") or []
+        try:
+            if not cached_tags(conn, symbol, region, version):
+                carry_forward_tags(conn, symbol, region, version, {d["id"] for d in M.all_drivers(structure)})
+        except Exception as e:
+            conn.rollback()
+            log.debug("evidence_for_table(%s): carry forward: %s", symbol, e)
         r = tag_claims(symbol, region, conn=conn, run_model=False, persist=False, claims=claims,
                        structure_row={"structure": structure, "version": version})
         if not r.get("ok"):

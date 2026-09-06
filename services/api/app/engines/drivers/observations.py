@@ -351,9 +351,14 @@ def _fiscal_period_before(symbol: str, conn, call_date: date) -> str | None:
     """The last fiscal period (quarter or year) that ended before the call,
     within 120 days: the period the call reports on."""
     try:
+        # Duration concepts only: the cover page's shares-outstanding fact is an
+        # INSTANT dated the filing's cover date and once mapped a 10-Q to
+        # "2026-04-17" -- a date that is nobody's quarter.
         rows = conn.execute(text("""
             SELECT DISTINCT period_end FROM company_facts
             WHERE symbol = :s AND fp IN ('Q1', 'Q2', 'Q3', 'FY') AND period_end < :d
+              AND concept IN ('Revenues', 'RevenueFromContractWithCustomerExcludingAssessedTax', 'SalesRevenueNet',
+                              'OperatingIncomeLoss', 'NetIncomeLoss', 'GrossProfit', 'CostOfRevenue')
             ORDER BY period_end DESC LIMIT 3"""), {"s": symbol, "d": call_date.isoformat()}).fetchall()
     except Exception:
         conn.rollback()

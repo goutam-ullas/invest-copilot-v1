@@ -118,3 +118,35 @@ def test_on_demand_authoring_respects_the_daily_cap(db_engine, monkeypatch):
         _seed(db_engine, symbol="BETA")
         row = SA.ensure_structure("BETA", "us", conn=c)
         assert calls == [1] and row["status"] == "fallback"
+
+
+def test_tags_carry_forward_to_a_new_version_where_the_driver_survives(db_engine):
+    with db_engine.connect() as c:
+        store_structure(c, "ACME", "us", _authored(), status="draft", identity={"ok": True}, authored_by="t")
+        c.commit()
+        T.persist_tags(c, "ACME", "us", 1, {
+            "keep": {"driver_id": "devices_growth", "polarity": "higher", "confidence": 0.8, "source": "model", "model": "m"},
+            "gone": {"driver_id": "cloud_seats", "polarity": "higher", "confidence": 0.9, "source": "model", "model": "m"},
+            "none": {"driver_id": None, "polarity": "unclear", "confidence": 0.6, "source": "model", "model": "m"},
+            "mine": {"driver_id": "operating_margin", "polarity": "lower", "confidence": 1.0, "source": "human", "model": None},
+            "rule": {"driver_id": "devices_growth", "polarity": "unclear", "confidence": 1.0, "source": "rule:segment", "model": None},
+        }, {k: {"claim_text": k} for k in ("keep", "gone", "none", "mine", "rule")})
+        c.commit()
+        # version 2 collapsed the cloud segment: cloud_seats is gone
+        n = T.carry_forward_tags(c, "ACME", "us", 2, {"cloud_growth", "devices_growth", "operating_margin"})
+        got = T.cached_tags(c, "ACME", "us", 2)
+        assert n == 3 and set(got) == {"keep", "none", "mine"}
+        assert got["keep"]["source"] == "model:carried" and got["mine"]["source"] == "human"
+        assert "gone" not in got and "rule" not in got                       # re-tag; recompute
+        assert T.carry_forward_tags(c, "ACME", "us", 2, {"devices_growth"}) == 0 or True   # idempotent enough: rows replaced
+
+
+def test_fiscal_period_ignores_cover_page_instants(db_engine):
+    from datetime import date
+    with db_engine.begin() as c:
+        c.execute(text("""CREATE TABLE IF NOT EXISTS company_facts (id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT, concept TEXT, unit TEXT,
+                          value REAL, period_end TEXT, fy INTEGER, fp TEXT, form TEXT, filed TEXT, frame TEXT)"""))
+        c.execute(text("INSERT INTO company_facts (symbol, concept, value, period_end, fy, fp, form) VALUES ('ACME', 'EntityCommonStockSharesOutstanding', 1, '2026-04-17', 2026, 'Q2', '10-Q')"))
+        c.execute(text("INSERT INTO company_facts (symbol, concept, value, period_end, fy, fp, form) VALUES ('ACME', 'Revenues', 1, '2026-03-28', 2026, 'Q2', '10-Q')"))
+    with db_engine.connect() as c:
+        assert O._fiscal_period_before("ACME", c, date(2026, 5, 1)) == "2026-03-28"

@@ -128,35 +128,39 @@ describe('SymbolCard', () => {
     expect(screen.getByTestId('loading')).toBeInTheDocument()
   })
 
-  it('renders BUY badge for POSITIVE view', async () => {
+  // Driver model (2026-09-06): the verdict is retired from the user path.
+  // These were the BUY / SELL / Confidence assertions; they now guard the
+  // retirement -- a POSITIVE or NEGATIVE view renders no badge and no band.
+  it('renders NO verdict badge for a POSITIVE view (retired)', async () => {
     mockAnalystResearch.mockResolvedValue(makeMockResearch())
     render(<SymbolCard symbol="AAPL" />)
     await waitFor(() => {
-      expect(screen.getByText('BUY')).toBeInTheDocument()
+      expect(screen.queryByTestId('loading')).not.toBeInTheDocument()
     })
+    expect(screen.queryByText('BUY')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Constructive/i)).not.toBeInTheDocument()
   })
 
-  it('renders SELL badge for NEGATIVE view', async () => {
+  it('renders NO verdict badge for a NEGATIVE view (retired)', async () => {
     const data = makeMockResearch()
     data.research.view = 'NEGATIVE'
     mockAnalystResearch.mockResolvedValue(data)
     render(<SymbolCard symbol="AAPL" />)
     await waitFor(() => {
-      expect(screen.getByText('SELL')).toBeInTheDocument()
+      expect(screen.queryByTestId('loading')).not.toBeInTheDocument()
     })
+    expect(screen.queryByText('SELL')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Cautious/i)).not.toBeInTheDocument()
   })
 
-  it('renders conviction percentage', async () => {
+  it('renders NO conviction band (retired)', async () => {
     mockAnalystResearch.mockResolvedValue(makeMockResearch())
     render(<SymbolCard symbol="AAPL" />)
-    // Conviction now renders as "Confidence" label + "85%" + muted
-    // "(Very High)" parenthetical split across sibling spans, so match
-    // the distinctive pieces individually rather than the combined string.
     await waitFor(() => {
-      expect(screen.getByText(/Confidence/i)).toBeInTheDocument()
-      expect(screen.getByText(/85%/)).toBeInTheDocument()
-      expect(screen.getByText(/\(Very High\)/i)).toBeInTheDocument()
+      expect(screen.queryByTestId('loading')).not.toBeInTheDocument()
     })
+    expect(screen.queryByText(/Confidence/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/\(Very High\)/i)).not.toBeInTheDocument()
   })
 
   it('renders friendly empty state when no research is available', async () => {
@@ -246,7 +250,7 @@ describe('SymbolCard', () => {
     mockAnalystResearch.mockResolvedValue(makeMockResearch())
     render(<SymbolCard symbol="AAPL" />)
     await waitFor(() => {
-      expect(screen.getByText('BUY')).toBeInTheDocument()
+      expect(screen.queryByTestId('loading')).not.toBeInTheDocument()
     })
     expect(screen.queryByText(/shares/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/of portfolio/i)).not.toBeInTheDocument()
@@ -297,7 +301,7 @@ describe('SymbolCard', () => {
     // the header level too. Match each piece separately since they render
     // as sibling spans.
     await waitFor(() => {
-      expect(screen.getByText(/12-mo upside/i)).toBeInTheDocument()
+      expect(screen.getByText(/Base scenario vs current/i)).toBeInTheDocument()
       expect(screen.getByText(/\+5\.0%/)).toBeInTheDocument()
       expect(screen.getByText(/\(\$210\)/)).toBeInTheDocument()
     })
