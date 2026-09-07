@@ -4,22 +4,22 @@ import type { Metadata } from "next";
 // export metadata. This server-side segment layout gives /methodology its own
 // title + self-referential canonical (was inheriting the homepage's).
 export const metadata: Metadata = {
-  title: { absolute: "Dawo Methodology — Research Accuracy, Hit Rate & Calibration" },
+  title: { absolute: "Dawo Methodology — How a Read Is Made" },
   description:
-    "How accurate is Dawo's stock research? Directional hit rate, Information Coefficient, profit factor, and conviction calibration — measured against real market returns with pre-committed, published thresholds. We publish misses as loudly as wins.",
+    "How Dawo builds a read: the drivers a company states, every figure a print from a filing or release, the engine's arithmetic you can open, a reviewed structure, and your own recorded calls kept and scored.",
   alternates: { canonical: "/methodology" },
   openGraph: {
-    title: "Dawo Methodology — Research Accuracy & Calibration",
+    title: "Dawo Methodology — How a Read Is Made",
     description:
-      "Directional hit rate, IC, profit factor, and conviction calibration measured against real outcomes with published thresholds.",
+      "Every number a print, no model-written figures, reviewed structures, and your own calls kept and scored.",
     type: "website",
     url: "/methodology",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Dawo Methodology — Research Accuracy & Calibration",
+    title: "Dawo Methodology — How a Read Is Made",
     description:
-      "Directional hit rate, IC, profit factor, and conviction calibration measured against real outcomes.",
+      "Every number a print, no model-written figures, reviewed structures, and your own calls kept and scored.",
   },
 };
 

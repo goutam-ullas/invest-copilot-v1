@@ -161,3 +161,40 @@ def test_html_escapes_and_omits_missing_link(monkeypatch):
     assert "<script>alert" not in html              # hostile excerpt escaped
     assert "&lt;script&gt;" in html
     assert "Open source" not in html                # no url → no anchor
+
+
+def test_consultation_memo_is_the_read_not_a_verdict(monkeypatch):
+    from app.engines import memo_export as M
+    read = {"ok": True, "symbol": "ACME",
+            "structure": {"version": 12, "status": "active", "reviewed_by": "claude-review (protocol run 2026-09-06)", "archetype": "general_segments"},
+            "price": {"spot": 230.36, "at_trend": 343.87, "needs_common_growth_delta": {"value": -0.061}, "extreme": None},
+            "drivers": {"dc": {"label": "Data Center revenue", "unit": "pct", "reported": {"value": 1.17, "period_end": "2026-07-26", "n_observations": 8},
+                               "trend": {"path": [0.40, 0.40]}, "price_implied": {"value": 0.243},
+                               "evidence_implied": {"lean": "higher", "for": 14, "against": 9, "n": 23}},
+                        "gm": {"label": "GAAP gross margin", "unit": "ratio", "reported": {"value": 0.75, "period_end": "2026-07-26", "n_observations": 7},
+                               "trend": {"path": [0.75], "unpriceable": True}, "price_implied": {"value": None}, "evidence_implied": {"lean": "lower", "for": 1, "against": 4, "n": 5}}},
+            "sensitivities": [{"driver_id": "dc", "span_pct": 0.5}, {"driver_id": "gm", "span_pct": 0.1}],
+            "fragile": [{"driver_id": "dc", "label": "Data Center revenue", "trend": 0.40, "price_implied": 0.243, "reported": 1.17}],
+            "coverage": {"drivers": {"dc": {"sources": ["press_release", "xbrl"]}, "gm": {"sources": ["xbrl"]}}},
+            "capture": {"stance_action": "hold", "reason": "the ramp holds", "revisit_condition": "data center growth < 24.0% at next print",
+                        "repriced_value": 234.98, "created_at": "2026-09-07T10:00:00", "user_driver_values": {"dc": 0.25}}}
+    monkeypatch.setattr(M, "_consultation", lambda s, r, u: read)
+    memo = M.build_consultation_memo("ACME")
+    md = M.consultation_memo_to_markdown(memo)
+    html = M.consultation_memo_to_html(memo, auto_print=True)
+    assert md.startswith("# ACME — The read")
+    assert "every priced growth driver has to run -6.1% a year" in md
+    assert "| Data Center revenue | +117.0% (8) | +40.0% | +24.3% | leans higher (14 for, 9 against) |" in md
+    assert "| GAAP gross margin | 75.0% (7) | 75.0% | can't reach it alone | leans lower (1 for, 4 against) |" in md
+    assert "**HOLD** on 2026-09-07, your values reprice to $234.98." in md and "> the ramp holds" in md
+    assert "reviewed by claude-review" in md and "press release, xbrl" in md
+    assert "Research, not advice" in md
+    for word in ("Verdict", "verdict", "Conviction", "conviction", "target", "POSITIVE"):
+        assert word not in md and word not in html
+    assert "window.print()" in html and "<table>" in html
+
+
+def test_consultation_memo_returns_none_without_a_read(monkeypatch):
+    from app.engines import memo_export as M
+    monkeypatch.setattr(M, "_consultation", lambda s, r, u: None)
+    assert M.build_consultation_memo("ACME") is None

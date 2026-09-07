@@ -38,6 +38,7 @@ import { CallsTable, type Call } from "@/components/track-record/CallsTable";
 import { TrackAlongVerifiability } from "@/components/track-along/TrackAlongVerifiability";
 import { BacktestEvidence } from "@/components/track-along/BacktestEvidence";
 import { LeadAnalystProcess } from "@/components/track-record/LeadAnalystProcess";
+import { HowAReadIsMade } from "@/components/track-record/HowAReadIsMade";
 import { StrategyMethod } from "@/components/track-record/StrategyMethod";
 import { TrackAlongTeaser } from "@/components/track-along/TrackAlongTeaser";
 import { StrategyTestingIntro } from "@/components/track-along/StrategyTestingIntro";
@@ -300,11 +301,23 @@ export default function TrackRecordPage() {
           research. Leads with the PROCESS (real, publishable today), then how
           verdicts are scored, then the accuracy metrics (accumulating through 2026). ── */}
       {tab === "fundamental" && (<>
+      <HowAReadIsMade />
+      {/* The engine's own forward track. Since 2026-09 a visitor does not see
+          these verdicts on a symbol page; they are kept and scored so the
+          valuation engine's assumptions can be measured against outcomes. */}
+      <div style={{ marginTop: 8, marginBottom: 16, paddingTop: 20, borderTop: "1px solid var(--border)" }}>
+        <h2 style={{ fontSize: "1.3rem", fontWeight: 800, margin: "0 0 6px" }}>The engine&apos;s forward track</h2>
+        <p style={{ fontSize: "0.86rem", color: "var(--muted)", lineHeight: 1.55, margin: 0 }}>
+          Alongside the read, the engine runs a full analyst process on each name and records a view. Those
+          views are not shown on a symbol page; they are kept so the engine&apos;s assumptions can be measured
+          against what happened. This is how that process works and how it is scored.
+        </p>
+      </div>
       <LeadAnalystProcess />
       <div style={{ marginTop: 8, marginBottom: 24 }}>
-        <h2 style={{ fontSize: "1.3rem", fontWeight: 800, margin: "0 0 6px" }}>Accuracy</h2>
+        <h2 style={{ fontSize: "1.3rem", fontWeight: 800, margin: "0 0 6px" }}>Accuracy of the forward track</h2>
         <p style={{ fontSize: "0.86rem", color: "var(--muted)", lineHeight: 1.55, margin: 0 }}>
-          Every verdict is scored against actual market and S&amp;P 500 returns over its 3/6/12-month horizon, with
+          Every recorded view is scored against actual market and S&amp;P 500 returns over its 3/6/12-month horizon, with
           hit thresholds fixed in advance. No forward metrics are published yet — the first appear in Q3–Q4 2026 as
           views reach their horizons. The numbers below accumulate through 2026.
         </p>

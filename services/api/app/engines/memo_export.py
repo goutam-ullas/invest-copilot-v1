@@ -910,3 +910,236 @@ def memo_to_html(memo: dict, auto_print: bool = False) -> str:
 <div class="disclaimer">Source: Dawo Research.<br/>{e(DISCLAIMER)}</div>
 {print_script}
 </body></html>"""
+
+
+# ── The consultation memo (the read, not a verdict) ─────────────────────
+# The symbol page has shown the driver-model consultation since Phase 0 took
+# the Lead Analyst off the user path, but the export still handed out the
+# verdict memo ("View: POSITIVE · Conviction 68/100"). This memo is the read
+# as the page shows it: what the price needs from the drivers the company
+# reports, the evidence, the fragile assumptions, the person's own recorded
+# view, and the sources. No verdict, no target, no number a model wrote.
+
+def _consultation(symbol: str, region: str, user_id: str | None) -> dict | None:
+    try:
+        from .drivers.consultation import consult
+        r = consult(symbol, region, persist=False, user_id=user_id)
+        return r if r and r.get("ok") else None
+    except Exception as e:
+        log.warning("memo_export consultation read failed for %s: %s", symbol, e)
+        return None
+
+
+def has_driver_structure(symbol: str, region: str = "us") -> bool:
+    """Whether the symbol page serves the consultation (a driver structure
+    exists), in which case the memo must be the read, not the verdict."""
+    try:
+        from ..db import get_engine
+        from .drivers.store import latest_structure
+        with get_engine().connect() as conn:
+            return latest_structure(conn, symbol.upper(), region) is not None
+    except Exception:
+        return False
+
+
+def _pct(v, digits: int = 1) -> str:
+    if v is None:
+        return "—"
+    try:
+        return f"{'+' if v > 0 else ''}{v * 100:.{digits}f}%"
+    except Exception:
+        return "—"
+
+
+def _usd(v) -> str:
+    if v is None:
+        return "—"
+    try:
+        return f"${float(v):,.2f}"
+    except Exception:
+        return "—"
+
+
+def _level(v, unit: str | None) -> str:
+    if v is None:
+        return "—"
+    try:
+        return f"{v * 100:.1f}%" if (unit or "pct") == "ratio" else _pct(v)
+    except Exception:
+        return "—"
+
+
+def build_consultation_memo(symbol: str, region: str = "us", user_id: str | None = None) -> dict | None:
+    sym = (symbol or "").strip().upper()
+    c = _consultation(sym, region, user_id)
+    if not c:
+        return None
+    price = c.get("price") or {}
+    common = (price.get("needs_common_growth_delta") or {}).get("value")
+    sens = {s.get("driver_id"): (s.get("span_pct") or 0.0) for s in (c.get("sensitivities") or []) if isinstance(s, dict)}
+    cov = ((c.get("coverage") or {}).get("drivers") or {})
+    drivers = []
+    for did, row in (c.get("drivers") or {}).items():
+        rep = row.get("reported") or {}
+        trend = row.get("trend") or {}
+        path = trend.get("path") or []
+        ev = row.get("evidence_implied") or {}
+        drivers.append({
+            "id": did, "label": row.get("label") or did.replace("_", " "), "unit": row.get("unit") or "pct",
+            "reported": rep.get("value"), "reported_basis": rep.get("basis"), "reported_period": rep.get("period_end"),
+            "n_observations": rep.get("n_observations"),
+            "trend": path[0] if path else None, "trend_basis": trend.get("basis"), "unpriceable": bool(trend.get("unpriceable")),
+            "price_needs": (row.get("price_implied") or {}).get("value"),
+            "evidence_lean": ev.get("lean"), "evidence_for": ev.get("for"), "evidence_against": ev.get("against"), "evidence_n": ev.get("n"),
+            "span_pct": sens.get(did, 0.0),
+            "sources": sorted((cov.get(did) or {}).get("sources") or []),
+        })
+    drivers.sort(key=lambda d: -(d["span_pct"] or 0.0))
+    st = c.get("structure") or {}
+    cap = c.get("capture") or None
+    return {
+        "symbol": sym, "region": region, "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "structure": {"version": st.get("version"), "status": st.get("status"), "reviewed_by": st.get("reviewed_by"),
+                      "archetype": st.get("archetype"), "authored_by": st.get("authored_by")},
+        "price": {"spot": price.get("spot"), "at_trend": price.get("at_trend"), "common_growth_delta": common,
+                  "extreme": price.get("extreme")},
+        "drivers": drivers,
+        "fragile": [{"label": f.get("label") or f.get("driver_id"), "trend": f.get("trend"), "price_implied": f.get("price_implied"),
+                     "reported": f.get("reported"), "unit": ((c.get("drivers") or {}).get(f.get("driver_id")) or {}).get("unit") or "pct"}
+                    for f in (c.get("fragile") or []) if isinstance(f, dict)],
+        "capture": ({"stance": cap.get("stance_action") or cap.get("stance"), "reason": cap.get("reason"),
+                     "revisit": cap.get("revisit_condition"), "repriced": cap.get("repriced_value"),
+                     "recorded_at": str(cap.get("created_at") or cap.get("recorded_at") or "")[:10],
+                     "values": cap.get("user_driver_values") or {}} if isinstance(cap, dict) else None),
+    }
+
+
+def _needs_sentence(memo: dict) -> str:
+    p = memo.get("price") or {}
+    common = p.get("common_growth_delta")
+    if common is None:
+        return "The price cannot be read against the trend on this name yet."
+    s = f"For today's price to be right, every priced growth driver has to run {_pct(common)} a year against its own trend, all years."
+    if p.get("spot") is not None and p.get("at_trend") is not None:
+        s += f" Spot {_usd(p['spot'])}; at trend {_usd(p['at_trend'])}."
+    if p.get("extreme"):
+        s += " The trend read sits outside the range the model can defend and is shown as such on the page."
+    return s
+
+
+def consultation_memo_to_markdown(memo: dict) -> str:
+    sym = memo["symbol"]
+    st = memo.get("structure") or {}
+    L: list[str] = [f"# {sym} — The read", ""]
+    meta = f"Generated {memo.get('generated_at')}"
+    if st.get("version"):
+        meta += f" · Structure v{st['version']}, {st.get('status') or 'draft'}"
+        if st.get("reviewed_by"):
+            meta += f" (reviewed by {st['reviewed_by']})"
+    L += [f"_{meta}_", ""]
+    L += ["## What the price needs", "", _needs_sentence(memo), ""]
+    L += ["| Driver | Last printed | Trend | Price needs | Evidence |", "|---|---|---|---|---|"]
+    for d in memo.get("drivers") or []:
+        printed = _level(d.get("reported"), d.get("unit"))
+        if d.get("n_observations"):
+            printed += f" ({d['n_observations']})"
+        needs = "can't reach it alone" if d.get("unpriceable") or d.get("price_needs") is None else _level(d.get("price_needs"), d.get("unit"))
+        if d.get("evidence_lean"):
+            ev = f"leans {d['evidence_lean']}"
+            if d.get("evidence_for") is not None or d.get("evidence_against") is not None:
+                ev += f" ({d.get('evidence_for') or 0} for, {d.get('evidence_against') or 0} against)"
+        else:
+            ev = "no claims"
+        L.append(f"| {d['label']} | {printed} | {_level(d.get('trend'), d.get('unit'))} | {needs} | {ev} |")
+    L += ["", "Price needs: each driver solved alone with the others at trend; a line that cannot move the model to today's price on its own says so. "
+              "Trend: the driver's own history, bounded by the model's growth range.", ""]
+    if memo.get("fragile"):
+        L += ["## Where it breaks", ""]
+        for f in memo["fragile"]:
+            u = f.get("unit")
+            L.append(f"- **{f['label']}**: the price needs {_level(f.get('price_implied'), u)} where the trend runs {_level(f.get('trend'), u)}"
+                     + (f" and the last print was {_level(f.get('reported'), u)}" if f.get("reported") is not None else "") + ".")
+        L.append("")
+    cap = memo.get("capture")
+    if cap:
+        L += ["## Your recorded view", ""]
+        line = f"**{str(cap.get('stance') or '').upper() or 'RECORDED'}**"
+        if cap.get("recorded_at"):
+            line += f" on {cap['recorded_at']}"
+        if cap.get("repriced") is not None:
+            line += f", your values reprice to {_usd(cap['repriced'])}"
+        L.append(line + ".")
+        if cap.get("reason"):
+            L.append(f"> {cap['reason']}")
+        if cap.get("values"):
+            L.append("")
+            L.append("Your driver values: " + "; ".join(f"{k.replace('_', ' ')} {_pct(v)}" for k, v in cap["values"].items()))
+        if cap.get("revisit"):
+            L.append(f"Revisit when: {cap['revisit']}.")
+        L.append("")
+    L += ["## Sources", ""]
+    L.append("Every figure above is a print from a filing, a release or a statement, or the engine's arithmetic on those prints; "
+             "no model wrote a number. The structure (which drivers the company reports and how they combine) was named by a model "
+             + (f"and reviewed by {st['reviewed_by']}." if st.get("reviewed_by") else "and is a draft awaiting review."))
+    L.append("")
+    for d in memo.get("drivers") or []:
+        if d.get("sources"):
+            L.append(f"- {d['label']}: {', '.join(s.replace('_', ' ') for s in d['sources'])}"
+                     + (f" · last print {d['reported_period']}" if d.get("reported_period") else ""))
+    L += ["", "---", "", "_Research, not advice. Nothing here is a recommendation; the view, if any, is the one you recorded._", ""]
+    return "\n".join(L)
+
+
+def consultation_memo_to_html(memo: dict, auto_print: bool = False) -> str:
+    e = _html.escape
+    sym = e(memo["symbol"])
+    st = memo.get("structure") or {}
+    meta = f"Generated {e(str(memo.get('generated_at') or ''))}"
+    if st.get("version"):
+        meta += f" · Structure v{e(str(st['version']))}, {e(str(st.get('status') or 'draft'))}"
+        if st.get("reviewed_by"):
+            meta += f" (reviewed by {e(str(st['reviewed_by']))})"
+    parts = [f'<div class="meta">{meta}</div>', "<h2>What the price needs</h2>", f"<p>{e(_needs_sentence(memo))}</p>",
+             "<table><thead><tr><th>Driver</th><th>Last printed</th><th>Trend</th><th>Price needs</th><th>Evidence</th></tr></thead><tbody>"]
+    for d in memo.get("drivers") or []:
+        printed = _level(d.get("reported"), d.get("unit")) + (f" ({d['n_observations']})" if d.get("n_observations") else "")
+        needs = "can't reach it alone" if d.get("unpriceable") or d.get("price_needs") is None else _level(d.get("price_needs"), d.get("unit"))
+        ev = (f"leans {d['evidence_lean']} ({d.get('evidence_for') or 0} for, {d.get('evidence_against') or 0} against)"
+              if d.get("evidence_lean") else "no claims")
+        parts.append(f"<tr><td>{e(d['label'])}</td><td>{e(printed)}</td><td>{e(_level(d.get('trend'), d.get('unit')))}</td><td>{e(needs)}</td><td>{e(ev)}</td></tr>")
+    parts.append("</tbody></table>")
+    parts.append("<p class=\"note\">Price needs: each driver solved alone with the others at trend; a line that cannot move the model to today's price on its own says so.</p>")
+    if memo.get("fragile"):
+        parts.append("<h2>Where it breaks</h2><ul>")
+        for f in memo["fragile"]:
+            u = f.get("unit")
+            parts.append(f"<li><b>{e(str(f['label']))}</b>: the price needs {e(_level(f.get('price_implied'), u))} where the trend runs {e(_level(f.get('trend'), u))}"
+                         + (f" and the last print was {e(_level(f.get('reported'), u))}" if f.get("reported") is not None else "") + ".</li>")
+        parts.append("</ul>")
+    cap = memo.get("capture")
+    if cap:
+        parts.append("<h2>Your recorded view</h2>")
+        line = f"<b>{e(str(cap.get('stance') or '').upper() or 'RECORDED')}</b>" + (f" on {e(str(cap['recorded_at']))}" if cap.get("recorded_at") else "")
+        if cap.get("repriced") is not None:
+            line += f", your values reprice to {e(_usd(cap['repriced']))}"
+        parts.append(f"<p>{line}.</p>")
+        if cap.get("reason"):
+            parts.append(f"<blockquote>{e(str(cap['reason']))}</blockquote>")
+        if cap.get("revisit"):
+            parts.append(f"<p>Revisit when: {e(str(cap['revisit']))}.</p>")
+    parts.append("<h2>Sources</h2>")
+    parts.append("<p>Every figure above is a print from a filing, a release or a statement, or the engine's arithmetic on those prints; no model wrote a number. "
+                 "The structure was named by a model " + (f"and reviewed by {e(str(st['reviewed_by']))}." if st.get("reviewed_by") else "and is a draft awaiting review.") + "</p><ul>")
+    for d in memo.get("drivers") or []:
+        if d.get("sources"):
+            parts.append(f"<li>{e(d['label'])}: {e(', '.join(s.replace('_', ' ') for s in d['sources']))}"
+                         + (f" · last print {e(str(d['reported_period']))}" if d.get("reported_period") else "") + "</li>")
+    parts.append("</ul><p class=\"foot\"><i>Research, not advice. Nothing here is a recommendation; the view, if any, is the one you recorded.</i></p>")
+    body = "\n".join(parts)
+    script = "<script>window.addEventListener('load',function(){setTimeout(function(){window.print();},300);});</script>" if auto_print else ""
+    return ("<!doctype html><html><head><meta charset=\"utf-8\"><title>" + sym + " — The read</title>"
+            "<style>body{font:14px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#111;max-width:820px;margin:32px auto;padding:0 20px}"
+            "h1{font-size:22px;margin:0 0 4px}h2{font-size:15px;margin:22px 0 6px;text-transform:uppercase;letter-spacing:.04em;color:#444}"
+            ".meta,.note,.foot{color:#666;font-size:12px}table{border-collapse:collapse;width:100%;font-size:13px}th,td{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left}"
+            "th{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#666}blockquote{border-left:3px solid #ccc;margin:8px 0;padding:4px 12px;color:#333}"
+            "@media print{body{margin:0}}</style></head><body><h1>" + sym + " — The read</h1>" + body + script + "</body></html>")

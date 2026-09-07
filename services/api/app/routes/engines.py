@@ -10700,9 +10700,23 @@ def export_memo(
     """Export an investment memo for a symbol as Markdown, print-ready HTML, or
     an editable .xlsx model (export→edit→re-import round-trip)."""
     from fastapi.responses import HTMLResponse, Response
-    from ..engines.memo_export import build_memo, memo_to_markdown, memo_to_html, memo_to_xlsx
+    from ..engines.memo_export import (build_memo, memo_to_markdown, memo_to_html, memo_to_xlsx,
+                                       has_driver_structure, build_consultation_memo,
+                                       consultation_memo_to_markdown, consultation_memo_to_html)
 
     sym = (symbol or "").strip().upper()
+    # The symbol page serves the consultation where a driver structure exists;
+    # the memo is then the read, not the retired verdict (register item 33).
+    if format in ("md", "html") and has_driver_structure(sym):
+        cmemo = build_consultation_memo(sym, "us", user_id)
+        if cmemo:
+            if format == "html":
+                return HTMLResponse(content=consultation_memo_to_html(cmemo, auto_print=bool(print)))
+            return Response(
+                content=consultation_memo_to_markdown(cmemo),
+                media_type="text/markdown; charset=utf-8",
+                headers={"Content-Disposition": f'attachment; filename="{sym}-read.md"'},
+            )
     memo = build_memo(sym, user_id)
     if not memo:
         raise HTTPException(
