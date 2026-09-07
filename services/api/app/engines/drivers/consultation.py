@@ -67,6 +67,8 @@ def _events(symbol: str, region: str, conn, version: int | None = None, structur
             typed[(cj.get("accession"), (k.get("claim_text") or "").split(": ", 1)[-1].split(". ", 1)[0])] = k["claim_id"]
         out = []
         for e in evs:
+            if not e.get("claims"):
+                continue                      # nothing the copyist could stand behind: not shown
             claims = []
             for c in e.get("claims") or []:
                 cid = typed.get((e.get("accession"), c.get("title")))

@@ -182,7 +182,9 @@ def recent_occasion(conn, symbol: str, region: str = "us", *, days: int = 14) ->
     occasion: what happened, dated, with no view attached."""
     cutoff = (date.today() - timedelta(days=days)).isoformat()
     for e in filing_events(conn, symbol, region, limit=5):
-        if e.get("filed") and e["filed"] >= cutoff and e.get("headline"):
+        # a filing the copyist found nothing in (an exhibit list, a routine
+        # notice) is not an occasion, whatever headline it wrote
+        if e.get("filed") and e["filed"] >= cutoff and e.get("headline") and e.get("claims"):
             try:
                 when = date.fromisoformat(e["filed"]).strftime("%B %-d")
             except Exception:
