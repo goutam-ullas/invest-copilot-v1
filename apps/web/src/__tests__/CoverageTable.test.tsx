@@ -27,7 +27,7 @@ describe("the coverage table", () => {
     expect(screen.getByText("hold", { selector: "b" })).toBeTruthy();
     expect(screen.getAllByText(/no view recorded/).length).toBe(2);
     expect(screen.getByText(/-6\.1%/)).toBeTruthy();
-    expect(screen.getByText(/no read yet/)).toBeTruthy();
+    expect(screen.getAllByText(/no read yet/).length).toBe(2);                              // the readout and KO's row
     fireEvent.click(screen.getByText("MSFT"));
     expect(open).toHaveBeenCalledWith("MSFT");
     expect(document.body.textContent).not.toMatch(/verdict|conviction|Undervalued|POSITIVE/i);
