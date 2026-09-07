@@ -91,19 +91,16 @@ function isSampleHoldings(holdings: { symbol: string }[]): boolean {
 // size. So the findings come first and the metrics follow as the evidence
 // behind them. Nothing is deleted; the order changes.
 const SECTIONS: { id: SectionId; label: string }[] = [
-  // 2026-09-07 — the holdings come back to the tab, as the coverage table:
-  // which of these have you decided about. It leads because it is the
-  // tab's reason for existing (the north star is a per-holding fact).
-  { id: "holdings", label: "Holdings" },
-  { id: "findings", label: "Findings" },
+  // The menu follows the order the sections render in: the performance
+  // block, health, then the holdings (2026-09-07: the coverage table, which
+  // of these have you decided about), then the findings and the diagnostics
+  // behind them.
   { id: "overview", label: "Performance" },
   { id: "health", label: "Health" },
-  // 2026-05-19 — "Performance" jump-bar entry retired. The chart +
-  // metric tiles + heatmap now all live inside Overview as one
-  // continuous block (PerformanceChart + PerformanceSection).
+  { id: "holdings", label: "Holdings" },
+  { id: "findings", label: "Findings" },
   { id: "exposure", label: "Breakdown" },
   { id: "risk", label: "Risk" },
-  // Holdings section moved to dedicated Positions view in the right panel
 ];
 
 export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadCSV, onSetGoal, onConnectBroker, onAnalysisDataReady, holdingsOnly }: Props & { holdingsOnly?: boolean }) {
@@ -1516,10 +1513,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
       {/* All non-holdings sections — hidden when holdingsOnly */}
       {!holdingsOnly && <>
-      <section id="holdings-coverage" className="strategySection portfolioScrollAnchor">
-        <h2 className="strategySectionTitle rd-display">Holdings</h2>
-        <CoverageTable onOpen={(sym) => onOpenResearch?.(sym)} />
-      </section>
 
       {/* The ACC strip is gone from this tab (2026-08-26). "Make your first
           call · 0 of 8 holdings" said the same thing as Today's "8 holdings you
@@ -1691,6 +1684,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             onAsk={askDawo}
           />
         )}
+      </section>
+
+      <section id="holdings-coverage" className="strategySection portfolioScrollAnchor">
+        <h2 className="strategySectionTitle rd-display">Holdings</h2>
+        <CoverageTable onOpen={(sym) => onOpenResearch?.(sym)} />
       </section>
 
       {/* ══════════════════════════════════════════
