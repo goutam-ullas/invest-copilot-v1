@@ -616,7 +616,8 @@ def persist(conn, rows: list[dict], region: str = "us") -> int:
 
 
 def refresh_driver_kpis(symbol: str, region: str = "us", *, conn=None, transcripts: bool = True,
-                        model: str | None = None, filings: bool = True, releases: bool = True) -> dict[str, Any]:
+                        model: str | None = None, filings: bool = True, releases: bool = True,
+                        events: bool = True) -> dict[str, Any]:
     """Every source for the structure that serves. Never raises."""
     sym = symbol.upper()
     owns = conn is None
@@ -651,6 +652,16 @@ def refresh_driver_kpis(symbol: str, region: str = "us", *, conn=None, transcrip
             _replace_source(conn, sym, region, "press_release")
             out["press_release"] = persist(conn, p, region)
             out["press_release_stats"] = pstats
+        if events:
+            # Material 8-Ks: no observations (nothing printed), but the claims the
+            # filing makes, for Seam B and the occasion.
+            try:
+                from .press_releases import refresh_material_8ks
+                from .filing_events import extract_filing_events
+                out["material_8k_fetch"] = refresh_material_8ks(sym, conn, region)
+                out["filing_events"] = extract_filing_events(sym, conn, region, model=model)
+            except Exception as e:
+                out["filing_events"] = {"ok": False, "error": str(e)[:120]}
         if transcripts:
             t, stats = transcript_observations(sym, conn, doc_structure, model=model)
             if stats.get("calls"):

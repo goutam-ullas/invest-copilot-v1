@@ -188,3 +188,23 @@ describe("the You box", () => {
     expect(screen.queryByText(/Reprice with your/)).toBeNull();
   });
 });
+
+describe("what changed in the filings", () => {
+  it("lists each material 8-K with its headline and where its claims land", async () => {
+    const { FilingsBlock } = await import("@/components/symbol/consult/blocks");
+    const c = {
+      symbol: "NVDA", drivers: {}, events: [
+        { filed: "2026-09-03", items: "8.01", url: "https://sec/x", headline: "NVIDIA agrees to acquire Hugging Face for approximately $11.9 billion", accession: "a1", n_claims: 2,
+          claims: [{ title: "Purchase price", kind: "commitment", driver_id: null, polarity: null },
+                   { title: "Retention program", kind: "commitment", driver_id: "opex_ratio", driver_label: "GAAP operating expenses to revenue", polarity: "higher" }] },
+        { filed: "2026-05-08", items: "5.02", url: null, headline: null, accession: "a0", n_claims: 0, claims: [] },
+      ],
+    } as unknown as import("@/lib/types").DriverConsultation;
+    render(<FilingsBlock c={c} />);
+    expect(screen.getByText(/What changed in the filings/)).toBeTruthy();
+    expect(screen.getByText(/acquire Hugging Face/)).toBeTruthy();
+    expect(screen.getByText(/GAAP operating expenses to revenue: Retention program/)).toBeTruthy();
+    expect(screen.getByText(/Not tied to a driver: Purchase price/)).toBeTruthy();
+    expect(screen.queryByText(/5\.02/)).toBeNull();                                        // a filing with no headline is not listed
+  });
+});

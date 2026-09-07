@@ -49,6 +49,8 @@ def main() -> int:
                 si = refresh_statement_inputs(s, "us")
                 print(f"  statements: facts={si.get('facts')} segments={si.get('segments')}")
             k = refresh_driver_kpis(s, "us", conn=conn, transcripts=transcripts, releases=releases)
+            fe = k.get('filing_events') or {}
+            print(f"  material 8-Ks: fetched={(k.get('material_8k_fetch') or {}).get('fetched')} read={fe.get('filings')} claims={fe.get('claims')} rejected={fe.get('rejected')}")
             print(f"  observations: xbrl={k.get('xbrl')} segments={k.get('company_segments')} release={k.get('press_release')} "
                   f"filing={k.get('filing')} release_stats={json.dumps({x: y for x, y in (k.get('press_release_stats') or {}).items() if x != 'documents'})}")
             c = collapse_unobserved(s, "us", conn=conn)

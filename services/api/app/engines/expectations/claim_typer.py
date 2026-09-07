@@ -218,6 +218,35 @@ def _type_risk_opp_items(
     return out
 
 
+_FILING_POLARITY = {"opportunity": "positive", "risk": "negative", "commitment": "neutral", "event": "neutral"}
+
+
+def _type_filing_events(symbol: str, region: str, conn) -> list[dict]:
+    """Claims a model copied out of the company's material 8-Ks (source
+    'filing_8k'). Tier A when the text carries a figure from the filing, else
+    Tier C. The claim text leads with the filing date so a reader sees when."""
+    from ..drivers.filing_events import filing_events
+    out: list[dict] = []
+    for ev in filing_events(conn, symbol, region, limit=20):
+        filed = ev.get("filed") or ""
+        for c in ev.get("claims") or []:
+            title = str(c.get("title") or "").strip()
+            desc = str(c.get("description") or "").strip()
+            if not title:
+                continue
+            kind = str(c.get("kind") or "event").lower()
+            tier = "A" if _has_quant(title, desc) else "C"
+            text_str = f"8-K {filed}: {title}. {desc}".strip()
+            out.append(_mk_claim(
+                symbol=symbol, source="filing_8k", source_ref=f"{ev.get('accession')}|{title[:60]}", tier=tier,
+                driver=(c.get("segment_affected") or None), polarity=_FILING_POLARITY.get(kind, "neutral"),
+                horizon=None, dated_at=filed, text_str=text_str,
+                extra={"accession": ev.get("accession"), "items": ev.get("items"), "url": ev.get("url"), "kind": kind,
+                       "segment_affected": c.get("segment_affected"), "supporting_quote": (c.get("quote") or "")[:300],
+                       "headline": ev.get("headline")}))
+    return out
+
+
 def _type_transcript(symbol: str, sig: dict, credibility_band: str | None) -> list[dict]:
     """Type transcript signals. forward_guidance directions → Tier B (guidance,
     credibility-weighted). secular_narrative / qna_concerns / raised_topics →
@@ -435,6 +464,13 @@ def type_claims(symbol: str, region: str = "us", *, conn: Any = None,
                 claims += _type_transcript(sym, sig, credibility_band)
         except Exception as e:
             log.debug("type_claims(%s) transcript failed: %s", sym, e)
+
+        # Material 8-Ks (driver-model plan, 2026-09-07): the filings that change
+        # a read without a print. Typed here so Seam B tags them like any claim.
+        try:
+            claims += _type_filing_events(sym, region, conn)
+        except Exception as e:
+            log.debug("type_claims(%s) filing events failed: %s", sym, e)
 
         # Segments.
         try:

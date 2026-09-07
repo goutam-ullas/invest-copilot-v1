@@ -175,8 +175,10 @@ def _claim_text(claim: dict) -> str:
     cj = claim.get("claim_json") or {}
     parts = [f"Claim ({claim.get('source')}, tier {claim.get('tier')}): {claim.get('claim_text') or ''}"]
     hint = claim.get("driver")
-    if hint and claim.get("source") in ("risk_factors", "opportunities"):
+    if hint and claim.get("source") in ("risk_factors", "opportunities", "filing_8k"):
         parts.append(f"The extractor noted it affects: {hint}")
+    if claim.get("source") == "filing_8k" and cj.get("kind"):
+        parts.append(f"From a material 8-K ({cj.get('kind')}); an agreement or commitment that has not printed yet.")
     if cj.get("supporting_quote"):
         parts.append(f"Quote: {cj['supporting_quote']}")
     return "\n".join(parts)

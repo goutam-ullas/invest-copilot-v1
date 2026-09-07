@@ -11,7 +11,7 @@ import { getDriverConsultation, repriceDrivers, recordExaminedConviction } from 
 import type { DriverConsultation, DriverReprice } from "@/lib/types";
 import type { HoldingSnapshot } from "@/lib/signals";
 import { LoadingState } from "@/components/shared/LoadingState";
-import { OccasionLede, DriverTable, FragileAssumptions, YourViewEditor, WatchPanel, RecordOnThisName, ModelCard } from "./blocks";
+import { OccasionLede, FilingsBlock, DriverTable, FragileAssumptions, YourViewEditor, WatchPanel, RecordOnThisName, ModelCard } from "./blocks";
 
 export function ConsultationPage({ symbol, holding, region = "us", initial, children }: {
   symbol: string; holding?: HoldingSnapshot | null; region?: string;
@@ -100,6 +100,7 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
   return (
     <div style={{ display: "grid", gap: 12 }}>
       <OccasionLede occasion={c.occasion ?? null} holding={held} capture={c.capture ?? null} />
+      <FilingsBlock c={c} />
       <DriverTable c={c} userValues={userValues} onUserValue={onUserValue} editable
                    reprice={reprice} repricing={repricing} onReprice={onReprice} onReset={onReset} />
       <FragileAssumptions c={c} />

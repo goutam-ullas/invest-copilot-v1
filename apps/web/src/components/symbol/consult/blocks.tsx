@@ -72,6 +72,50 @@ export function OccasionLede({ occasion, holding, capture }: {
   );
 }
 
+// ── 1b · What changed in the filings ────────────────────────────────────────
+/** The material 8-Ks (agreements, commitments, officer changes) the read has
+ *  seen. They change no print, so the arithmetic is unchanged; the claims
+ *  they make sit in the evidence, tagged to a driver or to none. */
+export function FilingsBlock({ c }: { c: DriverConsultation }) {
+  const events = (c.events || []).filter((e) => e.headline).slice(0, 3);
+  if (events.length === 0) return null;
+  const when = (d?: string | null) => { try { return d ? new Date(d + "T00:00:00").toLocaleDateString(undefined, { month: "long", day: "numeric" }) : ""; } catch { return d || ""; } };
+  return (
+    <Block id="filings" eyebrowText="Filings · what the company filed" title="What changed in the filings?">
+      <ul style={{ margin: 0, paddingLeft: 0, listStyle: "none", display: "grid", gap: 10 }}>
+        {events.map((e) => {
+          const tied = (e.claims || []).filter((k) => k.driver_id);
+          const untied = (e.claims || []).filter((k) => !k.driver_id);
+          return (
+            <li key={e.accession || e.filed} style={{ ...body }}>
+              <div>
+                <b>{when(e.filed)}</b>{e.items ? <span style={muted}> · 8-K item{e.items.includes(",") ? "s" : ""} {e.items}</span> : null}
+                {" — "}{e.headline}
+                {e.url ? <> <a href={e.url} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent)", fontSize: "0.8rem" }}>filing ↗</a></> : null}
+              </div>
+              {(tied.length > 0 || untied.length > 0) && (
+                <ul style={{ margin: "4px 0 0 0", paddingLeft: 16, ...muted }}>
+                  {tied.map((k, i) => (
+                    <li key={i}>
+                      <span style={{ color: k.polarity === "higher" ? "var(--tone-good, #4ade80)" : k.polarity === "lower" ? "var(--tone-bad, #f87171)" : "var(--muted)" }}>
+                        {k.polarity === "higher" ? "↑" : k.polarity === "lower" ? "↓" : "·"}
+                      </span>{" "}{k.driver_label || humanize(k.driver_id || "")}: {k.title}
+                    </li>
+                  ))}
+                  {untied.length > 0 && (
+                    <li>· Not tied to a driver: {untied.map((k) => k.title).join("; ")}.</li>
+                  )}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p style={{ ...muted, marginTop: 8 }}>A filing changes no print, so the numbers above are unchanged; what it says is in the evidence, tagged to the driver it bears on or to none.</p>
+    </Block>
+  );
+}
+
 // ── 2 · What the price needs to be true ─────────────────────────────────────
 type Row = { id: string; row: DriverRow; span: number };
 

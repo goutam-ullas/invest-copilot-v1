@@ -84,6 +84,100 @@ def list_earnings_8ks(symbol: str, max_n: int = 8, *, submissions=None) -> list[
     return out
 
 
+# Material 8-Ks: the items that change a read without a print. 2.02 (results)
+# is the earnings path above; 9.01 alone is an exhibit list. NVIDIA's Hugging
+# Face agreement was an 8.01; its SB Energy campus a 1.01/2.03.
+MATERIAL_ITEMS = {"1.01", "1.02", "2.01", "2.03", "2.05", "2.06", "5.02", "7.01", "8.01"}
+MATERIAL_SOURCE = "edgar_8k_material"
+
+
+def list_material_8ks(symbol: str, max_n: int = 12, *, since: str | None = None, submissions=None) -> list[dict]:
+    """The company's recent non-earnings 8-Ks with a material item, newest
+    first: [{accession, filed, primary, items, cik}]. `since` (YYYY-MM-DD)
+    bounds the look-back; `submissions` is injectable."""
+    from ...integrations.sec_gov import fetch_company_submissions, ticker_to_cik
+    cik = ticker_to_cik(symbol)
+    if not cik:
+        return []
+    data = submissions if submissions is not None else fetch_company_submissions(cik)
+    recent = (data.get("filings") or {}).get("recent") or {}
+    out = []
+    for form, acc, doc, filed, items in zip(recent.get("form", []), recent.get("accessionNumber", []),
+                                            recent.get("primaryDocument", []), recent.get("filingDate", []),
+                                            recent.get("items", []) or [""] * len(recent.get("form", []))):
+        if form != "8-K":
+            continue
+        if since and str(filed) < since:
+            continue
+        found = {t.strip() for t in str(items or "").split(",") if t.strip()}
+        if "2.02" in found or not (found & MATERIAL_ITEMS):
+            continue
+        out.append({"accession": acc, "accession_nodash": acc.replace("-", ""), "filed": filed,
+                    "primary": doc, "items": ",".join(sorted(found)), "cik": str(int(cik))})
+        if len(out) >= max_n:
+            break
+    return out
+
+
+def fetch_8k_body(filing: dict, *, get=None) -> dict | None:
+    """The 8-K's own text (its items), plus the EX-99.1 press release when one
+    is attached. `get(url) -> str` is injectable."""
+    from ...integrations.sec_gov import ARCHIVES_BASE, download_filing_html
+    get = get or download_filing_html
+    base = f"{ARCHIVES_BASE}/{filing['cik']}/{filing['accession_nodash']}"
+    url = f"{base}/{filing['primary']}"
+    try:
+        raw = get(url)
+    except Exception as e:
+        log.warning("edgar 8-K %s: %s", filing.get("accession"), e)
+        return None
+    txt = _strip_html(raw)
+    i = txt.find("Item ")
+    body = txt[i:] if i >= 0 else txt
+    j = body.find("SIGNATURE")
+    if j > 200:
+        body = body[:j]
+    parts = [body.strip()[:_MAX_CHARS]]
+    try:
+        ex = fetch_exhibit_99(filing, get=get)
+    except Exception:
+        ex = None
+    if ex and ex.get("content"):
+        parts.append("EXHIBIT 99.1\n" + ex["content"][: max(0, _MAX_CHARS - len(parts[0]))])
+    content = "\n\n".join(parts)
+    if len(content) < 200:
+        return None
+    return {"symbol": None, "source": MATERIAL_SOURCE, "source_ref": filing["accession"], "published_at": filing["filed"],
+            "url": url, "title": f"8-K items {filing.get('items') or ''} filed {filing['filed']}", "content": content}
+
+
+def refresh_material_8ks(symbol: str, conn, region: str = "us", max_n: int = 12, *, since_days: int = 400,
+                         submissions=None, get=None) -> dict[str, Any]:
+    """Fetch and cache the material 8-Ks not already cached. Never raises.
+    Zero LLM spend; a few EDGAR requests per new filing."""
+    from datetime import date, timedelta
+    sym = symbol.upper()
+    try:
+        since = (date.today() - timedelta(days=since_days)).isoformat()
+        have = {d["source_ref"] for d in cached_docs(conn, sym, source=MATERIAL_SOURCE, region=region, limit=100)}
+        filings = list_material_8ks(sym, max_n=max_n, since=since, submissions=submissions)
+        fetched = []
+        for f in filings:
+            if f["accession"] in have:
+                continue
+            time.sleep(_SLEEP)
+            d = fetch_8k_body(f, get=get)
+            if d:
+                d["symbol"] = sym
+                fetched.append(d)
+        n = cache_docs(conn, sym, fetched, region) if fetched else 0
+        return {"ok": True, "symbol": sym, "listed": len(filings), "already_cached": len(have & {f["accession"] for f in filings}),
+                "fetched": len(fetched), "cached": n}
+    except Exception as e:
+        log.warning("refresh_material_8ks(%s): %s", sym, e)
+        return {"ok": False, "symbol": sym, "error": str(e)[:200]}
+
+
 def fetch_exhibit_99(filing: dict, *, get=None) -> dict | None:
     """The EX-99.1 text for one filing, or None. `get(url) -> str` is injectable."""
     from ...integrations.sec_gov import ARCHIVES_BASE, download_filing_html

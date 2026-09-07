@@ -10,6 +10,7 @@ import logging
 from typing import Any
 
 from . import inversion as I
+from . import model as M
 from . import sensitivity as S
 from . import values as V
 from .observations import coverage
@@ -47,9 +48,52 @@ def _case_v2(read: dict, region: str, conn) -> dict | None:
         return None
 
 
+def _events(symbol: str, region: str, conn, version: int | None = None, structure: dict | None = None, limit: int = 5) -> list[dict]:
+    """The material filings the read has seen, newest first: headline, date,
+    items, link, and each claim with the driver Seam B tagged it to (or none),
+    so the page can show what a filing said and where it lands."""
+    try:
+        from .filing_events import filing_events
+        from ..expectations.claim_typer import _type_filing_events
+        from .tagging import cached_tags
+        evs = filing_events(conn, symbol, region, limit=limit)
+        if not evs:
+            return []
+        tags = cached_tags(conn, symbol, region, version) if version else {}
+        labels = {d["id"]: d.get("label") or d["id"] for d in M.all_drivers(structure)} if structure else {}
+        typed = {}
+        for k in _type_filing_events(symbol, region, conn):
+            cj = k.get("claim_json") or {}
+            typed[(cj.get("accession"), (k.get("claim_text") or "").split(": ", 1)[-1].split(". ", 1)[0])] = k["claim_id"]
+        out = []
+        for e in evs:
+            claims = []
+            for c in e.get("claims") or []:
+                cid = typed.get((e.get("accession"), c.get("title")))
+                t = tags.get(cid) or {}
+                did = t.get("driver_id")
+                claims.append({"title": c.get("title"), "kind": c.get("kind"), "driver_id": did,
+                               "driver_label": labels.get(did) if did else None, "polarity": t.get("polarity") if did else None})
+            out.append({"filed": e.get("filed"), "items": e.get("items"), "url": e.get("url"), "headline": e.get("headline"),
+                        "accession": e.get("accession"), "n_claims": len(claims), "claims": claims})
+        return out
+    except Exception as ex:
+        log.debug("consult(%s): events unavailable: %s", symbol, ex)
+        return []
+
+
+def _filing_occasion(symbol: str, region: str, conn) -> dict | None:
+    try:
+        from .filing_events import recent_occasion
+        return recent_occasion(conn, symbol, region)
+    except Exception as e:
+        log.debug("consult(%s): filing occasion unavailable: %s", symbol, e)
+        return None
+
+
 def _user_context(symbol: str, region: str, conn, user_id: str | None) -> dict[str, Any]:
     if not user_id:
-        return {"occasion": None, "capture": None, "record": []}
+        return {"occasion": _filing_occasion(symbol, region, conn), "capture": None, "record": []}
     occasion = None
     try:
         from ..occasions import open_for_user
@@ -67,6 +111,10 @@ def _user_context(symbol: str, region: str, conn, user_id: str | None) -> dict[s
             occasion = {"kind": "driver_print", "headline": f["headline"], "detail": f["detail"], "id": f["id"]}
     except Exception as e:
         log.debug("consult: driver prints unavailable: %s", e)
+    if not occasion:
+        # A material filing this fortnight is the occasion when nothing of
+        # the person's own is pending (NVIDIA's Hugging Face 8-K).
+        occasion = _filing_occasion(symbol, region, conn)
     capture = None
     try:
         from ..examined_conviction import list_examined_convictions
@@ -244,6 +292,7 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
                           "extreme": _extreme(table.get("trend_price"), ctx.get("spot")),
                           "stamp": ctx.get("stamp")},
                 "carried": table.get("carried") or {},
+                "events": _events(sym, region, conn, row["version"], structure),
                 "drivers": table["drivers"],
                 "evidence": evidence,
                 "sensitivities": sens,

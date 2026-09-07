@@ -2456,7 +2456,10 @@ export type DriverConsultation = {
            variant_perception?: string | null } | null;
   fragile?: Array<{ driver_id: string; label: string; trend: number; price_implied: number; delta: number; span_pct: number;
                     reported?: number | null; n_observations?: number }>;
-  occasion?: { kind?: string; headline?: string; detail?: Record<string, unknown> | null; id?: number | string } | null;
+  occasion?: { kind?: string; headline?: string; detail?: Record<string, unknown> | string | null; id?: number | string } | null;
+  /** Material 8-Ks the read has seen (2026-09): what the company filed, and where each claim lands. */
+  events?: { filed?: string | null; items?: string | null; url?: string | null; headline?: string | null; accession?: string; n_claims?: number;
+             claims?: { title?: string; kind?: string; driver_id?: string | null; driver_label?: string | null; polarity?: string | null }[] }[];
   position?: { qty: number; avg_cost?: number | null; mkt_value?: number | null; weight_pct?: number | null; unrealized_pnl_pct?: number | null } | null;
   capture?: ExaminedConvictionRow | null;
   record?: Array<{ conviction_id: number | string; recorded_at: string; stance_action: string; reason: string;
