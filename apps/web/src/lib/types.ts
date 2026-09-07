@@ -2472,3 +2472,17 @@ export type DriverReprice = {
   at_trend?: number | null; applied?: Record<string, number>; ignored?: Record<string, string>;
   stance?: "add" | "hold" | "trim" | null; stance_basis?: string; basis?: string;
 };
+
+
+/** Authored-conviction coverage per holding (Portfolio tab, 2026-09). */
+export type ConvictionCoverage = {
+  ok: boolean;
+  holdings?: {
+    symbol: string; qty?: number | null; mkt_value?: number | null; weight_pct?: number | null; unrealized_pnl_pct?: number | null;
+    structure?: { version?: number; status?: string; reviewed_by?: string | null } | null;
+    last_print?: string | null;
+    read?: { as_of?: string | null; spot?: number | null; trend_price?: number | null; common_growth_delta?: number | null } | null;
+    view?: { stance?: string | null; reason?: string | null; created_at?: string | null; revisit?: string | null; repriced?: number | null } | null;
+  }[];
+  coverage?: { n_holdings: number; n_with_view: number; money_pct: number; n_with_read: number };
+};

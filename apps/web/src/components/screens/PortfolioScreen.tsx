@@ -1,5 +1,6 @@
 "use client";
 
+import { CoverageTable } from "@/components/portfolio/CoverageTable";
 import { useEffect, useState, useMemo, useRef, useCallback } from "react";
 import {
   portfolioMetrics, portfolioEnrichedHoldings, portfolioPositions,
@@ -90,6 +91,10 @@ function isSampleHoldings(holdings: { symbol: string }[]): boolean {
 // size. So the findings come first and the metrics follow as the evidence
 // behind them. Nothing is deleted; the order changes.
 const SECTIONS: { id: SectionId; label: string }[] = [
+  // 2026-09-07 — the holdings come back to the tab, as the coverage table:
+  // which of these have you decided about. It leads because it is the
+  // tab's reason for existing (the north star is a per-holding fact).
+  { id: "holdings", label: "Holdings" },
   { id: "findings", label: "Findings" },
   { id: "overview", label: "Performance" },
   { id: "health", label: "Health" },
@@ -295,7 +300,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       { id: "exposure", el: q("#exposure") },
       { id: "risk", el: q("#risk") },
       { id: "findings", el: q("#findings") },
-      { id: "holdings", el: holdingsRef.current },
+      { id: "holdings", el: q("#holdings-coverage") ?? holdingsRef.current },
     ];
     // Viewport-relative so the active tab tracks regardless of WHICH element
     // actually scrolls (the left-rail relayout changed the scroll container).
@@ -942,16 +947,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   // GOOGL had view=NEUTRAL (fresh LA v1) but action=SELL (stale
   // rankings), so holdings showed "Sell" while per-symbol showed
   // "Hold". Pass empty action so analyticalLabel takes the view path.
-  const getVerdict = (h: EnrichedHolding) => {
-    const view = h.analyst_view_raw || "";
-    const { analyticalLabel } = require("@/lib/labels");
-    return analyticalLabel("", view);
-  };
-
-  const verdictClass = (v: string) => {
-    const { analyticalClass } = require("@/lib/labels");
-    return analyticalClass(v);
-  };
 
   // Health scorecard data — prefer look-through (ETF-decomposed) over position-level
   const lookThrough = (concentration as any).look_through || {};
@@ -1193,7 +1188,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             const pnl = h.unrealized_pnl || 0;
             const pnlPct = h.unrealized_pnl_pct || 0;
             const weight = h.current_weight || 0;
-            const verdict = getVerdict(h);
             const assetClass = h.asset_class || "";
             const isNonEquity = assetClass && assetClass !== "Equities" && assetClass !== "equity";
             const isEditing = editingSymbol === h.symbol;
@@ -1332,25 +1326,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   <span className="htWeight rd-num">{weight.toFixed(1)}%</span>
                 </div>
 
-                <div className="htCellVerdict">
-                  {verdict ? (
-                    <span className={`holdingsVerdict ${verdictClass(verdict)}`}>{verdict}</span>
-                  ) : (
-                    <span className="holdingsVerdict verdictPending">Pending</span>
-                  )}
-                  {h.conviction != null && h.conviction > 0 && (
-                    <span className="htConviction rd-num" title="Analyst confidence in this verdict">
-                      {h.conviction}% confidence
-                    </span>
-                  )}
-                  {/* Per-holding conviction lens — your view status (calm, not a nag). */}
-                  {rd && convictionBySymbol[h.symbol] && (
-                    <ConvictionLens
-                      status={convictionBySymbol[h.symbol].status}
-                      action={convictionBySymbol[h.symbol].action}
-                    />
-                  )}
-                </div>
+                <div className="htCellVerdict" />
 
                 {/* Inline actions */}
                 <div className="htCellActions" onClick={e => e.stopPropagation()}>
@@ -1540,6 +1516,10 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
       {/* All non-holdings sections — hidden when holdingsOnly */}
       {!holdingsOnly && <>
+      <section id="holdings-coverage" className="strategySection portfolioScrollAnchor">
+        <h2 className="strategySectionTitle rd-display">Holdings</h2>
+        <CoverageTable onOpen={(sym) => onOpenResearch?.(sym)} />
+      </section>
 
       {/* The ACC strip is gone from this tab (2026-08-26). "Make your first
           call · 0 of 8 holdings" said the same thing as Today's "8 holdings you
@@ -1832,7 +1812,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             <button className="htHeaderCell htCellNum" onClick={() => handleSort("weight")}>
               Weight{sortIndicator("weight")}
             </button>
-            <div className="htHeaderCell htCellVerdict">View</div>
+            <div className="htHeaderCell htCellVerdict" />
             <div className="htHeaderCell htCellActions"></div>
           </div>
 
@@ -1891,7 +1871,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             const dayPct = h.day_change_pct;
             const hasDayChange = dayPct != null;
             const pnl = h.unrealized_pnl || 0;
-            const verdict = getVerdict(h);
 
             return (
               <div key={h.symbol} className="htMobileCard" onClick={() => onHoldingClick(h)}>
@@ -1912,9 +1891,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   {h.avg_cost ? <span className="htAvgCost rd-num">Avg ${h.avg_cost.toFixed(2)}</span> : null}
                   <span className={`htPnl rd-num ${pnl >= 0 ? "positive" : "negative"}`}>
                     {pnl >= 0 ? "+$" : "-$"}{Math.abs(pnl).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                  </span>
-                  <span className={`holdingsVerdict ${verdict ? verdictClass(verdict) : "verdictPending"}`}>
-                    {verdict || "Pending"}
                   </span>
                   {rd && convictionBySymbol[h.symbol] && (
                     <ConvictionLens

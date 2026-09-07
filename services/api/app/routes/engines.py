@@ -12527,3 +12527,13 @@ def driver_reprice(symbol: str, req: DriverRepriceReq, region: str = "us",
     the price, the spot, and a stance derived by a stated rule."""
     from app.engines.drivers.reprice import reprice
     return reprice(symbol.upper(), req.values, region)
+
+
+# ── Authored-conviction coverage for the Portfolio tab (2026-09-07) ──────
+# Its own path: `/drivers/{symbol}` above would capture "coverage" as a symbol.
+@router.get("/drivers-coverage")
+def driver_conviction_coverage(region: str = "us", user_id: str = Depends(get_authenticated_user_id)):
+    """Every holding with its weight, the read's headline figures and the
+    person's recorded view, plus the coverage readout. Read-only."""
+    from ..engines.drivers.coverage import conviction_coverage
+    return conviction_coverage(user_id, region)

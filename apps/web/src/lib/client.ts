@@ -1,5 +1,5 @@
 // apps/web/src/lib/client.ts
-import type {
+import type { ConvictionCoverage,
   AdvisorResponse,
   ScreenerLatestResponse,
   MyRankingsResponse,
@@ -6655,6 +6655,10 @@ export async function overrideDriverTag(symbol: string, claimId: string, driverI
   return fetchJson(`/engines/drivers/${encodeURIComponent(symbol.toUpperCase())}/tag/${encodeURIComponent(claimId)}?region=${region}`,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ driver_id: driverId, polarity, claim_text: claimText }) }, { directBackend: true });
 }
+export async function getConvictionCoverage(region = "us"): Promise<ConvictionCoverage> {
+  return fetchJson<ConvictionCoverage>(`/engines/drivers-coverage?region=${region}`, undefined, { directBackend: true, timeoutMs: 30_000 });
+}
+
 export async function getDriverConsultation(symbol: string, region = "us"): Promise<DriverConsultation> {
   return fetchJson<DriverConsultation>(
     `/engines/drivers/${encodeURIComponent(symbol.toUpperCase())}?region=${region}`,

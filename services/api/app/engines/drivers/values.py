@@ -444,6 +444,10 @@ def persist_values(conn, symbol: str, model_version: int, table: dict, region: s
     # persisted number are queryable beside it.
     stamp = table.get("stamp")
     if stamp:
+        # The read's two headline figures ride with the stamp, so a portfolio
+        # view can show them per name without re-running the kernel.
+        stamp = dict(stamp, common_growth_delta=(table.get("common_growth_delta") or {}).get("value"),
+                     trend_price=table.get("trend_price"), model_version=model_version)
         conn.execute(text(f"""INSERT INTO driver_values (symbol, region, model_version, driver_id, source, horizon_idx, value, basis_json, as_of)
                                VALUES (:s, :r, :v, '__context__', 'context', 0, :val, {js('b')}, :asof)"""),
                      {"s": sym, "r": region, "v": model_version, "val": float(stamp.get("spot") or 0.0),
