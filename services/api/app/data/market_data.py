@@ -43,6 +43,10 @@ _MARKET_DATA_DB_CACHE_ENABLED = (os.getenv("MARKET_DATA_DB_CACHE_ENABLED", "1") 
     "on",
 }
 _MARKET_DATA_DB_MIN_ROWS = int((os.getenv("MARKET_DATA_DB_MIN_ROWS", "30") or "30"))
+# The store may hold enough rows in the window and still be a week behind
+# (Apple through August 28 while the sync kept answering "from store"): a
+# stored history is current only if its newest row is within this many days.
+_MARKET_DATA_DB_MAX_STALE_DAYS = int((os.getenv("MARKET_DATA_DB_MAX_STALE_DAYS", "4") or "4"))
 logger = logging.getLogger(__name__)
 _PRICE_STORE_READY = False
 
@@ -1456,6 +1460,23 @@ def fetch_daily_history(symbol: str, *, lookback_days: int = 400, region: str | 
     return rows
 
 
+def _store_is_current(rows: list[dict[str, Any]], to_ts: int) -> bool:
+    """The newest stored row is within _MARKET_DATA_DB_MAX_STALE_DAYS of now.
+    Row counts alone let a week-old history pass as fresh."""
+    newest = 0
+    for row in rows or []:
+        raw = row.get("ts")
+        try:
+            if isinstance(raw, (int, float)):
+                t = int(raw)
+            else:
+                t = int(datetime.fromisoformat(str(raw).replace("Z", "+00:00")).timestamp())
+        except Exception:
+            continue
+        newest = max(newest, t)
+    return newest > 0 and (int(to_ts) - newest) <= max(1, _MARKET_DATA_DB_MAX_STALE_DAYS) * 86400
+
+
 def sync_daily_history(
     symbol: str,
     *,
@@ -1478,7 +1499,7 @@ def sync_daily_history(
             _now_ts() - max(1, int(lookback_days or 400)) * 86400,
             _now_ts(),
         )
-        if stored_rows and not force_refresh:
+        if stored_rows and not force_refresh and _store_is_current(stored_rows, _now_ts()):
             return {
                 "ok": True,
                 "rows": len(stored_rows),
@@ -1513,7 +1534,7 @@ def sync_daily_history(
     from_ts = to_ts - days * 86400
 
     stored_rows = _history_from_store(sym, region_key, from_ts, to_ts)
-    if not force_refresh and len(stored_rows) >= max(1, _MARKET_DATA_DB_MIN_ROWS):
+    if not force_refresh and len(stored_rows) >= max(1, _MARKET_DATA_DB_MIN_ROWS) and _store_is_current(stored_rows, to_ts):
         return {
             "ok": True,
             "rows": len(stored_rows),
