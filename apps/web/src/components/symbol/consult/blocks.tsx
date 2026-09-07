@@ -12,7 +12,7 @@
  * the archetype, labelled), inversion with no solution (a sentence), no
  * position (the consequence collapses), no occasion (block 1 says so).
  */
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { DriverConsultation, DriverRow, DriverSensitivity, DriverReprice, ExaminedConvictionRow } from "@/lib/types";
 import { getDriverClaims, overrideDriverTag, reviewDriverStructure } from "@/lib/client";
 import type { HoldingSnapshot } from "@/lib/signals";
@@ -80,6 +80,42 @@ function orderedRows(drivers: Record<string, DriverRow>, sens: DriverSensitivity
   return Object.entries(drivers)
     .map(([id, row]) => ({ id, row, span: span.get(id) ?? 0 }))
     .sort((a, b) => b.span - a.span || a.id.localeCompare(b.id));
+}
+
+/** The "You" box. A controlled input that re-formats the stored number on
+ *  every keystroke cannot be typed into: "1" then "2" rendered "1.0" then
+ *  "1.02", which rounded back to "1.0", and a leading minus parsed to nothing
+ *  and emptied the box. The text you type is kept as a draft; the number is
+ *  parsed from it as you go and the draft is normalised only when you leave
+ *  the box. */
+function YouInput({ id, label, unit, t0, value, onValue }: {
+  id: string; label: string; unit?: string | null; t0: number | null | undefined; value: number | undefined;
+  onValue: (id: string, v: number | null) => void;
+}) {
+  const shown = value != null ? (value * 100).toFixed(1) : "";
+  const [draft, setDraft] = useState<string>(shown);
+  const [editing, setEditing] = useState(false);
+  useEffect(() => { if (!editing) setDraft(shown); }, [shown, editing]);
+  return (
+    <input
+      aria-label={`your ${label}`}
+      inputMode="decimal"
+      placeholder={t0 != null ? fmtLevel(t0, unit || "pct") : "—"}
+      value={draft}
+      onFocus={() => setEditing(true)}
+      onChange={(e) => {
+        const text = e.target.value;
+        setDraft(text);
+        const raw = text.replace("%", "").trim();
+        const n = raw === "" || raw === "-" || raw === "+" || raw === "." ? NaN : Number(raw);
+        onValue(id, Number.isNaN(n) ? null : n / 100);
+      }}
+      onBlur={() => { setEditing(false); setDraft(value != null ? (value * 100).toFixed(1) : ""); }}
+      style={{ width: 72, padding: "3px 6px", borderRadius: 6, fontSize: "0.82rem",
+               background: "var(--input-bg, var(--card2))", color: "var(--text)",
+               border: "1px solid var(--border, rgba(255,255,255,0.12))" }}
+    />
+  );
 }
 
 export function DriverTable({ c, userValues, onUserValue, editable }: {
@@ -151,19 +187,7 @@ export function DriverTable({ c, userValues, onUserValue, editable }: {
                   </td>
                   <td style={{ padding: "4px 6px" }}>
                     {editable && !unpriceable ? (
-                      <input
-                        aria-label={`your ${row.label || id}`}
-                        inputMode="decimal"
-                        placeholder={t0 != null ? fmtLevel(t0, row.unit) : "—"}
-                        value={userValues[id] != null ? (userValues[id] * 100).toFixed(1) : ""}
-                        onChange={(e) => {
-                          const raw = e.target.value.replace("%", "").trim();
-                          onUserValue(id, raw === "" || Number.isNaN(Number(raw)) ? null : Number(raw) / 100);
-                        }}
-                        style={{ width: 72, padding: "3px 6px", borderRadius: 6, fontSize: "0.82rem",
-                                 background: "var(--input-bg, var(--card2))", color: "var(--text)",
-                                 border: "1px solid var(--border, rgba(255,255,255,0.12))" }}
-                      />
+                      <YouInput id={id} label={row.label || id} unit={row.unit} t0={t0} value={userValues[id]} onValue={onUserValue} />
                     ) : <span style={muted}>—</span>}
                   </td>
                 </tr>

@@ -124,3 +124,35 @@ describe("ConsultationPage states", () => {
     expect(screen.getByText(/Show your work/)).toBeTruthy();
   });
 });
+
+describe("the You box", () => {
+  it("keeps what you type and only normalises when you leave it", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    const { DriverTable } = await import("@/components/symbol/consult/blocks");
+    const values: Record<string, number> = {};
+    const onUserValue = (id: string, v: number | null) => { if (v == null) delete values[id]; else values[id] = v; };
+    const c = {
+      symbol: "ACME", price: { spot: 100, at_trend: 110 }, structure: { version: 1, status: "active" },
+      drivers: { rev: { label: "Revenue growth", unit: "pct", kind: "growth", reported: { value: 0.1, n_observations: 4 },
+                        trend: { path: [0.1, 0.1] }, price_implied: { value: 0.12 }, evidence_implied: null, sensitivity: { span_pct: 0.1 } } },
+    } as unknown as import("@/lib/types").DriverConsultation;
+    const Harness = () => {
+      const [uv, setUv] = React.useState<Record<string, number>>({});
+      return <DriverTable c={c} userValues={uv} editable onUserValue={(id, v) => { onUserValue(id, v); setUv({ ...values }); }} />;
+    };
+    render(<Harness />);
+    const box = screen.getByLabelText("your Revenue growth") as HTMLInputElement;
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "1" } });
+    fireEvent.change(box, { target: { value: "12" } });
+    expect(box.value).toBe("12");                                  // not "1.0" then "1.02"
+    expect(values.rev).toBeCloseTo(0.12);
+    fireEvent.change(box, { target: { value: "-" } });
+    expect(box.value).toBe("-");                                   // a leading minus does not empty the box
+    expect(values.rev).toBeUndefined();
+    fireEvent.change(box, { target: { value: "-5" } });
+    expect(values.rev).toBeCloseTo(-0.05);
+    fireEvent.blur(box);
+    expect(box.value).toBe("-5.0");                                // normalised on leaving
+  });
+});
