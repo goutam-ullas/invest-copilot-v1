@@ -49,6 +49,8 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
     setCaptured(false);
   }, []);
 
+  const onReset = useCallback(() => { setUserValues({}); setReprice(null); setCaptured(false); }, []);
+
   const onReprice = useCallback(async () => {
     setRepricing(true);
     try { setReprice(await repriceDrivers(symbol, userValues, region)); }
@@ -98,7 +100,8 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
   return (
     <div style={{ display: "grid", gap: 12 }}>
       <OccasionLede occasion={c.occasion ?? null} holding={held} capture={c.capture ?? null} />
-      <DriverTable c={c} userValues={userValues} onUserValue={onUserValue} editable />
+      <DriverTable c={c} userValues={userValues} onUserValue={onUserValue} editable
+                   reprice={reprice} repricing={repricing} onReprice={onReprice} onReset={onReset} />
       <FragileAssumptions c={c} />
       <YourViewEditor c={c} holding={held} userValues={userValues} reprice={reprice} repricing={repricing}
                       onReprice={onReprice} onCapture={onCapture} capturing={capturing} captured={captured} />

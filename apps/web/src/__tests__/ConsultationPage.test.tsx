@@ -153,6 +153,38 @@ describe("the You box", () => {
     fireEvent.change(box, { target: { value: "-5" } });
     expect(values.rev).toBeCloseTo(-0.05);
     fireEvent.blur(box);
-    expect(box.value).toBe("-5.0");                                // normalised on leaving
+    expect(box.value).toBe("-5.0%");                               // normalised on leaving, in the placeholder's format
+    fireEvent.focus(box);
+    expect(box.value).toBe("-5.0");                                // bare again while editing
+  });
+
+  it("offers the reprice right under the table once a value is set, and clears", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    const { DriverTable } = await import("@/components/symbol/consult/blocks");
+    const c = {
+      symbol: "ACME", price: { spot: 100, at_trend: 110 }, structure: { version: 1, status: "active" },
+      drivers: { rev: { label: "Revenue growth", unit: "pct", kind: "growth", reported: { value: 0.1, n_observations: 4 },
+                        trend: { path: [0.1, 0.1] }, price_implied: { value: 0.12 }, evidence_implied: null, sensitivity: { span_pct: 0.1 } } },
+    } as unknown as import("@/lib/types").DriverConsultation;
+    const calls: string[] = [];
+    const Harness = () => {
+      const [uv, setUv] = React.useState<Record<string, number>>({});
+      return <DriverTable c={c} userValues={uv} editable
+                          onUserValue={(id, v) => setUv((p) => { const n = { ...p }; if (v == null) delete n[id]; else n[id] = v; return n; })}
+                          reprice={null} repricing={false} onReprice={() => calls.push("reprice")} onReset={() => { calls.push("reset"); setUv({}); }} />;
+    };
+    render(<Harness />);
+    expect(screen.queryByText(/Reprice with your/)).toBeNull();
+    expect(screen.getByText(/Type your own rate/)).toBeTruthy();
+    const box = screen.getByLabelText("your Revenue growth") as HTMLInputElement;
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "15" } });
+    fireEvent.click(screen.getByText(/Reprice with your value/));
+    expect(calls).toEqual(["reprice"]);
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(calls).toEqual(["reprice", "reprice"]);
+    fireEvent.click(screen.getByText("Clear"));
+    expect(calls[2]).toBe("reset");
+    expect(screen.queryByText(/Reprice with your/)).toBeNull();
   });
 });

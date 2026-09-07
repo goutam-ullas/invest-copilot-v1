@@ -88,39 +88,48 @@ function orderedRows(drivers: Record<string, DriverRow>, sens: DriverSensitivity
  *  and emptied the box. The text you type is kept as a draft; the number is
  *  parsed from it as you go and the draft is normalised only when you leave
  *  the box. */
-function YouInput({ id, label, unit, t0, value, onValue }: {
+function YouInput({ id, label, unit, t0, value, onValue, onEnter }: {
   id: string; label: string; unit?: string | null; t0: number | null | undefined; value: number | undefined;
-  onValue: (id: string, v: number | null) => void;
+  onValue: (id: string, v: number | null) => void; onEnter?: () => void;
 }) {
-  const shown = value != null ? (value * 100).toFixed(1) : "";
+  const u = unit || "pct";
+  const shown = value != null ? fmtLevel(value, u) : "";                 // "+12.0%" / "75.0%", like the placeholder
+  const bare = value != null ? (value * 100).toFixed(1) : "";            // what you edit
   const [draft, setDraft] = useState<string>(shown);
   const [editing, setEditing] = useState(false);
   useEffect(() => { if (!editing) setDraft(shown); }, [shown, editing]);
   return (
-    <input
-      aria-label={`your ${label}`}
-      inputMode="decimal"
-      placeholder={t0 != null ? fmtLevel(t0, unit || "pct") : "—"}
-      value={draft}
-      onFocus={() => setEditing(true)}
-      onChange={(e) => {
-        const text = e.target.value;
-        setDraft(text);
-        const raw = text.replace("%", "").trim();
-        const n = raw === "" || raw === "-" || raw === "+" || raw === "." ? NaN : Number(raw);
-        onValue(id, Number.isNaN(n) ? null : n / 100);
-      }}
-      onBlur={() => { setEditing(false); setDraft(value != null ? (value * 100).toFixed(1) : ""); }}
-      style={{ width: 72, padding: "3px 6px", borderRadius: 6, fontSize: "0.82rem",
-               background: "var(--input-bg, var(--card2))", color: "var(--text)",
-               border: "1px solid var(--border, rgba(255,255,255,0.12))" }}
-    />
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+      <input
+        aria-label={`your ${label}`}
+        inputMode="decimal"
+        placeholder={t0 != null ? fmtLevel(t0, u) : "—"}
+        value={draft}
+        onFocus={(e) => { setEditing(true); setDraft(bare); requestAnimationFrame(() => { try { e.target.select(); } catch { /* jsdom */ } }); }}
+        onChange={(e) => {
+          const text = e.target.value;
+          setDraft(text);
+          const raw = text.replace("%", "").replace(/^\+/, "").trim();
+          const n = raw === "" || raw === "-" || raw === "." || raw === "-." ? NaN : Number(raw);
+          onValue(id, Number.isNaN(n) ? null : n / 100);
+        }}
+        onBlur={() => { setEditing(false); setDraft(value != null ? fmtLevel(value, u) : ""); }}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.currentTarget.blur(); onEnter?.(); } }}
+        style={{ width: 76, padding: "3px 6px", borderRadius: 6, fontSize: "0.82rem",
+                 background: value != null ? "var(--accent-bg, var(--card2))" : "var(--input-bg, var(--card2))", color: "var(--text)",
+                 border: `1px solid ${value != null ? "var(--accent-border, var(--accent))" : "var(--border, rgba(255,255,255,0.12))"}` }}
+      />
+      {editing && <span style={{ ...muted, fontSize: "0.78rem" }}>%</span>}
+    </span>
   );
 }
 
-export function DriverTable({ c, userValues, onUserValue, editable }: {
+export function DriverTable({ c, userValues, onUserValue, editable, reprice, repricing, onReprice, onReset }: {
   c: DriverConsultation; userValues: Record<string, number>; onUserValue: (id: string, v: number | null) => void; editable: boolean;
+  /** Optional: the reprice action lives under the table too, where the values are typed. */
+  reprice?: DriverReprice | null; repricing?: boolean; onReprice?: () => void; onReset?: () => void;
 }) {
+  const nSet = Object.keys(userValues).length;
   const rows = useMemo(() => orderedRows(c.drivers || {}, c.sensitivities || []), [c.drivers, c.sensitivities]);
   const maxSpan = Math.max(0.0001, ...rows.map((r) => r.span));
   const cg = c.price?.needs_common_growth_delta;
@@ -187,7 +196,8 @@ export function DriverTable({ c, userValues, onUserValue, editable }: {
                   </td>
                   <td style={{ padding: "4px 6px" }}>
                     {editable && !unpriceable ? (
-                      <YouInput id={id} label={row.label || id} unit={row.unit} t0={t0} value={userValues[id]} onValue={onUserValue} />
+                      <YouInput id={id} label={row.label || id} unit={row.unit} t0={t0} value={userValues[id]} onValue={onUserValue}
+                                onEnter={onReprice && nSet > 0 ? onReprice : undefined} />
                     ) : <span style={muted}>—</span>}
                   </td>
                 </tr>
@@ -196,6 +206,41 @@ export function DriverTable({ c, userValues, onUserValue, editable }: {
           </tbody>
         </table>
       </div>
+      {editable && onReprice && (
+        <div role="group" aria-label="reprice with your values"
+             style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 10, padding: "8px 10px", borderRadius: 8,
+                      border: `1px solid ${nSet ? "var(--accent-border, var(--accent))" : "var(--border)"}`, background: nSet ? "var(--accent-bg, transparent)" : "transparent" }}>
+          {nSet === 0 ? (
+            <span style={muted}>Type your own rate in the <b>You</b> column (the trend is the placeholder), then reprice. The rest stay at trend.</span>
+          ) : (
+            <>
+              <button type="button" onClick={onReprice} disabled={!!repricing}
+                      style={{ padding: "6px 12px", borderRadius: 7, border: "1px solid var(--accent-border, var(--accent))",
+                               background: "var(--accent)", color: "#fff", fontSize: "0.82rem", fontWeight: 600 }}>
+                {repricing ? "Repricing…" : `Reprice with your ${nSet === 1 ? "value" : `${nSet} values`} →`}
+              </button>
+              {onReset && (
+                <button type="button" onClick={onReset} disabled={!!repricing}
+                        style={{ padding: "6px 10px", borderRadius: 7, border: "1px solid var(--border)", background: "transparent", color: "var(--text-2, var(--text))", fontSize: "0.82rem" }}>
+                  Clear
+                </button>
+              )}
+              {reprice?.ok && reprice.price != null ? (
+                <span style={body}>
+                  Your values reprice to <b>{fmtUsd(reprice.price)}</b>, {fmtPct(reprice.vs_spot, 0)} vs today
+                  {reprice.stance ? <> · derived stance <b>{reprice.stance}</b></> : null}.
+                  {" "}<a href="#" onClick={(e) => { e.preventDefault(); document.querySelector('[data-rail-section="view"]')?.scrollIntoView({ behavior: "smooth", block: "start" }); }}
+                          style={{ color: "var(--accent)" }}>Record what you believe ↓</a>
+                </span>
+              ) : reprice && !reprice.ok ? (
+                <span style={muted}>{reprice.reason || "Could not reprice."}</span>
+              ) : (
+                <span style={muted}>{nSet === 1 ? "One driver" : `${nSet} drivers`} set; the others stay at trend. Enter also reprices.</span>
+              )}
+            </>
+          )}
+        </div>
+      )}
       <p style={{ ...muted, marginTop: 8 }}>
         Price needs: each driver solved alone with the others at trend; a small line that cannot move the model to today&apos;s price on its own says so. Bars: how far the price moves for a shock of the driver&apos;s own history.
         {c.price?.terminal?.effective ? ` Terminal ${c.price.terminal.effective.toFixed(1)}× EBITDA (sector multiple × the committed scale).` : ""}
