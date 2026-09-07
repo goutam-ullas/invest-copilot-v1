@@ -243,7 +243,7 @@ export function LandingPage() {
               and what the move costs (#plan). Keep those in the same order —
               if the sections are reordered, reorder the promise with them. */}
           <h1 className="landingH1 landingH1Lean">
-            Make sharper investment decisions — with research and a plan that <span style={{ color: "var(--accent)" }}>show their work</span>.
+            Make sharper investment decisions — with research and a plan <span style={{ color: "var(--accent)" }}>you can check yourself</span>.
           </h1>
           {/* Name real holdings, not categories of holding. An earlier draft
               read "a job, a few convictions, and whatever you did with the
