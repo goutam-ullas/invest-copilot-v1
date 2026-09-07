@@ -216,6 +216,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const overviewRef = useRef<HTMLElement>(null);
   const healthRef = useRef<HTMLElement>(null);
   const holdingsRef = useRef<HTMLElement>(null);
+  const coverageRef = useRef<HTMLElement | null>(null);   // the holdings coverage table on the tab
   const stickyHeaderRef = useRef<HTMLDivElement>(null);
   // Root of THIS PortfolioScreen instance. PortfolioScreen is mounted in
   // multiple AppLayout containers (desktop + a display:none mobile zone), so
@@ -251,7 +252,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     const ownedRefs: Partial<Record<SectionId, React.RefObject<HTMLElement | null>>> = {
       overview: overviewRef,
       health: healthRef,
-      holdings: holdingsRef,
+      holdings: holdingsOnly ? holdingsRef : coverageRef,   // the visible one: the coverage table on the tab, the editing table in Positions
     };
     let attempts = 0;
     const go = () => {
@@ -297,7 +298,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       { id: "exposure", el: q("#exposure") },
       { id: "risk", el: q("#risk") },
       { id: "findings", el: q("#findings") },
-      { id: "holdings", el: q("#holdings-coverage") ?? holdingsRef.current },
+      { id: "holdings", el: coverageRef.current ?? holdingsRef.current },
     ];
     // Viewport-relative so the active tab tracks regardless of WHICH element
     // actually scrolls (the left-rail relayout changed the scroll container).
@@ -1686,7 +1687,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         )}
       </section>
 
-      <section id="holdings-coverage" className="strategySection portfolioScrollAnchor">
+      <section id="holdings-coverage" ref={coverageRef} className="strategySection portfolioScrollAnchor">
         <h2 className="strategySectionTitle rd-display">Holdings</h2>
         <CoverageTable onOpen={(sym) => onOpenResearch?.(sym)} />
       </section>
