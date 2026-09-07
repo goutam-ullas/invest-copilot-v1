@@ -1,4 +1,4 @@
-import { DemoCycler, FaqAccordion, HashScroller } from "./LandingInteractive";
+import { FaqAccordion, HashScroller } from "./LandingInteractive";
 import { LandingNav } from "./LandingNav";
 
 // Beta access model — everything free, one line: anonymous vs account.
@@ -13,52 +13,13 @@ import { LandingNav } from "./LandingNav";
 // BETA_ALL_FREE=0 on the API in the same change, or they part company again.
 const PRICING_V2 = process.env.NEXT_PUBLIC_PRICING_V2 !== "0";
 
-const DEMO_STOCKS = [
-  {
-    name: "Apple Inc.", ticker: "AAPL", price: "$232.40",
-    verdict: "Undervalued", verdictColor: "good" as const, conviction: 68, convictionLabel: "High",
-    thesis: "Illustrative example (figures for demonstration, not a live call). Probability-weighted expected price implies meaningful upside vs current; an installed-base + services flywheel underpins multi-year visibility, with clean forensics (Piotroski 8/9) and durable margins. Key risk: hardware-cycle dependence.",
-    signals: [
-      { label: "Revenue trend", value: "Accelerating", positive: true },
-      { label: "Profitability", value: "Expanding", positive: true },
-      { label: "Balance sheet", value: "Fortress", positive: true },
-      { label: "Guidance", value: "Beat & raised", positive: true },
-      { label: "Momentum", value: "Positive", positive: true },
-    ],
-    forensics: [{ label: "Beneish", value: "Pass", pass: true }, { label: "Piotroski", value: "8/9", pass: true }],
-    metrics: [{ label: "Fwd P/E", value: "29.4x" }, { label: "EV/EBITDA", value: "23.1x" }, { label: "FCF Yield", value: "3.3%" }, { label: "Div Yield", value: "0.5%" }],
-    targets: { bear: "$205", base: "$268", bull: "$315" },
-  },
-  {
-    name: "Microsoft Corp.", ticker: "MSFT", price: "$478.20",
-    verdict: "Fairly valued", verdictColor: "warn" as const, conviction: 41, convictionLabel: "Low",
-    thesis: "Illustrative example (figures for demonstration, not a live call). Scenario base case roughly matches current price; quality is intact (Piotroski 7/9, clean Beneish) but the multiple already prices the AI-cloud ramp. Key risks: capex digestion and decel in the cloud growth rate.",
-    signals: [
-      { label: "Revenue trend", value: "Slow growth", positive: null as boolean | null },
-      { label: "Profitability", value: "Strong margins", positive: true },
-      { label: "Balance sheet", value: "Healthy", positive: true },
-      { label: "Guidance", value: "In-line", positive: null as boolean | null },
-      { label: "Momentum", value: "Neutral", positive: null as boolean | null },
-    ],
-    forensics: [{ label: "Beneish", value: "Pass", pass: true }, { label: "Piotroski", value: "7/9", pass: true }],
-    metrics: [{ label: "Fwd P/E", value: "32.6x" }, { label: "EV/EBITDA", value: "23.8x" }, { label: "FCF Yield", value: "2.7%" }, { label: "Div Yield", value: "0.7%" }],
-    targets: { bear: "$415", base: "$490", bull: "$570" },
-  },
-  {
-    name: "NVIDIA Corp.", ticker: "NVDA", price: "$171.30",
-    verdict: "Richly valued", verdictColor: "bad" as const, conviction: 72, convictionLabel: "High",
-    thesis: "Illustrative example (figures for demonstration, not a live call). Trades well above the sector median as the datacenter ramp matures; multiple-compression risk if growth decelerates faster than consensus. Piotroski 7/9 quality is strong but priced for perfection. Key risk: hyperscaler capex digestion.",
-    signals: [
-      { label: "Revenue trend", value: "Decelerating", positive: null as boolean | null },
-      { label: "Profitability", value: "Elite margins", positive: true },
-      { label: "Balance sheet", value: "Healthy", positive: true },
-      { label: "Guidance", value: "Softening", positive: false as boolean | null },
-      { label: "Momentum", value: "Stretched", positive: false as boolean | null },
-    ],
-    forensics: [{ label: "Beneish", value: "Pass", pass: true }, { label: "Piotroski", value: "7/9", pass: true }],
-    metrics: [{ label: "Fwd P/E", value: "44.2x" }, { label: "EV/EBITDA", value: "38.6x" }, { label: "FCF Yield", value: "1.9%" }, { label: "Div Yield", value: "0.02%" }],
-    targets: { bear: "$120", base: "$155", bull: "$205" },
-  },
+/** The single-stock section shows the consultation as it is: what the price
+ *  needs from the drivers the company reports, against their own trend, with
+ *  the You column. Static and marked illustrative, like the other blocks. */
+const DEMO_DRIVERS = [
+  { driver: "Data Center revenue", printed: "+117%", trend: "+40%", needs: "+24%", needsTone: "accent", evidence: "↑ leans higher · 14 for, 9 against", you: "" },
+  { driver: "Gaming revenue", printed: "+41%", trend: "+40%", needs: "can't reach it alone", needsTone: "muted", evidence: "↑ leans higher · 2 for", you: "+40.0%" },
+  { driver: "GAAP gross margin", printed: "75.0%", trend: "75.0%", needs: "can't reach it alone", needsTone: "muted", evidence: "↓ leans lower · 1 for, 4 against", you: "75.0%" },
 ];
 
 const DEMO_HEALTH_TILES = [
@@ -185,8 +146,8 @@ const FAQS = [
   { q: "Can I import my existing portfolio?", a: "Yes - connect via SnapTrade (Fidelity, Vanguard, Schwab, IBKR, Robinhood, and more), or upload a CSV or screenshot. All your accounts merge into one unified portfolio so Dawo can analyze your full picture." },
   { q: "What does Dawo cost?", a: "Nothing, during beta. Every part of it is free - the research, the strategy lab, the portfolio work, the tax-aware transition path. No credit card, no trial clock, no feature held back for a paid tier. There will be a paid plan eventually, and we haven't settled what sits in it; what we can say is that we're not going to take away something you're already relying on." },
   { q: "Why do I need an account?", a: "So Dawo can save your work. The strategy lab and the portfolio check both run without one. An account stores the things that are yours - a saved mix, a target allocation, a decision you recorded - and lets Dawo work from your actual holdings. The email address is used to notify you when something you decided to watch actually changes." },
-  { q: "Will Dawo tell me what stocks to buy?", a: "No. Dawo doesn't hand you buy/sell signals. It gives you evidence-trailed research views - valuation, scenarios, forensic checks, and a conviction score - on any stock you research and on every holding you own, plus the conditions that would change the call. You decide what to do." },
-  { q: "Can I take my research with me?", a: "Yes. Export any verdict as a Markdown or PDF memo with its citations intact, and import your own spreadsheet model so Dawo can reconcile its view against yours and reprice the difference." },
+  { q: "Will Dawo tell me what stocks to buy?", a: "No. Dawo does not hand out buy or sell signals, and it does not give you a verdict to adopt. It shows what today's price needs from the drivers the company reports, where the evidence leans, and what would change the picture. You write down what you believe; Dawo keeps the record and tells you when the facts change." },
+  { q: "Can I take my research with me?", a: "Yes. Export any read as a Markdown or PDF memo with its sources intact, and import your own spreadsheet model so Dawo can reconcile it against the drivers and reprice the difference." },
   { q: "Where does Dawo get its data?", a: "SEC EDGAR for financial statements and insider filings, plus tier-1 market data and consensus feeds for price history, analyst estimates, and ratings. AI analysis runs on Anthropic's Claude models — several of them, matched to the job. Every data point is traceable to its source." },
   { q: "Can I use Dawo with index funds / ETFs?", a: "Yes. Dawo analyzes equity ETFs (like QQQ, VOO, SPY) with full research views including expense ratios, tracking error, and holdings overlap. Bond, cash, and alternative ETFs get rule-based assessments. Your portfolio view shows everything together." },
 ];
@@ -282,8 +243,7 @@ export function LandingPage() {
               and what the move costs (#plan). Keep those in the same order —
               if the sections are reordered, reorder the promise with them. */}
           <h1 className="landingH1 landingH1Lean">
-            Make sharper investment decisions — with research and a plan you can{" "}
-            <span style={{ color: "var(--accent)" }}>check line by line</span>.
+            Make sharper investment decisions — with research and a plan that <span style={{ color: "var(--accent)" }}>show their work</span>.
           </h1>
           {/* Name real holdings, not categories of holding. An earlier draft
               read "a job, a few convictions, and whatever you did with the
@@ -403,11 +363,13 @@ export function LandingPage() {
 
       {/* ── One stock, end to end (the card + its plain-English legend) ── */}
       <section id="depth" className="landingSection">
-        <h2 className="landingSectionTitle">One stock, end to end — then ask anything.</h2>
+        <h2 className="landingSectionTitle">One stock: what the price needs, and what you believe.</h2>
         <p className="landingSectionSub">
-          Point Dawo at any ticker for the full read — verdict, conviction, a fair-value range, accounting
-          checks, and Wall Street&apos;s consensus. Then ask follow-ups in plain English and get a plan, the
-          work, and a conclusion — every number from a real tool run you can open.
+          Point Dawo at a name you own. It shows what today&apos;s price needs from the drivers the company
+          itself reports — data-center revenue, gross margin, seats, price per ad — against their own trend,
+          and where the evidence in the filings and calls leans. Type what you believe, see what it reprices
+          to, and write down why. Every figure is a print from a filing or a release you can open. None is
+          the model&apos;s opinion, and there is no verdict to adopt.
         </p>
         <div
           style={{
@@ -415,9 +377,41 @@ export function LandingPage() {
             gap: 24, alignItems: "start", maxWidth: 1180, margin: "24px auto 0",
           }}
         >
-          {/* Left — the full single-stock research card */}
+          {/* Left — the driver table, one name */}
           <div>
-            <DemoCycler stocks={DEMO_STOCKS} />
+            <div className="landingProofCard">
+              <div className="landingProofLabel">NVDA · what does the price need to be true?</div>
+              <p className="landingProofLead">
+                For today&apos;s price to be right, every growth driver has to run <b>−6.1%</b> a year against its own trend.
+              </p>
+              <table className="landingStressTable" aria-label="driver table">
+                <thead>
+                  <tr><th>Driver</th><th>Last printed</th><th>Trend</th><th>Price needs</th><th>Evidence</th><th>You</th></tr>
+                </thead>
+                <tbody>
+                  {DEMO_DRIVERS.map((r) => (
+                    <tr key={r.driver}>
+                      <td style={{ fontWeight: 500 }}>{r.driver}</td>
+                      <td className="rd-num">{r.printed}</td>
+                      <td className="rd-num">{r.trend}</td>
+                      <td className="rd-num" style={{ color: r.needsTone === "accent" ? "var(--accent-text)" : "var(--muted)", fontWeight: r.needsTone === "accent" ? 600 : 400 }}>{r.needs}</td>
+                      <td style={{ color: r.evidence.startsWith("↑") ? "var(--tone-good)" : "var(--tone-bad)" }}>{r.evidence}</td>
+                      <td>
+                        <span className="rd-num" style={{ display: "inline-block", minWidth: 58, padding: "2px 6px", borderRadius: 6, border: "1px solid var(--border)", color: r.you ? "var(--muted)" : "var(--text)", background: "var(--input-bg, var(--card2))" }}>
+                          {r.you || "type yours"}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="landingProofNote">
+                Type your own rate for any driver and the model reprices on it; the rest stay at trend. Then record what you believe — Dawo watches the next print.
+              </p>
+            </div>
+            <p className="landingDemoDisclaimer" style={{ textAlign: "left" }}>
+              Illustrative read; figures are the demo&apos;s on the day shown. Yours runs on the current filings.
+            </p>
           </div>
           {/* Right — ask Dawo anything about it (label-free; the section title already says "then ask anything") */}
           <div>
@@ -427,29 +421,27 @@ export function LandingPage() {
               </div>
               <div className="landingChatBubbleBot">
                 <div style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 6 }}>
-                  Plan · 3 of 3 done
+                  The read
                 </div>
-                <ul style={{ margin: "0 0 14px", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 4 }}>
-                  <li><span style={{ color: "var(--tone-good)" }}>✓</span> Pulled the latest filing + guidance</li>
-                  <li><span style={{ color: "var(--tone-good)" }}>✓</span> Built a DCF and back-solved the market&apos;s implied growth</li>
-                  <li><span style={{ color: "var(--tone-good)" }}>✓</span> Checked valuation vs peers and stress-tested the bear case</li>
-                </ul>
-                <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 12 }}>
-                  <strong>Bottom line:</strong> The price already bakes in growth above consensus. The quality holds
-                  up — clean forensics, expanding margins — but you&apos;re paying a premium that needs the datacenter
-                  ramp to keep compounding. Worth holding if you believe the ramp; the multiple is the risk, not the
-                  business.
+                <div>
+                  Today&apos;s price needs data-center revenue to grow about <strong>+24%</strong> a year against a +40%
+                  trend; the last print was +117%. With the rest of the model at trend, no other line can reach the
+                  price on its own. The evidence on data center leans higher: 14 claims for, 9 against, from the 10-K
+                  and the last two calls.
+                </div>
+                <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 12, marginTop: 12 }}>
+                  Whether that is a hold is yours to say — type what you believe and record it.
                 </div>
                 <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border-soft)", fontSize: "0.82rem", color: "var(--muted)", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-                  <span><strong>What would change it:</strong> a guidance cut, or datacenter growth halving</span>
+                  <span><strong>What would change it:</strong> a data-center print below +24%, or gross margin slipping from 75%</span>
                   <span style={{ color: "var(--accent-text)", fontWeight: 600 }}>3 sources</span>
                 </div>
               </div>
             </div>
             <div className="landingChatPills">
-              <span className="landingChatPill">Show the reverse-DCF math</span>
-              <span className="landingChatPill">Compare NVDA to AMD and AVGO</span>
-              <span className="landingChatPill">What if datacenter growth halves?</span>
+              <span className="landingChatPill">What does gross margin need to be?</span>
+              <span className="landingChatPill">Show me the 14 claims</span>
+              <span className="landingChatPill">What if data-center growth halves?</span>
             </div>
             {/* The half only your own book can answer: not "is this a good
                 company" but "is it good for me". Frequently the honest reply
@@ -526,14 +518,15 @@ export function LandingPage() {
 
       {/* ── Trust / differentiation (self-measurement-led, condensed) ── */}
       <section className="landingSection">
-        <h2 className="landingSectionTitle">Why trust a verdict from Dawo?</h2>
+        <h2 className="landingSectionTitle">Why trust a read from Dawo?</h2>
         <div className="landingTrustHero">
-          <div className="landingTrustHeroTitle">We keep score — out loud.</div>
+          <div className="landingTrustHeroTitle">Every number is a print, not an opinion.</div>
           <p className="landingTrustHeroBody">
-            Dawo records every verdict and measures it against what the stock actually did at 3, 6, and 12
-            months, using thresholds we publish. We&apos;re in beta, so the track record is still building — but
-            the methodology is public and the live numbers are one click away. A general chatbot can&apos;t show
-            you this, because it never kept score.
+            The figures in a read come from the company&apos;s own filings and releases, dated, with the sentence
+            they were taken from one click away. No model writes a number: the AI names the structure and sorts
+            the claims; the arithmetic is the engine&apos;s, and you can open it. The structure behind each name
+            was reviewed by a person before it went live. And your own calls are kept: when you write down what
+            you believe, Dawo records it, watches the next print, and shows you how you did.
           </p>
           <a href="/methodology" className="landingCtaPrimary" style={{ fontSize: "0.85rem", padding: "9px 18px" }}>See our methodology →</a>
         </div>
@@ -541,7 +534,7 @@ export function LandingPage() {
           <div className="landingTrustItem">
             <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></div>
             <strong>Every claim is sourced.</strong>
-            <span>Filings, analyst consensus, earnings calls, and forensic signals sit next to the verdict — each dated and traceable.</span>
+            <span>Filings, releases, earnings calls and forensic signals sit next to the read — each dated, each traceable to its sentence.</span>
           </div>
           <div className="landingTrustItem">
             <div className="landingTrustIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
