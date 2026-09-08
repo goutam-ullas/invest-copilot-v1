@@ -1531,6 +1531,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260908_0278",
         module="app.migrations.versions.v20260908_0279_watch_series",
     ),
+    Migration(
+        revision="20260908_0280",
+        down_revision="20260908_0279",
+        module="app.migrations.versions.v20260908_0280_driver_vendor_claims",
+    ),
 ]
 
 

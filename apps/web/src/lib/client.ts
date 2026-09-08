@@ -6655,6 +6655,17 @@ export async function overrideDriverTag(symbol: string, claimId: string, driverI
   return fetchJson(`/engines/drivers/${encodeURIComponent(symbol.toUpperCase())}/tag/${encodeURIComponent(claimId)}?region=${region}`,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ driver_id: driverId, polarity, claim_text: claimText }) }, { directBackend: true });
 }
+export async function getWatchSeries(): Promise<{ ok: boolean; series: Array<{ series_id: string; label: string; tier: number; source_name: string; unit?: string | null; cadence?: string | null; fetch?: string; last_print?: { period: string; value: number } | null }> }> {
+  return fetchJson(`/engines/watch-series`, undefined, { directBackend: true });
+}
+export async function recordWatchPrint(seriesId: string, period: string, value: number, sourceRef: string): Promise<{ ok: boolean }> {
+  return fetchJson(`/engines/watch-series/${encodeURIComponent(seriesId)}/prints`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ period, value, source_ref: sourceRef }) }, { directBackend: true });
+}
+export async function recordVendorClaim(symbol: string, p: { vendor: string; kind: string; title: string; body?: string; source_url: string; dated?: string }, region = "us"): Promise<{ ok: boolean }> {
+  return fetchJson(`/engines/drivers/${encodeURIComponent(symbol.toUpperCase())}/vendor-claims?region=${region}`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) }, { directBackend: true });
+}
 export async function getConvictionCoverage(region = "us"): Promise<ConvictionCoverage> {
   return fetchJson<ConvictionCoverage>(`/engines/drivers-coverage?region=${region}`, undefined, { directBackend: true, timeoutMs: 30_000 });
 }

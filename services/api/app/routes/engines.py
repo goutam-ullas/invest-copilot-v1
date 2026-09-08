@@ -12572,3 +12572,26 @@ def watch_series_record_print(series_id: str, req: WatchPrintReq, user_id: str =
     if not ok:
         raise HTTPException(status_code=400, detail="a print needs a source reference")
     return {"ok": True, "series_id": series_id, "period": req.period[:7], "value": req.value}
+
+
+class VendorClaimReq(BaseModel):
+    vendor: str
+    kind: str
+    title: str
+    body: str | None = None
+    source_url: str
+    dated: str | None = None
+
+
+@router.post("/drivers/{symbol}/vendor-claims")
+def driver_vendor_claim(symbol: str, req: VendorClaimReq, region: str = "us", user_id: str = Depends(require_plan("pro"))):
+    """A vendor or sell-side statement recorded with its source (tier 4):
+    a tier-C claim labelled as an estimate, tagged like any other."""
+    from ..db import get_engine
+    from ..engines.drivers.vendor_claims import record
+    with get_engine().connect() as conn:
+        r = record(conn, symbol.upper(), vendor=req.vendor, kind=req.kind, title=req.title, body=req.body, source_url=req.source_url,
+                   dated=req.dated, recorded_by=user_id, region=region)
+    if not r.get("ok"):
+        raise HTTPException(status_code=400, detail=r.get("reason") or "refused")
+    return r

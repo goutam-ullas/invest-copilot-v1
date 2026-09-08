@@ -170,16 +170,59 @@ def _rank(cards: list[dict]) -> list[dict]:
     return sorted(cards, key=key, reverse=True)
 
 
+def watch_fires(conn, user_id: str, region: str = "us", *, days: int = 45) -> tuple[list[dict], dict]:
+    """Holding-altitude cards from the driver watches (non-filing inputs):
+    a condition on a held name that has fired on a print within `days`. The
+    card names the condition, the print and its source; it shows while the
+    print is recent, and again only on a newer print."""
+    from sqlalchemy import text as _t
+    from datetime import date, timedelta
+    cards: list[dict] = []
+    try:
+        held = [r[0] for r in conn.execute(_t("SELECT DISTINCT symbol FROM portfolio_positions WHERE user_id = :u AND symbol IS NOT NULL"), {"u": user_id}).fetchall()]
+        if not held:
+            return [], {"name": "watch_fires", "ran": True, "detail": "no holdings"}
+        from .drivers.watches import watches_for
+        cutoff = (date.today() - timedelta(days=days)).isoformat()
+        checked = 0
+        for sym in held:
+            for w in watches_for(conn, sym, region):
+                for k in w.get("conditions") or []:
+                    checked += 1
+                    if not k.get("fired"):
+                        continue
+                    period = str((k.get("last_print") or {}).get("period") or "")
+                    if period and period[:7] < cutoff[:7]:
+                        continue
+                    cards.append({
+                        "id": f"watch_fire:{w.get('id')}:{k.get('id')}:{period}", "altitude": "holding", "symbol": sym,
+                        "kind": "watch_fired", "materiality": 1.2, "exposure_pct": None,
+                        "headline": f"{w['label']} on {sym}: {k.get('note')} fired",
+                        "detail": {"watch": w["label"], "driver_id": w.get("driver_id"), "condition": k.get("id"), "note": k.get("note"),
+                                   "what": k.get("detail"), "last_print": k.get("last_print"), "source_url": k.get("source_url"),
+                                   "tier": k.get("tier"), "hits": k.get("hits")},
+                    })
+        return cards, {"name": "watch_fires", "ran": True, "detail": f"{checked} conditions on {len(held)} holdings, {len(cards)} fired"}
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        log.warning("triage: watch source failed: %s", e)
+        return [], {"name": "watch_fires", "ran": False, "reason": str(e)}
+
+
 def surface(conn, user_id: str, region: str = "us") -> dict:
     """The whole of Today, from both altitudes. Never raises."""
     try:
         holding_cards, holding_check = _from_occasions(conn, user_id)
         policy_cards, policy_checks = _from_policy(user_id, region=region)
         print_cards, print_check = driver_prints(conn, user_id)
+        watch_cards, watch_check = watch_fires(conn, user_id, region)
 
-        checked = [holding_check, print_check] + list(policy_checks)
+        checked = [holding_check, print_check, watch_check] + list(policy_checks)
         ran_any = any(bool(c.get("ran")) for c in checked)
-        cards = _rank(holding_cards + print_cards + policy_cards)[:MAX_CARDS]
+        cards = _rank(holding_cards + print_cards + watch_cards + policy_cards)[:MAX_CARDS]
 
         return {
             "ok": True,
@@ -191,7 +234,7 @@ def surface(conn, user_id: str, region: str = "us") -> dict:
             "all_clear": bool(ran_any and not cards),
             "nothing_examined": not ran_any,
             "checked": checked,
-            "held_over": max(0, len(holding_cards) + len(print_cards) + len(policy_cards) - MAX_CARDS),
+            "held_over": max(0, len(holding_cards) + len(print_cards) + len(watch_cards) + len(policy_cards) - MAX_CARDS),
         }
     except Exception as e:
         log.warning("triage.surface(%s) failed: %s", user_id, e)

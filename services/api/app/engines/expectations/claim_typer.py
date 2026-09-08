@@ -272,6 +272,18 @@ def _type_filing_events(symbol: str, region: str, conn) -> list[dict]:
     return out
 
 
+def _type_vendor(symbol: str, region: str, conn) -> list[dict]:
+    from ..drivers.vendor_claims import claims_of
+    out: list[dict] = []
+    for c in claims_of(conn, symbol, region):
+        pol = {"opportunity": "positive", "risk": "negative"}.get(str(c.get("kind") or ""), "neutral")
+        text_str = f"{c.get('vendor')} (estimate, {c.get('dated') or ''}): {c.get('title')}. {c.get('body') or ''}".strip()
+        out.append(_mk_claim(symbol=symbol, source="vendor", source_ref=f"vendor|{c.get('id')}", tier="C", driver=None, polarity=pol,
+                             horizon=None, dated_at=c.get("dated"), text_str=text_str,
+                             extra={"vendor": c.get("vendor"), "kind": c.get("kind"), "url": c.get("source_url"), "estimate": True}))
+    return out
+
+
 def _type_transcript(symbol: str, sig: dict, credibility_band: str | None) -> list[dict]:
     """Type transcript signals. forward_guidance directions → Tier B (guidance,
     credibility-weighted). secular_narrative / qna_concerns / raised_topics →
@@ -503,6 +515,13 @@ def type_claims(symbol: str, region: str = "us", *, conn: Any = None,
             claims += _type_cross_entity(sym, region, conn)
         except Exception as e:
             log.debug("type_claims(%s) cross-entity failed: %s", sym, e)
+
+        # Vendor research and sell-side (tier 4): recorded by a person with a
+        # source; tier C, labelled as an estimate, lowest weight.
+        try:
+            claims += _type_vendor(sym, region, conn)
+        except Exception as e:
+            log.debug("type_claims(%s) vendor failed: %s", sym, e)
 
         # Segments.
         try:

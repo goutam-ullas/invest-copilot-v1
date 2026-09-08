@@ -14,7 +14,7 @@
  */
 import React, { useEffect, useMemo, useState } from "react";
 import type { DriverConsultation, DriverRow, DriverSensitivity, DriverReprice, ExaminedConvictionRow } from "@/lib/types";
-import { getDriverClaims, overrideDriverTag, reviewDriverStructure } from "@/lib/client";
+import { getDriverClaims, overrideDriverTag, reviewDriverStructure, getWatchSeries, recordWatchPrint, recordVendorClaim } from "@/lib/client";
 import type { HoldingSnapshot } from "@/lib/signals";
 
 // ── formatting ──────────────────────────────────────────────────────────────
@@ -579,6 +579,53 @@ export function RecordOnThisName({ c, symbol }: { c: DriverConsultation; symbol:
 /** The review seat (gap round after Phase 6): a person activates or rejects
  *  the structure and corrects tags. Shown only when the reader asks for it
  *  (`?review=1` or localStorage dawo_review=1); the routes are Pro-gated. */
+/** A print for a manual watch series (a market price, the Census line) and a
+ *  vendor claim, both recorded with a source. The reviewer's tools for tiers
+ *  2 to 4 until a feed exists. */
+export function RecordInputs({ symbol }: { symbol: string }) {
+  const [series, setSeries] = useState<Array<{ series_id: string; label: string; fetch?: string; last_print?: { period: string; value: number } | null }>>([]);
+  const [sid, setSid] = useState(""); const [period, setPeriod] = useState(""); const [value, setValue] = useState(""); const [src, setSrc] = useState("");
+  const [vendor, setVendor] = useState(""); const [kind, setKind] = useState("risk"); const [title, setTitle] = useState(""); const [vbody, setVbody] = useState(""); const [vurl, setVurl] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => { getWatchSeries().then((r) => setSeries((r.series || []).filter((x) => x.fetch === "manual"))).catch(() => setSeries([])); }, []);
+  const inp: React.CSSProperties = { padding: "3px 6px", borderRadius: 6, background: "var(--input-bg, var(--card2))", color: "var(--text)", border: "1px solid var(--border)", fontSize: "0.8rem" };
+  const savePrint = async () => {
+    try { const r = await recordWatchPrint(sid, period, Number(value), src); setNote(r.ok ? `Print recorded for ${sid} (${period}).` : "refused"); }
+    catch (e: any) { setNote(e?.message || "refused: a print needs a source"); }
+  };
+  const saveClaim = async () => {
+    try { const r = await recordVendorClaim(symbol, { vendor, kind, title, body: vbody, source_url: vurl }); setNote(r.ok ? "Vendor claim recorded as an estimate; it is tagged on the next refresh." : "refused"); }
+    catch (e: any) { setNote(e?.message || "refused: a claim needs a source URL"); }
+  };
+  return (
+    <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
+      <div style={{ ...muted, fontSize: "0.68rem", letterSpacing: "0.08em", textTransform: "uppercase", fontWeight: 600 }}>Record an input (with its source)</div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+        <select aria-label="watch series" value={sid} onChange={(e) => setSid(e.target.value)} style={inp}>
+          <option value="">series…</option>
+          {series.map((x) => <option key={x.series_id} value={x.series_id}>{x.label}{x.last_print ? ` (last ${x.last_print.period})` : ""}</option>)}
+        </select>
+        <input aria-label="print period" placeholder="2026-09" value={period} onChange={(e) => setPeriod(e.target.value)} style={{ ...inp, width: 80 }} />
+        <input aria-label="print value" placeholder="value" value={value} onChange={(e) => setValue(e.target.value)} style={{ ...inp, width: 80 }} />
+        <input aria-label="print source" placeholder="source URL" value={src} onChange={(e) => setSrc(e.target.value)} style={{ ...inp, width: 220 }} />
+        <button type="button" onClick={savePrint} disabled={!sid || !period || !value || !src} style={{ ...inp, cursor: "pointer" }}>Record print</button>
+      </div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+        <input aria-label="vendor" placeholder="vendor" value={vendor} onChange={(e) => setVendor(e.target.value)} style={{ ...inp, width: 120 }} />
+        <select aria-label="vendor claim kind" value={kind} onChange={(e) => setKind(e.target.value)} style={inp}>
+          <option value="risk">risk</option><option value="opportunity">opportunity</option><option value="event">event</option>
+        </select>
+        <input aria-label="vendor claim title" placeholder="what they say" value={title} onChange={(e) => setTitle(e.target.value)} style={{ ...inp, width: 220 }} />
+        <input aria-label="vendor claim body" placeholder="one sentence" value={vbody} onChange={(e) => setVbody(e.target.value)} style={{ ...inp, width: 220 }} />
+        <input aria-label="vendor claim source" placeholder="source URL" value={vurl} onChange={(e) => setVurl(e.target.value)} style={{ ...inp, width: 200 }} />
+        <button type="button" onClick={saveClaim} disabled={!vendor || !title || !vurl} style={{ ...inp, cursor: "pointer" }}>Record vendor claim</button>
+      </div>
+      {note && <div style={muted}>{note}</div>}
+      <p style={muted}>A print without a source, and a claim without a URL, are refused. A vendor figure is an estimate and is labelled as one; it never becomes a print.</p>
+    </div>
+  );
+}
+
 function ReviewSeat({ c }: { c: DriverConsultation }) {
   const [claims, setClaims] = useState<Array<{ claim_id: string; source: string; tier: string; claim_text: string; driver_id?: string | null; driver_polarity?: string | null; tag_source?: string | null; tag_confidence?: number | null }> | null>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -647,6 +694,7 @@ function ReviewSeat({ c }: { c: DriverConsultation }) {
         </div>
       )}
       {status && <p style={{ ...muted, marginTop: 6 }}>{status}</p>}
+      <RecordInputs symbol={c.symbol} />
     </div>
   );
 }

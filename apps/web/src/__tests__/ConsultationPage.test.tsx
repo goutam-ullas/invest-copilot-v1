@@ -8,6 +8,9 @@ vi.mock("@/lib/client", () => ({
   getDriverConsultation: vi.fn(),
   repriceDrivers: vi.fn(),
   recordExaminedConviction: vi.fn(),
+  getWatchSeries: vi.fn(),
+  recordWatchPrint: vi.fn(),
+  recordVendorClaim: vi.fn(),
 }));
 import { render, screen } from "@testing-library/react";
 import { ConsultationPage } from "@/components/symbol/consult/ConsultationPage";
@@ -227,5 +230,30 @@ describe("what will tell us", () => {
     expect(screen.getByText(/last print 2026-07 \(25100\)/)).toBeTruthy();
     expect(screen.getByText(/unsourced/)).toBeTruthy();
     expect(screen.getByText("source ↗").getAttribute("href")).toContain("A34SNO");
+  });
+});
+
+describe("recording inputs at the review seat", () => {
+  it("lists only the manual series, refuses a print without a source, and records one with it", async () => {
+    const client = await import("@/lib/client");
+    (client.getWatchSeries as any).mockResolvedValue({ ok: true, series: [
+      { series_id: "gpu_rental_h100_hourly", label: "GPU rental rate", fetch: "manual", last_print: null },
+      { series_id: "fred_a34sno", label: "FRED one", fetch: "fred" },
+    ] });
+    (client.recordWatchPrint as any).mockResolvedValue({ ok: true });
+    const { fireEvent, waitFor } = await import("@testing-library/react");
+    const { RecordInputs } = await import("@/components/symbol/consult/blocks");
+    render(<RecordInputs symbol="NVDA" />);
+    await waitFor(() => expect(screen.getByLabelText("watch series").querySelectorAll("option").length).toBe(2));
+    const button = screen.getByText("Record print") as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText("watch series"), { target: { value: "gpu_rental_h100_hourly" } });
+    fireEvent.change(screen.getByLabelText("print period"), { target: { value: "2026-09" } });
+    fireEvent.change(screen.getByLabelText("print value"), { target: { value: "2.1" } });
+    expect(button.disabled).toBe(true);                                             // no source yet
+    fireEvent.change(screen.getByLabelText("print source"), { target: { value: "https://index/x" } });
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    await waitFor(() => expect(client.recordWatchPrint).toHaveBeenCalledWith("gpu_rental_h100_hourly", "2026-09", 2.1, "https://index/x"));
+    expect(screen.getByText("Record vendor claim")).toBeTruthy();
   });
 });
