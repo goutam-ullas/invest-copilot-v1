@@ -61,3 +61,18 @@ def test_the_overcapacity_watch_reads_the_counterparties_claims(db_engine):
         assert by["rental_rates_fall"]["status"] == "unsourced" and by["dc_construction_falls"]["status"] == "unsourced"
         assert ws[0]["fired"] == 1 and ws[0]["answered"] == 1
         assert W.watches_for(c, "AAPL") == []
+
+
+def test_a_supplier_with_customers_gets_the_template_watch(db_engine, monkeypatch):
+    monkeypatch.setattr(W, "counterparties_of", lambda s, conn=None: {"MSFT": {"role": "customer"}, "GOOGL": {"role": "customer"}, "TSM": {"role": "supplier"}}, raising=False)
+    import app.engines.drivers.cross_entity as XE2
+    monkeypatch.setattr(XE2, "counterparties_of", lambda s, conn=None: {"MSFT": {"role": "customer"}, "GOOGL": {"role": "customer"}})
+    st = {"segments": [{"id": "semi", "label": "Semiconductors", "drivers": [{"id": "semi_growth", "unit": "pct", "kind": "growth"}], "growth_expr": "semi_growth"}],
+          "margin_drivers": [{"id": "om", "unit": "ratio", "kind": "rate"}], "margin_expr": "om"}
+    with db_engine.connect() as c:
+        W.seed(c)
+        assert W.ensure_template(c, "ACME", structure=st, sector="Technology", industry="Semiconductors") is True
+        assert W.ensure_template(c, "ACME", structure=st, sector="Technology", industry="Semiconductors") is False    # idempotent
+        ws = W.watches_for(c, "ACME")
+    assert len(ws) == 1 and ws[0]["label"] == "Customer spending turns" and ws[0]["driver_id"] == "semi_growth"
+    assert [k["id"] for k in ws[0]["conditions"]] == ["capex_guidance_down", "backlog_stalls", "sector_series_falls"]

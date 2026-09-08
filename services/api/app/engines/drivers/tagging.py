@@ -298,6 +298,16 @@ def carry_forward_tags(conn, symbol: str, region: str, version: int, vocab_ids: 
     return n
 
 
+def _recover(conn) -> None:
+    """A long model loop outlives the database's idle timeout; SQLAlchemy then
+    refuses every statement until the invalid transaction is rolled back.
+    Roll back, and the next statement reconnects."""
+    try:
+        conn.rollback()
+    except Exception:
+        pass
+
+
 def persist_tags(conn, symbol: str, region: str, version: int, tags: dict[str, dict], claims: dict[str, dict]) -> int:
     n = 0
     now = datetime.now(timezone.utc).isoformat()
@@ -308,20 +318,25 @@ def persist_tags(conn, symbol: str, region: str, version: int, tags: dict[str, d
              "p": t.get("polarity") or "unclear", "cf": t.get("confidence"), "sc": t.get("scope"),
              "src": t.get("source") or "model", "m": t.get("model"), "rs": (t.get("reason") or "")[:240],
              "ct": ((claims.get(cid) or {}).get("claim_text") or "")[:400], "now": now}
-        try:
-            with conn.begin_nested():
-                conn.execute(text("""
-                    DELETE FROM driver_claim_tags WHERE symbol = :s AND region = :r AND claim_id = :c
-                      AND structure_version = :v"""), p)
-                conn.execute(text("""
-                    INSERT INTO driver_claim_tags (symbol, region, claim_id, structure_version, driver_id, polarity,
-                      confidence, scope, source, model, reason, claim_text, created_at)
-                    VALUES (:s, :r, :c, :v, :d, :p, :cf, :sc, :src, :m, :rs, :ct, :now)"""), p)
-            n += 1
-        except Exception as e:
-            # The first failure is worth a warning (a missing table lost a whole
-            # run's answers once); the rest of the batch stays quiet.
-            (log.warning if n == 0 else log.debug)("persist_tags(%s/%s): %s", symbol, cid, str(e)[:160])
+        for attempt in (1, 2):
+            try:
+                with conn.begin_nested():
+                    conn.execute(text("""
+                        DELETE FROM driver_claim_tags WHERE symbol = :s AND region = :r AND claim_id = :c
+                          AND structure_version = :v"""), p)
+                    conn.execute(text("""
+                        INSERT INTO driver_claim_tags (symbol, region, claim_id, structure_version, driver_id, polarity,
+                          confidence, scope, source, model, reason, claim_text, created_at)
+                        VALUES (:s, :r, :c, :v, :d, :p, :cf, :sc, :src, :m, :rs, :ct, :now)"""), p)
+                n += 1
+                break
+            except Exception as e:
+                msg = str(e)
+                if attempt == 1 and ("rolled back" in msg or "invalid transaction" in msg or "closed" in msg or "SSL" in msg):
+                    _recover(conn)            # the connection died under a long loop; reconnect and retry this row once
+                    continue
+                (log.warning if n == 0 else log.debug)("persist_tags(%s/%s): %s", symbol, cid, msg[:160])
+                break
     return n
 
 
@@ -363,6 +378,8 @@ def tag_claims(symbol: str, region: str = "us", *, conn=None, model: str | None 
         tags: dict[str, dict] = {}
         counts = {"rule": 0, "cached": 0, "model": 0, "pending": 0, "unavailable": 0}
         fresh: dict[str, dict] = {}
+        flushed: set[str] = set()
+        persisted_running = [0]
         calls = 0
         for cid, c in by_id.items():
             r = rule_tag(c, structure)
@@ -380,16 +397,27 @@ def tag_claims(symbol: str, region: str = "us", *, conn=None, model: str | None 
                 counts["pending"] += 1
                 continue
             t = model_tag(c, vocab, company, model)
+            # Persist as we go: a batch of two hundred calls outlives the
+            # database's idle timeout, and an answer paid for is not lost.
+            if persist and len(fresh) and len(fresh) % 20 == 0:
+                try:
+                    persisted_so_far = persist_tags(conn, sym, region, version, {k: v for k, v in fresh.items() if k not in flushed}, by_id)
+                    flushed.update(k for k in fresh if k not in flushed)
+                    conn.commit()
+                    persisted_running[0] += persisted_so_far
+                except Exception as e:
+                    log.warning("tag_claims(%s): interim persist failed: %s", sym, str(e)[:120])
+                    _recover(conn)
             calls += 1
             tags[cid] = t
             if t["source"] == "model":
                 counts["model"] += 1; fresh[cid] = t
             else:
                 counts["unavailable"] += 1
-        persisted = 0
+        persisted = persisted_running[0]
         if persist and fresh:
             try:
-                persisted = persist_tags(conn, sym, region, version, fresh, by_id)
+                persisted += persist_tags(conn, sym, region, version, {k: v for k, v in fresh.items() if k not in flushed}, by_id)
                 conn.commit()
             except Exception as e:
                 log.warning("tag_claims(%s): persist failed: %s", sym, e)

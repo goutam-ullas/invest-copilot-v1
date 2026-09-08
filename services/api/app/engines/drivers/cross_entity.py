@@ -60,8 +60,99 @@ SCHEMA = {"items": [{"kind": "capex|commitment|backlog|capacity|demand", "title"
 _GUIDANCE = re.compile(r"\b(expect|expects|expected|guidance|outlook|anticipate|anticipates|forecast|plan to|plans to|will be|intend)\b", re.I)
 
 
-def counterparties_of(supplier: str) -> dict[str, dict]:
-    return PAIRS.get(supplier.upper(), {})
+# A category a filer names instead of a customer ("hyperscalers", "cloud
+# service providers", "foundry partners") resolves to its public members.
+CATEGORY_MEMBERS: dict[str, list[str]] = {
+    "hyperscaler": ["MSFT", "GOOGL", "AMZN", "META", "ORCL"],
+    "cloud service provider": ["MSFT", "GOOGL", "AMZN", "ORCL"],
+    "cloud provider": ["MSFT", "GOOGL", "AMZN", "ORCL"],
+    "foundry": ["TSM"],
+    "memory supplier": ["MU"],
+    "contract manufacturer": ["FLEX", "JBL"],
+}
+_SUFFIX = ("inc", "incorporated", "corp", "corporation", "co", "company", "plc", "ltd", "limited", "llc", "holdings", "group", "the")
+
+
+def _clean_name(name: str) -> str:
+    import re as _re
+    words = [w for w in _re.findall(r"[a-z0-9&]+", (name or "").lower()) if w not in _SUFFIX]
+    return " ".join(words)
+
+
+def _resolve_name(conn, name: str) -> str | None:
+    """A named counterparty to a ticker through the company profiles, by a
+    conservative prefix match on the cleaned name; None when ambiguous."""
+    key = _clean_name(name)
+    if len(key) < 4:
+        return None
+    try:
+        rows = conn.execute(text("SELECT symbol, name FROM company_profiles WHERE lower(name) LIKE :p || '%' LIMIT 5"),
+                            {"p": key.split(" ")[0]}).fetchall()
+    except Exception:
+        conn.rollback()
+        return None
+    hits = [r[0] for r in rows if _clean_name(r[1]).startswith(key) or key.startswith(_clean_name(r[1]))]
+    return hits[0] if len(hits) == 1 else None
+
+
+def counterparties_from_filings(conn, supplier: str) -> dict[str, dict]:
+    """Pairs the filings give: the supply-chain edges (customers and suppliers
+    the 10-K names), named ones resolved to tickers, categories to members,
+    plus the reverse direction: any filer that names this company."""
+    sup = supplier.upper()
+    out: dict[str, dict] = {}
+    try:
+        rows = conn.execute(text("SELECT counterparty_name, relation_type, counterparty_symbol FROM supply_chain_edges WHERE symbol = :s"),
+                            {"s": sup}).fetchall()
+    except Exception:
+        conn.rollback()
+        rows = []
+    for name, rel, sym in rows:
+        role = "customer" if str(rel or "").lower().startswith("cust") else "supplier"
+        low = str(name or "").lower()
+        members = [m for cat, m in CATEGORY_MEMBERS.items() if cat in low]
+        tickers = [t for ms in members for t in ms]
+        if not tickers:
+            t = (sym or "").strip().upper() or _resolve_name(conn, str(name or ""))
+            tickers = [t] if t else []
+        for t in tickers:
+            if t and t != sup:
+                out.setdefault(t, {"hint": None, "role": role, "via": f"edge: {name}"})
+    # the reverse direction: filers whose own 10-K names this company
+    try:
+        me = conn.execute(text("SELECT name FROM company_profiles WHERE symbol = :s LIMIT 1"), {"s": sup}).scalar()
+    except Exception:
+        conn.rollback()
+        me = None
+    if me:
+        key = _clean_name(me).split(" ")[0]
+        if len(key) >= 4:
+            try:
+                rows = conn.execute(text("SELECT symbol, relation_type FROM supply_chain_edges WHERE lower(counterparty_name) LIKE '%' || :k || '%' AND symbol <> :s"),
+                                    {"k": key, "s": sup}).fetchall()
+            except Exception:
+                conn.rollback()
+                rows = []
+            for sym, rel in rows:
+                # they call us a supplier -> they are our customer, and vice versa
+                role = "customer" if str(rel or "").lower().startswith("supp") else "supplier"
+                out.setdefault(str(sym).upper(), {"hint": None, "role": role, "via": "named in their filing"})
+    return out
+
+
+def counterparties_of(supplier: str, conn=None) -> dict[str, dict]:
+    """The hand-seeded pairs override; the filings supply the rest when a
+    connection is given."""
+    sup = supplier.upper()
+    out: dict[str, dict] = {}
+    if conn is not None:
+        try:
+            out.update(counterparties_from_filings(conn, sup))
+        except Exception as e:
+            log.debug("counterparties_from_filings(%s): %s", sup, e)
+    for cp, meta in PAIRS.get(sup, {}).items():
+        out[cp] = {**out.get(cp, {}), **meta, "via": "seeded"}
+    return out
 
 
 def _documents(conn, counterparty: str, region: str = "us", *, limit_each: int = 10) -> list[dict]:
@@ -206,7 +297,7 @@ def refresh_cross_entity(supplier: str, conn, region: str = "us", *, model: str 
     cached (releases and material 8-Ks; the 10-Q MD&A comes from the loader),
     then read the unread ones. Never raises."""
     sup = supplier.upper()
-    pairs = counterparties_of(sup)
+    pairs = counterparties_of(sup, conn)
     if not pairs:
         return {"ok": True, "supplier": sup, "counterparties": 0}
     from .press_releases import refresh_material_8ks, refresh_press_releases

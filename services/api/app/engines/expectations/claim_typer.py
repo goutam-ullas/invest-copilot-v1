@@ -229,7 +229,7 @@ def _type_cross_entity(symbol: str, region: str, conn) -> list[dict]:
     supplier's segment; the text names the counterparty and the document."""
     from ..drivers.cross_entity import claims_of, counterparties_of
     out: list[dict] = []
-    for cp, meta in counterparties_of(symbol).items():
+    for cp, meta in counterparties_of(symbol, conn).items():
         for c in claims_of(conn, cp, region):
             title = str(c.get("title") or "").strip()
             if not title:

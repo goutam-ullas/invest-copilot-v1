@@ -81,3 +81,20 @@ def test_cross_entity_claims_count_once_per_counterparty_and_kind_in_the_lean():
     ev = T.evidence_by_driver(st, claims, tags)["dc_growth"]
     assert ev["for"] == 3 and ev["against"] == 1                                        # MSFT capex once, MSFT backlog once, GOOGL capex once
     assert {k["claim_id"] for k in ev["claims"]} == {"c0", "c3", "c4", "r1"}
+
+
+def test_pairs_come_from_the_filings_with_the_seed_as_override(db_engine):
+    with db_engine.begin() as c:
+        c.execute(text("""CREATE TABLE IF NOT EXISTS supply_chain_edges (symbol TEXT, as_of TEXT, accession_no TEXT, counterparty_name TEXT, counterparty_symbol TEXT,
+                          relation_type TEXT, concentration_pct REAL, revenue_pct REAL, peer_analog TEXT, confidence REAL, source_doc_ref TEXT, extracted_json TEXT, model_version TEXT, created_at TEXT)"""))
+        c.execute(text("CREATE TABLE IF NOT EXISTS company_profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT, region TEXT, name TEXT, sector TEXT, industry TEXT)"))
+        for sym, name in (("MU", "Micron Technology, Inc."), ("DELL", "Dell Technologies Inc."), ("ACME", "Acme Chips Corp")):
+            c.execute(text("INSERT INTO company_profiles (symbol, region, name) VALUES (:s, 'us', :n)"), {"s": sym, "n": name})
+        for sym, cp, rel in (("ACME", "Hyperscalers", "customer"), ("ACME", "Micron", "supplier"), ("ACME", "Unnamed distributors", "customer"), ("DELL", "Acme Chips", "supplier")):
+            c.execute(text("""INSERT INTO supply_chain_edges (symbol, as_of, accession_no, counterparty_name, relation_type, confidence, model_version)
+                              VALUES (:s, '2026-06-17', 'acc', :c, :r, 0.9, 'test')"""), {"s": sym, "c": cp, "r": rel})
+    with db_engine.connect() as c:
+        pairs = XE.counterparties_of("ACME", c)
+    assert {k for k, v in pairs.items() if v["role"] == "customer"} == {"MSFT", "GOOGL", "AMZN", "META", "ORCL", "DELL"}   # category members + the filer that names ACME
+    assert pairs["MU"]["role"] == "supplier" and pairs["MU"]["via"].startswith("edge")
+    assert XE.counterparties_of("NVDA", c if False else None)["MSFT"]["via"] == "seeded"                             # without a connection, the seed alone

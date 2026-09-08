@@ -84,11 +84,18 @@ def _events(symbol: str, region: str, conn, version: int | None = None, structur
         return []
 
 
-def _watches(symbol: str, region: str, conn) -> list[dict]:
+def _watches(symbol: str, region: str, conn, structure: dict | None = None) -> list[dict]:
     """The named watches on this name's drivers, each condition answered
-    with its last print (non-filing inputs, tiers 1 to 3)."""
+    with its last print (non-filing inputs, tiers 1 to 3). A name with none
+    gets the template from its own pairs and sector."""
     try:
-        from .watches import watches_for
+        from .watches import ensure_template, watches_for
+        try:
+            from ..symbol_enrichment import get_enriched_symbols
+            enr = (get_enriched_symbols([symbol]) or {}).get(symbol) or {}
+        except Exception:
+            enr = {}
+        ensure_template(conn, symbol, region, structure=structure, sector=enr.get("sector"), industry=enr.get("industry"))
         return watches_for(conn, symbol, region)
     except Exception as e:
         log.debug("consult(%s): watches unavailable: %s", symbol, e)
@@ -306,7 +313,7 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
                           "stamp": ctx.get("stamp")},
                 "carried": table.get("carried") or {},
                 "events": _events(sym, region, conn, row["version"], structure),
-                "watches": _watches(sym, region, conn),
+                "watches": _watches(sym, region, conn, structure),
                 "drivers": table["drivers"],
                 "evidence": evidence,
                 "sensitivities": sens,

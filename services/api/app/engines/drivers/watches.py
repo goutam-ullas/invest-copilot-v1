@@ -210,7 +210,7 @@ def _claims_condition(conn, symbol: str, cond: dict, region: str = "us") -> dict
     kind = rule.get("claim_kind"); want = rule.get("direction"); need = int(rule.get("min_counterparties", 1)); days = int(rule.get("days", 120))
     cutoff = (date.today() - timedelta(days=days)).isoformat()
     hits, seen = [], {}
-    for cp in counterparties_of(symbol):
+    for cp in counterparties_of(symbol, conn):
         for c in claims_of(conn, cp, region):
             if c.get("kind") != kind or not c.get("filed") or c["filed"] < cutoff:
                 continue
@@ -246,6 +246,63 @@ def evaluate(conn, watch: dict, region: str = "us") -> dict:
     return {"id": watch.get("id"), "symbol": watch["symbol"], "driver_id": watch["driver_id"], "label": watch["label"],
             "conditions": out, "fired": fired, "answered": answered, "total": len(out),
             "summary": (f"{fired} of {answered} answerable conditions have fired; {len(out) - answered} have no print yet." if out else "no conditions")}
+
+
+# A watch any supplier gets on first read, from its own pairs and sector: no
+# name typed by hand. The claims conditions need two or more customers; the
+# series condition follows the sector.
+_SECTOR_SERIES = {
+    "semiconductor": ("us_computer_electronics_new_orders", "Computer and electronics new orders down year on year (tier 2)"),
+    "technology": ("us_computer_electronics_new_orders", "Computer and electronics new orders down year on year (tier 2)"),
+}
+
+
+def template_watch(conn, symbol: str, structure: dict | None, sector: str | None, industry: str | None) -> dict | None:
+    from .cross_entity import counterparties_of
+    from . import model as M
+    pairs = counterparties_of(symbol, conn)
+    customers = [cp for cp, m in pairs.items() if (m.get("role") or "customer") == "customer"]
+    if len(customers) < 2 or not structure:
+        return None
+    growth = [d for d in M.all_drivers(structure) if (d.get("unit") or "pct") == "pct" and (d.get("kind") or "growth") != "rate"]
+    if not growth:
+        return None
+    driver = growth[0]["id"]
+    conds = [
+        {"id": "capex_guidance_down", "kind": "claims", "note": "Capex guidance turns down at two or more customers (tier 1)",
+         "rule": {"claim_kind": "capex", "direction": "down", "guidance": True, "min_counterparties": 2, "days": 120}},
+        {"id": "backlog_stalls", "kind": "claims", "note": "Customers' backlog or RPO stops growing (tier 1)",
+         "rule": {"claim_kind": "backlog", "direction": "down_or_flat", "min_counterparties": 2, "days": 120}},
+    ]
+    key = (industry or sector or "").lower()
+    for k, (sid, note) in _SECTOR_SERIES.items():
+        if k in key:
+            conds.append({"id": "sector_series_falls", "kind": "series", "series_id": sid, "note": note, "rule": {"metric": "yoy", "op": "<", "threshold": 0.0}})
+            break
+    return {"symbol": symbol.upper(), "driver_id": driver, "label": "Customer spending turns", "conditions": conds}
+
+
+def ensure_template(conn, symbol: str, region: str = "us", *, structure: dict | None = None, sector: str | None = None, industry: str | None = None) -> bool:
+    """Create the template watch for a name that has none. Idempotent."""
+    try:
+        n = conn.execute(text("SELECT count(*) FROM driver_watches WHERE symbol = :s AND region = :r"), {"s": symbol.upper(), "r": region}).scalar()
+    except Exception:
+        conn.rollback()
+        return False
+    if n:
+        return False
+    w = template_watch(conn, symbol, structure, sector, industry)
+    if not w:
+        return False
+    try:
+        with conn.begin_nested():
+            conn.execute(text("INSERT INTO driver_watches (symbol, region, driver_id, label, conditions_json, created_by) VALUES (:s, :r, :d, :l, :c, 'template')"),
+                         {"s": w["symbol"], "r": region, "d": w["driver_id"], "l": w["label"], "c": json.dumps(w["conditions"])})
+        conn.commit()
+        return True
+    except Exception as e:
+        conn.rollback(); log.debug("ensure_template %s: %s", symbol, e)
+        return False
 
 
 def watches_for(conn, symbol: str, region: str = "us") -> list[dict]:
