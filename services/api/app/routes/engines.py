@@ -12537,3 +12537,38 @@ def driver_conviction_coverage(region: str = "us", user_id: str = Depends(get_au
     person's recorded view, plus the coverage readout. Read-only."""
     from ..engines.drivers.coverage import conviction_coverage
     return conviction_coverage(user_id, region)
+
+
+# ── Watch series (non-filing inputs, tiers 2 and 3; 2026-09-08) ──────────
+@router.get("/watch-series")
+def watch_series_registry(user_id: str = Depends(get_authenticated_user_id)):
+    """The registry with each series' last print."""
+    from ..db import get_engine
+    from ..engines.drivers.watches import SERIES, prints
+    with get_engine().connect() as conn:
+        out = []
+        for s in SERIES:
+            ps = prints(conn, s["series_id"], limit=1)
+            out.append({**s, "last_print": ps[0] if ps else None})
+    return {"ok": True, "series": out}
+
+
+class WatchPrintReq(BaseModel):
+    period: str
+    value: float
+    source_ref: str
+
+
+@router.post("/watch-series/{series_id}/prints")
+def watch_series_record_print(series_id: str, req: WatchPrintReq, user_id: str = Depends(require_plan("pro"))):
+    """A person records a dated print with its source (a manual series, or a
+    correction). Refused without a source reference."""
+    from ..db import get_engine
+    from ..engines.drivers.watches import SERIES, record_print
+    if not any(s["series_id"] == series_id for s in SERIES):
+        raise HTTPException(status_code=404, detail=f"unknown series {series_id}")
+    with get_engine().connect() as conn:
+        ok = record_print(conn, series_id, req.period[:7], req.value, source_ref=req.source_ref.strip(), recorded_by=user_id)
+    if not ok:
+        raise HTTPException(status_code=400, detail="a print needs a source reference")
+    return {"ok": True, "series_id": series_id, "period": req.period[:7], "value": req.value}

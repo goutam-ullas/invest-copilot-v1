@@ -2457,6 +2457,12 @@ export type DriverConsultation = {
   fragile?: Array<{ driver_id: string; label: string; trend: number; price_implied: number; delta: number; span_pct: number;
                     reported?: number | null; n_observations?: number }>;
   occasion?: { kind?: string; headline?: string; detail?: Record<string, unknown> | string | null; id?: number | string } | null;
+  /** Named watches on this name's drivers (non-filing inputs): conditions over series and counterparty claims. */
+  watches?: { id?: number; driver_id: string; label: string; summary?: string; fired?: number; answered?: number; total?: number;
+              conditions?: { id?: string; kind?: string; note?: string; tier?: number; status?: string; fired?: boolean | null; detail?: string;
+                             label?: string; source_name?: string; source_url?: string | null;
+                             last_print?: { period?: string; value?: number; source_ref?: string | null } | null;
+                             hits?: { counterparty?: string; filed?: string; title?: string; direction?: string; url?: string | null }[] }[] }[];
   /** Material 8-Ks the read has seen (2026-09): what the company filed, and where each claim lands. */
   events?: { filed?: string | null; items?: string | null; url?: string | null; headline?: string | null; accession?: string; n_claims?: number;
              claims?: { title?: string; kind?: string; driver_id?: string | null; driver_label?: string | null; polarity?: string | null }[] }[];

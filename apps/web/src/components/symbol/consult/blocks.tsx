@@ -512,6 +512,29 @@ export function WatchPanel({ c, capture }: { c: DriverConsultation; capture?: Ex
           ? <>Your condition watches <b>{humanize(capture.revisit_driver_id)}</b>{capture.revisit_comparator && capture.revisit_threshold != null ? ` ${capture.revisit_comparator} ${fmtPct(capture.revisit_threshold)}` : ""}. When it prints, this appears on Today. Nothing else happens.</>
           : <>You have no revisit condition on this name. Set one above and it appears on Today when it prints.</>}
       </p>
+      {(c.watches || []).map((w) => (
+        <div key={w.id ?? w.label} style={{ marginTop: 12, padding: "10px 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--card2, transparent)" }}>
+          <div style={{ ...body, marginBottom: 6 }}>
+            <b>{w.label}</b> <span style={muted}>on {c.drivers?.[w.driver_id]?.label || humanize(w.driver_id)} · {w.summary}</span>
+          </div>
+          <ul style={{ margin: 0, paddingLeft: 18, ...muted }}>
+            {(w.conditions || []).map((k) => {
+              const tone = k.fired ? "var(--tone-bad, #f87171)" : k.fired === false ? "var(--tone-good, #4ade80)" : "var(--muted)";
+              const mark = k.fired ? "●" : k.fired === false ? "○" : "·";
+              const status = k.fired ? "fired" : k.fired === false ? "holding" : (k.status || "no print");
+              return (
+                <li key={k.id} style={{ marginBottom: 3 }}>
+                  <span style={{ color: tone }}>{mark}</span> {k.note}
+                  <span style={{ opacity: 0.85 }}> — {status}{k.detail ? `: ${k.detail}` : ""}</span>
+                  {k.last_print?.period ? <span style={{ opacity: 0.7 }}> · last print {k.last_print.period}{k.last_print.value != null && k.kind === "series" ? ` (${k.last_print.value})` : ""}</span> : null}
+                  {k.source_url ? <> <a href={k.source_url} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent)" }}>source ↗</a></> : null}
+                </li>
+              );
+            })}
+          </ul>
+          <p style={{ ...muted, marginTop: 6 }}>A watch changes no number. It is the condition under which the trend would break; the print that answers it is dated and has a source.</p>
+        </div>
+      ))}
       {c.case?.version === 2 && (c.case.watch || []).length > 0 && (
         <ul style={{ ...body, margin: "8px 0 0 0", paddingLeft: 18 }}>
           {c.case.watch!.map((w) => (

@@ -1,0 +1,63 @@
+"""Watch series and driver watches: prints with sources, rules over series
+and over cross-entity claims, the seeded overcapacity watch."""
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.engines.drivers import watches as W
+from app.engines.drivers import press_releases as PR
+from app.engines.drivers import cross_entity as XE
+
+
+@pytest.fixture
+def db_engine(tmp_path, monkeypatch):
+    from app.migrations.runner import run_migrations
+    eng = create_engine(f"sqlite:///{tmp_path / 't.db'}")
+    run_migrations(engine=eng)
+    monkeypatch.setattr("app.db.get_engine", lambda: eng)
+    return eng
+
+
+def test_prints_need_a_source_and_rules_read_year_on_year(db_engine):
+    with db_engine.connect() as c:
+        assert W.seed(c) == {"series": len(W.SERIES), "watches": len(W.DEFAULT_WATCHES)}
+        assert W.seed(c)["series"] == len(W.SERIES)                                        # idempotent
+        assert W.record_print(c, "gpu_rental_h100_hourly", "2025-09", 3.20, source_ref=None, recorded_by="t") is False
+        for period, v in (("2025-09", 3.20), ("2026-08", 2.00), ("2026-09", 1.90)):
+            assert W.record_print(c, "gpu_rental_h100_hourly", period, v, source_ref="https://index/x", recorded_by="t")
+        cond = {"id": "rental_rates_fall", "kind": "series", "series_id": "gpu_rental_h100_hourly", "rule": {"metric": "yoy", "op": "<", "threshold": -0.30}}
+        r = W._series_condition(c, cond)
+        assert r["fired"] is True and r["value"] == pytest.approx(1.90 / 3.20 - 1) and r["last_print"]["period"] == "2026-09"
+        assert W._series_condition(c, {"id": "x", "kind": "series", "series_id": "dram_contract_price", "rule": {"metric": "yoy", "op": "<", "threshold": 0}})["status"] == "unsourced"
+
+
+def test_a_fred_series_is_pulled_through_an_injectable_getter(db_engine):
+    fake = lambda params: {"observations": [{"date": "2025-07-01", "value": "100.0"}, {"date": "2026-07-01", "value": "97.0"}, {"date": "2026-08-01", "value": "."}]}
+    with db_engine.connect() as c:
+        W.seed(c)
+        r = W.refresh_fred(c, "us_computer_electronics_new_orders", get=fake)
+        assert r == {"ok": True, "series_id": "us_computer_electronics_new_orders", "prints": 2}
+        cond = {"id": "compute_orders_fall", "kind": "series", "series_id": "us_computer_electronics_new_orders", "rule": {"metric": "yoy", "op": "<", "threshold": 0.0}}
+        r = W._series_condition(c, cond)
+        assert r["fired"] is True and r["value"] == pytest.approx(-0.03)
+
+
+def test_the_overcapacity_watch_reads_the_counterparties_claims(db_engine):
+    from datetime import date
+    today = date.today().isoformat()
+    with db_engine.connect() as c:
+        W.seed(c)
+        for cp, direction in (("MSFT", "down"), ("GOOGL", "down"), ("META", "up")):
+            c.execute(text("""INSERT INTO driver_cross_entity_claims (counterparty, region, source, source_ref, filed, kind, title, description, quote, direction, quantified, is_guidance)
+                              VALUES (:cp, 'us', 'press_release', :ref, :f, 'capex', 'Capex outlook', 'd', 'q', :dir, 1, 1)"""),
+                      {"cp": cp, "ref": f"r-{cp}", "f": today, "dir": direction})
+        c.commit()
+        ws = W.watches_for(c, "NVDA")
+        assert len(ws) == 1 and ws[0]["label"] == "Data-center overcapacity"
+        by = {x["id"]: x for x in ws[0]["conditions"]}
+        assert by["capex_guidance_down"]["fired"] is True and "2 of 3 counterparties" in by["capex_guidance_down"]["detail"]
+        assert by["backlog_stalls"]["fired"] is None and by["backlog_stalls"]["status"] == "no claims yet"
+        assert by["rental_rates_fall"]["status"] == "unsourced" and by["dc_construction_falls"]["status"] == "unsourced"
+        assert ws[0]["fired"] == 1 and ws[0]["answered"] == 1
+        assert W.watches_for(c, "AAPL") == []

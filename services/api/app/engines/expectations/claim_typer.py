@@ -219,6 +219,31 @@ def _type_risk_opp_items(
 
 
 _FILING_POLARITY = {"opportunity": "positive", "risk": "negative", "commitment": "neutral", "event": "neutral"}
+_XE_SOURCE_LABEL = {"press_release": "release", "8k": "8-K", "10q": "10-Q", "10k": "10-K"}
+
+
+def _type_cross_entity(symbol: str, region: str, conn) -> list[dict]:
+    """A customer's or supplier's own statements, typed for THIS name: source
+    'cross_entity'; tier A with a figure that is not guidance, B for guidance,
+    C otherwise; polarity from the stated direction; the driver hint is the
+    supplier's segment; the text names the counterparty and the document."""
+    from ..drivers.cross_entity import claims_of, counterparties_of
+    out: list[dict] = []
+    for cp, meta in counterparties_of(symbol).items():
+        for c in claims_of(conn, cp, region):
+            title = str(c.get("title") or "").strip()
+            if not title:
+                continue
+            tier = "B" if c.get("is_guidance") else ("A" if c.get("quantified") else "C")
+            pol = {"up": "positive", "down": "negative"}.get(str(c.get("direction") or ""), "neutral")
+            text_str = f"{cp} {_XE_SOURCE_LABEL.get(c.get('source'), c.get('source'))} {c.get('filed') or ''}: {title}. {c.get('description') or ''}".strip()
+            out.append(_mk_claim(
+                symbol=symbol, source="cross_entity", source_ref=f"{cp}|{c.get('source_ref')}|{title[:60]}", tier=tier,
+                driver=meta.get("hint"), polarity=pol, horizon=None, dated_at=c.get("filed"), text_str=text_str,
+                credibility_band=None,
+                extra={"counterparty": cp, "role": meta.get("role"), "kind": c.get("kind"), "direction": c.get("direction"),
+                       "is_guidance": bool(c.get("is_guidance")), "url": c.get("url"), "supporting_quote": (c.get("quote") or "")[:300]}))
+    return out
 
 
 def _type_filing_events(symbol: str, region: str, conn) -> list[dict]:
@@ -471,6 +496,13 @@ def type_claims(symbol: str, region: str = "us", *, conn: Any = None,
             claims += _type_filing_events(sym, region, conn)
         except Exception as e:
             log.debug("type_claims(%s) filing events failed: %s", sym, e)
+
+        # Cross-entity (non-filing inputs, tier 1): what the customers and
+        # suppliers state in their own filings, joined to this name's drivers.
+        try:
+            claims += _type_cross_entity(sym, region, conn)
+        except Exception as e:
+            log.debug("type_claims(%s) cross-entity failed: %s", sym, e)
 
         # Segments.
         try:

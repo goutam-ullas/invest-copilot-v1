@@ -175,8 +175,11 @@ def _claim_text(claim: dict) -> str:
     cj = claim.get("claim_json") or {}
     parts = [f"Claim ({claim.get('source')}, tier {claim.get('tier')}): {claim.get('claim_text') or ''}"]
     hint = claim.get("driver")
-    if hint and claim.get("source") in ("risk_factors", "opportunities", "filing_8k"):
+    if hint and claim.get("source") in ("risk_factors", "opportunities", "filing_8k", "cross_entity"):
         parts.append(f"The extractor noted it affects: {hint}")
+    if claim.get("source") == "cross_entity" and cj.get("counterparty"):
+        parts.append(f"This is a statement by {cj['counterparty']}, a {cj.get('role') or 'counterparty'} of this company, about ITS OWN "
+                     f"{cj.get('kind') or 'spending'}; tag the driver of THIS company that the counterparty's {cj.get('kind') or 'spending'} bears on.")
     if claim.get("source") == "filing_8k" and cj.get("kind"):
         parts.append(f"From a material 8-K ({cj.get('kind')}); an agreement or commitment that has not printed yet.")
     if cj.get("supporting_quote"):

@@ -39,6 +39,14 @@ def refresh_for_event(symbol: str, region: str = "us") -> dict[str, Any]:
     except Exception as e:
         out["statements"] = {"error": str(e)[:80]}
     out["kpis"] = refresh_driver_kpis(sym, region)
+    # The watch series (official, via FRED): monthly data, three calls.
+    try:
+        from ...db import get_engine
+        from .watches import refresh_all
+        with get_engine().connect() as conn:
+            out["watch_series"] = {k: v.get("ok") for k, v in refresh_all(conn).items()}
+    except Exception as e:
+        out["watch_series"] = {"error": str(e)[:80]}
     try:
         out["tags"] = (tag_claims(sym, region, run_model=True) or {}).get("counts")
     except Exception as e:

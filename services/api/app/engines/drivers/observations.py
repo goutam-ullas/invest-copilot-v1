@@ -660,6 +660,8 @@ def refresh_driver_kpis(symbol: str, region: str = "us", *, conn=None, transcrip
                 from .filing_events import extract_filing_events
                 out["material_8k_fetch"] = refresh_material_8ks(sym, conn, region)
                 out["filing_events"] = extract_filing_events(sym, conn, region, model=model)
+                from .cross_entity import refresh_cross_entity
+                out["cross_entity"] = refresh_cross_entity(sym, conn, region, model=model)
             except Exception as e:
                 out["filing_events"] = {"ok": False, "error": str(e)[:120]}
         if transcripts:

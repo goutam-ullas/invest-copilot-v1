@@ -1,0 +1,66 @@
+"""Cross-entity claims: what a customer states in its own filing, read once,
+guarded like the 8-K read, and typed for the supplier's drivers."""
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.engines.drivers import cross_entity as XE
+from app.engines.drivers import press_releases as PR
+
+DOC = ("Capital expenditures, including finance leases, were $24.2 billion in the quarter, up 58% year over year, driven by "
+       "investments in cloud and AI infrastructure. We expect capital expenditures to increase sequentially in the next quarter. "
+       "Commercial remaining performance obligation increased 37% to $368 billion.")
+
+
+def test_the_copyist_keeps_only_what_the_document_states():
+    doc = {"content": DOC, "published_at": "2026-07-29", "title": "8-K exhibit 99.1 filed 2026-07-29", "source": "press_release", "source_ref": "0001-26-1"}
+    fake = lambda system, user, schema, model: {"items": [
+        {"kind": "capex", "title": "Quarterly capex", "description": "Capital expenditures were $24.2 billion, up 58% year over year.", "direction": "up", "is_guidance": "false",
+         "quote": "Capital expenditures, including finance leases, were $24.2 billion in the quarter, up 58% year over year, driven by investments in cloud and AI infrastructure."},
+        {"kind": "capex", "title": "Capex outlook", "description": "Capital expenditures expected to increase sequentially.", "direction": "up", "is_guidance": "false",
+         "quote": "We expect capital expenditures to increase sequentially in the next quarter."},
+        {"kind": "backlog", "title": "Commercial RPO", "description": "Commercial RPO increased 37% to $368 billion.", "direction": "up", "is_guidance": "false",
+         "quote": "Commercial remaining performance obligation increased 37% to $368 billion."},
+        {"kind": "capex", "title": "Made up", "description": "Capex of $30 billion.", "direction": "up", "is_guidance": "false", "quote": "x"},
+        {"kind": "verdict", "title": "Bad kind", "description": "", "direction": "none", "is_guidance": "false", "quote": "Commercial remaining performance obligation increased 37% to $368 billion."},
+    ]}
+    r = XE.extract_from_doc("MSFT", doc, call=fake)
+    assert [i["title"] for i in r["items"]] == ["Quarterly capex", "Capex outlook", "Commercial RPO"]
+    assert r["items"][0]["quantified"] and not r["items"][0]["is_guidance"]
+    assert r["items"][1]["is_guidance"]                                        # "We expect" in the quote overrides the model's flag
+    assert r["rejected"] == {"figure 30 is not in the document": 1, "kind 'verdict' not one of ('capex', 'commitment', 'backlog', 'capacity', 'demand')": 1}
+
+
+@pytest.fixture
+def db_engine(tmp_path, monkeypatch):
+    from app.migrations.runner import run_migrations
+    eng = create_engine(f"sqlite:///{tmp_path / 't.db'}")
+    run_migrations(engine=eng)
+    monkeypatch.setattr("app.db.get_engine", lambda: eng)
+    return eng
+
+
+def test_claims_are_read_once_and_typed_for_the_supplier(db_engine, monkeypatch):
+    from app.engines.expectations import claim_typer as CT
+    with db_engine.connect() as c:
+        PR.cache_docs(c, "MSFT", [{"source": PR.SOURCE, "source_ref": "0001-26-1", "published_at": "2026-07-29", "url": "https://sec/x",
+                                   "title": "8-K exhibit 99.1 filed 2026-07-29", "content": DOC}])
+        fake = lambda system, user, schema, model: {"items": [
+            {"kind": "capex", "title": "Quarterly capex", "description": "Capital expenditures were $24.2 billion, up 58% year over year.", "direction": "up", "is_guidance": "false",
+             "quote": "Capital expenditures, including finance leases, were $24.2 billion in the quarter, up 58% year over year, driven by investments in cloud and AI infrastructure."},
+            {"kind": "capex", "title": "Capex outlook", "description": "Capital expenditures expected to increase sequentially.", "direction": "up", "is_guidance": "true",
+             "quote": "We expect capital expenditures to increase sequentially in the next quarter."}]}
+        st = XE.extract_counterparty("MSFT", c, call=fake)
+        assert st["documents"] == 1 and st["claims"] == 2
+        assert XE.extract_counterparty("MSFT", c, call=fake)["calls"] == 0            # read once
+        nvda = CT._type_cross_entity("NVDA", "us", c)
+        avgo = CT._type_cross_entity("AVGO", "us", c)
+        none = CT._type_cross_entity("AAPL", "us", c)
+    assert none == []                                                               # AAPL lists no counterparties
+    assert {k["source"] for k in nvda} == {"cross_entity"} and len(nvda) == 2 and len(avgo) == 2
+    by = {k["claim_json"]["kind"] + ":" + str(k["claim_json"]["is_guidance"]): k for k in nvda}
+    assert by["capex:False"]["tier"] == "A" and by["capex:False"]["polarity"] == "positive" and by["capex:False"]["driver"] == "Data Center"
+    assert by["capex:True"]["tier"] == "B"
+    assert by["capex:False"]["claim_text"].startswith("MSFT release 2026-07-29: Quarterly capex.")
+    assert avgo[0]["driver"] == "Semiconductor Solutions"

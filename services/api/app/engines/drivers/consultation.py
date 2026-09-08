@@ -84,6 +84,17 @@ def _events(symbol: str, region: str, conn, version: int | None = None, structur
         return []
 
 
+def _watches(symbol: str, region: str, conn) -> list[dict]:
+    """The named watches on this name's drivers, each condition answered
+    with its last print (non-filing inputs, tiers 1 to 3)."""
+    try:
+        from .watches import watches_for
+        return watches_for(conn, symbol, region)
+    except Exception as e:
+        log.debug("consult(%s): watches unavailable: %s", symbol, e)
+        return []
+
+
 def _filing_occasion(symbol: str, region: str, conn) -> dict | None:
     try:
         from .filing_events import recent_occasion
@@ -295,6 +306,7 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
                           "stamp": ctx.get("stamp")},
                 "carried": table.get("carried") or {},
                 "events": _events(sym, region, conn, row["version"], structure),
+                "watches": _watches(sym, region, conn),
                 "drivers": table["drivers"],
                 "evidence": evidence,
                 "sensitivities": sens,

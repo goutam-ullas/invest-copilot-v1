@@ -208,3 +208,24 @@ describe("what changed in the filings", () => {
     expect(screen.queryByText(/5\.02/)).toBeNull();                                        // a filing with no headline is not listed
   });
 });
+
+describe("what will tell us", () => {
+  it("shows a named watch with each condition's status and last print", async () => {
+    const { WatchPanel } = await import("@/components/symbol/consult/blocks");
+    const c = {
+      symbol: "NVDA", drivers: { dc: { label: "Data Center revenue", reported: { n_observations: 8 } } },
+      watches: [{ id: 1, driver_id: "dc", label: "Data-center overcapacity", summary: "1 of 2 answerable conditions have fired; 1 have no print yet.", fired: 1, answered: 2, total: 3,
+        conditions: [
+          { id: "a", kind: "claims", note: "Capex guidance turns down at two or more customers (tier 1)", fired: true, status: "fired", detail: "2 of 3 counterparties read 'down': GOOGL, MSFT", last_print: { period: "2026-07-29" } },
+          { id: "b", kind: "series", note: "Computer and electronics new orders down year on year (tier 2)", fired: false, status: "holding", detail: "+4.1% year on year", last_print: { period: "2026-07", value: 25100 }, source_url: "https://fred.stlouisfed.org/series/A34SNO" },
+          { id: "c", kind: "series", note: "GPU rental rates down more than 30% year on year (tier 3)", fired: null, status: "unsourced" },
+        ] }],
+    } as unknown as import("@/lib/types").DriverConsultation;
+    render(<WatchPanel c={c} />);
+    expect(screen.getByText("Data-center overcapacity")).toBeTruthy();
+    expect(screen.getByText(/2 of 3 counterparties read 'down'/)).toBeTruthy();
+    expect(screen.getByText(/last print 2026-07 \(25100\)/)).toBeTruthy();
+    expect(screen.getByText(/unsourced/)).toBeTruthy();
+    expect(screen.getByText("source ↗").getAttribute("href")).toContain("A34SNO");
+  });
+});
