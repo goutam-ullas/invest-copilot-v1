@@ -301,13 +301,23 @@ def refresh_cross_entity(supplier: str, conn, region: str = "us", *, model: str 
     if not pairs:
         return {"ok": True, "supplier": sup, "counterparties": 0}
     from .press_releases import refresh_material_8ks, refresh_press_releases
-    out: dict[str, Any] = {"ok": True, "supplier": sup, "counterparties": len(pairs), "read": {}}
-    for cp in pairs:
-        try:
-            refresh_press_releases(cp, conn, region)
-            refresh_material_8ks(cp, conn, region)
-        except Exception as e:
-            log.debug("cross-entity docs %s: %s", cp, e)
+    out: dict[str, Any] = {"ok": True, "supplier": sup, "counterparties": len(pairs), "read": {}, "skipped": []}
+    for cp, meta in pairs.items():
+        # Seeded and category pairs earn a fetch; a pair resolved from a
+        # noisy edge (a named partner the 10-K mentions once) is read only
+        # if its documents are already on file, so an edge like "Reddit" as
+        # a supplier does not cost a fetch and a model read.
+        seeded = meta.get("via") == "seeded" or str(meta.get("via") or "").startswith("edge:") and any(
+            cat in str(meta.get("via") or "").lower() for cat in CATEGORY_MEMBERS)
+        if not seeded and not _documents(conn, cp, region, limit_each=1):
+            out["skipped"].append(cp)
+            continue
+        if seeded:
+            try:
+                refresh_press_releases(cp, conn, region)
+                refresh_material_8ks(cp, conn, region)
+            except Exception as e:
+                log.debug("cross-entity docs %s: %s", cp, e)
         st = extract_counterparty(cp, conn, region, model=model, call=call)
         out["read"][cp] = {k: st.get(k) for k in ("calls", "documents", "claims")}
     return out
