@@ -226,7 +226,8 @@ def _claims_condition(conn, symbol: str, cond: dict, region: str = "us") -> dict
     latest = max((h["filed"] for h in hits), default=None)
     return {"id": cond.get("id"), "kind": "claims", "note": cond.get("note"), "tier": 1, "rule": rule,
             "status": "fired" if fired else ("holding" if seen else "no claims yet"), "fired": fired if seen else None,
-            "detail": (f"{len(cps)} of {len(seen)} counterparties with a {kind} statement in the last {days} days read '{want}': {', '.join(cps)}"
+            "detail": ((f"{len(cps)} of {len(seen)} counterparties with a {kind} statement in the last {days} days read '{want.replace('_', ' ')}'"
+                        + (f": {', '.join(cps)}" if cps else ""))
                        if seen else f"no {kind} statements from the counterparties in the last {days} days"),
             "hits": hits[:6], "last_print": {"period": latest} if latest else None}
 
