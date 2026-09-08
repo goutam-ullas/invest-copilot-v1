@@ -64,3 +64,20 @@ def test_claims_are_read_once_and_typed_for_the_supplier(db_engine, monkeypatch)
     assert by["capex:True"]["tier"] == "B"
     assert by["capex:False"]["claim_text"].startswith("MSFT release 2026-07-29: Quarterly capex.")
     assert avgo[0]["driver"] == "Semiconductor Solutions"
+
+
+def test_cross_entity_claims_count_once_per_counterparty_and_kind_in_the_lean():
+    from app.engines.drivers import tagging as T
+    st = {"segments": [{"id": "dc", "label": "Data Center", "drivers": [{"id": "dc_growth", "label": "Data Center revenue growth", "unit": "pct", "kind": "growth"}], "growth_expr": "dc_growth"}],
+          "margin_drivers": [], "margin_expr": "0.5"}
+    claims, tags = [], {}
+    for i, (cp, kind, d) in enumerate((("MSFT", "capex", "2026-07-29"), ("MSFT", "capex", "2026-04-29"), ("MSFT", "capex", "2026-01-29"),
+                                       ("MSFT", "backlog", "2026-07-29"), ("GOOGL", "capex", "2026-07-22"), ("GOOGL", "capex", "2026-04-24"))):
+        cid = f"c{i}"
+        claims.append({"claim_id": cid, "source": "cross_entity", "tier": "A", "dated_at": d, "claim_text": f"{cp} {kind} {d}", "claim_json": {"counterparty": cp, "kind": kind}})
+        tags[cid] = {"driver_id": "dc_growth", "polarity": "higher", "confidence": 0.8, "source": "model"}
+    claims.append({"claim_id": "r1", "source": "risk_factors", "tier": "C", "dated_at": "2026-02-01", "claim_text": "a risk", "claim_json": {}})
+    tags["r1"] = {"driver_id": "dc_growth", "polarity": "lower", "confidence": 0.8, "source": "model"}
+    ev = T.evidence_by_driver(st, claims, tags)["dc_growth"]
+    assert ev["for"] == 3 and ev["against"] == 1                                        # MSFT capex once, MSFT backlog once, GOOGL capex once
+    assert {k["claim_id"] for k in ev["claims"]} == {"c0", "c3", "c4", "r1"}

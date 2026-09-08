@@ -456,11 +456,26 @@ def evidence_by_driver(structure: dict, claims: list[dict], tags: dict[str, dict
     carriers = segment_carriers(structure)
     per: dict[str, dict] = {d["id"]: {"net": 0.0, "for": 0, "against": 0, "unclear": 0, "claims": []}
                             for d in M.all_drivers(structure)}
+    # A counterparty states its capex in every release; counting each one is
+    # not more evidence, it is the same evidence again. Cross-entity claims
+    # enter the lean once per (counterparty, kind): the newest.
+    newest: dict[tuple, str] = {}
+    for c in claims:
+        if c.get("source") != "cross_entity":
+            continue
+        cj = c.get("claim_json") or {}
+        key = (cj.get("counterparty"), cj.get("kind"))
+        d = str(c.get("dated_at") or "")
+        if key not in newest or d > newest[key][0]:
+            newest[key] = (d, c["claim_id"])
+    keep_xe = {cid for _, cid in newest.values()}
     for c in claims:
         t = tags.get(c["claim_id"])
         if not t or t.get("source") in ("pending", "model:unavailable"):
             continue
         if (t.get("confidence") or 0.0) < MIN_CONFIDENCE:
+            continue
+        if c.get("source") == "cross_entity" and c["claim_id"] not in keep_xe:
             continue
         targets: list[tuple[str, float]] = []
         if t.get("driver_id"):
