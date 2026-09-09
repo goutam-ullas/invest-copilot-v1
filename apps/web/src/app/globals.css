@@ -101,8 +101,8 @@
   --tooltip-text: #e8eaed;
   --tooltip-border: rgba(255, 255, 255, 0.10);
   /* ── Typography: system-first, clean ── */
-  --title: var(--font-inter, "Inter"), -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-  --sans: var(--font-inter, "Inter"), -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  --title: var(--font-text, "Source Sans 3"), -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  --sans: var(--font-text, "Source Sans 3"), -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
   --fs-display: clamp(2.7rem, 3.2vw, 3.45rem);
   --fs-title: clamp(2rem, 2.25vw, 2.5rem);
   --fs-subtitle: 1.35rem;
@@ -591,7 +591,7 @@ html { scroll-behavior: smooth; }
 .landingHeroLean .landingCtas { justify-content: center; }
 
 .landingH1 {
-  font-family: var(--font-grotesk, "Space Grotesk"), system-ui, sans-serif;
+  font-family: var(--font-display, "Schibsted Grotesk"), system-ui, sans-serif;
   font-size: clamp(2rem, 5vw, 3.2rem);
   font-weight: 600;
   letter-spacing: -0.03em;
@@ -731,7 +731,7 @@ html { scroll-behavior: smooth; }
 .landingCtaSecondary:hover { background: rgba(var(--overlay-rgb),0.08); }
 
 .landingSectionTitle {
-  font-family: var(--font-grotesk, "Space Grotesk"), system-ui, sans-serif;
+  font-family: var(--font-display, "Schibsted Grotesk"), system-ui, sans-serif;
   font-size: clamp(1.2rem, 2.5vw, 1.5rem);
   font-weight: 600;
   letter-spacing: -0.025em;
@@ -986,7 +986,7 @@ html { scroll-behavior: smooth; }
 }
 
 .landingSampleColTitle {
-  font-family: var(--font-grotesk, "Space Grotesk"), system-ui, sans-serif;
+  font-family: var(--font-display, "Schibsted Grotesk"), system-ui, sans-serif;
   letter-spacing: -0.01em;
   font-size: 1.25rem;
   font-weight: 700;
@@ -1395,7 +1395,7 @@ html { scroll-behavior: smooth; }
    images aligned when the two titles/blurbs differ in length; reset on mobile
    where the columns stack. */
 .landingColTitle {
-  font-family: var(--font-grotesk, "Space Grotesk"), system-ui, sans-serif;
+  font-family: var(--font-display, "Schibsted Grotesk"), system-ui, sans-serif;
   letter-spacing: -0.01em;
   font-size: clamp(1.15rem, 2.4vw, 1.4rem);
   font-weight: 700; line-height: 1.3; color: var(--text);
@@ -1505,7 +1505,7 @@ html { scroll-behavior: smooth; }
 /* ── Hero with the live driver table (2026-09-09) ── */
 .landingHeroWithLive { text-align: left; padding-bottom: 32px; }
 .landingHeroGridLive { grid-template-columns: 0.9fr 1.25fr; align-items: center; }
-.landingHeroGridLive .landingH1Lean { font-size: clamp(1.7rem, 3.6vw, 3rem); letter-spacing: -0.028em; }
+.landingHeroGridLive .landingH1Lean { font-size: clamp(1.7rem, 3.6vw, 3rem); letter-spacing: -0.02em; }
 .landingHeroGridLive .landingSubLean { margin-left: 0; margin-right: 0; }
 .landingHeroLive { min-width: 0; }
 .landingHeroLive .landingStressTable { font-size: 0.8rem; }
@@ -11296,7 +11296,7 @@ body {
    build time, or localStorage dawo_redesign="1" for dev). OVERRIDES the
    existing token NAMES so the whole app adopts the warmed palette when on;
    OFF = today, byte-identical. Co-equal dark (default) + light
-   ([data-theme="light"]). Type = Space Grotesk (via --font-grotesk), opted
+   ([data-theme="light"]). Type = Schibsted Grotesk (via --font-display; Source Sans 3 for text and numerals), opted
    into by new components through .rd-display / .rd-num (we do NOT remap the
    global --title/--sans yet, so legacy screens keep Inter under the flag).
    Reversible: delete this block + the data-rd bootstrap to fully revert.
@@ -11396,8 +11396,8 @@ body {
 /* Identity utilities — scoped to [data-rd="1"] so a component can sprinkle the
    class freely; it's inert (no type change) when the flag is off, so prod stays
    on Inter until the redesign is active. */
-[data-rd="1"] .rd-display { font-family: var(--font-grotesk, "Space Grotesk"), system-ui, sans-serif !important; letter-spacing: -0.01em; font-weight: 600; }
-[data-rd="1"] .rd-num { font-family: var(--font-grotesk, "Space Grotesk"), system-ui, sans-serif !important; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+[data-rd="1"] .rd-display { font-family: var(--font-display, "Schibsted Grotesk"), system-ui, sans-serif !important; letter-spacing: -0.01em; font-weight: 600; }
+[data-rd="1"] .rd-num { font-family: var(--font-text, "Source Sans 3"), system-ui, sans-serif !important; font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .rd-pane { background: var(--card); border: 0.5px solid var(--border); border-radius: 12px; }
 .rd-motion { transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s cubic-bezier(0.2, 0.6, 0.2, 1), opacity 0.25s ease; }
 @media (prefers-reduced-motion: reduce) { .rd-motion { transition: none; } }
@@ -11422,7 +11422,7 @@ body {
    "you can act here", per the tone-owns-meaning rule). Applies to the symbol
    [Ask]/[Challenge] pair + the chat quick-chips (both use .dawoChip). */
 [data-rd="1"] .dawoChip {
-  font-family: var(--font-grotesk, "Space Grotesk"), system-ui, sans-serif;
+  font-family: var(--font-display, "Schibsted Grotesk"), system-ui, sans-serif;
   letter-spacing: -0.005em;
   color: var(--accent-text);
   border-color: var(--accent-border);

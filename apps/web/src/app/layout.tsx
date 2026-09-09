@@ -1,24 +1,25 @@
 // apps/web/src/app/layout.tsx
 import "./globals.css";
-import { Inter, Space_Grotesk } from "next/font/google";
+import { Schibsted_Grotesk, Source_Sans_3 } from "next/font/google";
 import type { Metadata, Viewport } from "next";
 import { ConsentProvider } from "@/providers/ConsentProvider";
 import { PostHogProvider } from "@/providers/PostHogProvider";
 
-const inter = Inter({
+// Type (2026-09-09): Schibsted Grotesk for display and the wordmark, a
+// newsroom grotesk with an editorial voice that is rare in product UI;
+// Source Sans 3 for everything read at small size — tables, the read, Today —
+// with true tabular figures, so numerals stay in the text face rather than a
+// mono cut. The variable names below are what globals.css binds to.
+const sourceSans = Source_Sans_3({
   subsets: ["latin"],
   display: "swap",
-  variable: "--font-inter",
+  variable: "--font-text",
 });
 
-// Redesign display/UI face ("Editorial Terminal", 2026-06-23). Loaded always
-// (cheap); only APPLIED by redesign components via --font-grotesk + .rd-* under
-// [data-rd="1"]. Legacy screens keep Inter.
-const spaceGrotesk = Space_Grotesk({
+const schibsted = Schibsted_Grotesk({
   subsets: ["latin"],
   display: "swap",
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-grotesk",
+  variable: "--font-display",
 });
 
 // Build-time redesign flag. The Editorial-Terminal / area-nav redesign is now
@@ -66,7 +67,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${inter.variable} ${spaceGrotesk.variable}`} data-rd={REDESIGN_ON ? "1" : undefined} suppressHydrationWarning>
+    <html lang="en" className={`${sourceSans.variable} ${schibsted.variable}`} data-rd={REDESIGN_ON ? "1" : undefined} suppressHydrationWarning>
       <head>
         {/* Theme bootstrap (runs before paint, no flash):
             - explicit pref (dark/light/system) is honored everywhere
