@@ -120,11 +120,11 @@ export function LandingPage() {
         <div className="landingHeroGrid landingHeroGridLive">
           <div>
             <h1 className="landingH1 landingH1Lean">
-              Know what you own. Decide <span style={{ color: "var(--accent)" }}>what you believe</span>.
+              Your investments deserve better than a guess. Research and <span style={{ color: "var(--accent)" }}>evidence you can check</span>.
             </h1>
             <p className="landingSub landingSubLean">
               Dawo shows what you actually own, what each price needs to be true, and what fixing it
-              costs. Every figure is a dated print from a filing you can open.
+              costs — every figure dated and traceable to its filing.
             </p>
             <div className="landingCtas">
               <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
