@@ -50,6 +50,7 @@ const FAQS = [
   { q: "Can I import my existing portfolio?", a: "Yes - connect via SnapTrade (Fidelity, Vanguard, Schwab, IBKR, Robinhood, and more), or upload a CSV or screenshot. All your accounts merge into one unified portfolio so Dawo can analyze your full picture." },
   { q: "What does Dawo cost?", a: "Nothing, during beta. Every part of it is free - the research, the strategy lab, the portfolio work, the tax-aware transition path. No credit card, no trial clock, no feature held back for a paid tier. There will be a paid plan eventually, and we haven't settled what sits in it; what we can say is that we're not going to take away something you're already relying on." },
   { q: "Why do I need an account?", a: "So Dawo can save your work. The strategy lab and the portfolio check both run without one. An account stores the things that are yours - a saved mix, a target allocation, a decision you recorded - and lets Dawo work from your actual holdings. The email address is used to notify you when something you decided to watch actually changes." },
+  { q: "How is this different from sell-side research?", a: "Sell-side research covers the names a desk covers, for institutional clients, and hands you a rating and a price target. Dawo works on what you actually own, and instead of a rating it gives you the evidence: what today's price needs from the drivers the company reports, where the filings and calls lean, each figure dated and one click from its source. The view is yours to write, and Dawo keeps the record and tells you when a print changes it." },
   { q: "Will Dawo tell me what stocks to buy?", a: "No. Dawo does not hand out buy or sell signals, and it does not give you a verdict to adopt. It shows what today's price needs from the drivers the company reports, where the evidence leans, and what would change the picture. You write down what you believe; Dawo keeps the record and tells you when the facts change." },
   { q: "Can I take my research with me?", a: "Yes. Export any read as a Markdown or PDF memo with its sources intact, and import your own spreadsheet model so Dawo can reconcile it against the drivers and reprice the difference." },
   { q: "Where does Dawo get its data?", a: "SEC EDGAR for financial statements and insider filings, plus tier-1 market data and consensus feeds for price history, analyst estimates, and ratings. AI analysis runs on Anthropic's Claude models — several of them, matched to the job. Every data point is traceable to its source." },
@@ -120,7 +121,7 @@ export function LandingPage() {
         <div className="landingHeroGrid landingHeroGridLive">
           <div>
             <h1 className="landingH1 landingH1Lean">
-              Your investments deserve real research. And <span style={{ color: "var(--accent)" }}>evidence you can check</span>.
+              Your investments deserve their own analyst. And <span style={{ color: "var(--accent)" }}>evidence you can check</span>.
             </h1>
             <p className="landingSub landingSubLean">
               Dawo shows what you actually own, what each price needs to be true, and what fixing it
