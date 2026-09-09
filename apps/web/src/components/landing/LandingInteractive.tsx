@@ -433,3 +433,73 @@ export function HashScroller() {
   }, []);
   return null;
 }
+
+
+/* ── The hero's live driver table ──────────────────────────────────────
+   One name, three drivers, the You column editable. Typing a rate reprices
+   on an illustrative sensitivity (so much value per point on each driver)
+   so a visitor sees the shape of the product before any signup: the price
+   needs a number, the evidence leans a way, and the read is theirs to make.
+   The figures are the demo's and say so beneath. */
+const HERO_ROWS = [
+  { driver: "Data Center revenue", printed: "+117%", trend: 40, needs: "+24%", evidence: "↑ leans higher · 14 for, 9 against", unit: "%", perPoint: 0.019 },
+  { driver: "Gaming revenue", printed: "+41%", trend: 40, needs: "can't reach it alone", evidence: "↑ leans higher · 2 for", unit: "%", perPoint: 0.0035 },
+  { driver: "GAAP gross margin", printed: "75.0%", trend: 75, needs: "can't reach it alone", evidence: "↓ leans lower · 1 for, 4 against", unit: "%", perPoint: 0.024 },
+];
+const HERO_AT_TREND = 344;
+const HERO_TODAY = 230;
+
+export function HeroDriverPlay() {
+  const [you, setYou] = useState<Record<string, string>>({});
+  const parsed = HERO_ROWS.map((r) => {
+    const raw = (you[r.driver] ?? "").replace("%", "").trim();
+    const v = raw === "" ? null : Number(raw);
+    return { r, v: v !== null && Number.isFinite(v) ? v : null };
+  });
+  const touched = parsed.some((x) => x.v !== null);
+  const value = Math.round(HERO_AT_TREND * (1 + parsed.reduce((acc, { r, v }) => acc + (v === null ? 0 : r.perPoint * (v - r.trend)), 0)));
+  const vsToday = Math.round(((value - HERO_TODAY) / HERO_TODAY) * 100);
+  return (
+    <div className="landingProofCard">
+      <div className="landingProofLabel">NVDA · what does the price need to be true?</div>
+      <p className="landingProofLead">
+        For today&apos;s price to be right, every growth driver has to run <b>−6.1%</b> a year against its own trend.
+      </p>
+      <table className="landingStressTable" aria-label="driver table">
+        <thead>
+          <tr><th>Driver</th><th>Last printed</th><th>Trend</th><th>Price needs</th><th>Evidence</th><th>You</th></tr>
+        </thead>
+        <tbody>
+          {HERO_ROWS.map((r) => (
+            <tr key={r.driver}>
+              <td style={{ fontWeight: 500 }}>{r.driver}</td>
+              <td className="rd-num">{r.printed}</td>
+              <td className="rd-num">{r.trend === 75 ? "75.0%" : `+${r.trend}%`}</td>
+              <td className="rd-num" style={{ color: r.needs.startsWith("+") ? "var(--accent-text)" : "var(--muted)", fontWeight: r.needs.startsWith("+") ? 600 : 400 }}>{r.needs}</td>
+              <td style={{ color: r.evidence.startsWith("↑") ? "var(--tone-good)" : "var(--tone-bad)" }}>{r.evidence}</td>
+              <td>
+                <input
+                  aria-label={`your rate for ${r.driver}`}
+                  className="rd-num landingHeroYou"
+                  inputMode="decimal"
+                  placeholder={r.trend === 75 ? "75.0%" : `+${r.trend}%`}
+                  value={you[r.driver] ?? ""}
+                  onChange={(e) => setYou((s) => ({ ...s, [r.driver]: e.target.value }))}
+                />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="landingProofNote" aria-live="polite">
+        {touched ? (
+          <>
+            At your rates the model prices <b className="rd-num" style={{ color: "var(--text)" }}>${value}</b>, {vsToday >= 0 ? "above" : "below"} today&apos;s ${HERO_TODAY} by {Math.abs(vsToday)}%. The rest stayed at trend. Whether that is a hold is yours to say — <a href="/demo" style={{ color: "var(--accent-text)" }}>record it in the demo</a>.
+          </>
+        ) : (
+          <>Type your own rate for any driver and the model reprices on it; the rest stay at trend. At trend it prices ${HERO_AT_TREND} against today&apos;s ${HERO_TODAY}.</>
+        )}
+      </p>
+    </div>
+  );
+}
