@@ -120,7 +120,7 @@ export function LandingPage() {
         <div className="landingHeroGrid landingHeroGridLive">
           <div>
             <h1 className="landingH1 landingH1Lean">
-              Your investments deserve better than a guess. Research and <span style={{ color: "var(--accent)" }}>evidence you can check</span>.
+              Your investments deserve real research. And <span style={{ color: "var(--accent)" }}>evidence you can check</span>.
             </h1>
             <p className="landingSub landingSubLean">
               Dawo shows what you actually own, what each price needs to be true, and what fixing it
