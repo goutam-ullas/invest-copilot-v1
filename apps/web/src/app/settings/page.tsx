@@ -534,7 +534,7 @@ function SettingsPageInner() {
       setBusy(false);
     }
   }
-  function handleConnect() { connectWithTrust(() => { void startConnect(); }, () => setGateOpen(true)); }
+  function handleConnect() { connectWithTrust(() => { void startConnect(); }, () => setGateOpen(true), email); }
 
   async function handleSync(id: string) {
     setBusy(true); setMsg(null);
@@ -596,7 +596,7 @@ function SettingsPageInner() {
 
   return (
     <>
-    <BrokerTrustGate open={gateOpen} onClose={() => setGateOpen(false)} onContinue={() => { setGateOpen(false); void startConnect(); }} />
+    <BrokerTrustGate open={gateOpen} who={email} onClose={() => setGateOpen(false)} onContinue={() => { setGateOpen(false); void startConnect(); }} />
     <div className="settingsPage">
       <div className="settingsHeader">
         <a href="/" className="settingsBack">&larr; Back to app</a>

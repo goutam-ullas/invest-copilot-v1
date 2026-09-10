@@ -16,7 +16,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { useFormat } from "@/lib/useFormat";
 
 export function BrokerConnectCard() {
-  const { planTier } = useAuth();
+  const { planTier, email } = useAuth();
   const { fmtD } = useFormat();
   const isAdvisor = planTier === "advisor";
   const isPro = planTier === "pro" || planTier === "investor" || isAdvisor;
@@ -76,7 +76,7 @@ export function BrokerConnectCard() {
       setBusy(false);
     }
   }
-  function handleConnect() { connectWithTrust(() => { void startConnect(); }, () => setGateOpen(true)); }
+  function handleConnect() { connectWithTrust(() => { void startConnect(); }, () => setGateOpen(true), email); }
 
   async function handleSync(id: string) {
     setBusy(true); setMsg(null);
@@ -128,7 +128,7 @@ export function BrokerConnectCard() {
 
   return (
     <>
-    <BrokerTrustGate open={gateOpen} onClose={() => setGateOpen(false)} onContinue={() => { setGateOpen(false); void startConnect(); }} />
+    <BrokerTrustGate open={gateOpen} who={email} onClose={() => setGateOpen(false)} onContinue={() => { setGateOpen(false); void startConnect(); }} />
     <div>
       {/* Status message */}
       {msg && (

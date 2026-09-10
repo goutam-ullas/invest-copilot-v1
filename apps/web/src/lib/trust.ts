@@ -30,3 +30,16 @@ export const TRUST_FACTS = {
     "Export any read as a Markdown or PDF memo with its sources; your holdings export as CSV.",
   ],
 } as const;
+
+/** What the pre-connect screen shows: the three things Dawo can never do,
+ *  one line on where data goes, one on how to leave. The long form above is
+ *  for the privacy page; a screen that reads like a policy is skipped. */
+export const TRUST_GATE = {
+  never: [
+    "Place a trade, move money, or change anything at your broker.",
+    "See or store your broker password. The connection is an encrypted token you can revoke.",
+    "Use your portfolio to train AI models, sell data, or show ads.",
+  ],
+  where: "Stored in your own account, scoped to you. Symbols and holdings context go to Anthropic's Claude (OpenAI as fallback) only to produce your read, never for training.",
+  leave: "Disconnect a broker or delete your account in Settings; export any read as a memo.",
+} as const;

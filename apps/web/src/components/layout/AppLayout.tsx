@@ -907,8 +907,8 @@ export function AppLayout() {
   // what Dawo sees, what it can never do, where the data goes.
   const handleConnectBroker = useCallback(() => {
     trackEvent("connect_broker_clicked", { is_demo: isDemoSession });
-    connectWithTrust(() => { void startBrokerRedirect(); }, () => setBrokerGateOpen(true));
-  }, [isDemoSession, startBrokerRedirect]);
+    connectWithTrust(() => { void startBrokerRedirect(); }, () => setBrokerGateOpen(true), email);
+  }, [isDemoSession, startBrokerRedirect, email]);
 
   // MVP M2 — the OnboardingConvictionFlow is the PRIMARY onboarding ask. When
   // it's eligible/active for this (demo/sample) user, the older demo-onboarding
@@ -1456,7 +1456,7 @@ export function AppLayout() {
         onConnectBroker={handleConnectBroker}
       />
 
-      <BrokerTrustGate open={brokerGateOpen} onClose={() => setBrokerGateOpen(false)}
+      <BrokerTrustGate open={brokerGateOpen} who={email} onClose={() => setBrokerGateOpen(false)}
                        onContinue={() => { setBrokerGateOpen(false); trackEvent("connect_broker_trust_continue", {}); void startBrokerRedirect(); }} />
 
       {/* Feedback Button (bottom-right) */}
