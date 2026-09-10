@@ -83,6 +83,13 @@ export function PositionHeadline({ onAct }: { onAct?: (step: NextStep["step"]) =
                    counted for them — that is unknown, not zero.</>
               )}
             </div>
+            {/* The read and the decision, kept apart on the surface the way they
+                are in the product: these are the figures; what to make of them
+                is written by the person, at the policy stage. */}
+            <div data-testid="read-vs-decision" style={{ ...TYPE.caption, fontSize: "0.72rem", lineHeight: 1.5, borderTop: "1px solid var(--border-soft)", paddingTop: SPACE.sm, color: "var(--muted)" }}>
+              <b style={{ color: "var(--text)" }}>The read:</b> what the position is and what it is made of.{" "}
+              <b style={{ color: "var(--text)" }}>Your decision:</b> whether that should change, and to what — written by you at the policy stage, with the cost below in front of you.
+            </div>
           </div>
         </Card>
       )}
