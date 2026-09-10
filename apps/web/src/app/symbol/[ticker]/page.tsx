@@ -8,11 +8,8 @@
  * symbol can carry, so an arbitrary path cannot be smuggled into the hash.
  */
 import { redirect } from "next/navigation";
+import { symbolHash } from "@/lib/symbolHash";
 
-export function symbolHash(raw: string): string {
-  const t = decodeURIComponent(raw || "").toUpperCase().replace(/[^A-Z0-9.\-]/g, "").replace(/^[.\-]+|[.\-]+$/g, "").slice(0, 12);
-  return t ? `/#symbol/${t}` : "/";
-}
 
 export default async function SymbolDeepLink({ params }: { params: Promise<{ ticker: string }> }) {
   const { ticker } = await params;

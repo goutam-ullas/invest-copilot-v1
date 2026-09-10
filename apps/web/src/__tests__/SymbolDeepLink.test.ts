@@ -7,7 +7,7 @@ vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 
 describe("symbol deep link", () => {
   it("upper-cases and sanitises the ticker into the hash route", async () => {
-    const { symbolHash } = await import("@/app/symbol/[ticker]/page");
+    const { symbolHash } = await import("@/lib/symbolHash");
     expect(symbolHash("nvda")).toBe("/#symbol/NVDA");
     expect(symbolHash("brk.b")).toBe("/#symbol/BRK.B");
     expect(symbolHash("../evil<script>")).toBe("/#symbol/EVILSCRIPT");
