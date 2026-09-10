@@ -19,11 +19,14 @@ const plan: any = {
 describe("TrackingStage", () => {
   it("quotes the policy's band and names the unpriced holdings", async () => {
     const client = await import("@/lib/client");
-    (client.getIps as any).mockResolvedValue({ ok: true, current: { drift_band_pct: 5 } });
+    (client.getIps as any).mockResolvedValue({ ok: true, current: { drift_band_pct: 5, single_name_limit_pct: 10 } });
     render(<TrackingStage plan={plan} currency="USD" />);
     await waitFor(() => expect(screen.getByText(/more than 5 points away/)).toBeTruthy());
     expect(screen.queryByText(/ten points/)).toBeNull();
     expect(screen.getByText(/6 priced holdings then/)).toBeTruthy();
     expect(screen.getByText(/RYCEY, HSBA\.L had no price and are not counted/)).toBeTruthy();
+    // Register 34: the policy's single-company limit is a trigger of its own.
+    expect(screen.getByText("A name back above your 10% limit")).toBeTruthy();
+    expect(screen.getByText(/is the policy asking to be re-read, not a sale/)).toBeTruthy();
   });
 });

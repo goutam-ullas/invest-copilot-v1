@@ -78,6 +78,11 @@ def _drift_check(user_id: str) -> dict:
         })
 
     breaches = [r for r in rows if r["outside_band"]]
+    # The single-company limit (register item 34): any name above it is a
+    # breach of the policy the person wrote, whatever the classes say.
+    limit_pct = policy.get("single_name_limit_pct")
+    names_over = names_over_limit(user_id, limit_pct) if limit_pct is not None else []
+    clear = not breaches and not names_over
     return {
         "name": "policy_drift",
         "ran": True,
@@ -85,16 +90,43 @@ def _drift_check(user_id: str) -> dict:
         "band_known": band is not None,
         "drift": sorted(rows, key=lambda r: -abs(r["drift_points"])),
         "breaches": breaches,
-        "clear": not breaches,
+        "single_name_limit_pct": limit_pct,
+        "names_over_limit": names_over,
+        "clear": clear,
         "detail": (
-            "Your mix is inside the band you set."
-            if band is not None and not breaches else
+            "Your mix is inside the band you set" + (", and no company is above your limit." if limit_pct is not None else ".")
+            if band is not None and clear else
             "Drift measured, but you have not set a band — so whether it is too "
             "far is your call, not a calculation."
-            if band is None else
-            f"{len(breaches)} sleeve{'s' if len(breaches) != 1 else ''} outside your band."
+            if band is None and not names_over else
+            "; ".join(filter(None, [
+                f"{len(breaches)} sleeve{'s' if len(breaches) != 1 else ''} outside your band" if breaches else None,
+                (", ".join(f"{n['symbol']} at {n['weight'] * 100:.0f}%" for n in names_over)
+                 + f" above your {float(limit_pct):.0f}% limit") if names_over else None,
+            ])) + "."
         ),
     }
+
+
+def names_over_limit(user_id: str, limit_pct: float) -> list[dict]:
+    """Single companies above the policy's limit, by direct weight. Funds are
+    never a single name. Never raises; empty when the book cannot be read."""
+    try:
+        from . import plan as plan_engine
+        snapshot = plan_engine.build_position_snapshot(user_id)
+        if not snapshot.get("ok"):
+            return []
+        holdings = snapshot["holdings"]
+        pooled = position_engine._pooled_lookup([h["symbol"] for h in holdings[:15]])
+        limit = float(limit_pct) / 100.0
+        return [
+            {"symbol": h["symbol"], "weight": round(float(h["weight"]), 6), "limit": limit}
+            for h in holdings[:15]
+            if h["symbol"] not in pooled and float(h["weight"]) > limit + 0.005
+        ]
+    except Exception as exc:
+        log.warning("names_over_limit: %s", exc)
+        return []
 
 
 def _decision_check(user_id: str, region: str = "us") -> dict:

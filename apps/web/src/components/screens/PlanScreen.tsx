@@ -142,7 +142,12 @@ export function PlanScreen({
             people are here at all. */}
         {stage === "lab" && (
           <div style={{ marginBottom: 22 }}>
-            <PositionHeadline onAct={(step) => {
+            <PositionHeadline onSetLimit={(weight) => {
+              // The headline's figure becomes the policy's limit (register 34):
+              // pending until the person records it at the policy stage.
+              try { sessionStorage.setItem("dawo_pending_name_limit", String(Math.round(weight * 100))); } catch { /* ignore */ }
+              goTo("target");
+            }} onAct={(step) => {
               if (step === "policy" || step === "target") goTo("target");
               else if (step === "path" || step === "review") goTo("path");
             }} />

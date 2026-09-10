@@ -106,3 +106,19 @@ def test_policy_stores_and_prints_the_single_name_limit(db_engine, monkeypatch):
     md = IPS.render_markdown("u", pid)
     text_md = md["markdown"] if isinstance(md, dict) else md
     assert "No single company above 10% of the portfolio" in text_md
+
+
+def test_seed_lists_what_each_class_is_made_of_and_names_over_the_limit(db_engine, monkeypatch):
+    from app.engines.transition import position as POS, today as T
+    with db_engine.begin() as c:
+        c.execute(text("CREATE TABLE IF NOT EXISTS portfolio_positions (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, account_id TEXT, symbol TEXT, qty REAL, avg_cost REAL, mkt_price REAL, mkt_value REAL, currency TEXT)"))
+        for sym, val in (("NVDA", 29000), ("META", 23000), ("VTI", 48000)):
+            c.execute(text("INSERT INTO portfolio_positions (user_id, account_id, symbol, qty, avg_cost, mkt_price, mkt_value, currency) VALUES ('u', 'a', :s, 1, 1, 1, :v, 'USD')"), {"s": sym, "v": val})
+    monkeypatch.setattr(POS.path_engine, "classify_holdings", lambda syms: {"classified": {s: "global_equity" for s in syms}, "unclassified": []})
+    monkeypatch.setattr(POS, "_pooled_lookup", lambda syms: {"VTI"})
+    seed = POS.seed_weights("u")
+    assert seed["ok"] and seed["weights"] == {"global_equity": 1.0}
+    assert [r["symbol"] for r in seed["lines"]["global_equity"]] == ["VTI", "NVDA", "META"]
+    over = T.names_over_limit("u", 10)
+    assert [(n["symbol"], round(n["weight"], 2)) for n in over] == [("NVDA", 0.29), ("META", 0.23)]  # VTI is a fund
+    assert T.names_over_limit("u", 30) == []

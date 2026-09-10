@@ -59,6 +59,12 @@ export function PolicyStage({
 }) {
   const [rationale, setRationale] = React.useState(plan.rationale ?? "");
   const [drift, setDrift] = React.useState(5);
+  // No single company above this share of the portfolio (register item 34).
+  // The headline's "make this my limit" writes the pending value; the policy
+  // on record wins once it loads.
+  const [nameLimit, setNameLimit] = React.useState<number | null>(() => {
+    try { const v = sessionStorage.getItem("dawo_pending_name_limit"); return v ? Number(v) : null; } catch { return null; }
+  });
   const [cadence, setCadence] = React.useState("annual");
   const [revisit, setRevisit] = React.useState<string[]>([]);
   const [draftLine, setDraftLine] = React.useState("");
@@ -74,6 +80,7 @@ export function PolicyStage({
         setIps(res);
         setRationale(res.current.rationale);
         setDrift(res.current.drift_band_pct ?? 5);
+        if (res.current.single_name_limit_pct != null) setNameLimit(Number(res.current.single_name_limit_pct));
         setCadence(res.current.review_cadence);
         setRevisit(res.current.revisit ?? []);
       })
@@ -102,9 +109,11 @@ export function PolicyStage({
       setIps(await commitIps(plan.id, {
         rationale: rationale.trim(),
         drift_band_pct: drift,
+        single_name_limit_pct: nameLimit,
         review_cadence: cadence,
         revisit,
       }));
+      try { sessionStorage.removeItem("dawo_pending_name_limit"); } catch { /* ignore */ }
     } catch (err) {
       setError(err);
     } finally {
@@ -193,6 +202,21 @@ export function PolicyStage({
                   <span style={TYPE.caption}>points</span>
                 </span>
               </label>
+              <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <span style={{ ...TYPE.body, flex: 1 }}>No single company above</span>
+                <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  <input type="number" min={1} max={50} step={1} value={nameLimit ?? ""}
+                    placeholder="—"
+                    onChange={(e) => setNameLimit(e.target.value === "" ? null : Number(e.target.value))}
+                    style={numberInput} aria-label="Single-company limit in percent of the portfolio" />
+                  <span style={TYPE.caption}>%</span>
+                </span>
+              </label>
+              <div style={{ ...TYPE.caption, fontSize: "0.72rem", lineHeight: 1.5 }}>
+                Counting unvested grants and what your funds hold of it. Leave it empty and the
+                policy is in asset classes only; set it and the path prices bringing each name
+                down to it, lot by lot, before the classes.
+              </div>
               <label style={{ display: "grid", gap: 4 }}>
                 <span style={TYPE.body}>And I will look</span>
                 <select value={cadence} onChange={(e) => setCadence(e.target.value)}

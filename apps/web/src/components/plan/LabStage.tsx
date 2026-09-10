@@ -380,6 +380,13 @@ export function LabStage({
                     tenth of someone's money would look identical to one that did
                     not, so the gap is priced and named rather than absorbed. */}
                 {!seed.reliable && seed.note && <Caveat>{seed.note}</Caveat>}
+                {seed.lines && Object.entries(seed.lines).filter(([, rows]) => rows.length > 1).map(([asset, rows]) => (
+                  <div key={asset} data-testid={`class-lines-${asset}`} style={{ ...TYPE.caption, fontSize: "0.72rem", lineHeight: 1.5 }}>
+                    {assets.find((a) => a.asset_id === asset)?.label ?? asset} is made of{" "}
+                    {rows.map((r) => `${r.symbol} ${pct(r.weight_of_portfolio, 0)}`).join(", ")}
+                    {rows.length >= 8 ? ", …" : ""} — a class can be one company in all but name.
+                  </div>
+                ))}
                 {seed.unclassified.length > 0 && (
                   <div style={{ ...TYPE.caption, fontSize: "0.72rem" }}>
                     Not placed in an asset class:{" "}

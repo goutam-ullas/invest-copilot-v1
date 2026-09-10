@@ -28,7 +28,7 @@ function targets(current: number): number[] {
     .concat(current > 0.25 ? [] : []);
 }
 
-export function CostToReduce({ concentration }: { concentration: TrueConcentration }) {
+export function CostToReduce({ concentration, onSetLimit }: { concentration: TrueConcentration; onSetLimit?: (weight: number) => void }) {
   const symbol = concentration.symbol;
   const current = concentration.broker_weight ?? 0;
   const options = React.useMemo(() => targets(current), [current]);
@@ -91,6 +91,15 @@ export function CostToReduce({ concentration }: { concentration: TrueConcentrati
         {busy && <div style={TYPE.caption}>Working through your lots…</div>}
         {error && <Caveat>{error}</Caveat>}
 
+        {result?.ok && !result.nothing_to_do && to != null && onSetLimit && (
+          <div style={{ ...TYPE.caption, lineHeight: 1.5 }}>
+            That figure is the cost; the decision is the policy&apos;s.{" "}
+            <button type="button" onClick={() => onSetLimit(to)}
+              style={{ appearance: "none", background: "none", border: "none", padding: 0, color: "var(--accent-text)", fontWeight: 600, cursor: "pointer", font: "inherit" }}>
+              Write {pct(to, 0)} as my single-company limit →
+            </button>
+          </div>
+        )}
         {result?.ok && result.nothing_to_do && <Caveat>{result.detail}</Caveat>}
 
         {result?.ok && !result.nothing_to_do && (

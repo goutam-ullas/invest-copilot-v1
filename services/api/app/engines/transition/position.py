@@ -78,6 +78,7 @@ def seed_weights(user_id: str, account_id: str | None = None) -> dict:
         by_sleeve = classification.get("classified") or {}
 
         value_by_asset: dict[str, float] = {}
+        lines_by_asset: dict[str, list[dict]] = {}
         unclassified: list[dict] = []
         classified_value = 0.0
 
@@ -93,6 +94,11 @@ def seed_weights(user_id: str, account_id: str | None = None) -> dict:
                 continue
             value_by_asset[asset] = value_by_asset.get(asset, 0.0) + holding["market_value"]
             classified_value += holding["market_value"]
+            # What each class is made of (register item 34): the names behind
+            # "global equity 100%", with their weight of the portfolio.
+            lines_by_asset.setdefault(asset, []).append({
+                "symbol": holding["symbol"], "weight_of_portfolio": round(holding["weight"], 6),
+            })
 
         if classified_value <= 0:
             return {
@@ -115,6 +121,7 @@ def seed_weights(user_id: str, account_id: str | None = None) -> dict:
             "ok": True,
             "engine_version": ENGINE_VERSION,
             "weights": weights,
+            "lines": {a: sorted(v, key=lambda r: -r["weight_of_portfolio"])[:8] for a, v in lines_by_asset.items()},
             "total_value": round(total, 2),
             "classified_value": round(classified_value, 2),
             "coverage": round(coverage, 6),

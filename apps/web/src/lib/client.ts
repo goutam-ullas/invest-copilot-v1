@@ -5233,6 +5233,11 @@ export type TransitionPath = {
     total_value: number;
     legs: {
       asset_class: string;
+      /** Present on a single-name leg: the company above the policy's limit. */
+      symbol?: string;
+      label?: string;
+      kind?: string;
+      class_of?: string | null;
       current_value: number;
       current_weight: number;
       target_weight: number;
@@ -5240,6 +5245,8 @@ export type TransitionPath = {
       delta_value: number;
     }[];
     reduce: any[];
+    name_reductions?: any[];
+    single_name_limit?: number | null;
     increase: any[];
   };
   routes: TransitionRoute[];
@@ -5540,6 +5547,8 @@ export type PositionSeed = {
   coverage: number;
   reliable: boolean;
   unclassified: { symbol: string; value: number; weight_of_portfolio: number }[];
+  /** What each class is made of: the names behind the weight. */
+  lines?: Record<string, { symbol: string; weight_of_portfolio: number }[]>;
   basis: string;
   note: string | null;
 };
@@ -5910,6 +5919,8 @@ export type IpsVersion = {
   evidence: any;
   rationale: string;
   drift_band_pct: number | null;
+  /** No single company above this share of the portfolio (register 34). */
+  single_name_limit_pct?: number | null;
   review_cadence: string;
   revisit: string[];
   superseded_at: string | null;
@@ -5963,6 +5974,7 @@ export async function commitIps(
   body: {
     rationale: string;
     drift_band_pct?: number | null;
+    single_name_limit_pct?: number | null;
     review_cadence?: string;
     revisit?: string[];
     evidence?: any;

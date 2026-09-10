@@ -35,9 +35,14 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
   // The band the person set in the policy (register item 36): the trigger
   // quotes it rather than a number written into the copy.
   const [band, setBand] = useState<number | null>(null);
+  const [nameLimit, setNameLimit] = useState<number | null>(null);
   useEffect(() => {
     let alive = true;
-    getIps(plan.id).then((r: any) => { if (alive && r?.current?.drift_band_pct != null) setBand(Number(r.current.drift_band_pct)); }).catch(() => undefined);
+    getIps(plan.id).then((r: any) => {
+      if (!alive) return;
+      if (r?.current?.drift_band_pct != null) setBand(Number(r.current.drift_band_pct));
+      if (r?.current?.single_name_limit_pct != null) setNameLimit(Number(r.current.single_name_limit_pct));
+    }).catch(() => undefined);
     return () => { alive = false; };
   }, [plan.id]);
   const bandWords = band == null ? "the band you set" : `${band % 1 === 0 ? band.toFixed(0) : band.toFixed(1)} points`;
@@ -115,6 +120,16 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
               `position growing, not by you doing anything.`
             }
           />
+          {nameLimit != null && (
+            <Trigger
+              title={`A name back above your ${nameLimit}% limit`}
+              body={
+                `You wrote that no single company should be more than ${nameLimit}% of the portfolio, ` +
+                `counting grants and what your funds hold. A name crossing that line, by growing or by ` +
+                `vesting, is the policy asking to be re-read, not a sale.`
+              }
+            />
+          )}
           <Trigger
             title="A vest date"
             body={

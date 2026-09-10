@@ -26,7 +26,7 @@ import { SPACE, TYPE } from "@/components/ds/tokens";
 import { CostToReduce } from "./CostToReduce";
 import { Card, pct } from "./shared";
 
-export function PositionHeadline({ onAct }: { onAct?: (step: NextStep["step"]) => void }) {
+export function PositionHeadline({ onAct, onSetLimit }: { onAct?: (step: NextStep["step"]) => void; onSetLimit?: (weight: number) => void }) {
   const [conc, setConc] = React.useState<TrueConcentration | null>(null);
   const [step, setStep] = React.useState<NextStep | null>(null);
 
@@ -99,7 +99,7 @@ export function PositionHeadline({ onAct }: { onAct?: (step: NextStep["step"]) =
           asks "so what would it cost to fix that" immediately — and the answer
           is the deepest thing this product has. */}
       {conc?.ok && conc.notable && conc.symbol && (
-        <CostToReduce concentration={conc} />
+        <CostToReduce concentration={conc} onSetLimit={onSetLimit} />
       )}
 
       {step?.ok && step.step !== "hold" && (

@@ -88,11 +88,17 @@ export function PathStage({
           <div style={{ fontSize: "0.62rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>
             The distance
           </div>
+          {path.gap.name_reductions && path.gap.name_reductions.length > 0 && (
+            <div style={{ fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.5 }}>
+              {path.gap.name_reductions.length === 1 ? "One name is" : `${path.gap.name_reductions.length} names are`} above the{" "}
+              {pct(path.gap.single_name_limit ?? 0, 0)} limit you set; they come down to it first, and the classes are measured on the book after that.
+            </div>
+          )}
           <div style={{ display: "grid", gap: 12 }}>
-            {path.gap.legs.map((leg) => (
+            {[...(path.gap.name_reductions ?? []), ...path.gap.legs].map((leg) => (
               <div key={leg.asset_class} style={{ display: "grid", gap: 6 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13.5 }}>
-                  <span style={{ color: "var(--text)" }}>{SLEEVE_LABELS[leg.asset_class] ?? leg.asset_class}</span>
+                  <span style={{ color: "var(--text)" }}>{leg.label ?? SLEEVE_LABELS[leg.asset_class] ?? leg.asset_class}</span>
                   <span style={{ fontVariantNumeric: "tabular-nums", color: "var(--text-2)" }}>
                     {pct(leg.current_weight)} → {pct(leg.target_weight)}
                     <span
