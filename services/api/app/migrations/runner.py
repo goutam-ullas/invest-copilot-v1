@@ -1536,6 +1536,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="20260908_0279",
         module="app.migrations.versions.v20260908_0280_driver_vendor_claims",
     ),
+    Migration(
+        revision="20260910_0281",
+        down_revision="20260908_0280",
+        module="app.migrations.versions.v20260910_0281_ips_single_name_limit",
+    ),
 ]
 
 

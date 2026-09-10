@@ -48,3 +48,61 @@ def test_sharpe_note_names_the_rate_for_a_dollar_book():
     eur = next(n for n in notes_eur if n.startswith("Sharpe"))
     assert "USD book" in usd and "not computed" in usd and "euro overnight" in usd
     assert "book" not in eur and "euro overnight" in eur
+
+
+# --- Item 34: single names the plan can act on ---------------------------------
+
+def test_gap_with_a_single_name_limit_reduces_the_name_first_then_measures_the_classes():
+    from app.engines.transition import path as PATH
+    position = {"total_value": 100_000.0, "holdings": [
+        {"symbol": "NVDA", "market_value": 29_000.0},
+        {"symbol": "META", "market_value": 23_000.0},
+        {"symbol": "VTI", "market_value": 48_000.0},
+    ]}
+    classification = {"classified": {"NVDA": "global_equity", "META": "global_equity", "VTI": "global_equity"}, "unclassified": []}
+    # Without a limit, a target of all-equity is "already there".
+    plain = PATH.compute_gap(position, {"global_equity": 1.0}, classification)
+    assert plain["ok"] and plain["reduce"] == [] and plain["name_reductions"] == []
+    # With a 10% limit counting VTI's look-through of NVDA (2%), NVDA comes down to 8% direct.
+    gap = PATH.compute_gap(position, {"global_equity": 1.0}, classification,
+                           single_name_limit=0.10, pooled_symbols={"VTI"}, lookthrough={"NVDA": 0.02})
+    names = {r["symbol"]: r for r in gap["name_reductions"]}
+    assert set(names) == {"NVDA", "META"}
+    assert names["NVDA"]["delta_value"] == pytest.approx(-21_000.0)      # 29% + 2% via funds -> 8% direct
+    assert names["META"]["delta_value"] == pytest.approx(-13_000.0)      # 23% -> 10%
+    assert names["NVDA"]["asset_class"] == "name:NVDA" and names["NVDA"]["class_of"] == "global_equity"
+    # The classes are measured on the book after the names came down: equity is
+    # 66% of a 100% target, so the proceeds have somewhere to go.
+    equity = next(l for l in gap["legs"] if l["asset_class"] == "global_equity")
+    assert equity["current_value"] == pytest.approx(66_000.0) and equity["delta_value"] == pytest.approx(34_000.0)
+    assert [r["symbol"] for r in gap["reduce"]] == ["NVDA", "META"]        # names first, no class reduce
+
+
+def test_a_lot_sits_in_exactly_one_pool_so_a_name_is_never_sold_twice():
+    from app.engines.transition import path as PATH
+    lots = [{"symbol": "NVDA", "lot_id": 1}, {"symbol": "NVDA", "lot_id": 2}, {"symbol": "META", "lot_id": 3}, {"symbol": "VTI", "lot_id": 4}]
+    classified = {"NVDA": "global_equity", "META": "global_equity", "VTI": "global_equity"}
+    pools = PATH.split_name_pools(lots, [{"symbol": "NVDA", "asset_class": "name:NVDA"}], classified)
+    assert {l["lot_id"] for l in pools["name:NVDA"]} == {1, 2}
+    assert {l["lot_id"] for l in pools["global_equity"]} == {3, 4}
+    assert sum(len(v) for v in pools.values()) == len(lots)
+
+
+def test_policy_stores_and_prints_the_single_name_limit(db_engine, monkeypatch):
+    from app.engines.transition import ips as IPS, plan as P
+    monkeypatch.setattr("app.engines.transition.ips.get_engine", lambda: db_engine, raising=False)
+    with db_engine.begin() as c:
+        c.execute(text("CREATE TABLE IF NOT EXISTS portfolio_positions (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, account_id TEXT, symbol TEXT, qty REAL, avg_cost REAL, mkt_price REAL, mkt_value REAL, currency TEXT)"))
+        c.execute(text("INSERT INTO portfolio_positions (user_id, account_id, symbol, qty, avg_cost, mkt_price, mkt_value, currency) VALUES ('u', 'a', 'NVDA', 10, 100, 230, 2300, 'USD')"))
+    created = P.create_plan("u", name="p")
+    assert created["ok"], created
+    pid = created["plan"]["id"] if "plan" in created else created["plan_id"]
+    assert P.set_target("u", pid, {"weights": {"global_equity": 1.0}}, "because it is mine")["ok"]
+    out = IPS.commit_ips("u", pid, "because it is mine", drift_band_pct=5, single_name_limit_pct=10)
+    assert out["ok"], out
+    assert IPS.commit_ips("u", pid, "x" * 20, single_name_limit_pct=80)["error"] == "single_name_limit_out_of_range"
+    current = IPS.get_ips("u", pid)["current"]
+    assert current["single_name_limit_pct"] == 10
+    md = IPS.render_markdown("u", pid)
+    text_md = md["markdown"] if isinstance(md, dict) else md
+    assert "No single company above 10% of the portfolio" in text_md

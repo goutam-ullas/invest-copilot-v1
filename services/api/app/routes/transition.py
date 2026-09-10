@@ -502,6 +502,8 @@ async def draft_ips(
 class CommitIpsRequest(BaseModel):
     rationale: str = Field(..., min_length=1, max_length=4000)
     drift_band_pct: float | None = Field(None, ge=0.5, le=25.0)
+    # No single company above this share of the portfolio (register item 34).
+    single_name_limit_pct: float | None = Field(None, ge=1.0, le=50.0)
     review_cadence: str = Field("annual")
     revisit: list[str] = Field(default_factory=list)
     evidence: dict | None = None
@@ -518,6 +520,7 @@ async def commit_ips(
     return _or_400(ips_engine.commit_ips(
         user_id, plan_id, payload.rationale,
         drift_band_pct=payload.drift_band_pct,
+        single_name_limit_pct=payload.single_name_limit_pct,
         review_cadence=payload.review_cadence,
         revisit=payload.revisit,
         evidence=payload.evidence,

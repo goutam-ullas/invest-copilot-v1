@@ -74,15 +74,21 @@ def _policy(user_id: str) -> dict:
         return {"has_policy": False, "reason": "no_target", "plan_id": plan["id"]}
 
     band = None
+    limit = None
     statement = ips_engine.get_ips(user_id, plan["id"], include_history=False)
     if statement.get("ok"):
-        band = (statement.get("current") or {}).get("drift_band_pct")
+        current = statement.get("current") or {}
+        band = current.get("drift_band_pct")
+        limit = current.get("single_name_limit_pct")
 
     return {
         "has_policy": True,
         "plan_id": plan["id"],
         "weights": {k: float(v) for k, v in weights.items()},
         "drift_band_pct": float(band) if band is not None else None,
+        # No single company above this share, counting grants and look-through
+        # (register item 34). None when the policy set no limit.
+        "single_name_limit_pct": float(limit) if limit is not None else None,
     }
 
 

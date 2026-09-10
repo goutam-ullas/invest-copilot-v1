@@ -492,8 +492,68 @@ def _open_lots(
 
 # --- The gap ------------------------------------------------------------------
 
-def compute_gap(position: dict, target_weights: dict, classification: dict) -> dict:
-    """Where the current mix sits against the authored target, by asset class."""
+def name_pool_key(symbol: str) -> str:
+    """The route builder draws lots per key; a single-name leg draws from its
+    own symbol only, so it gets a key of its own."""
+    return f"name:{symbol.upper()}"
+
+
+def single_name_reductions(
+    holdings: list[dict], total: float, classified: dict, limit: float,
+    pooled_symbols: set[str] | None = None, lookthrough: dict | None = None,
+) -> list[dict]:
+    """The names above the policy's single-company limit, and how much of each
+    has to go for the name to sit at the limit (register item 34).
+
+    The limit counts what the funds hold of the name too (`lookthrough`, a
+    fraction of the portfolio per symbol, where it was measured), so the
+    direct position comes down to `limit - via_funds`. Funds themselves are
+    never a single name and are skipped. Pure; never raises.
+    """
+    pooled = {s.upper() for s in (pooled_symbols or set())}
+    seen = lookthrough or {}
+    out: list[dict] = []
+    for h in holdings:
+        sym = str(h.get("symbol") or "").upper()
+        if not sym or sym in pooled or total <= 0:
+            continue
+        direct_w = float(h.get("market_value") or 0.0) / total
+        via = float(seen.get(sym) or 0.0)
+        excess_w = direct_w + via - float(limit)
+        if excess_w <= 0.005:
+            continue
+        reduce_value = min(float(h.get("market_value") or 0.0), excess_w * total)
+        out.append({
+            "kind": "single_name",
+            "symbol": sym,
+            "asset_class": name_pool_key(sym),
+            "class_of": classified.get(sym),
+            "label": f"{sym} above your {float(limit) * 100:.0f}% limit",
+            "current_weight": direct_w,
+            "lookthrough_weight": via,
+            "all_in_weight": direct_w + via,
+            "limit_weight": float(limit),
+            "current_value": float(h.get("market_value") or 0.0),
+            "target_weight": max(0.0, float(limit) - via),
+            "target_value": max(0.0, float(h.get("market_value") or 0.0) - reduce_value),
+            "delta_value": -reduce_value,
+        })
+    return sorted(out, key=lambda r: r["delta_value"])
+
+
+def compute_gap(
+    position: dict, target_weights: dict, classification: dict,
+    single_name_limit: float | None = None,
+    pooled_symbols: set[str] | None = None,
+    lookthrough: dict | None = None,
+) -> dict:
+    """Where the current mix sits against the authored target, by asset class.
+
+    With `single_name_limit` the gap is two gaps: first the names above the
+    limit come down to it, then the classes are measured on the book as it
+    would be after that, so a target of "global equity 100%" no longer reports
+    "already there" while one company is 29% of it.
+    """
     holdings = position.get("holdings") or []
     total = float(position.get("total_value") or 0.0)
     if total <= 0:
@@ -518,10 +578,17 @@ def compute_gap(position: dict, target_weights: dict, classification: dict) -> d
             ),
         }
 
+    name_legs = (
+        single_name_reductions(holdings, total, classified, single_name_limit, pooled_symbols, lookthrough)
+        if single_name_limit is not None else []
+    )
+    reduced_by_symbol = {leg["symbol"]: -leg["delta_value"] for leg in name_legs}
+
     current: dict[str, float] = {}
     for holding in holdings:
         asset_class = classified[holding["symbol"]]
-        current[asset_class] = current.get(asset_class, 0.0) + holding["market_value"]
+        value = holding["market_value"] - reduced_by_symbol.get(str(holding["symbol"]).upper(), 0.0)
+        current[asset_class] = current.get(asset_class, 0.0) + value
 
     classes = sorted(set(current) | set(target_weights))
     legs = []
@@ -541,9 +608,33 @@ def compute_gap(position: dict, target_weights: dict, classification: dict) -> d
         "ok": True,
         "total_value": total,
         "legs": legs,
-        "reduce": [leg for leg in legs if leg["delta_value"] < -1.0],
+        "name_reductions": name_legs,
+        "single_name_limit": single_name_limit,
+        # The names come down first, then the classes: the route sells in this order.
+        "reduce": name_legs + [leg for leg in legs if leg["delta_value"] < -1.0],
         "increase": [leg for leg in legs if leg["delta_value"] > 1.0],
+        "basis": (
+            f"Names above your {single_name_limit * 100:.0f}% limit come down to it first; "
+            "the asset classes are then measured on the book as it would be after that."
+            if single_name_limit is not None else
+            "Measured by asset class against the target."
+        ),
     }
+
+
+def split_name_pools(lots: list[dict], name_legs: list[dict], classified: dict) -> dict[str, list[dict]]:
+    """Lots keyed for the route builder: one pool per single-name leg holding
+    that symbol's lots only, and one per asset class holding the rest. A lot
+    sits in exactly one pool, so a name reduced under its limit cannot be sold
+    a second time for the class gap. Pure."""
+    named = {leg["symbol"].upper(): leg["asset_class"] for leg in name_legs}
+    pools: dict[str, list[dict]] = {}
+    for lot in lots:
+        sym = str(lot.get("symbol") or "").upper()
+        key = named.get(sym) or classified.get(lot["symbol"]) or classified.get(sym)
+        if key:
+            pools.setdefault(key, []).append(lot)
+    return pools
 
 
 # --- The routes ---------------------------------------------------------------
@@ -1028,7 +1119,32 @@ def compute_path(
 
         symbols = sorted({h["symbol"] for h in holdings})
         classification = classify_holdings(symbols)
-        gap = compute_gap(position, target["weights"], classification)
+
+        # The policy's single-company limit, the funds (never a single name),
+        # and what the funds hold of the largest company (register item 34).
+        limit = None
+        pooled_symbols: set[str] = set()
+        lookthrough: dict[str, float] = {}
+        try:
+            from . import ips as ips_engine
+            statement = ips_engine.get_ips(user_id, plan_id, include_history=False)
+            if statement.get("ok"):
+                raw = (statement.get("current") or {}).get("single_name_limit_pct")
+                limit = float(raw) / 100.0 if raw is not None else None
+        except Exception as exc:
+            log.warning("compute_path: policy unreadable: %s", exc)
+        if limit is not None:
+            try:
+                from . import position as position_engine
+                pooled_symbols = position_engine._pooled_lookup(symbols)
+                conc = position_engine.true_concentration(user_id, plan.get("account_id"))
+                if conc.get("ok") and conc.get("symbol") and conc.get("via_funds_weight") is not None:
+                    lookthrough[str(conc["symbol"]).upper()] = float(conc["via_funds_weight"])
+            except Exception as exc:
+                log.warning("compute_path: look-through unavailable: %s", exc)
+
+        gap = compute_gap(position, target["weights"], classification,
+                          single_name_limit=limit, pooled_symbols=pooled_symbols, lookthrough=lookthrough)
         if not gap.get("ok"):
             return gap
 
@@ -1059,11 +1175,7 @@ def compute_path(
             }
 
         classified = classification["classified"]
-        lots_by_class: dict[str, list[dict]] = {}
-        for lot in lots:
-            asset_class = classified.get(lot["symbol"])
-            if asset_class:
-                lots_by_class.setdefault(asset_class, []).append(lot)
+        lots_by_class = split_name_pools(lots, gap.get("name_reductions") or [], classified)
 
         years_list = sorted({
             y for y in stage_options if isinstance(y, int) and 1 <= y <= MAX_STAGE_YEARS
@@ -1119,6 +1231,7 @@ def compute_path(
             "gap": gap,
             "routes": routes,
             "already_at_target": False,
+            "single_name_limit": limit,
             "lots_approaching_long_term": crossing,
             "wash_sales": wash_sales,
             "cost_assumption": {

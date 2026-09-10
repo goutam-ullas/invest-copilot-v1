@@ -116,8 +116,14 @@ def commit_ips(
     review_cadence: str = "annual",
     revisit: list[str] | None = None,
     evidence: dict | None = None,
+    single_name_limit_pct: float | None = None,
 ) -> dict:
-    """Freeze a policy statement. Supersedes the previous version, keeps it."""
+    """Freeze a policy statement. Supersedes the previous version, keeps it.
+
+    `single_name_limit_pct` caps any one company as a share of the portfolio,
+    counting grants and fund look-through (register item 34). The target stays
+    in asset classes; the limit is a constraint the gap and the path read.
+    """
     try:
         loaded = plan_engine.get_plan(user_id, plan_id)
         if not loaded.get("ok"):
@@ -143,6 +149,9 @@ def commit_ips(
             return {"ok": False, "error": "unknown_cadence", "supported": list(CADENCES)}
 
         band = DEFAULT_DRIFT_BAND_PCT if drift_band_pct is None else float(drift_band_pct)
+        limit = None if single_name_limit_pct is None else float(single_name_limit_pct)
+        if limit is not None and not (1.0 <= limit <= 50.0):
+            return {"ok": False, "error": "single_name_limit_out_of_range", "supported": "1 to 50"}
         if not (0.5 <= band <= 25.0):
             return {"ok": False, "error": "drift_band_out_of_range", "supported": "0.5 to 25"}
 
@@ -168,8 +177,8 @@ def commit_ips(
                 text(
                     "INSERT INTO transition_ips (plan_id, user_id, version, target_json, "
                     "evidence_json, rationale, drift_band_pct, review_cadence, "
-                    "revisit_json, created_at) "
-                    "VALUES (:p, :u, :v, :t, :e, :r, :b, :c, :rv, :ts)"
+                    "revisit_json, single_name_limit_pct, created_at) "
+                    "VALUES (:p, :u, :v, :t, :e, :r, :b, :c, :rv, :lim, :ts)"
                 ),
                 {
                     "p": plan_id, "u": user_id, "v": int(current) + 1,
@@ -177,6 +186,7 @@ def commit_ips(
                     "e": json.dumps(evidence, sort_keys=True) if evidence else None,
                     "r": cleaned, "b": band, "c": review_cadence,
                     "rv": json.dumps([s.strip() for s in (revisit or []) if s.strip()]),
+                    "lim": limit,
                     "ts": _now(),
                 },
             )
@@ -195,7 +205,7 @@ def get_ips(user_id: str, plan_id: int, include_history: bool = True) -> dict:
             rows = conn.execute(
                 text(
                     "SELECT id, version, target_json, evidence_json, rationale, "
-                    "drift_band_pct, review_cadence, revisit_json, superseded_at, created_at "
+                    "drift_band_pct, review_cadence, revisit_json, single_name_limit_pct, superseded_at, created_at "
                     "FROM transition_ips WHERE plan_id = :p AND user_id = :u "
                     "ORDER BY version DESC"
                 ),
@@ -213,6 +223,7 @@ def get_ips(user_id: str, plan_id: int, include_history: bool = True) -> dict:
                 "evidence": _loads(m["evidence_json"]),
                 "rationale": m["rationale"],
                 "drift_band_pct": m["drift_band_pct"],
+                "single_name_limit_pct": m.get("single_name_limit_pct"),
                 "review_cadence": m["review_cadence"],
                 "revisit": _loads(m["revisit_json"]) or [],
                 "superseded_at": str(m["superseded_at"]) if m["superseded_at"] else None,
@@ -320,6 +331,13 @@ def render_markdown(user_id: str, plan_id: int) -> dict:
                 lines.append(f"| {_label(key)} | {float(value) * 100:.1f}% |")
         else:
             lines.append("*No mix recorded.*")
+        limit = current.get("single_name_limit_pct")
+        if limit is not None:
+            lines.append("")
+            lines.append(
+                f"No single company above {float(limit):.0f}% of the portfolio, counting "
+                "unvested grants and what my funds hold of it."
+            )
         lines.append("")
 
         lines.append("## Why this, and not something else")
