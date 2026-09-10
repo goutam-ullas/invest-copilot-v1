@@ -9,6 +9,7 @@ import {
   portfolioImportCsv,
   portfolioAccounts,
 } from "@/lib/client";
+import { BrokerTrustGate, connectWithTrust } from "@/components/onboarding/BrokerTrustGate";
 import type { BrokerConnection } from "@/lib/types";
 import CsvUploadModal from "@/app/portfolio/CsvUploadModal";
 import { useAuth } from "@/providers/AuthProvider";
@@ -64,7 +65,8 @@ export function BrokerConnectCard() {
     return null; // defaults to MAIN on backend
   }
 
-  async function handleConnect() {
+  const [gateOpen, setGateOpen] = useState(false);
+  async function startConnect() {
     setBusy(true); setMsg(null);
     try {
       const { redirect_url } = await snaptradeConnectUrl(getTargetAccountId());
@@ -74,6 +76,7 @@ export function BrokerConnectCard() {
       setBusy(false);
     }
   }
+  function handleConnect() { connectWithTrust(() => { void startConnect(); }, () => setGateOpen(true)); }
 
   async function handleSync(id: string) {
     setBusy(true); setMsg(null);
@@ -124,6 +127,8 @@ export function BrokerConnectCard() {
   const isError = msg && (msg.startsWith("Sync failed") || msg.startsWith("Failed") || msg.startsWith("Error"));
 
   return (
+    <>
+    <BrokerTrustGate open={gateOpen} onClose={() => setGateOpen(false)} onContinue={() => { setGateOpen(false); void startConnect(); }} />
     <div>
       {/* Status message */}
       {msg && (
@@ -288,5 +293,6 @@ export function BrokerConnectCard() {
         />
       )}
     </div>
+    </>
   );
 }

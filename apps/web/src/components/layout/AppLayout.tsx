@@ -33,6 +33,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { trackEvent } from "@/providers/PostHogProvider";
 import { supabase } from "@/lib/supabase";
 import { DemoWelcomeBanner } from "@/components/onboarding/DemoWelcomeBanner";
+import { BrokerTrustGate, connectWithTrust } from "@/components/onboarding/BrokerTrustGate";
 import { DemoTourModal, type DemoIntroAction } from "@/components/onboarding/DemoTourModal";
 import { DemoTourStopModal } from "@/components/onboarding/DemoTourStopModal";
 import { OnboardingConvictionFlow } from "@/components/onboarding/OnboardingConvictionFlow";
@@ -884,9 +885,9 @@ export function AppLayout() {
     if (v) changeView(v);
   }, [navigate, changeView]);
 
-  const handleConnectBroker = useCallback(async () => {
+  const [brokerGateOpen, setBrokerGateOpen] = useState(false);
+  const startBrokerRedirect = useCallback(async () => {
     setConnectError(null);
-    trackEvent("connect_broker_clicked", { is_demo: isDemoSession });
     try {
       const res = await snaptradeConnectUrl();
       if (res?.redirect_url) {
@@ -901,7 +902,13 @@ export function AppLayout() {
       trackEvent("connect_broker_failed", { error_message: String(msg).slice(0, 120) });
       setConnectError(msg);
     }
-  }, [isDemoSession]);
+  }, []);
+  // The trust screen sits between the click and the redirect (2026-09-10):
+  // what Dawo sees, what it can never do, where the data goes.
+  const handleConnectBroker = useCallback(() => {
+    trackEvent("connect_broker_clicked", { is_demo: isDemoSession });
+    connectWithTrust(() => { void startBrokerRedirect(); }, () => setBrokerGateOpen(true));
+  }, [isDemoSession, startBrokerRedirect]);
 
   // MVP M2 — the OnboardingConvictionFlow is the PRIMARY onboarding ask. When
   // it's eligible/active for this (demo/sample) user, the older demo-onboarding
@@ -1448,6 +1455,9 @@ export function AppLayout() {
         onImportPortfolio={() => setShowCsvModal(true)}
         onConnectBroker={handleConnectBroker}
       />
+
+      <BrokerTrustGate open={brokerGateOpen} onClose={() => setBrokerGateOpen(false)}
+                       onContinue={() => { setBrokerGateOpen(false); trackEvent("connect_broker_trust_continue", {}); void startBrokerRedirect(); }} />
 
       {/* Feedback Button (bottom-right) */}
       <FeedbackButton />

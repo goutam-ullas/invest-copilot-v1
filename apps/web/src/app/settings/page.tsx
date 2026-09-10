@@ -28,6 +28,7 @@ import {
   revokeApiKey,
   type ApiKeyItem,
 } from "@/lib/client";
+import { BrokerTrustGate, connectWithTrust } from "@/components/onboarding/BrokerTrustGate";
 import type { BrokerConnection } from "@/lib/types";
 import { useFormat } from "@/lib/useFormat";
 import { useTheme } from "@/lib/useTheme";
@@ -522,7 +523,8 @@ function SettingsPageInner() {
     }
   }
 
-  async function handleConnect() {
+  const [gateOpen, setGateOpen] = useState(false);
+  async function startConnect() {
     setBusy(true); setMsg(null);
     try {
       const { redirect_url } = await snaptradeConnectUrl();
@@ -532,6 +534,7 @@ function SettingsPageInner() {
       setBusy(false);
     }
   }
+  function handleConnect() { connectWithTrust(() => { void startConnect(); }, () => setGateOpen(true)); }
 
   async function handleSync(id: string) {
     setBusy(true); setMsg(null);
@@ -592,6 +595,8 @@ function SettingsPageInner() {
   const visibleSections = SECTIONS.filter((s) => !s.proOnly || isPro);
 
   return (
+    <>
+    <BrokerTrustGate open={gateOpen} onClose={() => setGateOpen(false)} onContinue={() => { setGateOpen(false); void startConnect(); }} />
     <div className="settingsPage">
       <div className="settingsHeader">
         <a href="/" className="settingsBack">&larr; Back to app</a>
@@ -1281,6 +1286,7 @@ function SettingsPageInner() {
         <a href="/contact" className="settingsMuted small">Contact</a>
       </div>
     </div>
+    </>
   );
 }
 

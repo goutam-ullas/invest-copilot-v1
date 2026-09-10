@@ -1,5 +1,6 @@
 // apps/web/src/app/privacy/page.tsx
 import type { Metadata } from "next";
+import { BROKER_CONNECT_SENTENCE } from "@/lib/trust";
 import LegalNav from "@/components/legal/LegalNav";
 
 export const metadata: Metadata = {
@@ -46,10 +47,9 @@ export default function PrivacyPage() {
 
         <h3 style={h3Style}>Broker connection data</h3>
         <p>
-          If you connect a brokerage account via Plaid or Schwab OAuth, we store encrypted OAuth access and
-          refresh tokens, account identifiers, institution names, and synced positions and transactions.
-          Tokens are encrypted at rest using AES-128-CBC (Fernet). We do not store your broker login
-          credentials.
+          {BROKER_CONNECT_SENTENCE} We store the encrypted connection tokens, account identifiers,
+          institution names, and the synced positions and transactions. Tokens are encrypted at rest using
+          AES-128-CBC (Fernet) and deleted when you disconnect the broker or delete your account.
         </p>
 
         <h3 style={h3Style}>Usage and log data</h3>

@@ -315,11 +315,12 @@ export default function TrackRecordPage() {
       </div>
       <LeadAnalystProcess />
       <div style={{ marginTop: 8, marginBottom: 24 }}>
-        <h2 style={{ fontSize: "1.3rem", fontWeight: 800, margin: "0 0 6px" }}>Accuracy of the forward track</h2>
+        <h2 style={{ fontSize: "1.3rem", fontWeight: 800, margin: "0 0 6px" }}>The forward record is building</h2>
         <p style={{ fontSize: "0.86rem", color: "var(--muted)", lineHeight: 1.55, margin: 0 }}>
-          Every recorded view is scored against actual market and S&amp;P 500 returns over its 3/6/12-month horizon, with
-          hit thresholds fixed in advance. No forward metrics are published yet — the first appear in Q3–Q4 2026 as
-          views reach their horizons. The numbers below accumulate through 2026.
+          Every recorded view is timestamped and scored against actual market and S&amp;P 500 returns over its 3, 6 and
+          12-month horizon, with hit thresholds fixed in advance. Nothing is published as accuracy until a horizon has
+          enough views to mean something; the first are expected in Q4 2026. What is shown here is the count so far,
+          and the misses will be shown beside the hits.
         </p>
       </div>
 
@@ -346,8 +347,8 @@ export default function TrackRecordPage() {
       </div>
 
       {loading && (
-        <div style={{ padding: 80, textAlign: "center", color: "var(--muted)" }}>
-          Loading track record…
+        <div style={{ padding: "24px 26px", marginBottom: 28, background: "var(--card, #15171a)", border: "1px solid var(--border, rgba(255,255,255,0.08))", borderRadius: 12, fontSize: "0.95rem", color: "var(--muted)", lineHeight: 1.55 }}>
+          Fetching the count of recorded views and how many have reached this horizon.
         </div>
       )}
 
