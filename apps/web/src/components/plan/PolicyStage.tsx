@@ -125,7 +125,9 @@ export function PolicyStage({
     return (
       <div style={{ display: "grid", gap: SPACE.xl }}>
         <SectionHeading
-          lede="A policy needs a mix. Build one in the lab and bring it here."
+          lede={nameLimit != null
+            ? `A policy needs a mix. Build one in the lab and bring it here; your ${nameLimit}% single-company limit is kept and goes into the policy with it.`
+            : "A policy needs a mix. Build one in the lab and bring it here."}
         />
       </div>
     );
