@@ -155,7 +155,7 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
       const pct = (sector.pct * 100).toFixed(0);
       cards.push({ icon: "M13 10V3L4 14h7v7l9-11h-7z", label: `${pct}% in ${sector.name}`, subtitle: "Crash-test this exposure", message: `Stress test my portfolio against a 30% drop in ${sector.name}. Show worst-hit positions and total dollar impact.` });
     }
-    cards.push({ icon: "M12 6v6m0 0v6m0-6h6m-6 0H6", label: "What's my best move?", subtitle: "Top priorities right now", message: "What are the top 3 things I should be paying attention to in my portfolio right now? Rank by impact." });
+    cards.push({ icon: "M12 6v6m0 0v6m0-6h6m-6 0H6", label: "What matters most?", subtitle: "The figures that need a look", message: "What are the top 3 things in my portfolio that need a look right now? Rank by impact, with the figures." });
 
     // Data-derived heading — brief observation, not a greeting
     // holdings can be momentarily empty in demo (the chat's enriched-holdings

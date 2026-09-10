@@ -36,7 +36,7 @@ const UPGRADE_COPY: Record<
 > = {
   portfolio_review: {
     title: "Your portfolio has items that need attention",
-    body: "We found concentration risk and potential issues in your portfolio. Pro shows you exactly what needs attention, why it matters, and what to do about it.",
+    body: "We found concentration risk and potential issues in your portfolio. Pro shows you exactly what needs attention, why it matters, and what each change would cost.",
     requiredTier: "pro",
     cta: "See what needs attention",
   },

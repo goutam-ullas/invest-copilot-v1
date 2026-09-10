@@ -125,7 +125,7 @@ def test_portfolio_memo_to_markdown():
     assert "Top holdings" in md and "NVDA" in md and "28.0%" in md and "$35,000" in md
     assert "Sector mix" in md and "Technology" in md
     assert "[HIGH]" in md and "Tech overweight" in md
-    assert "Suggested actions" in md and "Trim NVDA" in md
+    assert "Scenarios, with the figures" in md and "Trim NVDA" in md   # the title is the fixture's; the heading is the engine's
     assert "Research, not personalized advice" in md
 
 

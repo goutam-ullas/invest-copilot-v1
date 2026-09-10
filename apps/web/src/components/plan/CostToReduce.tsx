@@ -56,7 +56,7 @@ export function CostToReduce({ concentration }: { concentration: TrueConcentrati
         <div style={{ display: "grid", gap: 3 }}>
           <div style={TYPE.cardTitle}>What would it cost to cut this down?</div>
           <div style={{ ...TYPE.caption, lineHeight: 1.55, maxWidth: "58ch" }}>
-            Lot by lot, cheapest gain first — which is the tax-minimising order.
+            Lot by lot, cheapest gain first — the order with the least tax.
             Nothing is sold and nothing is recommended; this is the number, so
             you can decide whether it is worth it.
           </div>

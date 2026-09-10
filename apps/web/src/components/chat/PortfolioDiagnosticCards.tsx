@@ -446,7 +446,7 @@ export function PortfolioDiagnosticCard({ data }: { data: any }) {
 
       {/* Ranked actions */}
       {actions.length > 0 && (
-        <Section label="Suggested next steps">
+        <Section label="Scenarios, with the figures">
           <RankedList rows={actions.map((a: any): RankedRow => ({ primary: itemPrimary(a), secondary: itemSecondary(a) }))} />
         </Section>
       )}

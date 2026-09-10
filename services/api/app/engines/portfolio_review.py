@@ -2,7 +2,7 @@
 Portfolio Review — structured 3-question portfolio intelligence.
 
 Synthesizes existing portfolio data (X-Ray, metrics, enriched holdings, forensic
-signals) into a prioritized review with attention items and action recommendations.
+signals) into a prioritized review with attention items and scenarios stated as figures (research-only: no instruction, no recommendation).
 No LLM calls — pure data logic.
 """
 from __future__ import annotations
@@ -418,8 +418,8 @@ def _detect_attention_items(
                     "impact_if_drop_30": -impact_30_drop,
                 },
                 "if_act": (
-                    f"Reducing to {target_w:.0f}% cuts single-stock drawdown risk "
-                    f"from {weight * 0.30:.1f}% to {target_w * 0.30:.1f}% of your portfolio."
+                    f"At {target_w:.0f}% instead of {weight:.0f}%, a 30% fall in the name would cost "
+                    f"{target_w * 0.30:.1f}% of the portfolio rather than {weight * 0.30:.1f}%."
                 ),
                 "if_ignore": (
                     f"If {sym} drops 30%, your portfolio loses ~${impact_30_drop:,.0f}."
@@ -438,7 +438,7 @@ def _detect_attention_items(
                 ),
                 "symbol": sym,
                 "data": {"weight_pct": round(weight, 1)},
-                "if_act": f"Trimming to ~10% improves diversification and limits single-stock risk.",
+                "if_act": f"At 10% instead of {weight:.0f}%, a 30% fall in {sym} would cost about 3% of the portfolio rather than {weight * 0.30:.0f}%.",
                 "if_ignore": f"If intentional, no action needed. Risk stays concentrated in {sym}.",
                 "assumptions": "Assumes equal risk contribution is preferred.",
                 "uncertainty": "low",
@@ -455,7 +455,7 @@ def _detect_attention_items(
                 ),
                 "symbol": sym,
                 "data": {"weight_pct": round(weight, 1)},
-                "if_act": "No action needed — this is within normal range.",
+                "if_act": "Within the range most portfolios sit in; nothing here changes the arithmetic.",
                 "if_ignore": "Continue monitoring. Position is within acceptable bounds.",
                 "assumptions": "General diversification guidelines; your risk tolerance may differ.",
                 "uncertainty": "low",
@@ -497,8 +497,8 @@ def _detect_attention_items(
                         "unvested_value": round(unvested_val, 2),
                     },
                     "if_act": (
-                        "As shares vest, selling and reinvesting elsewhere diversifies away "
-                        "from a concentrated bet on your own employer (job + savings in one name)."
+                        "Each vesting adds to the same name your salary already depends on; "
+                        "the all-in figure above counts what is still vesting."
                     ),
                     "if_ignore": (
                         f"A downturn at {sym} would hit your portfolio and your future vesting "
@@ -526,7 +526,7 @@ def _detect_attention_items(
                 ),
                 "symbol": None,
                 "data": {"sector": sector, "weight_pct": round(weight, 1)},
-                "if_act": f"Diversifying into other sectors reduces the portfolio impact of a {sector} downturn.",
+                "if_act": f"A 30% {sector} drawdown costs about {weight * 0.30:.0f}% of the portfolio at this weight; at 30% of the portfolio it would cost 9%.",
                 "if_ignore": f"A {sector}-specific correction (e.g., regulation, rate shifts) could draw down most of your portfolio.",
                 "assumptions": "Sectors behave independently enough that diversification reduces volatility.",
                 "uncertainty": "medium",
@@ -542,7 +542,7 @@ def _detect_attention_items(
                 ),
                 "symbol": None,
                 "data": {"sector": sector, "weight_pct": round(weight, 1)},
-                "if_act": f"Adding exposure to other sectors reduces concentration risk.",
+                "if_act": f"Each ten points moved out of {sector} takes about three points off what a 30% sector fall would cost.",
                 "if_ignore": f"If you have a thesis on {sector}, staying concentrated may be intentional.",
                 "assumptions": "General diversification guidelines.",
                 "uncertainty": "low",
@@ -561,7 +561,7 @@ def _detect_attention_items(
             ),
             "symbol": None,
             "data": {"position_count": position_count},
-            "if_act": f"Adding positions in different sectors reduces the impact of any single stock.",
+            "if_act": f"With {position_count} positions, one name is about {100 / max(position_count, 1):.0f}% of the whole; at ten positions it would be about 10%.",
             "if_ignore": f"Any single-stock event has an outsized effect on your {position_count}-position portfolio.",
             "assumptions": "More positions generally reduce idiosyncratic risk, assuming low correlation.",
             "uncertainty": "low",
@@ -595,7 +595,7 @@ def _detect_attention_items(
                     "beneish_flag": beneish_flag,
                     "piotroski_f": _safe_float(piotroski_f) if piotroski_f is not None else None,
                 },
-                "if_act": f"Review {sym}'s recent filings. If flags are confirmed, reducing exposure limits downside.",
+                "if_act": f"The flags are in {sym}'s own filings; the read on the name shows which statements they rest on and what the next print would settle.",
                 "if_ignore": f"If the flag is a false positive, no action needed. If real, the stock may face restatement or decline.",
                 "assumptions": "Forensic models are statistical screens, not certainties. False positives occur.",
                 "uncertainty": "medium",
@@ -615,7 +615,7 @@ def _detect_attention_items(
             ),
             "symbol": None,
             "data": {"div_yield": div_yield},
-            "if_act": "Adding dividend-paying holdings provides income without selling positions.",
+            "if_act": "Income from the portfolio comes from its yield; at this yield, most of any cash need would come from sales.",
             "if_ignore": "If you're focused on growth and don't need income, this is fine.",
             "assumptions": "Only relevant if you want portfolio income. Growth investors may prefer low yield.",
             "uncertainty": "low",
@@ -644,7 +644,7 @@ def _detect_attention_items(
                         "overlap_pct": overlap_pct,
                         "shared_holdings": pair.get("shared_holdings", 0),
                     },
-                    "if_act": f"Consolidating into one fund simplifies your portfolio and may reduce fees.",
+                    "if_act": f"The two funds hold largely the same names; the difference is their expense ratios and tracking, both shown here.",
                     "if_ignore": f"You're effectively holding one fund with two tickers. No real diversification benefit.",
                     "assumptions": "Overlap based on top holdings; actual overlap may be slightly higher or lower.",
                     "uncertainty": "low",
@@ -674,7 +674,7 @@ def _detect_attention_items(
                         "effective_weight_pct": ew,
                         "sources": hc.get("sources", []),
                     },
-                    "if_act": f"Trimming direct {sym} exposure or switching to a less {sym}-heavy ETF reduces hidden concentration.",
+                    "if_act": f"Part of the {sym} exposure sits inside funds; the direct position and the fund weights are the two parts of the figure.",
                     "if_ignore": f"If {sym} drops significantly, the impact is larger than your direct position suggests ({ew:.1f}% total exposure).",
                     "assumptions": "ETF constituent weights are approximate; actual weights change daily.",
                     "uncertainty": "medium",
@@ -712,10 +712,10 @@ def _detect_attention_items(
                 "direction": direction,
             },
             "if_act": (
-                f"Rebalancing to {target_f:.1f}% aligns with your original thesis and reduces unintended risk."
+                f"The target you wrote was {target_f:.1f}%; the drift is the gap between that and today's weight."
             ),
             "if_ignore": (
-                f"{sym} continues to drift from target. If intentional, update your target weight."
+                f"{sym} stays away from the target you wrote; the policy is the place that target is changed."
             ),
             "assumptions": "Assumes your target weight still reflects your thesis. Update targets if your view changed.",
             "uncertainty": "low",
@@ -773,8 +773,8 @@ def _detect_attention_items(
                     "shortest_horizon_yrs": shortest_horizon,
                 },
                 "if_act": (
-                    f"Shifting 10-20% to bond ETFs (e.g. BND, AGG) reduces drawdown risk "
-                    f"as your goal approaches."
+                    f"With the goal this close, a mix with 10-20% in bonds has historically fallen less in the year "
+                    f"before it is needed; the lab shows the figure for your own mix."
                 ),
                 "if_ignore": (
                     f"If your goal date is flexible, staying equity-heavy maximizes expected returns "
@@ -798,7 +798,7 @@ def _detect_attention_items(
                     "equity_pct": round(equity_pct, 1),
                     "bond_pct": round(bond_pct, 1),
                 },
-                "if_act": "Adding 10-15% bonds reduces portfolio volatility by ~15-20% historically.",
+                "if_act": "Historically, a mix with 10-15% in bonds has run with 15-20% less volatility than an all-equity one; the lab measures your own mix over the window the data covers.",
                 "if_ignore": "If you're a long-term growth investor, 100% equities may be appropriate.",
                 "assumptions": "General diversification principles. Your situation may warrant a different allocation.",
                 "uncertainty": "low",
@@ -820,8 +820,8 @@ def _detect_attention_items(
                     "shortest_horizon_yrs": shortest_horizon,
                 },
                 "if_act": (
-                    f"Shifting 20-30% from bonds to equity ETFs (e.g. VTI, VXUS) "
-                    f"increases expected returns over your long horizon."
+                    f"Over a horizon this long, mixes with 20-30% more in equities have historically grown more "
+                    f"and fallen further in drawdowns; the lab shows both."
                 ),
                 "if_ignore": (
                     f"Conservative allocation is fine if you prioritize capital preservation "
@@ -857,7 +857,7 @@ def _detect_attention_items(
                 "etf_count": len(_etf_syms),
                 "stock_count": stock_count,
             },
-            "if_act": "Review ETF overlap to ensure you're not paying multiple expense ratios for similar exposure.",
+            "if_act": "Where funds overlap, the same exposure is carrying more than one expense ratio; the overlap figures are above.",
             "if_ignore": "If your ETFs are complementary (e.g., US + international + income), this is fine.",
             "assumptions": "ETF-heavy portfolios are generally well-diversified but can have hidden overlap.",
             "uncertainty": "low",
@@ -893,7 +893,7 @@ def _detect_attention_items(
                 "high_yield_weight_pct": round(high_yield_weight, 1),
                 "high_yield_symbols": high_yield_names[:5],
             },
-            "if_act": "Balance income with growth exposure. Consider reallocating some income holdings to growth ETFs.",
+            "if_act": "The portfolio's yield and its expected growth are the two figures this weight trades between.",
             "if_ignore": "If you're near retirement or need income, this allocation may be appropriate.",
             "assumptions": "High yield is defined as >3% dividend yield. Suitable for income-focused investors.",
             "uncertainty": "low",
@@ -936,7 +936,7 @@ def _detect_attention_items(
                             "etf_weight_pct": round(etf_w, 1),
                             "total_effective_pct": round(ew, 1),
                         },
-                        "if_act": f"If you want exactly {direct_w:.0f}% in {esym}, reduce your direct position to account for ETF exposure.",
+                        "if_act": f"The direct {esym} position and the fund exposure add to {ew:.1f}%; a target for the name has to count both.",
                         "if_ignore": f"Your true {esym} exposure is {ew:.1f}%, not the {direct_w:.0f}% shown in your holdings.",
                         "assumptions": "ETF constituent weights are approximate based on top-10 holdings.",
                         "uncertainty": "medium",
@@ -961,7 +961,7 @@ def _detect_attention_items(
                     f"Consider increasing equity exposure to align with your growth timeline."
                 ),
                 "symbol": None,
-                "if_act": "Shifting toward 70-80% equities historically improves long-term growth outcomes.",
+                "if_act": "Over long horizons, mixes with 70-80% in equities have grown more, and fallen further in drawdowns; the lab shows both for your own mix.",
                 "if_ignore": "If you've reduced equities intentionally due to market conditions, this may be appropriate.",
                 "assumptions": "Based on historical equity returns over 10+ year horizons.",
                 "uncertainty": "medium",
@@ -989,7 +989,7 @@ def _detect_attention_items(
                         f"positions (dividend ETFs, REITs, or dividend aristocrats)."
                     ),
                     "symbol": None,
-                    "if_act": "Adding 10-20% in dividend-focused positions (e.g. SCHD, O, VYM) can boost portfolio yield.",
+                    "if_act": "Portfolio yield is the weighted yield of what is held; the figure and what it would be at other weights are in the lab.",
                     "if_ignore": "If you prioritize total return over dividends, current allocation may be fine.",
                     "assumptions": "Income goal assumes dividend income is a priority.",
                     "uncertainty": "low",
@@ -1008,7 +1008,7 @@ def _detect_attention_items(
                     f"is {equity_pct:.0f}% equities. Consider shifting toward bonds and lower-volatility positions."
                 ),
                 "symbol": None,
-                "if_act": "Shifting 30-40% to bonds/defensive positions reduces drawdown risk significantly.",
+                "if_act": "Historically, mixes with 30-40% in bonds have fallen roughly half as far in equity drawdowns; the lab measures your own mix.",
                 "if_ignore": "If your timeline is long and you can stomach volatility, current allocation may work.",
                 "assumptions": "Preservation goals typically target <50% equity allocation.",
                 "uncertainty": "medium",
@@ -1037,7 +1037,7 @@ def _detect_attention_items(
                     f"Lower-cost alternatives may be available that track similar indices."
                 ),
                 "symbol": worst[0],
-                "if_act": f"Switching to a lower-cost alternative could save you fees over time.",
+                "if_act": f"The expense-ratio difference against the cheapest comparable fund is the fee figure here, per year.",
                 "if_ignore": f"If {worst[0]}'s strategy justifies the cost, the fee may be worth it.",
                 "assumptions": "Compares expense ratios only. Strategy differences may justify higher fees.",
                 "uncertainty": "low",
@@ -1061,7 +1061,7 @@ def _detect_attention_items(
                 f"driven above-market returns."
             ),
             "symbol": None,
-            "if_act": "Consider adding sector ETFs or individual stocks in these growth sectors.",
+            "if_act": "These sectors are absent from the portfolio; their weight in the index is the comparison figure.",
             "if_ignore": "If you prefer to avoid these sectors, no action needed.",
             "assumptions": "Past sector performance doesn't guarantee future results.",
             "uncertainty": "medium",
@@ -1141,12 +1141,11 @@ def _generate_contribution_actions(
                     "action_category": "contribution",
                     "symbol": None,
                     "description": (
-                        f"Direct your next contribution toward a broad index ETF "
-                        f"to dilute {symbol}'s {weight:.0f}% weight over time."
+                        f"If new money went to a broad index fund rather than to {symbol}, "
+                        f"its {weight:.0f}% weight would fall with each contribution and nothing would be sold."
                     ),
                     "tradeoff": (
-                        f"Takes time to reduce concentration vs. trimming directly. "
-                        f"But avoids triggering taxable gains."
+                        f"Slower than a sale, with no taxable gain realised."
                     ),
                     "if_act": f"Each $1K added to a broad index reduces {symbol}'s effective weight without selling.",
                     "if_ignore": f"{symbol} remains {weight:.0f}% of your portfolio — high single-stock risk.",
@@ -1164,12 +1163,11 @@ def _generate_contribution_actions(
                     "action_category": "contribution",
                     "symbol": None,
                     "description": (
-                        f"{symbol} at {weight:.0f}% is approaching concentration territory. "
-                        f"Future contributions toward broad-market ETFs will naturally dilute this over time."
+                        f"{symbol} at {weight:.0f}% is near the weight where a single name starts to set the portfolio's risk. "
+                        f"Contributions to broad-market funds would lower it without a sale."
                     ),
                     "tradeoff": (
-                        f"Not urgent — a gradual approach works here. "
-                        f"No need to sell or rebalance right now."
+                        f"Nothing here is time-critical; the figure moves slowly either way."
                     ),
                     "if_act": f"New contributions to diversified funds reduce {symbol}'s relative weight without selling.",
                     "if_ignore": f"{symbol} stays at {weight:.0f}% — monitor for further drift toward 20%.",
@@ -1199,8 +1197,8 @@ def _generate_contribution_actions(
                     "action_category": "contribution",
                     "symbol": None,
                     "description": (
-                        f"Add exposure to {target_sector} with your next contribution "
-                        f"to offset your {weight:.0f}% {sector} tilt."
+                        f"If new money went to {target_sector}, the {weight:.0f}% {sector} tilt would narrow "
+                        f"without a sale."
                     ),
                     "tradeoff": (
                         f"If {sector} continues to outperform, diversification may reduce returns."
@@ -1227,8 +1225,7 @@ def _generate_contribution_actions(
                     "action_category": "contribution",
                     "symbol": None,
                     "description": (
-                        f"Add new positions {suggestion} to broaden "
-                        f"your {pos_count}-position portfolio."
+                        f"A {pos_count}-position portfolio; positions {suggestion} are what it does not hold."
                     ),
                     "tradeoff": "More positions means more to monitor. Keep it manageable (10-20 positions).",
                     "if_act": "Reduces the impact of any single stock on your total portfolio.",
@@ -1251,8 +1248,8 @@ def _generate_contribution_actions(
                 "action_category": "contribution",
                 "symbol": None,
                 "description": (
-                    f"If you're dollar-cost averaging into both {fa} and {fb}, "
-                    f"pick one and redirect contributions to a non-overlapping fund."
+                    f"Contributions into both {fa} and {fb} buy the same names twice; "
+                    f"a non-overlapping fund would be the alternative destination."
                 ),
                 "tradeoff": f"Slightly different tracking between {fa} and {fb}.",
                 "if_act": "Future contributions build real diversification instead of duplicate exposure.",
@@ -1312,12 +1309,12 @@ def _generate_actions(
                 "action_category": "sell",
                 "symbol": symbol,
                 "description": (
-                    f"Trim {symbol} to {target_weight:.0f}-{target_weight + 2.5:.0f}% "
-                    f"(${trim_value:,.0f} to redeploy). "
-                    f"This reduces your single-stock risk significantly."
+                    f"If {symbol} were {target_weight:.0f}-{target_weight + 2.5:.0f}% instead of {weight:.0f}%, "
+                    f"${trim_value:,.0f} would move, and a 30% fall in the name would cost about "
+                    f"{target_weight * 0.30:.0f}% of the portfolio instead of {weight * 0.30:.0f}%."
                 ),
                 "tradeoff": f"You give up upside if {symbol} keeps running.",
-                "if_act": f"Immediately reduces single-stock risk. Freed capital can diversify.",
+                "if_act": f"The tax on the move, lot by lot, is in the Plan tab; that figure is what decides it.",
                 "if_ignore": f"Concentration risk remains at {weight:.0f}%.",
                 "assumptions": "Assumes you can redeploy proceeds into diversified holdings.",
                 "estimated_tax_impact": tax_note,
@@ -1335,13 +1332,13 @@ def _generate_actions(
                 "action_category": "sell",
                 "symbol": None,
                 "description": (
-                    f"Reduce {sector} exposure from {weight:.0f}% toward 30-35%. "
-                    f"Redeploy into underrepresented sectors."
+                    f"If {sector} were 30-35% instead of {weight:.0f}%, a 30% sector fall would cost about 10% of the portfolio "
+                    f"instead of {weight * 0.30:.0f}%."
                 ),
                 "tradeoff": (
                     f"If {sector} outperforms, you'll trail a concentrated portfolio."
                 ),
-                "if_act": f"Reduces sector-specific downside risk immediately.",
+                "if_act": f"The sector's weight is the figure; each ten points moved out takes about three points off a 30% fall.",
                 "if_ignore": f"{sector} remains {weight:.0f}% of your portfolio.",
                 "assumptions": "Sector diversification reduces volatility over time.",
                 "estimated_tax_impact": "Varies by position — review individual lots.",
@@ -1357,11 +1354,11 @@ def _generate_actions(
                 "action_category": "review",
                 "symbol": symbol,
                 "description": (
-                    f"Review {symbol} — forensic signals indicate potential quality concerns. "
-                    f"Check recent filings before next earnings."
+                    f"{symbol} carries forensic flags from its own filings; the read on the name shows the statements "
+                    f"they rest on and what the next print would settle."
                 ),
                 "tradeoff": "Selling prematurely may miss a recovery if flags are benign.",
-                "if_act": f"Early detection of accounting issues can prevent larger losses.",
+                "if_act": f"If the flags are real, the next filing is where it shows first.",
                 "if_ignore": f"If the flag is real, you may be holding a declining asset.",
                 "assumptions": "Forensic models flag statistical anomalies, not certainties.",
                 "estimated_tax_impact": None,
@@ -1381,12 +1378,11 @@ def _generate_actions(
                 "action_category": "sell",
                 "symbol": None,
                 "description": (
-                    f"Consider consolidating {fa} and {fb} into one. "
-                    f"Performance difference is minimal but you'll simplify "
-                    f"and reduce fees."
+                    f"{fa} and {fb} hold largely the same names; the difference between them is "
+                    f"their expense ratios and tracking, shown here."
                 ),
                 "tradeoff": "Slight tracking differences between the two funds.",
-                "if_act": "Simplifies portfolio and eliminates redundant fees.",
+                "if_act": "One fund fewer to hold, and one expense ratio instead of two on the same names.",
                 "if_ignore": "No real harm, just unnecessary complexity and slightly higher costs.",
                 "assumptions": "Assumes both funds track similar indices.",
                 "estimated_tax_impact": "Review cost basis before selling.",
@@ -1403,12 +1399,11 @@ def _generate_actions(
                 "action_category": "sell",
                 "symbol": symbol,
                 "description": (
-                    f"Your effective {symbol} exposure is {ew:.1f}% across "
-                    f"multiple holdings. Consider trimming your direct "
-                    f"position or switching to a less concentrated ETF."
+                    f"Effective {symbol} exposure is {ew:.1f}% once the funds are counted; "
+                    f"the direct position and the fund weights are the two parts of that figure."
                 ),
                 "tradeoff": f"Reduces upside if {symbol} outperforms.",
-                "if_act": f"Reduces hidden single-stock risk from {ew:.1f}% effective exposure.",
+                "if_act": f"A 30% fall in {symbol} would cost about {ew * 0.30:.1f}% of the portfolio at this effective exposure.",
                 "if_ignore": f"If {symbol} drops, the impact is larger than your direct position shows.",
                 "assumptions": "ETF constituent weights are approximate and change daily.",
                 "estimated_tax_impact": "Review cost basis before selling.",
@@ -1483,7 +1478,7 @@ def _generate_leave_as_is_actions(
             "symbol": sym,
             "description": description,
             "tradeoff": "Doing nothing preserves your current allocation and avoids transaction costs.",
-            "if_act": "No action needed — this is within acceptable bounds.",
+            "if_act": "Within the range that changes nothing in the arithmetic.",
             "if_ignore": "Continue monitoring. Escalate if conditions change.",
             "assumptions": "Current conditions remain stable.",
             "estimated_tax_impact": None,

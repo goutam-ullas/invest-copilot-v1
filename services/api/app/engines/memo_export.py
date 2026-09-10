@@ -687,7 +687,7 @@ def portfolio_memo_to_markdown(review: dict, generated_at: str | None = None) ->
 
     acts = review.get("actions") or []
     if acts:
-        L.append("## Suggested actions")
+        L.append("## Scenarios, with the figures")
         L.append("")
         for a in acts:
             t = (a.get("title") or a.get("label") or a.get("description") or a.get("action") or "").strip()

@@ -124,8 +124,8 @@ export function LandingPage() {
               Your investments deserve their own analyst. And <span style={{ color: "var(--accent)" }}>evidence you can check</span>.
             </h1>
             <p className="landingSub landingSubLean">
-              Dawo shows what you actually own, what each price needs to be true, and what fixing it
-              costs — every figure dated and traceable to its filing.
+              Dawo shows what you actually own, what each price needs to be true, and what changing it
+              would cost — every figure dated and traceable to its filing.
             </p>
             <div className="landingCtas">
               <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
@@ -213,11 +213,11 @@ export function LandingPage() {
 
           {/* Right — the tax-aware path */}
           <div>
-            <h2 className="landingColTitle">The reason you haven&apos;t fixed it is the tax. Here&apos;s the number.</h2>
+            <h2 className="landingColTitle">The reason it stays that way is the tax. Here&apos;s the number.</h2>
             <p className="landingColSub">
-              Lot by lot, cheapest gain first — which is the tax-minimising order. Nothing is sold
-              and nothing is recommended. This is the figure, so you can decide whether it&apos;s
-              worth it.
+              Lot by lot, cheapest gain first — the order with the least tax. Nothing is sold
+              and nothing is recommended. This is the figure, so the decision is yours to make
+              with it in front of you.
             </p>
             <div className="landingProofCard">
               <div className="landingProofLabel">ACME 41.5% → 25%</div>
@@ -291,7 +291,7 @@ export function LandingPage() {
                 share itself.
               </p>
               <p className="landingProofNote">
-                Buying $40,000 more takes global equity to 74%, outside the 5-point band you set in March.
+                $40,000 more here would take global equity to 74%, outside the 5-point band you set in March.
               </p>
             </div>
             <div className="landingProofCard">

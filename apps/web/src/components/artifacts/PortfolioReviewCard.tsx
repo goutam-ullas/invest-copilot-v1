@@ -148,12 +148,12 @@ function AttentionItem({ item }: { item: PortfolioReviewAttentionItem }) {
             <div style={{ marginTop: 8, fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.6 }}>
               {item.if_act && (
                 <div style={{ marginBottom: 4 }}>
-                  <span style={{ fontWeight: 600, color: "var(--text)" }}>If you act:</span> {item.if_act}
+                  <span style={{ fontWeight: 600, color: "var(--text)" }}>If this changed:</span> {item.if_act}
                 </div>
               )}
               {item.if_ignore && (
                 <div style={{ marginBottom: 4 }}>
-                  <span style={{ fontWeight: 600, color: "var(--text)" }}>If you don't:</span> {item.if_ignore}
+                  <span style={{ fontWeight: 600, color: "var(--text)" }}>If nothing changes:</span> {item.if_ignore}
                 </div>
               )}
               {item.assumptions && (
@@ -361,12 +361,12 @@ function ActionCard({ action }: { action: PortfolioReviewAction }) {
             <div style={{ marginTop: 8, fontSize: "0.82rem", color: "var(--muted)", lineHeight: 1.6 }}>
               {action.if_act && (
                 <div style={{ marginBottom: 4 }}>
-                  <span style={{ fontWeight: 600, color: "var(--text)" }}>If you act:</span> {action.if_act}
+                  <span style={{ fontWeight: 600, color: "var(--text)" }}>If this changed:</span> {action.if_act}
                 </div>
               )}
               {action.if_ignore && (
                 <div style={{ marginBottom: 4 }}>
-                  <span style={{ fontWeight: 600, color: "var(--text)" }}>If you don't:</span> {action.if_ignore}
+                  <span style={{ fontWeight: 600, color: "var(--text)" }}>If nothing changes:</span> {action.if_ignore}
                 </div>
               )}
               {action.assumptions && (
