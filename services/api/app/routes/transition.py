@@ -207,6 +207,8 @@ class BacktestRequest(BaseModel):
     first_month: str | None = Field(None, max_length=7)
     last_month: str | None = Field(None, max_length=7)
     trailing_months: int | None = Field(None, ge=6, le=600)
+    # The currency the book is kept in; the Sharpe note names the rate it used.
+    book_currency: str | None = Field(None, max_length=3)
 
 
 @router.post("/lab/backtest")
@@ -215,7 +217,7 @@ async def lab_run_backtest(payload: BacktestRequest = Body(...)) -> dict:
     result = lab_backtest.run_backtest(
         payload.weights, label=payload.label,
         first_month=payload.first_month, last_month=payload.last_month,
-        trailing_months=payload.trailing_months,
+        trailing_months=payload.trailing_months, book_currency=payload.book_currency,
     )
     if not result.get("ok"):
         raise HTTPException(status_code=400, detail=result)

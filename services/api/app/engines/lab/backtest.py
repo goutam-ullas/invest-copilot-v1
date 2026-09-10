@@ -222,8 +222,13 @@ def run_backtest(
     first_month: str | None = None,
     last_month: str | None = None,
     trailing_months: int | None = None,
+    book_currency: str | None = None,
 ) -> dict:
     """What this mix did, over what the data covers. Never raises.
+
+    `book_currency` is the currency the portfolio is kept in; the only cash
+    series on file is the euro overnight rate, so a non-euro book's Sharpe
+    is measured against a rate that is not its own, and the note says so.
 
     A window may be narrowed, never widened: the bounds intersect with the
     holdings' own coverage rather than replacing it.
@@ -341,7 +346,7 @@ def run_backtest(
             "notes": _notes(
                 confidence, n, catalogue[limiting], held, catalogue,
                 excludes=_excluded_episodes(months[0], months[-1]),
-            ),
+             book_currency=book_currency),
         }
     except Exception as exc:
         log.exception("run_backtest failed: %s", exc)
@@ -361,6 +366,7 @@ def _notes(
     held: list[str],
     catalogue: dict,
     excludes: list[str] | None = None,
+    book_currency: str | None = None,
 ) -> list[str]:
     notes: list[str] = []
     if confidence == "too_short":
@@ -397,10 +403,21 @@ def _notes(
         "cost beyond what is inside the funds themselves. Drawdowns measured on "
         "month-end values are a lower bound."
     )
-    notes.append(
-        "Sharpe is measured against the euro overnight rate over the same "
-        "months. Rates moved from negative to above four percent inside this "
-        "window, so a fixed risk-free assumption would be a wrong answer rather "
-        "than a simplification."
-    )
+    ccy = (book_currency or "").upper()
+    if ccy and ccy != "EUR":
+        notes.append(
+            f"Sharpe is measured against the euro overnight rate over the same months, "
+            f"because that is the cash series on file. This is a {ccy} book, so its "
+            f"Sharpe against the {ccy} overnight rate would differ; that difference is "
+            "not computed here. A fixed risk-free assumption would be a wrong answer "
+            "rather than a simplification: rates moved from negative to above four "
+            "percent inside this window."
+        )
+    else:
+        notes.append(
+            "Sharpe is measured against the euro overnight rate over the same "
+            "months. Rates moved from negative to above four percent inside this "
+            "window, so a fixed risk-free assumption would be a wrong answer rather "
+            "than a simplification."
+        )
     return notes

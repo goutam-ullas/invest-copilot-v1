@@ -10,8 +10,8 @@
  * person first, then the conditions that would call it into question.
  */
 
-import React from "react";
-import type { TransitionPlan } from "@/lib/client";
+import React, { useEffect, useState } from "react";
+import { getIps, type TransitionPlan } from "@/lib/client";
 import { Card, Caveat, SectionHeading, money, pct } from "./shared";
 import { SLEEVE_COLOURS } from "./FrontierStage";
 
@@ -32,6 +32,16 @@ const SLEEVE_LABELS: Record<string, string> = {
 export function TrackingStage({ plan, currency }: { plan: TransitionPlan; currency: string }) {
   const target = plan.target?.weights ?? {};
   const position = plan.position;
+  // The band the person set in the policy (register item 36): the trigger
+  // quotes it rather than a number written into the copy.
+  const [band, setBand] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    getIps(plan.id).then((r: any) => { if (alive && r?.current?.drift_band_pct != null) setBand(Number(r.current.drift_band_pct)); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [plan.id]);
+  const bandWords = band == null ? "the band you set" : `${band % 1 === 0 ? band.toFixed(0) : band.toFixed(1)} points`;
+  const unpriced = position?.unpriced ?? [];
 
   return (
     <div style={{ display: "grid", gap: 24 }}>
@@ -83,8 +93,11 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
             </div>
           </div>
           <div style={{ fontSize: "0.7rem", color: "var(--muted)" }}>
-            Recorded {new Date(plan.updated_at).toLocaleDateString()} against a portfolio of{" "}
-            {money(position?.total_value ?? null, currency)}.
+            Recorded {new Date(plan.updated_at).toLocaleDateString()} against the{" "}
+            {position?.holding_count ?? "—"} priced holdings then, {money(position?.total_value ?? null, currency)}
+            {unpriced.length > 0
+              ? `; ${unpriced.map((u) => u.symbol).join(", ")} had no price and ${unpriced.length === 1 ? "is" : "are"} not counted, so the header's total can differ`
+              : "; the header values the same holdings at today's prices, so its total can differ"}.
           </div>
         </div>
       </Card>
@@ -97,7 +110,7 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
           <Trigger
             title="Drift back past your target"
             body={
-              `If the mix moves more than ten points away from what you chose, the plan you ` +
+              `If the mix moves more than ${bandWords} away from what you chose, the plan you ` +
               `wrote is no longer the plan you are holding. That usually happens by the ` +
               `position growing, not by you doing anything.`
             }

@@ -193,8 +193,9 @@ def _build() -> dict:
             "dose_selected": False,
             "evidence_state": "FORWARD_EVIDENCE",
             "headline": (
-                "A complete research result under forward testing. The fund has not "
-                "taken this position and no dose is admitted."
+                "Optional, and off by default. The research measured it and found an "
+                "effect it cannot tell apart from zero, so none of the researched mixes "
+                "includes it. Turn it on only for a reason of your own."
             ),
             "expectation": (
                 "Over the full point-in-time history it beat broad-cap equity by "

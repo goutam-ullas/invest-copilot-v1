@@ -121,9 +121,12 @@ export function LabStage({
   onNext,
   onFreeze,
   anonymous = false,
+  currency,
 }: {
   seedPoint?: string | null;
   planId?: number | null;
+  /** The plan's base currency, so the backtest note can say which cash rate it measured against. */
+  currency?: string | null;
   onNext: () => void;
   /** Hands the current mix forward so freezing does not mean re-entering it. */
   onFreeze?: (mix: { weights: Record<string, number>; label?: string }) => void;
@@ -228,7 +231,7 @@ export function LabStage({
     const fractional = Object.fromEntries(
       Object.entries(weights).filter(([, v]) => v > 0).map(([k, v]) => [k, v / 100])
     );
-    runLabBacktest({ weights: fractional, label: "Your mix", include_stress: true })
+    runLabBacktest({ weights: fractional, label: "Your mix", include_stress: true, book_currency: currency ?? undefined })
       .then((res) => !cancelled && (setResult(res), setError(null)))
       .catch((err) => !cancelled && setError(err))
       .finally(() => !cancelled && setBusy(false));

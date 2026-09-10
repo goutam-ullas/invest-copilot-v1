@@ -152,6 +152,7 @@ export function PlanScreen({
           <LabStage
             seedPoint={seedPoint}
             planId={plan.id}
+            currency={plan.base_currency}
             onFreeze={setPendingMix}
             onNext={() => goTo("target")}
           />

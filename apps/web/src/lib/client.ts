@@ -5120,6 +5120,8 @@ export type PositionHolding = {
 };
 
 export type PositionSnapshot = {
+  /** Held with a quantity but no market value; not in total_value (register 35). */
+  unpriced?: { symbol: string; quantity: number }[];
   ok: boolean;
   captured_at: string;
   total_value: number;
@@ -5518,6 +5520,8 @@ export async function runLabBacktest(body: {
   weights: Record<string, number>;
   label?: string;
   include_stress?: boolean;
+  /** The currency the book is kept in; the Sharpe note names the rate it used. */
+  book_currency?: string;
 }): Promise<LabBacktest> {
   return fetchJson("/transition/lab/backtest", {
     method: "POST",

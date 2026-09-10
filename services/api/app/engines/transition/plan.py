@@ -109,10 +109,16 @@ def build_position_snapshot(user_id: str, account_id: str | None = None) -> dict
             ).fetchall()
 
         holdings = []
+        unpriced: list[dict] = []
         for row in rows:
             m = dict(row._mapping)
             value = float(m.get("mkt_value") or 0.0)
             if value <= 0:
+                # Held but not valued: the header may still show it at a stale
+                # or manual price, so the difference is named, never silent
+                # (register item 35: two portfolio totals on one screen).
+                if float(m.get("qty") or 0.0) > 0:
+                    unpriced.append({"symbol": m["symbol"], "quantity": float(m.get("qty") or 0.0)})
                 continue
             cost = float(m.get("avg_cost") or 0.0) * float(m.get("qty") or 0.0)
             holdings.append({
@@ -158,6 +164,7 @@ def build_position_snapshot(user_id: str, account_id: str | None = None) -> dict
             "total_value": total,
             "holding_count": len(holdings),
             "holdings": holdings,
+            "unpriced": unpriced,
             "concentration": {
                 "largest_symbol": largest["symbol"] if largest else None,
                 "largest_weight": largest["weight"] if largest else None,
