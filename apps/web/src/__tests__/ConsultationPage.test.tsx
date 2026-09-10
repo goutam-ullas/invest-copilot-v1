@@ -13,6 +13,10 @@ vi.mock("@/lib/client", () => ({
   recordVendorClaim: vi.fn(),
 }));
 import { render, screen } from "@testing-library/react";
+// The auth provider builds a Supabase client on import; the page only reads
+// the demo flag from it.
+let authDemo = false;
+vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => ({ isDemoSession: authDemo }) }));
 import { ConsultationPage } from "@/components/symbol/consult/ConsultationPage";
 import type { DriverConsultation } from "@/lib/types";
 
@@ -255,5 +259,38 @@ describe("recording inputs at the review seat", () => {
     fireEvent.click(button);
     await waitFor(() => expect(client.recordWatchPrint).toHaveBeenCalledWith("gpu_rental_h100_hourly", "2026-09", 2.1, "https://index/x"));
     expect(screen.getByText("Record vendor claim")).toBeTruthy();
+  });
+});
+
+describe("arriving from the landing page's hero table", () => {
+  it("seeds the You column from the carried rates, reprices on them once, and clears the key", async () => {
+    const client = await import("@/lib/client");
+    (client.repriceDrivers as any).mockResolvedValue({ ok: true, price: 120 });
+    const { waitFor } = await import("@testing-library/react");
+    sessionStorage.setItem("dawo_demo_you", JSON.stringify({ symbol: "ACME", values: { revenue_growth: 0.24 } }));
+    render(<ConsultationPage symbol="ACME" initial={base} />);
+    await waitFor(() => expect(client.repriceDrivers).toHaveBeenCalledWith("ACME", { revenue_growth: 0.24 }, "us"));
+    expect((client.repriceDrivers as any).mock.calls.length).toBe(1);
+    expect(sessionStorage.getItem("dawo_demo_you")).toBeNull();
+  });
+
+  it("ignores rates carried for a different name", async () => {
+    const client = await import("@/lib/client");
+    (client.repriceDrivers as any).mockClear();
+    sessionStorage.setItem("dawo_demo_you", JSON.stringify({ symbol: "NVDA", values: { revenue_growth: 0.24 } }));
+    render(<ConsultationPage symbol="ACME" initial={base} />);
+    await new Promise((r) => setTimeout(r, 30));
+    expect((client.repriceDrivers as any).mock.calls.length).toBe(0);
+    expect(screen.queryByTestId("demo-strip")).toBeNull();                          // not a demo session
+  });
+
+  it("in a demo session, says whose portfolio this is and links to it", () => {
+    authDemo = true;
+    try {
+      render(<ConsultationPage symbol="ACME" initial={base} holding={{ qty: 10, avg_cost: 90, mkt_value: 1000, weight_pct: 29.4 } as any} />);
+      const strip = screen.getByTestId("demo-strip");
+      expect(strip.textContent).toContain("largest position, 29% of it");
+      expect(strip.querySelector("a")?.getAttribute("href")).toBe("/#portfolio");
+    } finally { authDemo = false; }
   });
 });

@@ -9,6 +9,9 @@ import { useRouter } from "next/navigation";
  * This exists so "Try demo" can be a real <a href="/demo"> link
  * that works with right-click → open in new tab and no-JS fallback.
  */
+/** The demo portfolio is seeded and fixed; its largest position is NVDA. */
+const DEMO_LANDING_SYMBOL = "NVDA";
+
 function DemoLoader() {
   const { startDemoSession } = useAuth();
   const router = useRouter();
@@ -20,12 +23,15 @@ function DemoLoader() {
 
     startDemoSession().then((ok) => {
       if (ok) {
-        // Land on the transition flow. The demo exists to show the product,
-        // and the product is that flow — arriving anywhere else means the
-        // first thing a new person sees is the surface this fork was created
-        // to stop being the front door. It is a view inside the shell now, so
-        // this is a hash rather than a route of its own.
-        router.replace("/#strategy");
+        // Land on the read for the demo portfolio's largest position
+        // (2026-09-10). The landing page shows that name's driver table and
+        // says "see it live"; arriving anywhere else breaks the sentence.
+        // The Plan tab it used to land on carries open defects (register
+        // 34-38) and is not what the page promised. The flag tells the
+        // onboarding flow the visitor is already on the read, so it skips
+        // its "biggest open question" modal and waits for the capture.
+        try { sessionStorage.setItem("dawo_demo_landed_on_read", "1"); } catch { /* ignore */ }
+        router.replace(`/#symbol/${DEMO_LANDING_SYMBOL}`);
       } else {
         router.replace("/login");
       }

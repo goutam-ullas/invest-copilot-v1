@@ -441,6 +441,13 @@ export function HashScroller() {
    so a visitor sees the shape of the product before any signup: the price
    needs a number, the evidence leans a way, and the read is theirs to make.
    The figures are the demo's and say so beneath. */
+/** The driver ids in the live NVDA structure, so a typed rate lands in the
+ *  same row of the real table. */
+const HERO_DRIVER_IDS: Record<string, string> = {
+  "Data Center revenue": "data_center_revenue_growth",
+  "Gaming revenue": "gaming_revenue_growth",
+  "GAAP gross margin": "gaap_gross_margin",
+};
 const HERO_ROWS = [
   { driver: "Data Center revenue", printed: "+117%", trend: 40, needs: "+24%", evidence: "↑ leans higher · 14 for, 9 against", unit: "%", perPoint: 0.019 },
   { driver: "Gaming revenue", printed: "+41%", trend: 40, needs: "can't reach it alone", evidence: "↑ leans higher · 2 for", unit: "%", perPoint: 0.0035 },
@@ -459,6 +466,15 @@ export function HeroDriverPlay() {
   const touched = parsed.some((x) => x.v !== null);
   const value = Math.round(HERO_AT_TREND * (1 + parsed.reduce((acc, { r, v }) => acc + (v === null ? 0 : r.perPoint * (v - r.trend)), 0)));
   const vsToday = Math.round(((value - HERO_TODAY) / HERO_TODAY) * 100);
+  // Carry the typed rates into the demo's You column (fractions, keyed by the
+  // live driver ids); the consultation page reads the key once on arrival.
+  const carry = () => {
+    try {
+      const values: Record<string, number> = {};
+      for (const { r, v } of parsed) if (v !== null) values[HERO_DRIVER_IDS[r.driver]] = v / 100;
+      sessionStorage.setItem("dawo_demo_you", JSON.stringify({ symbol: "NVDA", values }));
+    } catch { /* ignore */ }
+  };
   return (
     <div className="landingProofCard">
       <div className="landingProofLabel">NVDA · what does the price need to be true?</div>
@@ -494,7 +510,7 @@ export function HeroDriverPlay() {
       <p className="landingProofNote" aria-live="polite">
         {touched ? (
           <>
-            At your rates the model prices <b className="rd-num" style={{ color: "var(--text)" }}>${value}</b>, {vsToday >= 0 ? "above" : "below"} today&apos;s ${HERO_TODAY} by {Math.abs(vsToday)}%. The rest stayed at trend. Whether that is a hold is yours to say — <a href="/demo" style={{ color: "var(--accent-text)" }}>record it in the demo</a>.
+            At your rates the model prices <b className="rd-num" style={{ color: "var(--text)" }}>${value}</b>, {vsToday >= 0 ? "above" : "below"} today&apos;s ${HERO_TODAY} by {Math.abs(vsToday)}%. The rest stayed at trend. Whether that is a hold is yours to say — <a href="/demo" onClick={carry} style={{ color: "var(--accent-text)" }}>record it in the demo</a>.
           </>
         ) : (
           <>Type your own rate for any driver and the model reprices on it; the rest stay at trend. At trend it prices ${HERO_AT_TREND} against today&apos;s ${HERO_TODAY}.</>

@@ -41,6 +41,19 @@ import { getOpenQuestions } from "@/lib/client";
 import { trackEvent } from "@/providers/PostHogProvider";
 
 const SESSION_SYMBOL_KEY = "dawo_onboarding_symbol";
+/** Set by /demo when it lands the visitor on a symbol read directly. */
+const LANDED_ON_READ_KEY = "dawo_demo_landed_on_read";
+
+/** The symbol the demo landed on, when it landed on a read. */
+function landedOnRead(): string | null {
+  try {
+    if (sessionStorage.getItem(LANDED_ON_READ_KEY) !== "1") return null;
+    const m = window.location.hash.match(/^#symbol\/([A-Za-z0-9.\-]+)/);
+    return m ? m[1].toUpperCase() : null;
+  } catch {
+    return null;
+  }
+}
 
 function doneKey(uid: string | null) {
   return `dawo_first_conviction_done_${uid || "anon"}`;
@@ -118,6 +131,19 @@ export function OnboardingConvictionFlow({
       }
       if (cancelled || !chosen) {
         startedRef.current = false; // allow a later retry once holdings settle
+        return;
+      }
+      // The demo landed on the read already: the landing page did the
+      // intro's job, so skip the modal, flag the Brief to lead with the
+      // question, and wait for the capture the way "See Dawo's read" does.
+      const onRead = landedOnRead();
+      if (onRead) {
+        setSymbol(onRead);
+        try { sessionStorage.setItem(SESSION_SYMBOL_KEY, onRead); } catch { /* ignore */ }
+        try { sessionStorage.removeItem(LANDED_ON_READ_KEY); } catch { /* ignore */ }
+        try { localStorage.setItem(doneKey(userId), "1"); } catch { /* ignore */ }
+        setStep("reading");
+        try { trackEvent("onboarding_open_question_shown", { symbol: onRead, source: "demo_landed_on_read", holdings: holdings.length }); } catch { /* ignore */ }
         return;
       }
       setSymbol(chosen);

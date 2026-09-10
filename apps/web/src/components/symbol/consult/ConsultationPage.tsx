@@ -11,6 +11,27 @@ import { getDriverConsultation, repriceDrivers, recordExaminedConviction } from 
 import type { DriverConsultation, DriverReprice } from "@/lib/types";
 import type { HoldingSnapshot } from "@/lib/signals";
 import { LoadingState } from "@/components/shared/LoadingState";
+import { useAuth } from "@/providers/AuthProvider";
+
+/** Rates typed into the landing page's hero table, carried into the You
+ *  column when the visitor follows "record it in the demo". */
+export const HERO_VALUES_KEY = "dawo_demo_you";
+
+function takeHeroValues(symbol: string): Record<string, number> | null {
+  try {
+    const raw = sessionStorage.getItem(HERO_VALUES_KEY);
+    if (!raw) return null;
+    sessionStorage.removeItem(HERO_VALUES_KEY);
+    const parsed = JSON.parse(raw);
+    if (String(parsed?.symbol || "").toUpperCase() !== symbol.toUpperCase()) return null;
+    const vals = parsed?.values && typeof parsed.values === "object" ? parsed.values : {};
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(vals)) if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
+    return Object.keys(out).length ? out : null;
+  } catch {
+    return null;
+  }
+}
 import { OccasionLede, FilingsBlock, DriverTable, FragileAssumptions, YourViewEditor, WatchPanel, RecordOnThisName, ModelCard } from "./blocks";
 
 export function ConsultationPage({ symbol, holding, region = "us", initial, children }: {
@@ -28,6 +49,16 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
   const [repricing, setRepricing] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [captured, setCaptured] = useState(false);
+  const { isDemoSession } = useAuth();
+  const [seeded, setSeeded] = useState(false);
+
+  // The rates typed on the landing page arrive in the You column, and the
+  // read reprices on them once it has loaded, so the number the visitor just
+  // typed is the first thing they see move.
+  useEffect(() => {
+    const vals = takeHeroValues(symbol);
+    if (vals) { setUserValues(vals); setSeeded(true); }
+  }, [symbol]);
 
   useEffect(() => {
     if (initial) return;
@@ -57,6 +88,12 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
     catch (e: any) { setReprice({ ok: false, reason: e?.message || "reprice failed" }); }
     finally { setRepricing(false); }
   }, [symbol, userValues, region]);
+
+  useEffect(() => {
+    if (!seeded || !c?.ok) return;
+    setSeeded(false);
+    onReprice();
+  }, [seeded, c, onReprice]);
 
   const onCapture = useCallback(async (p: { stance: string; reason: string; revisit_driver_id: string | null; comparator: string; threshold: number | null }) => {
     setCapturing(true);
@@ -99,6 +136,14 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
   }
   return (
     <div style={{ display: "grid", gap: 12 }}>
+      {isDemoSession && (
+        <p data-testid="demo-strip" style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
+          <span>
+            The demo portfolio&apos;s largest position{held?.weight_pct != null ? `, ${Number(held.weight_pct).toFixed(0)}% of it` : ""}. Yours runs on your own holdings.
+          </span>
+          <a href="/#portfolio" style={{ color: "var(--accent-text)", fontWeight: 600 }}>The demo portfolio →</a>
+        </p>
+      )}
       <OccasionLede occasion={c.occasion ?? null} holding={held} capture={c.capture ?? null} />
       <FilingsBlock c={c} />
       <DriverTable c={c} userValues={userValues} onUserValue={onUserValue} editable
