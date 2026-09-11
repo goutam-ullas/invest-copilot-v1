@@ -124,9 +124,10 @@ export function LandingPage() {
               Your investments deserve their own analyst. And <span style={{ color: "var(--accent)" }}>evidence you can check</span>.
             </h1>
             <p className="landingSub landingSubLean">
-              Dawo shows what you really own, what each stock&apos;s price already expects from the business,
-              and what it would cost in tax to reshape your portfolio. You write down what you believe;
-              Dawo keeps the record and tells you when the facts change.
+              Dawo shows what you really own and what each stock&apos;s price already expects from the business.
+              It lets you build the portfolio you mean to hold, see how that mix fared through past markets, and
+              price what reaching it would cost in tax. You write down what you believe; Dawo keeps the record
+              and tells you when the facts change.
             </p>
             <div className="landingCtas">
               <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
