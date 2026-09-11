@@ -56,4 +56,16 @@ describe("CostToReduce", () => {
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.queryByRole("img", { name: /All-in cost/ })).toBeNull();
   });
+
+  it("says so instead of drawing two equal bars when waiting would not change the figure", async () => {
+    const client = await import("@/lib/client");
+    (client.getCostToReduce as any).mockResolvedValue({ ok: true, symbol: "NVDA", nothing_to_do: false, current_weight: 0.29, to_weight: 0.1, currency: "USD",
+      sell_value: 14000, realised_gain: -2200, estimated_tax: 0, trading_cost: 14, total_cost: 14,
+      lots: [{ acquired: "2025-11-01", quantity: 7.5, proceeds: 6400, realised_gain: -4500, term: "short", days_to_long_term: 66, fraction_of_lot: 1 }],
+      if_waited: { days: 66, lots_crossing: 1, estimated_tax: 0, total_cost: 14, basis: "1 lot crosses…" } });
+    render(<CostToReduce concentration={conc} />);
+    fireEvent.click(screen.getByText("10%"));
+    await waitFor(() => expect(screen.getByText(/would not change this figure/)).toBeTruthy());
+    expect(screen.queryByRole("img", { name: /All-in cost/ })).toBeNull();
+  });
 });

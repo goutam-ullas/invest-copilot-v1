@@ -172,8 +172,16 @@ export function CostToReduce({ concentration, onSetLimit }: { concentration: Tru
               </div>
             )}
 
-            {/* The one timing choice the figure turns on, as two bars on one scale. */}
-            {result.if_waited && result.total_cost != null && (
+            {/* The one timing choice the figure turns on, as two bars on one scale.
+                Drawn only when waiting changes the figure: two equal bars say
+                nothing, so a net-loss sale gets the sentence instead. */}
+            {result.if_waited && result.total_cost != null && Math.abs(result.if_waited.total_cost - result.total_cost) < Math.max(1, 0.005 * result.total_cost) && (
+              <div style={{ ...TYPE.caption, lineHeight: 1.5 }}>
+                {result.if_waited.lots_crossing === 1 ? "One lot crosses" : `${result.if_waited.lots_crossing} lots cross`} into long-term
+                treatment within {result.if_waited.days} days; at today&apos;s prices that would not change this figure.
+              </div>
+            )}
+            {result.if_waited && result.total_cost != null && Math.abs(result.if_waited.total_cost - result.total_cost) >= Math.max(1, 0.005 * result.total_cost) && (
               <div style={{ display: "grid", gap: SPACE.sm }}>
                 <div style={TYPE.microLabel}>All-in cost, by when you sell</div>
                 <CompareBars
