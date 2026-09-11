@@ -12595,3 +12595,11 @@ def driver_vendor_claim(symbol: str, req: VendorClaimReq, region: str = "us", us
     if not r.get("ok"):
         raise HTTPException(status_code=400, detail=r.get("reason") or "refused")
     return r
+
+
+@router.get("/ledger/public")
+def get_public_ledger(region: str = "us", limit: int = 300):
+    """The public ledger: every engine view, sealed and timestamped before its
+    outcome, scored at 3/6/12 months with the misses beside the hits. No auth."""
+    from ..engines.public_ledger import public_ledger
+    return public_ledger(region=region, limit=max(1, min(int(limit), 1000)))

@@ -3835,6 +3835,32 @@ export async function opsEvalPredictiveAccuracy(region = "us") {
 }
 
 /** Public track record — no auth required. */
+export type PublicLedger = {
+  ok: boolean;
+  region: string;
+  generated_at: string;
+  counts: {
+    views: number; sealed: number; symbols: number; superseded: number; stale: number;
+    by_view: Record<string, number>;
+    by_horizon: Record<string, { evaluated: number; hit: number; miss: number; pending: number; unpriced: number; sample_floor: number; rate_stated: boolean; hit_rate: number | null }>;
+  };
+  rule: { positive_hit: string; negative_hit: string; neutral_hit: string; benchmark: string; seal: string; withdrawn: string; sample_floor: number };
+  misses: { symbol: string; published: string; view: string; horizon: string; return_pct?: number; sp_return_pct?: number; due?: string }[];
+  rows: {
+    symbol: string; sector: string | null; published: string; view: string; conviction: number | null;
+    target: number | null; entry_price: number | null; benchmark: string;
+    sealed: boolean; seal: { digest: string; committed_at: string | null } | null;
+    superseded: boolean; stale: boolean;
+    horizons: Record<string, { state: "hit" | "miss" | "pending" | "unpriced"; due?: string; return_pct?: number; sp_return_pct?: number }>;
+  }[];
+  truncated: boolean;
+};
+
+/** The public ledger: every engine view, sealed before its outcome, scored with the misses beside the hits. */
+export async function getPublicLedger(region = "us", limit = 300): Promise<PublicLedger> {
+  return fetchJsonNoAuth<PublicLedger>(`/engines/ledger/public?region=${region}&limit=${limit}`, undefined, { timeoutMs: 60_000 });
+}
+
 export async function getPublicTrackRecord(region = "us") {
   return fetchJsonNoAuth<any>(`/engines/accuracy/track-record?region=${region}`, undefined, { timeoutMs: 60_000 });
 }

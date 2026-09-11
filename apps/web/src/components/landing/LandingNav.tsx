@@ -12,10 +12,11 @@
 
 import { MobileMenuToggle } from "./LandingInteractive";
 
-export type NavPage = "home" | "methodology" | "blog";
+export type NavPage = "home" | "methodology" | "blog" | "ledger";
 
 const LINKS: { href: string; label: string; page?: NavPage; cls: string }[] = [
   { href: "/methodology", label: "Methodology", page: "methodology", cls: "landingNavLink" },
+  { href: "/ledger", label: "Ledger", page: "ledger", cls: "landingNavLink" },
   { href: "/blog", label: "Blog", page: "blog", cls: "landingNavLink" },
   { href: "/login", label: "Sign in", cls: "landingNavLink" },
   { href: "/contact", label: "Get in touch", cls: "landingNavGhost" },
