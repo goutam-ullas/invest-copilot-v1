@@ -12597,9 +12597,9 @@ def driver_vendor_claim(symbol: str, req: VendorClaimReq, region: str = "us", us
     return r
 
 
-@router.get("/ledger/public")
-def get_public_ledger(region: str = "us", limit: int = 300):
-    """The public ledger: every engine view, sealed and timestamped before its
-    outcome, scored at 3/6/12 months with the misses beside the hits. No auth."""
-    from ..engines.public_ledger import public_ledger
-    return public_ledger(region=region, limit=max(1, min(int(limit), 1000)))
+@router.get("/ledger/reads")
+def get_read_ledger(region: str = "us", limit: int = 500):
+    """The read ledger: every read's claim per driver, sealed on the day, scored
+    by the company's next print. No auth. Replaces the verdict ledger."""
+    from ..engines.drivers.read_ledger import public_reads
+    return public_reads(region=region, limit=max(1, min(int(limit), 2000)))

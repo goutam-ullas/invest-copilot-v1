@@ -677,6 +677,13 @@ def refresh_driver_kpis(symbol: str, region: str = "us", *, conn=None, transcrip
             out["filing"] = persist(conn, f, region)
             out["filing_stats"] = fstats
         out["coverage"] = coverage(sym, conn, region)
+        # New prints score the read ledger's pending claims for this name.
+        try:
+            from .read_ledger import score_reads
+            out['reads_scored'] = score_reads(conn, sym, region)
+        except Exception as e:
+            log.warning('refresh_driver_kpis(%s): read ledger scoring failed: %s', sym, e)
+            conn.rollback()
         return out
     except Exception as e:
         log.exception("refresh_driver_kpis(%s): %s", sym, e)

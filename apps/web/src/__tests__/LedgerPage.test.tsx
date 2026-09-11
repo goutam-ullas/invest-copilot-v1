@@ -1,57 +1,38 @@
-/** The public ledger page: counts, no rate below the floor, misses first,
- *  every view with its seal and per-horizon status. */
+/** The read ledger page: the claim per driver, sealed, and the next print beside it. */
 import React from "react";
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 
-vi.mock("@/lib/client", () => ({ getPublicLedger: vi.fn() }));
+vi.mock("@/lib/client", () => ({ getReadLedger: vi.fn() }));
 vi.mock("@/components/landing/LandingNav", () => ({ LandingNav: () => <nav /> }));
 import LedgerPage from "@/app/ledger/page";
 
 const data: any = {
   ok: true, region: "us", generated_at: "2026-09-11T10:00:00+00:00",
-  counts: { views: 3, sealed: 1, symbols: 2, superseded: 1, stale: 1, by_view: { POSITIVE: 2, NEGATIVE: 1 },
-    by_horizon: { "3mo": { evaluated: 2, hit: 1, miss: 1, pending: 1, unpriced: 0, sample_floor: 30, rate_stated: false, hit_rate: null, hit_rate_interval: null },
-                  "6mo": { evaluated: 0, hit: 0, miss: 0, pending: 3, unpriced: 0, sample_floor: 30, rate_stated: false, hit_rate: null },
-                  "12mo": { evaluated: 0, hit: 0, miss: 0, pending: 3, unpriced: 0, sample_floor: 30, rate_stated: false, hit_rate: null } } },
-  rule: { positive_hit: "up at least 5% over the horizon", negative_hit: "down at least 5% over the horizon", neutral_hit: "within ±10% over the horizon",
-    benchmark: "S&P 500 (SPY) over the same days", seal: "Each view is hashed and timestamped on the day it is published.", withdrawn: "Views are never withdrawn or edited.", sample_floor: 30 },
-  misses: [{ symbol: "NVDA", published: "2026-05-14T00:00:00+00:00", view: "POSITIVE", horizon: "3mo", return_pct: -0.08, sp_return_pct: 0.02 }],
+  counts: { reads: 2, names: 1, read_days: 1, pending: 1, above: 1, below: 0, at: 0, first_read: "2026-09-11", last_read: "2026-09-11" },
+  rule: { claim: "The rate is the claim.", score: "The next print scores it: not a stock price, not a verdict.", seal: "A digest over the claim columns.", not_a_call: "Not a call.", tolerance: "'At' means within 0.25 points." },
   rows: [
-    { symbol: "NVDA", sector: "Tech", published: "2026-09-06T00:00:00+00:00", view: "POSITIVE", conviction: 60, target: 320, entry_price: 100, benchmark: "SPY", sealed: false, seal: null, superseded: false, stale: false,
-      horizons: { "3mo": { state: "pending", due: "2026-12-05" }, "6mo": { state: "pending", due: "2027-03-05" }, "12mo": { state: "pending", due: "2027-09-06" } } },
-    { symbol: "NVDA", sector: "Tech", published: "2026-05-14T00:00:00+00:00", view: "POSITIVE", conviction: 70, target: 300, entry_price: 100, benchmark: "SPY", sealed: true, seal: { digest: "abc123def456abc1", committed_at: "2026-05-14" }, superseded: true, stale: false,
-      horizons: { "3mo": { state: "miss", return_pct: -0.08, sp_return_pct: 0.02, due: "2026-08-12" }, "6mo": { state: "pending", due: "2026-11-10" }, "12mo": { state: "pending", due: "2027-05-14" } } },
-    { symbol: "ACME", sector: "Ind", published: "2026-05-14T00:00:00+00:00", view: "NEGATIVE", conviction: 55, target: 50, entry_price: 100, benchmark: "SPY", sealed: false, seal: null, superseded: false, stale: true,
-      horizons: { "3mo": { state: "hit", return_pct: -0.12, sp_return_pct: 0.02, due: "2026-08-12" }, "6mo": { state: "pending", due: "2026-11-10" }, "12mo": { state: "pending", due: "2027-05-14" } } },
+    { symbol: "NVDA", read_at: "2026-09-11", structure_version: 12, driver_id: "data_center_revenue_growth", driver_label: "Data Center revenue", unit: "pct", kind: "growth",
+      price_needs: 0.24, trend: 0.40, last_print: 1.17, last_print_period: "2026-07-26", spot: 230.36, digest: "abc123def456abc1", next_print: null, next_print_period: null, next_print_source: null, outcome: "pending", scored_at: null },
+    { symbol: "NVDA", read_at: "2026-09-11", structure_version: 12, driver_id: "gaap_gross_margin", driver_label: "GAAP gross margin", unit: "ratio", kind: "rate",
+      price_needs: 0.72, trend: 0.75, last_print: 0.75, last_print_period: "2026-07-26", spot: 230.36, digest: "0f0f0f0f0f0f0f0f", next_print: 0.74, next_print_period: "2026-10-25", next_print_source: "press_release", outcome: "above", scored_at: "2026-11-20" },
   ],
-  truncated: false,
 };
 
 describe("LedgerPage", () => {
-  it("states a rate with its interval once the floor is met", async () => {
+  it("shows the claim, the seal and the next print beside it, and never a verdict", async () => {
     const client = await import("@/lib/client");
-    const stated = { ...data, counts: { ...data.counts, by_horizon: { ...data.counts.by_horizon, "3mo": { evaluated: 1361, hit: 602, miss: 759, pending: 76, unpriced: 0, unscored: 902, sample_floor: 30, rate_stated: true, hit_rate: 0.4423, hit_rate_interval: [0.416, 0.469] } } } };
-    (client.getPublicLedger as any).mockResolvedValue(stated);
+    (client.getReadLedger as any).mockResolvedValue(data);
     render(<LedgerPage />);
-    await waitFor(() => expect(screen.getByTestId("horizon-3mo").textContent).toContain("44% hit"));
-    expect(screen.getByTestId("horizon-3mo").textContent).toContain("(42–47%)");
-  });
-
-  it("shows the count, states no rate below the floor, lists the misses first and every view with its seal", async () => {
-    const client = await import("@/lib/client");
-    (client.getPublicLedger as any).mockResolvedValue(data);
-    render(<LedgerPage />);
-    await waitFor(() => expect(screen.getByText("2 of 30")).toBeTruthy());
-    expect(screen.getByTestId("horizon-3mo").textContent).toContain("No rate until 30");
-    expect(screen.queryByText(/% hit/)).toBeNull();                              // no accuracy claim
-    expect(screen.getByText("The misses · 1")).toBeTruthy();
-    expect(screen.getByText("abc123def456abc1")).toBeTruthy();                 // the seal digest
-    expect(screen.getAllByText("not sealed").length).toBe(2);
-    expect(screen.getByText("superseded")).toBeTruthy();
-    expect(screen.getByText("stale")).toBeTruthy();
-    expect(screen.getByText("Views are never withdrawn or edited.")).toBeTruthy();
-    fireEvent.click(screen.getByText("misses"));
-    await waitFor(() => expect(screen.getByText(/Every view · 1/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("The rate is the claim.")).toBeTruthy());
+    expect(screen.getByTestId("count-pending").textContent).toContain("1");
+    expect(screen.getByTestId("count-scored").textContent).toContain("1 printed above, 0 below, 0 at");
+    expect(screen.getByText("+24.0%")).toBeTruthy();                             // what the price needed
+    expect(screen.getByText("pending the next print")).toBeTruthy();
+    expect(screen.getByText(/above · printed 74.0% for 2026-10-25/)).toBeTruthy();
+    expect(screen.getByText("abc123def456abc1")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/POSITIVE|NEGATIVE|hit rate|verdict to adopt/);
+    fireEvent.click(screen.getByText("pending"));
+    await waitFor(() => expect(screen.getByText(/Every claim · 1/)).toBeTruthy());
   });
 });

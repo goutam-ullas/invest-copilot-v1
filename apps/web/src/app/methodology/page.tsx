@@ -320,7 +320,8 @@ export default function TrackRecordPage() {
           Every recorded view is timestamped and scored against actual market and S&amp;P 500 returns over its 3, 6 and
           12-month horizon, with hit thresholds fixed in advance. Nothing is published as accuracy until a horizon has
           enough views to mean something; the first are expected in Q4 2026. What is shown here is the count so far,
-          and the misses will be shown beside the hits. Every view, its seal and its status is on{" "}
+          and the misses will be shown beside the hits. The product&apos;s own record, what each read said the price needed and
+          what the company printed next, is{" "}
           <a href="/ledger" style={{ color: "var(--accent-text)" }}>the ledger</a>.
         </p>
       </div>

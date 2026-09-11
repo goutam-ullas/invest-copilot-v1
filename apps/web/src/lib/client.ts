@@ -3835,30 +3835,22 @@ export async function opsEvalPredictiveAccuracy(region = "us") {
 }
 
 /** Public track record — no auth required. */
-export type PublicLedger = {
+export type ReadLedger = {
   ok: boolean;
   region: string;
   generated_at: string;
-  counts: {
-    views: number; sealed: number; sealing_since?: string | null; legacy_views?: number; symbols: number; superseded: number; stale: number;
-    by_view: Record<string, number>;
-    by_horizon: Record<string, { evaluated: number; hit: number; miss: number; pending: number; unpriced: number; unscored?: number; sample_floor: number; rate_stated: boolean; hit_rate: number | null; hit_rate_interval?: [number, number] | null }>;
-  };
-  rule: { positive_hit: string; negative_hit: string; neutral_hit: string; benchmark: string; seal: string; withdrawn: string; legacy?: string; interval?: string; sample_floor: number };
-  misses: { symbol: string; published: string; view: string; horizon: string; return_pct?: number; sp_return_pct?: number; due?: string }[];
+  counts: { reads: number; names: number; read_days: number; pending: number; above: number; below: number; at: number; first_read: string | null; last_read: string | null };
+  rule: { claim: string; score: string; seal: string; not_a_call: string; tolerance: string };
   rows: {
-    symbol: string; sector: string | null; published: string; view: string; conviction: number | null;
-    target: number | null; entry_price: number | null; benchmark: string;
-    sealed: boolean; seal: { digest: string; committed_at: string | null } | null;
-    superseded: boolean; stale: boolean;
-    horizons: Record<string, { state: "hit" | "miss" | "pending" | "unpriced" | "unscored"; due?: string; reason?: string; return_pct?: number; sp_return_pct?: number }>;
+    symbol: string; read_at: string; structure_version: number | null; driver_id: string; driver_label: string | null; unit: string | null; kind: string | null;
+    price_needs: number; trend: number | null; last_print: number | null; last_print_period: string | null; spot: number | null; digest: string;
+    next_print: number | null; next_print_period: string | null; next_print_source: string | null; outcome: "pending" | "above" | "below" | "at"; scored_at: string | null;
   }[];
-  truncated: boolean;
 };
 
-/** The public ledger: every engine view, sealed before its outcome, scored with the misses beside the hits. */
-export async function getPublicLedger(region = "us", limit = 300): Promise<PublicLedger> {
-  return fetchJsonNoAuth<PublicLedger>(`/engines/ledger/public?region=${region}&limit=${limit}`, undefined, { timeoutMs: 60_000 });
+/** The read ledger: every read's claim per driver, sealed on the day, scored by the company's next print. */
+export async function getReadLedger(region = "us", limit = 500): Promise<ReadLedger> {
+  return fetchJsonNoAuth<ReadLedger>(`/engines/ledger/reads?region=${region}&limit=${limit}`, undefined, { timeoutMs: 30_000 });
 }
 
 export async function getPublicTrackRecord(region = "us") {

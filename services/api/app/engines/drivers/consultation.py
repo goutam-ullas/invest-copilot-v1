@@ -291,6 +291,14 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
             except Exception as e:
                 log.warning("consult(%s): persist failed: %s", sym, e)
                 conn.rollback()
+            # The read ledger: today's claim per priced driver, appended once a
+            # day and never edited; the next print scores it.
+            try:
+                from . import read_ledger as RL
+                RL.record_reads(conn, sym, row["version"], table, ctx.get("spot"), region)
+            except Exception as e:
+                log.warning("consult(%s): read ledger failed: %s", sym, e)
+                conn.rollback()
         user_ctx = _user_context(sym, region, conn, user_id)
         read = {"ok": True, "symbol": sym, "structure": {"version": row["version"]}, "drivers": table["drivers"],
                 "sensitivities": sens, "evidence": evidence, "variant_perception": variant,
