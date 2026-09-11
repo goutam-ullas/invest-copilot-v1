@@ -155,6 +155,11 @@ app.include_router(pfic_public_router)  # public (no auth) — PFIC calculator
 app.include_router(workbench_public_router)  # public (no auth) — backtest workbench
 app.include_router(diagnostic_public_router)  # cross-border diagnostic
 app.include_router(engines_router)
+# The hosted MCP server (connector plan, 2026-09-11): POST /mcp, the
+# protected-resource metadata, and /mcp/health. Public discovery; tools need
+# a Supabase access token. See app/mcp/server.py.
+from .mcp.server import router as mcp_router
+app.include_router(mcp_router)
 app.include_router(symbol_extras_router)
 app.include_router(macro_router)
 app.include_router(news_router)
