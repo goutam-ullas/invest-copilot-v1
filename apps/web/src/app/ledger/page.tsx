@@ -17,6 +17,9 @@ type Row = ReadLedger["rows"][number];
 const fmt = (v: number | null | undefined, unit: string | null | undefined) =>
   v == null ? "—" : unit === "ratio" ? `${(v * 100).toFixed(1)}%` : `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
 const day = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : "—");
+/** A label that is still the id reads as words. */
+const label = (r: { driver_label: string | null; driver_id: string }) =>
+  r.driver_label && r.driver_label !== r.driver_id ? r.driver_label : r.driver_id.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
 function Outcome({ r }: { r: Row }) {
   if (r.outcome === "pending") return <span style={{ color: "var(--muted)" }}>pending the next print</span>;
@@ -123,7 +126,7 @@ export default function LedgerPage() {
                       <tr key={`${r.symbol}-${r.read_at}-${r.driver_id}`}>
                         <td style={num}>{day(r.read_at)}</td>
                         <td style={td}><b>{r.symbol}</b>{r.structure_version != null ? <div style={{ fontSize: "0.68rem", color: "var(--muted)" }}>structure v{r.structure_version}</div> : null}</td>
-                        <td style={td}>{r.driver_label ?? r.driver_id}</td>
+                        <td style={td}>{label(r)}</td>
                         <td style={num}>{fmt(r.last_print, r.unit)}{r.last_print_period ? <div style={{ fontSize: "0.68rem", color: "var(--muted)" }}>{day(r.last_print_period)}</div> : null}</td>
                         <td style={num}>{fmt(r.trend, r.unit)}</td>
                         <td style={{ ...num, color: "var(--accent-text)", fontWeight: 600 }}>{fmt(r.price_needs, r.unit)}</td>

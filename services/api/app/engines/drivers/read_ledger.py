@@ -141,13 +141,26 @@ def backfill_from_values(conn, region: str = "us") -> dict:
         version = max((int(r[5]) for r in rows), default=None)
         rows = [r for r in rows if int(r[5]) == version]
         spot = None
+        # Labels come from the structure; the persisted values carry only ids.
+        labels: dict[str, str] = {}
+        try:
+            from .observations import latest_structure
+            st = ((latest_structure(conn, str(sym), region) or {}).get("structure") or {})
+            for seg in st.get("segments") or []:
+                for d in seg.get("drivers") or []:
+                    labels[d["id"]] = d.get("label") or d["id"]
+            for d in st.get("margin_drivers") or []:
+                if isinstance(d, dict) and d.get("id"):
+                    labels[d["id"]] = d.get("label") or d["id"]
+        except Exception as e:
+            log.warning("backfill labels %s: %s", sym, e)
         table: dict[str, dict] = {}
         for did, src, h, val, basis, _v in rows:
             b = basis if isinstance(basis, dict) else (json.loads(basis) if basis else {})
             if did == "__context__":
                 spot = float(val) if val else None
                 continue
-            d = table.setdefault(did, {"label": did, "reported": {}, "trend": {"path": []}, "price_implied": {}})
+            d = table.setdefault(did, {"label": labels.get(did, did), "reported": {}, "trend": {"path": []}, "price_implied": {}})
             if src == "reported":
                 d["reported"] = {"value": val, "period_end": b.get("period_end")}
             elif src == "trend" and int(h) == 1:
