@@ -39,6 +39,13 @@ const DEMO_MIX_OUTCOMES = [
   { label: "In 2022", value: "−11%", tone: "var(--tone-bad)" },
 ];
 
+/** The three lots behind the tax figure: the order is cheapest gain first. */
+const DEMO_LOTS = [
+  { lot: "Jun 2025", shares: "120 sh", gain: "$1,900", tax: "$700", note: "short-term · long-term in 47 days" },
+  { lot: "Jan 2024", shares: "180 sh", gain: "$6,100", tax: "$1,220", note: "long-term" },
+  { lot: "Mar 2021", shares: "200 sh", gain: "$12,700", tax: "$2,220", note: "long-term" },
+];
+
 const DEMO_TAX = [
   { label: "You would sell", value: "$69,000", tone: null as string | null },
   { label: "Realised gain", value: "$20,700", tone: null as string | null },
@@ -121,7 +128,7 @@ export function LandingPage() {
         <div className="landingHeroGrid landingHeroGridLive">
           <div>
             <h1 className="landingH1 landingH1Lean">
-              Your investments deserve their own analyst. And <span style={{ color: "var(--accent)" }}>evidence you can check</span>.
+              Your investments deserve their own analyst. And <span style={{ color: "var(--accent)" }}>evidence you can check.</span>
             </h1>
             <p className="landingSub landingSubLean">
               Dawo shows what you really own and what each stock&apos;s price already expects from the business.
@@ -143,9 +150,16 @@ export function LandingPage() {
         </div>
         {/* The trust strip: three facts, one line each, where a logo bar would go. */}
         <ul className="landingTrustStrip" aria-label="how Dawo works">
-          <li><strong>Every number is a print.</strong> Dated, from the filing, one click to its sentence. No model writes a number.</li>
-          <li><strong>Read-only by design.</strong> Dawo can see your positions. It can never place a trade or move money.</li>
-          <li><strong>Never used to train AI.</strong> Your portfolio produces your analysis and nothing else. No ads, no data sales.</li>
+          {[
+            ["Every number is a print.", "Dated, from the filing, one click to its sentence. No model writes a number."],
+            ["Read-only by design.", "Dawo can see your positions. It can never place a trade or move money."],
+            ["Never used to train AI.", "Your portfolio produces your analysis and nothing else. No ads, no data sales."],
+          ].map(([lead, rest]) => (
+            <li key={lead}>
+              <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="landingTrustMark"><path d="M20 6 9 17l-5-5" /></svg>
+              <span><strong>{lead}</strong> {rest}</span>
+            </li>
+          ))}
         </ul>
       </section>
 
@@ -224,6 +238,20 @@ export function LandingPage() {
             <div className="landingProofCard">
               <div className="landingProofLabel">ACME 41.5% → 25%</div>
               <FigRow figs={DEMO_TAX} />
+              <table className="landingStressTable landingLotsTable" aria-label="lots sold, cheapest gain first">
+                <thead><tr><th>Lot</th><th>Sold</th><th>Gain</th><th>Tax</th><th></th></tr></thead>
+                <tbody>
+                  {DEMO_LOTS.map((l) => (
+                    <tr key={l.lot}>
+                      <td style={{ fontWeight: 500 }}>{l.lot}</td>
+                      <td className="rd-num">{l.shares}</td>
+                      <td className="rd-num">{l.gain}</td>
+                      <td className="rd-num" style={{ color: "var(--tone-warn)" }}>{l.tax}</td>
+                      <td style={{ color: "var(--muted)", fontSize: "0.72rem" }}>{l.note}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
               <p className="landingProofNote">
                 6.1% of what you move. Two lots cross into long-term treatment in 47 days — waiting
                 that long brings it to $3,180.
@@ -341,14 +369,16 @@ export function LandingPage() {
             </p>
           </div>
         </div>
-        <p className="landingDemoDisclaimer">
-          {FEE_SOURCE.text}{" "}
-          <a href={FEE_SOURCE.href} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent-text)" }}>
-            {FEE_SOURCE.label}
-          </a>
-          . Dawo is not a financial adviser, has no discretion over your portfolio, and executes nothing. It is research, not advice.{" "}
-          <a href="/methodology" style={{ color: "var(--accent-text)" }}>How a read is made →</a>
-        </p>
+        <div className="landingDeskFoot">
+          <p className="landingDemoDisclaimer" style={{ margin: 0 }}>
+            {FEE_SOURCE.text}{" "}
+            <a href={FEE_SOURCE.href} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent-text)" }}>{FEE_SOURCE.label}</a>.
+          </p>
+          <p className="landingDemoDisclaimer" style={{ margin: 0 }}>
+            Dawo is not a financial adviser, has no discretion over your portfolio, and executes nothing. It is research, not advice.
+          </p>
+          <a href="/methodology" className="landingHeroSecondary">How a read is made →</a>
+        </div>
       </section>
 
       {/* ── FAQ ───────────────────────────────────────────────── */}
