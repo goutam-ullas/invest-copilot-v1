@@ -124,8 +124,8 @@ export function LandingPage() {
               Your investments deserve their own analyst. And <span style={{ color: "var(--accent)" }}>evidence you can check</span>.
             </h1>
             <p className="landingSub landingSubLean">
-              Dawo shows what you actually own, what each price needs to be true, and what changing it
-              would cost — every figure dated and traceable to its filing.
+              Dawo shows what you actually own, what growth each stock&apos;s price already assumes, and what
+              changing it would cost — every figure dated and traceable to its filing.
             </p>
             <div className="landingCtas">
               <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
@@ -391,6 +391,8 @@ export function LandingPage() {
         </div>
         <div className="landingFooterLinks">
           <a href="/demo">Demo</a>
+          <a href="/read">Reads</a>
+          <a href="/ledger">Ledger</a>
           <a href="/methodology">Methodology</a>
           <a href="/blog">Blog</a>
           <a href="/glossary">Glossary</a>

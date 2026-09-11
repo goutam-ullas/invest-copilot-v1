@@ -12603,3 +12603,20 @@ def get_read_ledger(region: str = "us", limit: int = 500):
     by the company's next print. No auth. Replaces the verdict ledger."""
     from ..engines.drivers.read_ledger import public_reads
     return public_reads(region=region, limit=max(1, min(int(limit), 2000)))
+
+
+@router.get("/public/reads")
+def public_reads_index(region: str = "us"):
+    """The names Dawo covers publicly, for the read index and the sitemap. No auth."""
+    from ..engines.drivers.public_read import covered_names
+    return {"ok": True, "region": region, "names": covered_names(region)}
+
+
+@router.get("/public/read/{symbol}")
+def public_read_route(symbol: str, region: str = "us"):
+    """The public read for one covered name: no user context, cached an hour. No auth."""
+    from ..engines.drivers.public_read import public_read
+    out = public_read(symbol, region)
+    if not out.get("ok"):
+        raise HTTPException(status_code=404, detail=out)
+    return out

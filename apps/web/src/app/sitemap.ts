@@ -39,6 +39,20 @@ async function pficSchemePages(now: string): Promise<MetadataRoute.Sitemap> {
   }
 }
 
+async function publicReadPages(now: string): Promise<MetadataRoute.Sitemap> {
+  try {
+    const response = await fetch(`${API_ORIGIN}/engines/public/reads`, { next: { revalidate: 3600 } });
+    if (!response.ok) return [];
+    const names: { symbol: string; as_of?: string | null }[] = (await response.json())?.names ?? [];
+    return [
+      { url: `${SITE_URL}/read`, lastModified: now, changeFrequency: "daily" as const, priority: 0.8 },
+      ...names.map((n) => ({ url: `${SITE_URL}/read/${n.symbol}`, lastModified: n.as_of ? `${n.as_of}T00:00:00.000Z` : now, changeFrequency: "daily" as const, priority: 0.8 })),
+    ];
+  } catch {
+    return [];
+  }
+}
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const now = new Date().toISOString();
 
@@ -72,5 +86,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.8,
   }));
 
-  return [...staticPages, ...researchPages, ...(await pficSchemePages(now))];
+  const readPages = await publicReadPages(now);
+  return [...readPages, ...staticPages, ...researchPages, ...(await pficSchemePages(now))];
 }
