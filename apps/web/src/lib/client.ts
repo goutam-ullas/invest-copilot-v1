@@ -3840,18 +3840,18 @@ export type PublicLedger = {
   region: string;
   generated_at: string;
   counts: {
-    views: number; sealed: number; symbols: number; superseded: number; stale: number;
+    views: number; sealed: number; sealing_since?: string | null; legacy_views?: number; symbols: number; superseded: number; stale: number;
     by_view: Record<string, number>;
-    by_horizon: Record<string, { evaluated: number; hit: number; miss: number; pending: number; unpriced: number; sample_floor: number; rate_stated: boolean; hit_rate: number | null }>;
+    by_horizon: Record<string, { evaluated: number; hit: number; miss: number; pending: number; unpriced: number; unscored?: number; sample_floor: number; rate_stated: boolean; hit_rate: number | null; hit_rate_interval?: [number, number] | null }>;
   };
-  rule: { positive_hit: string; negative_hit: string; neutral_hit: string; benchmark: string; seal: string; withdrawn: string; sample_floor: number };
+  rule: { positive_hit: string; negative_hit: string; neutral_hit: string; benchmark: string; seal: string; withdrawn: string; legacy?: string; interval?: string; sample_floor: number };
   misses: { symbol: string; published: string; view: string; horizon: string; return_pct?: number; sp_return_pct?: number; due?: string }[];
   rows: {
     symbol: string; sector: string | null; published: string; view: string; conviction: number | null;
     target: number | null; entry_price: number | null; benchmark: string;
     sealed: boolean; seal: { digest: string; committed_at: string | null } | null;
     superseded: boolean; stale: boolean;
-    horizons: Record<string, { state: "hit" | "miss" | "pending" | "unpriced"; due?: string; return_pct?: number; sp_return_pct?: number }>;
+    horizons: Record<string, { state: "hit" | "miss" | "pending" | "unpriced" | "unscored"; due?: string; reason?: string; return_pct?: number; sp_return_pct?: number }>;
   }[];
   truncated: boolean;
 };

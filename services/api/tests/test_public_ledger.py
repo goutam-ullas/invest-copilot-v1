@@ -62,3 +62,24 @@ def test_ledger_rows_counts_and_labels(db_engine):
     assert out["counts"] == {**out["counts"], "views": 3, "sealed": 1, "symbols": 2, "superseded": 1, "stale": 1}
     assert [m["symbol"] for m in out["misses"]] == ["NVDA"]
     assert "never withdrawn" in out["rule"]["withdrawn"]
+    assert out["counts"]["sealing_since"] == datetime.now(timezone.utc).date().isoformat()   # when sealing began, not the view date
+
+
+def test_legacy_views_are_listed_not_scored_and_a_stated_rate_carries_its_interval(db_engine):
+    now = datetime(2026, 9, 11, tzinfo=timezone.utc)
+    old = now - timedelta(days=120)
+    with db_engine.begin() as c:
+        c.execute(text("INSERT INTO analyst_predictions (symbol, region, run_ts, predicted_target, predicted_view, methodology_used, conviction, sector, actual_price_3m) VALUES ('OLD','us',:t,10,'HOLD','analyst:v5',50,'X',95)"), {"t": old.isoformat()})
+        _price(c, "OLD", old.isoformat(), 100.0); _price(c, "SPY", old.isoformat(), 400.0)
+        # Thirty-two POSITIVE calls that all hit, so the 3-month rate is stated with an interval.
+        for i in range(32):
+            c.execute(text("INSERT INTO analyst_predictions (symbol, region, run_ts, predicted_target, predicted_view, methodology_used, conviction, sector, actual_price_3m) VALUES (:s,'us',:t,10,'POSITIVE','lead_analyst:v1',50,'X',110)"), {"s": f"S{i}", "t": old.isoformat()})
+            _price(c, f"S{i}", old.isoformat(), 100.0)
+    out = PL.public_ledger("us", _now=now)
+    legacy = next(r for r in out["rows"] if r["symbol"] == "OLD")
+    assert legacy["horizons"]["3mo"]["state"] == "unscored" and out["counts"]["legacy_views"] == 1
+    c3 = out["counts"]["by_horizon"]["3mo"]
+    assert c3["evaluated"] == 32 and c3["rate_stated"] and c3["hit_rate"] == 1.0
+    lo, hi = c3["hit_rate_interval"]
+    assert 0.85 < lo < 1.0 and hi == 1.0                                       # Wilson: all hits, n=32
+    assert PL.wilson(602, 1361)[0] == pytest.approx(0.416, abs=0.002)

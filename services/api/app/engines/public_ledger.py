@@ -49,15 +49,43 @@ def _seals(conn, region: str) -> dict[tuple[str, str], dict]:
     return out
 
 
-def _close_at_or_after(conn, symbol: str, ts: datetime) -> float | None:
+import bisect
+import math
+
+SCORED_VIEWS = ("POSITIVE", "NEGATIVE", "NEUTRAL")
+
+
+def _series(conn, symbols: list[str], since: datetime) -> dict[str, tuple[list[str], list[float]]]:
+    """Closes per symbol from `since`, in one query, for bisecting 'first close
+    at or after a date'. The row-by-row version took 6.5 s on 2,339 views."""
+    out: dict[str, tuple[list[str], list[float]]] = {}
+    if not symbols:
+        return out
     try:
-        row = conn.execute(text(
-            "SELECT close FROM market_price_daily WHERE symbol = :s AND region = 'us' AND ts >= :t "
-            "ORDER BY ts ASC LIMIT 1"), {"s": symbol, "t": ts.isoformat()}).fetchone()
-        return float(row[0]) if row and row[0] is not None else None
+        params = {f"s{i}": sym for i, sym in enumerate(symbols)}
+        placeholders = ", ".join(f":s{i}" for i in range(len(symbols)))
+        rows = conn.execute(text(
+            f"SELECT symbol, ts, close FROM market_price_daily WHERE region = 'us' AND symbol IN ({placeholders}) "
+            f"AND ts >= :since AND close IS NOT NULL ORDER BY symbol, ts"),
+            {**params, "since": since.isoformat()}).fetchall()
     except Exception:
         conn.rollback()
+        return out
+    for sym, ts, close in rows:
+        d = str(ts)[:10]
+        entry = out.setdefault(str(sym).upper(), ([], []))
+        entry[0].append(d)
+        entry[1].append(float(close))
+    return out
+
+
+def _at_or_after(series: dict, symbol: str, ts: datetime) -> float | None:
+    entry = series.get(symbol.upper())
+    if not entry:
         return None
+    dates, closes = entry
+    i = bisect.bisect_left(dates, ts.date().isoformat())
+    return closes[i] if i < len(closes) else None
 
 
 def _fetch_all(conn, region: str) -> list[dict]:
@@ -68,28 +96,41 @@ def _fetch_all(conn, region: str) -> list[dict]:
         "SELECT symbol, sector, run_ts, predicted_view, predicted_target, conviction, "
         "actual_price_3m, actual_price_6m, actual_price_12m FROM analyst_predictions "
         "WHERE region = :r ORDER BY run_ts DESC"), {"r": region}).fetchall()
-    out: list[dict] = []
-    spy_cache: dict[str, float | None] = {}
-    def spy(ts: datetime) -> float | None:
-        k = ts.date().isoformat()
-        if k not in spy_cache:
-            spy_cache[k] = _close_at_or_after(conn, "SPY", ts)
-        return spy_cache[k]
+    recs = []
     for r in rows:
         run_ts = TR._coerce_dt(r[2])
         if run_ts is None:
             continue
         if run_ts.tzinfo is None:
             run_ts = run_ts.replace(tzinfo=timezone.utc)
-        entry = _close_at_or_after(conn, r[0], run_ts)
+        recs.append((r, run_ts))
+    if not recs:
+        return []
+    earliest = min(ts for _, ts in recs)
+    symbols = sorted({str(r[0]).upper() for r, _ in recs} | {"SPY"})
+    series = _series(conn, symbols, earliest - timedelta(days=3))
+    out: list[dict] = []
+    for r, run_ts in recs:
+        sym = str(r[0]).upper()
         out.append({
-            "symbol": str(r[0]).upper(), "sector": r[1], "run_ts": run_ts,
-            "predicted_view": r[3], "predicted_target": r[4], "conviction": r[5],
+            "symbol": sym, "sector": r[1], "run_ts": run_ts,
+            "predicted_view": (r[3] or "").upper(), "predicted_target": r[4], "conviction": r[5],
             "actual": {"3mo": r[6], "6mo": r[7], "12mo": r[8]},
-            "entry_price": entry, "sp_entry_price": spy(run_ts),
-            "sp_actual": {h: spy(run_ts + timedelta(days=TR._calendar_offset_for(h))) for h in TR._HORIZONS},
+            "entry_price": _at_or_after(series, sym, run_ts), "sp_entry_price": _at_or_after(series, "SPY", run_ts),
+            "sp_actual": {h: _at_or_after(series, "SPY", run_ts + timedelta(days=TR._calendar_offset_for(h))) for h in TR._HORIZONS},
         })
     return out
+
+
+def wilson(hits: int, n: int, z: float = 1.96) -> tuple[float, float] | None:
+    """95% interval for a proportion; None below two observations."""
+    if n < 2:
+        return None
+    p = hits / n
+    denom = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    return (max(0.0, centre - half), min(1.0, centre + half))
 
 
 def _status(rec: dict, horizon: str, now: datetime) -> dict[str, Any]:
@@ -101,13 +142,17 @@ def _status(rec: dict, horizon: str, now: datetime) -> dict[str, Any]:
         actual_price=rec["actual"].get(horizon), sp_entry_price=rec["sp_entry_price"],
         sp_actual_price=rec["sp_actual"].get(horizon),
     )
+    if rec["predicted_view"] not in SCORED_VIEWS:
+        # The earlier engine wrote Buy / Hold / Sell. Those views are listed,
+        # and not scored: the published rule is for the three-way view.
+        return {"state": "unscored", "due": due.date().isoformat(), "reason": "earlier vocabulary"}
     hit = TR._is_hit(pred)
     if hit is not None:
         return {"state": "hit" if hit else "miss", "return_pct": pred.return_pct,
                 "sp_return_pct": pred.sp_return_pct, "due": due.date().isoformat()}
     if due > now:
         return {"state": "pending", "due": due.date().isoformat()}
-    return {"state": "unpriced", "due": due.date().isoformat()}
+    return {"state": "unpriced", "due": due.date().isoformat(), "reason": "no price on file for the horizon"}
 
 
 def public_ledger(region: str = "us", limit: int = 300, _now: datetime | None = None) -> dict:
@@ -148,8 +193,11 @@ def public_ledger(region: str = "us", limit: int = 300, _now: datetime | None = 
             latest = datetime.fromisoformat(newest[r["symbol"]])
             r["stale"] = (not r["superseded"]) and (now - latest).days > STALE_DAYS
 
+        sealed_at = [r["seal"]["committed_at"] for r in rows if r["sealed"] and r["seal"] and r["seal"].get("committed_at")]
         counts: dict[str, Any] = {
             "views": len(rows), "sealed": sum(1 for r in rows if r["sealed"]),
+            "sealing_since": min(sealed_at)[:10] if sealed_at else None,
+            "legacy_views": sum(1 for r in rows if r["view"] not in SCORED_VIEWS),
             "symbols": len(newest), "superseded": sum(1 for r in rows if r["superseded"]),
             "stale": sum(1 for r in rows if r["stale"]),
             "by_view": {}, "by_horizon": {},
@@ -160,13 +208,16 @@ def public_ledger(region: str = "us", limit: int = 300, _now: datetime | None = 
             states = [r["horizons"].get(horizon, {}).get("state") for r in rows]
             evaluated = sum(1 for s in states if s in ("hit", "miss"))
             hits = sum(1 for s in states if s == "hit")
+            interval = wilson(hits, evaluated) if evaluated >= SAMPLE_FLOOR else None
             counts["by_horizon"][horizon] = {
                 "evaluated": evaluated, "hit": hits, "miss": evaluated - hits,
                 "pending": sum(1 for s in states if s == "pending"),
                 "unpriced": sum(1 for s in states if s == "unpriced"),
+                "unscored": sum(1 for s in states if s == "unscored"),
                 "sample_floor": SAMPLE_FLOOR,
                 "rate_stated": evaluated >= SAMPLE_FLOOR,
                 "hit_rate": (hits / evaluated) if evaluated >= SAMPLE_FLOOR else None,
+                "hit_rate_interval": list(interval) if interval else None,
             }
         misses = [
             {"symbol": r["symbol"], "published": r["published"], "view": r["view"],
@@ -183,6 +234,8 @@ def public_ledger(region: str = "us", limit: int = 300, _now: datetime | None = 
                 "benchmark": "S&P 500 (SPY) over the same days, shown beside every scored view",
                 "seal": "Each view is hashed and timestamped on the day it is published, before any outcome exists; the digest is shown and the original commitment is never overwritten.",
                 "withdrawn": "Views are never withdrawn or edited. A later view on the same name supersedes it; the earlier one stays and is still scored.",
+                "legacy": "Views from the earlier engine were written as Buy, Hold or Sell. They are listed and not scored; the rule above is for the three-way view.",
+                "interval": "A stated rate carries its 95% interval (Wilson); the interval is the claim, the point is the centre of it.",
                 "sample_floor": SAMPLE_FLOOR,
             },
             "misses": misses[:200],

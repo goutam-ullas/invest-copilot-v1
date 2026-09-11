@@ -22,7 +22,7 @@ const day = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : "—")
 function State({ s }: { s: PublicLedger["rows"][number]["horizons"][string] | undefined }) {
   if (!s) return <span style={{ color: "var(--muted)" }}>—</span>;
   const tone = s.state === "hit" ? "var(--tone-good)" : s.state === "miss" ? "var(--tone-bad)" : "var(--muted)";
-  const label = s.state === "hit" ? "hit" : s.state === "miss" ? "miss" : s.state === "pending" ? `pending · ${day(s.due)}` : "unpriced";
+  const label = s.state === "hit" ? "hit" : s.state === "miss" ? "miss" : s.state === "pending" ? `pending · ${day(s.due)}` : s.state === "unscored" ? "not scored" : "unpriced";
   return (
     <span style={{ color: tone, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
       {label}{(s.state === "hit" || s.state === "miss") && s.return_pct != null ? ` · ${pct(s.return_pct, 0)} vs S&P ${pct(s.sp_return_pct, 0)}` : ""}
@@ -66,7 +66,7 @@ export default function LedgerPage() {
         </header>
 
         {error && <p style={{ color: "var(--tone-bad)" }}>{error}</p>}
-        {!data && !error && <p style={{ color: "var(--muted)" }}>Reading the ledger…</p>}
+        {!data && !error && <p style={{ color: "var(--muted)" }}>Reading every view on file and the prices to score them; a few seconds the first time each ten minutes.</p>}
 
         {data && (
           <>
@@ -75,7 +75,8 @@ export default function LedgerPage() {
                 <div style={th}>Views on file</div>
                 <div style={{ fontSize: "1.6rem", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{data.counts.views}</div>
                 <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
-                  {data.counts.sealed} sealed · {data.counts.symbols} names · {data.counts.superseded} superseded · {data.counts.stale} stale
+                  {data.counts.sealed} sealed{data.counts.sealing_since ? ` since ${data.counts.sealing_since}` : ""} · {data.counts.symbols} names · {data.counts.superseded} superseded · {data.counts.stale} stale
+                  {data.counts.legacy_views ? ` · ${data.counts.legacy_views} from the earlier engine, listed and not scored` : ""}
                 </div>
               </div>
               {HORIZONS.map((h) => {
@@ -86,9 +87,10 @@ export default function LedgerPage() {
                     <div style={th}>At {H_LABEL[h]}</div>
                     <div style={{ fontSize: "1.6rem", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
                       {c.rate_stated && c.hit_rate != null ? `${(c.hit_rate * 100).toFixed(0)}% hit` : `${c.evaluated} of ${c.sample_floor}`}
+                      {c.rate_stated && c.hit_rate_interval ? <span style={{ fontSize: "0.9rem", fontWeight: 500, color: "var(--muted)" }}> ({(c.hit_rate_interval[0] * 100).toFixed(0)}–{(c.hit_rate_interval[1] * 100).toFixed(0)}%)</span> : null}
                     </div>
                     <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
-                      {c.rate_stated ? `${c.hit} hit, ${c.miss} missed of ${c.evaluated}` : `evaluated so far; ${c.hit} hit, ${c.miss} missed, ${c.pending} pending. No rate until ${c.sample_floor}.`}
+                      {c.rate_stated ? `${c.hit} hit, ${c.miss} missed of ${c.evaluated} evaluated; ${c.pending} pending` : `evaluated so far; ${c.hit} hit, ${c.miss} missed, ${c.pending} pending. No rate until ${c.sample_floor}.`}
                     </div>
                   </div>
                 );
@@ -102,6 +104,8 @@ export default function LedgerPage() {
                 <li>{data.rule.benchmark}.</li>
                 <li>{data.rule.seal}</li>
                 <li>{data.rule.withdrawn}</li>
+                {data.rule.legacy && <li>{data.rule.legacy}</li>}
+                {data.rule.interval && <li>{data.rule.interval}</li>}
               </ul>
             </section>
 

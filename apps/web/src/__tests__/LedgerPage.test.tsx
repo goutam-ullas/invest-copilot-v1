@@ -11,7 +11,7 @@ import LedgerPage from "@/app/ledger/page";
 const data: any = {
   ok: true, region: "us", generated_at: "2026-09-11T10:00:00+00:00",
   counts: { views: 3, sealed: 1, symbols: 2, superseded: 1, stale: 1, by_view: { POSITIVE: 2, NEGATIVE: 1 },
-    by_horizon: { "3mo": { evaluated: 2, hit: 1, miss: 1, pending: 1, unpriced: 0, sample_floor: 30, rate_stated: false, hit_rate: null },
+    by_horizon: { "3mo": { evaluated: 2, hit: 1, miss: 1, pending: 1, unpriced: 0, sample_floor: 30, rate_stated: false, hit_rate: null, hit_rate_interval: null },
                   "6mo": { evaluated: 0, hit: 0, miss: 0, pending: 3, unpriced: 0, sample_floor: 30, rate_stated: false, hit_rate: null },
                   "12mo": { evaluated: 0, hit: 0, miss: 0, pending: 3, unpriced: 0, sample_floor: 30, rate_stated: false, hit_rate: null } } },
   rule: { positive_hit: "up at least 5% over the horizon", negative_hit: "down at least 5% over the horizon", neutral_hit: "within ±10% over the horizon",
@@ -29,6 +29,15 @@ const data: any = {
 };
 
 describe("LedgerPage", () => {
+  it("states a rate with its interval once the floor is met", async () => {
+    const client = await import("@/lib/client");
+    const stated = { ...data, counts: { ...data.counts, by_horizon: { ...data.counts.by_horizon, "3mo": { evaluated: 1361, hit: 602, miss: 759, pending: 76, unpriced: 0, unscored: 902, sample_floor: 30, rate_stated: true, hit_rate: 0.4423, hit_rate_interval: [0.416, 0.469] } } } };
+    (client.getPublicLedger as any).mockResolvedValue(stated);
+    render(<LedgerPage />);
+    await waitFor(() => expect(screen.getByTestId("horizon-3mo").textContent).toContain("44% hit"));
+    expect(screen.getByTestId("horizon-3mo").textContent).toContain("(42–47%)");
+  });
+
   it("shows the count, states no rate below the floor, lists the misses first and every view with its seal", async () => {
     const client = await import("@/lib/client");
     (client.getPublicLedger as any).mockResolvedValue(data);
