@@ -154,6 +154,13 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
       <WatchPanel c={c} capture={c.capture ?? null} />
       <RecordOnThisName c={c} symbol={symbol} />
       <ModelCard c={c}>{children}</ModelCard>
+      {/* The exit from a read: the same read, the same record, from the
+          assistant a person already uses. Shown to everyone; in the demo it
+          is the strongest moment to say it. */}
+      <p data-testid="connector-exit" style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)" }}>
+        Use this read, the watches and your record from Claude or ChatGPT:{" "}
+        <a href="/connect" target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent-text)", fontWeight: 600 }}>connect Dawo to your assistant →</a>
+      </p>
     </div>
   );
 }

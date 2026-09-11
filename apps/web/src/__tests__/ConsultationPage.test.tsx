@@ -284,6 +284,13 @@ describe("arriving from the landing page's hero table", () => {
     expect(screen.queryByTestId("demo-strip")).toBeNull();                          // not a demo session
   });
 
+  it("every read ends with the way to use it from an assistant", () => {
+    render(<ConsultationPage symbol="ACME" initial={base} />);
+    const exit = screen.getByTestId("connector-exit");
+    expect(exit.querySelector("a")?.getAttribute("href")).toBe("/connect");
+    expect(exit.textContent).toContain("Claude or ChatGPT");
+  });
+
   it("in a demo session, says whose portfolio this is and links to it", () => {
     authDemo = true;
     try {
