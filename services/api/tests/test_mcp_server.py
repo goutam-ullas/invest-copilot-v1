@@ -62,3 +62,14 @@ def test_a_call_runs_as_the_token_user_and_refusals_are_sentences(monkeypatch):
     r = rpc("tools/call", {"name": "price_a_cut", "arguments": {"symbol": "NVDA", "to_weight": 12}}, headers={"Authorization": "Bearer good"})
     assert "fraction of the portfolio" in r.json()["result"]["content"][0]["text"]
     assert rpc("nope").json()["error"]["code"] == -32601
+
+
+def test_reprice_never_sends_a_stance_and_explains_the_gap(monkeypatch):
+    monkeypatch.setattr(S, "decode_access_token", lambda token: {"sub": "user-1"})
+    monkeypatch.setattr("app.engines.drivers.reprice.reprice", lambda sym, values, region="us", **k: {
+        "ok": True, "symbol": sym, "price": 271.65, "spot": 218.36, "stance": "add", "stance_basis": "more than 15% above spot"})
+    r = rpc("tools/call", {"name": "reprice", "arguments": {"symbol": "NVDA", "values": {"data_center_revenue_growth": 0.30}}}, headers={"Authorization": "Bearer t"})
+    res = r.json()["result"]["structuredContent"]
+    assert "stance" not in res and "stance_basis" not in res
+    assert res["gap_vs_spot"]["pct"] == pytest.approx(0.244, abs=0.001) and "not a stance" in res["gap_vs_spot"]["basis"]
+    assert "first-year rate" in res["how_to_read"] and res["your_values"] == {"data_center_revenue_growth": 0.30}

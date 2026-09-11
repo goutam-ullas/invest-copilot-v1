@@ -79,7 +79,11 @@ def t_get_read(user_id: str, p: dict) -> dict:
     if not out.get("ok"):
         return {"ok": False, "symbol": _sym(p), "detail": f"No read yet for {_sym(p)}: {out.get('reason') or 'no structure'}. One is authored on first open in the app, under the daily cap."}
     keep = ("symbol", "structure", "drivers", "fragile", "price", "evidence", "occasion", "watches", "events", "sensitivities")
-    return {**{k: out.get(k) for k in keep if k in out}, "note": RESEARCH_LINE}
+    return {**{k: out.get(k) for k in keep if k in out},
+            "how_to_read": ("'Price needs' is the first-year rate on a path fading to the long-run rate, with the other drivers at trend. "
+                            "Sensitivities shift a driver's whole path (every year) by the shock and report the price either way; "
+                            "the reprice tool sets only the first-year rate, so it moves the price less than a sensitivity of the same size."),
+            "note": RESEARCH_LINE}
 
 
 def t_reprice(user_id: str, p: dict) -> dict:
@@ -89,7 +93,19 @@ def t_reprice(user_id: str, p: dict) -> dict:
         raise ValueError("values: a mapping of driver_id to a rate, e.g. {\"data_center_revenue_growth\": 0.30}; a growth rate is the first-year rate")
     clean = {str(k): float(v) for k, v in values.items()}
     out = reprice(_sym(p), clean, p.get("region") or "us")
-    return {**out, "your_values": clean, "note": RESEARCH_LINE}
+    # The app's stance band ('add' above +15%, 'trim' below -15%) is a capture
+    # prompt inside the product; on a connector it reads as a recommendation,
+    # so it is replaced by the plain gap and never sent.
+    out = {k: v for k, v in out.items() if k not in ("stance", "stance_basis", "stance_action")}
+    price, spot = out.get("price"), out.get("spot")
+    if price and spot:
+        out["gap_vs_spot"] = {"pct": round((float(price) - float(spot)) / float(spot), 4),
+                              "basis": "the model price at your rates against today's spot; a figure, not a stance"}
+    return {**out, "your_values": clean,
+            "how_to_read": ("A typed growth rate is the first-year rate on a path that fades to the model's long-run rate; "
+                            "the read's sensitivities instead shift a driver's whole path by the shock, so the two are not "
+                            "directly comparable."),
+            "note": RESEARCH_LINE}
 
 
 def t_list_holdings(user_id: str, p: dict) -> dict:
