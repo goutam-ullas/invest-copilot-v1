@@ -36,7 +36,10 @@ SERVER_INFO = {"name": "dawo", "title": "Dawo", "version": "1.0.0"}
 RESEARCH_LINE = "Research, not advice: Dawo executes nothing and recommends nothing; every figure is dated with its source, and the view is the user's to write."
 REFUSAL = ("Dawo does not trade, move money or pick stocks. It shows what you own, what each price needs, "
            "what a change would cost, and keeps the view you write down.")
-SCOPES = ["openid", "email", "dawo:read", "dawo:write"]
+# Supabase's authorization server issues only its own scopes (no custom
+# ones), so the resource advertises exactly what the server supports;
+# read/write is decided by the tool, not the scope.
+SCOPES = ["openid", "email", "profile", "offline_access"]
 
 
 def public_base(request: Request) -> str:

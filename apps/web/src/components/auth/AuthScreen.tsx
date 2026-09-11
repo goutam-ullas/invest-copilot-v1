@@ -34,6 +34,14 @@ type Mode = "signin" | "signup" | "reset";
 const OAUTH_GOOGLE_ENABLED = true;
 const OAUTH_APPLE_ENABLED = false;
 
+/** A same-origin path to return to after sign-in (the connector consent page
+ *  sets one so the authorization survives the login). Anything else is "/". */
+function nextPath(): string | null {
+  if (typeof window === "undefined") return null;
+  const n = new URLSearchParams(window.location.search).get("next");
+  return n && n.startsWith("/") && !n.startsWith("//") ? n : null;
+}
+
 function getInitialMode(fallback: Mode = "signin"): Mode {
   if (typeof window === "undefined") return fallback;
   const p = new URLSearchParams(window.location.search).get("mode");
@@ -58,7 +66,7 @@ export function AuthScreen({ initialMode = "signin" }: { initialMode?: Mode }) {
     let mounted = true;
     supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return;
-      if (data.session) router.replace("/");
+      if (data.session) router.replace(nextPath() ?? "/");
     }).catch(() => {});
     return () => { mounted = false; };
   }, [router]);
@@ -102,7 +110,10 @@ export function AuthScreen({ initialMode = "signin" }: { initialMode?: Mode }) {
       });
       if (data.session) {
         const userId = data.session.user.id;
-        if (await needsOnboarding(userId)) {
+        const next = nextPath();
+        if (next) {
+          router.replace(next);
+        } else if (await needsOnboarding(userId)) {
           router.replace("/onboarding");
         } else {
           router.replace("/");
@@ -148,7 +159,13 @@ export function AuthScreen({ initialMode = "signin" }: { initialMode?: Mode }) {
       // OAuth callbacks ALSO emit login_success without us reasoning
       // about every entry point.
       const userId = data.session.user.id;
-      if (await needsOnboarding(userId)) {
+      const next = nextPath();
+      if (next) {
+        router.replace(next);
+        window.setTimeout(() => {
+          if (window.location.pathname === "/login") window.location.assign(next);
+        }, 350);
+      } else if (await needsOnboarding(userId)) {
         router.replace("/onboarding");
       } else {
         router.replace("/");
@@ -201,7 +218,7 @@ export function AuthScreen({ initialMode = "signin" }: { initialMode?: Mode }) {
           // detectSessionInUrl picks up the session and AuthProvider's
           // onAuthStateChange signs the user in. This origin must be in the
           // Supabase Redirect URLs allowlist (dawo.ai, localhost, preview).
-          options: { redirectTo: `${window.location.origin}/` },
+          options: { redirectTo: `${window.location.origin}${nextPath() ?? "/"}` },
         }),
         15000,
       );
