@@ -992,7 +992,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
             className={`csvUploadAltLink ${mode === "paste" ? "csvUploadAltLinkActive" : ""}`}
             onClick={() => { setMode("paste"); }}
           >
-            Paste CSV
+            {isTransactions ? "Paste CSV" : "Paste holdings"}
           </button>
           <span className="csvUploadAltSep">·</span>
           <button
