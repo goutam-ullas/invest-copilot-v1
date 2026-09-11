@@ -191,12 +191,7 @@ export function LandingPage() {
       {/* ── The plan half: decide the mix, then price the move to it ──
           Two peers, matching the portfolio/Today pair further down. */}
       <section id="plan" className="landingSection">
-        <div
-          style={{
-            display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(330px, 1fr))",
-            gap: 28, alignItems: "start", maxWidth: 1180, margin: "0 auto",
-          }}
-        >
+        <div className="landingPlanGrid">
           {/* Left — the strategy lab */}
           <div>
             <h2 className="landingColTitle">Decide what it should be, and write down why.</h2>
@@ -402,7 +397,7 @@ export function LandingPage() {
       </section>
 
       {/* ── Final CTA ─────────────────────────────────────────── */}
-      <section className="landingSection" style={{ textAlign: "center", padding: "32px 24px 48px" }}>
+      <section className="landingSection" style={{ textAlign: "center", padding: "48px 24px 56px" }}>
         <h2 style={{ fontSize: "1.4rem", fontWeight: 600, color: "var(--text)", marginBottom: 8 }}>
           See what your portfolio looks like under the hood.
         </h2>

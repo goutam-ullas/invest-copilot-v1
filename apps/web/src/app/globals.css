@@ -485,7 +485,10 @@ html { scroll-behavior: smooth; }
      still constrain themselves to narrower max-widths for readability. */
   max-width: 1180px;
   margin: 0 auto;
-  padding: 56px 24px;
+  /* 2026-09-11 rhythm: 48 + 48 = one 96px beat between every pair of
+     sections, the hero included (its own bottom padding is set to match).
+     The trailing "Illustrative…" notes are part of the beat, not extra. */
+  padding: 48px 24px;
   scroll-margin-top: 56px;
 }
 
@@ -738,6 +741,7 @@ html { scroll-behavior: smooth; }
   line-height: 1.15;
   text-align: center;
   margin: 0 0 12px;
+  text-wrap: balance;
 }
 
 .landingSectionSub {
@@ -1503,7 +1507,7 @@ html { scroll-behavior: smooth; }
 }
 
 /* ── Hero with the live driver table (2026-09-09) ── */
-.landingHeroWithLive { text-align: left; padding-bottom: 32px; }
+.landingHeroWithLive { text-align: left; padding-bottom: 48px; }
 .landingHeroGridLive { grid-template-columns: 0.9fr 1.25fr; align-items: center; }
 .landingHeroGridLive .landingH1Lean { font-size: clamp(1.7rem, 3.6vw, 3rem); letter-spacing: -0.02em; }
 .landingHeroGridLive .landingSubLean { margin-left: 0; margin-right: 0; }
@@ -1547,6 +1551,40 @@ html { scroll-behavior: smooth; }
 .landingChatPills { justify-content: flex-start; }
 .landingDeskFoot { display: grid; gap: 6px; justify-items: center; text-align: center; max-width: 820px; margin: 18px auto 0; }
 .landingDeskFoot .landingDemoDisclaimer { text-align: center; }
+.landingPlanGrid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  gap: 28px; align-items: start; max-width: 1180px; margin: 0 auto;
+}
+.landingHeroLive .landingDemoDisclaimer { margin-top: 10px; }
+
+/* ── Mobile pass 2026-09-11 (375 wide) ──
+   The hero reads left-aligned like the desktop column rather than as a
+   centred block of seven lines; the driver table keeps one line per row and
+   scrolls sideways to the "You" column instead of folding cells four deep;
+   figure rows sit on a 2×2 grid so the labels line up; the lots table drops
+   its treatment note (the sentence under it carries the same fact); the two
+   plan halves get a section-sized gap once they stack. */
+@media (max-width: 860px) {
+  .landingHeroWithLive { text-align: left; padding-bottom: 36px; }
+  .landingHeroGridLive { gap: 24px; text-align: left; }
+  .landingHeroLive { text-align: left; }
+  .landingHeroGridLive .landingH1Lean,
+  .landingHeroGridLive .landingSubLean { text-align: left; margin-left: 0; margin-right: 0; }
+  .landingHeroGridLive .landingCtas { justify-content: flex-start; }
+  .landingHeroLive .landingStressTable th,
+  .landingHeroLive .landingStressTable td { white-space: nowrap; }
+  .landingHeroLive .landingStressTable { margin-top: 12px; }
+  .landingHeroLive .landingStressTable td:first-child { white-space: normal; min-width: 92px; }
+  .landingTrustStrip { margin-top: 28px; gap: 10px; }
+  .landingPlanGrid { gap: 44px; }
+}
+@media (max-width: 600px) {
+  .landingFigs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+  .landingLotsTable th:last-child, .landingLotsTable td:last-child { display: none; }
+  .landingLotsTable td, .landingLotsTable th { white-space: nowrap; padding: 6px 6px; }
+  .landingProofCard { padding: 16px 16px; }
+  .landingChatPills { justify-content: flex-start; }
+}
 
 /* Footer */
 .landingFooter {
@@ -1759,8 +1797,8 @@ html { scroll-behavior: smooth; }
   .landingScenarioGrid { grid-template-columns: 1fr; }
   .landingPricingGrid { grid-template-columns: 1fr; grid-template-rows: auto; }
   .pricingCard { grid-row: auto; display: flex; flex-direction: column; }
-  .landingSection { padding: 40px 16px; }
-  .landingHero { padding-top: 48px; padding-bottom: 40px; }
+  .landingSection { padding: 36px 16px; }
+  .landingHero { padding-top: 40px; padding-bottom: 36px; }
   .landingSampleCard > div[style*="grid-template-columns: 1fr 1fr"] { grid-template-columns: 1fr !important; }
   .landingHealthGrid { grid-template-columns: repeat(2, 1fr); }
   .landingDemoMetricGrid { grid-template-columns: repeat(2, 1fr); }
