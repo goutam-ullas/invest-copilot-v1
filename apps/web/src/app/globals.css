@@ -6686,6 +6686,14 @@ html { scroll-behavior: smooth; }
     max-width: 100%;
     width: 100%;
   }
+  /* Mobile type and containment (2026-09-11). The redesign body size is
+     1.06rem, which reads oversized on a phone: drop it to 0.98rem (small and
+     label sizes with it; inputs keep 16px above). And a grid or flex child
+     may never take a table's intrinsic width — the consultation's sections
+     were 640px wide at 375 because the driver table set the column's auto
+     minimum. The table scrolls inside its own box instead. */
+  :root { --fs-body: 0.98rem; --fs-small: 0.9rem; --fs-label: 0.94rem; }
+  .mobileContentZone > *, .mobileContentZone section, .symbolDetailScreen, .symbolDetailScreen > * { min-width: 0; max-width: 100%; }
   .copilotZone { display: none; }
   .topNavLinks { display: none; }
   .topNavCopilotBtn { display: none; }

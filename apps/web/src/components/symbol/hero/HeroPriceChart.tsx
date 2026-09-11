@@ -694,11 +694,16 @@ export function HeroPriceChart(props: HeroPriceChartProps) {
       <div
         style={{
           display: "flex",
-          justifyContent: "flex-end",
+          justifyContent: isMobile ? "flex-start" : "flex-end",
           alignItems: "center",
+          // On a phone the range row and the toggles wrap onto two lines
+          // rather than running 480px wide through a 343px column.
+          flexWrap: "wrap",
+          rowGap: 6,
+          minWidth: 0,
         }}
       >
-        <div style={{ display: "flex", gap: isMobile ? 1 : 2, alignItems: "center" }}>
+        <div style={{ display: "flex", columnGap: isMobile ? 1 : 2, rowGap: 4, alignItems: "center", flexWrap: "wrap", minWidth: 0 }}>
           {RANGES.map((r) => (
             <button
               key={r.key}

@@ -123,7 +123,7 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
   if (error || !c) return <p style={{ color: "var(--muted)", fontSize: "0.85rem" }}>The consultation could not be loaded: {error || "no data"}.</p>;
   if (!c.ok) {
     return (
-      <div style={{ display: "grid", gap: 12 }}>
+      <div style={{ display: "grid", gap: 12, gridTemplateColumns: "minmax(0, 1fr)" }}>
         <OccasionLede occasion={c.occasion ?? null} holding={held} capture={c.capture ?? null} />
         <section data-rail-section="needs" data-section-label="What the price needs" style={{ padding: "14px 16px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--card)" }}>
           <p style={{ fontSize: "0.9rem", color: "var(--text-2, var(--text))", lineHeight: 1.55 }}>
@@ -135,7 +135,7 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
     );
   }
   return (
-    <div style={{ display: "grid", gap: 12 }}>
+    <div style={{ display: "grid", gap: 12, gridTemplateColumns: "minmax(0, 1fr)" }}>
       {isDemoSession && (
         <p data-testid="demo-strip" style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
           <span>
