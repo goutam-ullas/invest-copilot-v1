@@ -73,3 +73,18 @@ def test_reprice_never_sends_a_stance_and_explains_the_gap(monkeypatch):
     assert "stance" not in res and "stance_basis" not in res
     assert res["gap_vs_spot"]["pct"] == pytest.approx(0.244, abs=0.001) and "not a stance" in res["gap_vs_spot"]["basis"]
     assert "first-year rate" in res["how_to_read"] and res["your_values"] == {"data_center_revenue_growth": 0.30}
+
+
+def test_record_view_carries_a_structured_trigger_and_says_when_words_cannot_fire(monkeypatch):
+    monkeypatch.setattr(S, "decode_access_token", lambda token: {"sub": "user-1"})
+    seen = {}
+    monkeypatch.setattr("app.engines.examined_conviction.record_examined_conviction", lambda uid, sym, **kw: seen.update(kw) or {"ok": True, "id": 9})
+    args = {"symbol": "NVDA", "stance": "hold", "reason": "the data-center print stayed above what the price needs",
+            "revisit_condition": "revisit if the next print is under 24%", "revisit_driver_id": "data_center_revenue_growth", "revisit_comparator": "<", "revisit_threshold": 0.24}
+    res = rpc("tools/call", {"name": "record_view", "arguments": args}, headers={"Authorization": "Bearer t"}).json()["result"]["structuredContent"]
+    assert seen["revisit_metric"] == "driver:data_center_revenue_growth" and seen["revisit_comparator"] == "<" and seen["revisit_threshold"] == 0.24
+    assert res["recorded"]["revisit_trigger"]["driver_id"] == "data_center_revenue_growth" and "raises it on Today" in res["note"]
+    words = rpc("tools/call", {"name": "record_view", "arguments": {"symbol": "NVDA", "stance": "hold", "reason": "because the print held up", "revisit_condition": "if it slows"}}, headers={"Authorization": "Bearer t"}).json()["result"]["structuredContent"]
+    assert words["recorded"]["revisit_trigger"] is None and "cannot fire" in words["note"]
+    half = rpc("tools/call", {"name": "record_view", "arguments": {"symbol": "NVDA", "stance": "hold", "reason": "because the print held up", "revisit_driver_id": "gaming_revenue_growth"}}, headers={"Authorization": "Bearer t"}).json()["result"]
+    assert half["isError"] and "revisit_threshold" in half["content"][0]["text"]

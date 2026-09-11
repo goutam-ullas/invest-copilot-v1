@@ -151,12 +151,29 @@ def t_record_view(user_id: str, p: dict) -> dict:
     reason = str(p.get("reason") or "").strip()
     if len(reason) < 12:
         raise ValueError("reason: the user's own words, at least twelve characters")
+    # A structured revisit (driver + comparator + threshold) is what the daily
+    # check fires on; words alone are kept but cannot fire. The note says which.
+    driver = str(p.get("revisit_driver_id") or "").strip() or None
+    comparator = str(p.get("revisit_comparator") or "").strip() or None
+    threshold = p.get("revisit_threshold")
+    structured = bool(driver and comparator in ("<", ">") and threshold is not None)
+    if driver and not structured:
+        raise ValueError("a structured revisit needs revisit_driver_id, revisit_comparator ('<' or '>') and revisit_threshold as a fraction, e.g. 0.24")
     out = record_examined_conviction(user_id, _sym(p), stance_action=stance, reason=reason,
                                      revisit_condition=(p.get("revisit_condition") or None),
+                                     revisit_driver_id=driver if structured else None,
+                                     revisit_metric=f"driver:{driver}" if structured else None,
+                                     revisit_comparator=comparator if structured else None,
+                                     revisit_threshold=float(threshold) if structured else None,
+                                     revisit_unit="pct" if structured else None,
                                      trigger_provenance="pull", source_artifact="connector",
                                      region=p.get("region") or "us")
-    return {**out, "recorded": {"symbol": _sym(p), "stance": stance, "reason": reason, "revisit_condition": p.get("revisit_condition")},
-            "note": "Recorded as the user's view. Dawo keeps the record and says when a print changes the picture."}
+    recorded = {"symbol": _sym(p), "stance": stance, "reason": reason, "revisit_condition": p.get("revisit_condition"),
+                "revisit_trigger": ({"driver_id": driver, "comparator": comparator, "threshold": float(threshold)} if structured else None)}
+    note = ("Recorded as the user's view with a trigger: Dawo compares the next print for that driver against the threshold and raises it on Today when it crosses."
+            if structured else
+            "Recorded as the user's view, in words. Words are kept but cannot fire: to make Dawo watch a print, give revisit_driver_id, revisit_comparator and revisit_threshold.")
+    return {**out, "recorded": recorded, "note": note}
 
 
 def _schema(props: dict, required: list[str]) -> dict:
@@ -203,8 +220,13 @@ TOOLS: list[dict[str, Any]] = [
      "annotations": {"title": "Get the read ledger", "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
      "handler": t_get_ledger},
     {"name": "record_view", "title": "Record the user's view on a name",
-     "description": "Record the user's own view on a name they hold: their stance (hold, add, trim, exit), their reason in their own words, and optionally what would change their mind. Dawo keeps the record and says when a print changes the picture. Only call this when the user states their own view; never invent one. " + RESEARCH_LINE,
-     "inputSchema": _schema({**SYMBOL, "stance": {"type": "string", "enum": ["hold", "add", "trim", "exit"]}, "reason": {"type": "string", "description": "The user's reason, in their words"}, "revisit_condition": {"type": "string", "description": "Optional: what would change their mind"}, **REGION}, ["symbol", "stance", "reason"]),
+     "description": "Record the user's own view on a name they hold: their stance (hold, add, trim, exit), their reason in their own words, and what would change their mind. When the user names a driver and a rate ('revisit if the next data-center print is under 24%'), pass revisit_driver_id, revisit_comparator and revisit_threshold so Dawo watches that print; words alone are kept but cannot fire. Only call this when the user states their own view; never invent one. " + RESEARCH_LINE,
+     "inputSchema": _schema({**SYMBOL, "stance": {"type": "string", "enum": ["hold", "add", "trim", "exit"]}, "reason": {"type": "string", "description": "The user's reason, in their words"},
+                            "revisit_condition": {"type": "string", "description": "Optional: what would change their mind, in words"},
+                            "revisit_driver_id": {"type": "string", "description": "Optional trigger: a driver_id from the read (e.g. data_center_revenue_growth); with the two fields below, Dawo watches that driver's next print"},
+                            "revisit_comparator": {"type": "string", "enum": ["<", ">"], "description": "Fires when the next print is below (<) or above (>) the threshold"},
+                            "revisit_threshold": {"type": "number", "description": "The rate as a fraction, e.g. 0.24 for 24%"},
+                            **REGION}, ["symbol", "stance", "reason"]),
      "annotations": {"title": "Record the user's view on a name", "readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False},
      "handler": t_record_view},
 ]
