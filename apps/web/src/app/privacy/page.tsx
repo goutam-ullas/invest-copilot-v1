@@ -22,8 +22,10 @@ export default function PrivacyPage() {
 
       <Section title="1. Who we are">
         <p>
-          Dawo ("we", "us", or "our") is an AI-powered investment analysis platform. This Privacy Policy
-          explains how we collect, use, store, and share information about you when you use Dawo.
+          Dawo is operated by Dawo Software, a business established in the Netherlands ("we", "us", or "our").
+          Dawo Software is the controller of the personal data described in this policy under the EU General
+          Data Protection Regulation (GDPR). This Privacy Policy explains how we collect, use, store, and share
+          information about you when you use Dawo, including through a connected assistant.
         </p>
         <p>
           For privacy questions, contact us at <a href={`mailto:${CONTACT_EMAIL}`} className="legalLink">{CONTACT_EMAIL}</a>.
@@ -69,9 +71,10 @@ export default function PrivacyPage() {
         </ul>
         <h3 style={h3Style}>International data transfers</h3>
         <p>
-          Your data may be transferred to and processed in the United States by our sub-processors
-          (Supabase, Neon, OpenAI, Anthropic). These transfers are protected by Standard Contractual
-          Clauses (SCCs) approved by the European Commission, or equivalent safeguards under UK GDPR.
+          We are established in the Netherlands, and your data may be transferred to and processed in the
+          United States by our sub-processors (Supabase, Neon, Fly.io, Vercel, OpenAI, Anthropic). These transfers
+          are protected by Standard Contractual Clauses approved by the European Commission or, where the
+          recipient is certified, the EU-US Data Privacy Framework.
         </p>
       </Section>
 
@@ -189,7 +192,9 @@ export default function PrivacyPage() {
         <p>
           To exercise any of these rights, email us at{" "}
           <a href={`mailto:${CONTACT_EMAIL}`} className="legalLink">{CONTACT_EMAIL}</a>. We will
-          respond within 30 days.
+          respond within 30 days. You also have the right to lodge a complaint with a supervisory authority;
+          ours is the Dutch Data Protection Authority (Autoriteit Persoonsgegevens), and you may also contact
+          the authority in the country where you live.
         </p>
       </Section>
 
@@ -230,7 +235,8 @@ export default function PrivacyPage() {
 
       <Section title="12. Contact">
         <p>
-          Questions or requests: <a href={`mailto:${CONTACT_EMAIL}`} className="legalLink">{CONTACT_EMAIL}</a>
+          Dawo Software, the Netherlands. Questions or requests:{" "}
+          <a href={`mailto:${CONTACT_EMAIL}`} className="legalLink">{CONTACT_EMAIL}</a>
         </p>
       </Section>
     </main>

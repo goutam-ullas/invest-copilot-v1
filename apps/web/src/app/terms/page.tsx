@@ -23,7 +23,8 @@ export default function TermsPage() {
         <p>
           By creating an account or using Dawo ("the Service"), you agree to these Terms of Service
           ("Terms"). If you do not agree, do not use the Service. These Terms form a binding agreement
-          between you and the operator of Dawo.
+          between you and Dawo Software, a business established in the Netherlands ("Dawo", "we"),
+          which operates the Service.
         </p>
       </Section>
 
@@ -153,14 +154,15 @@ export default function TermsPage() {
 
       <Section title="13. Governing law">
         <p>
-          These Terms are governed by the laws of England and Wales. Any disputes arising under these
-          Terms shall be subject to the exclusive jurisdiction of the courts of England and Wales.
+          These Terms are governed by the laws of the Netherlands. Any dispute arising under these Terms
+          shall be submitted to the competent court in Amsterdam, the Netherlands, without prejudice to any
+          mandatory consumer protection you enjoy under the law of the country where you live.
         </p>
       </Section>
 
       <Section title="14. Contact">
         <p>
-          Questions about these Terms:{" "}
+          Dawo Software, the Netherlands. Questions about these Terms:{" "}
           <a href={`mailto:${CONTACT_EMAIL}`} className="legalLink">{CONTACT_EMAIL}</a>
         </p>
       </Section>

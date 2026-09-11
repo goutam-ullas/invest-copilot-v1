@@ -30,4 +30,13 @@ describe("symbol deep link", () => {
     expect(src).toContain("CONNECTOR.shares");
     expect(src).toContain("CONNECTOR.revoke");
   });
+
+  it("the legal pages name the entity and the law (register item 52)", () => {
+    for (const rel of ["privacy", "terms"]) {
+      const src = readFileSync(join(__dirname, "..", "app", rel, "page.tsx"), "utf8");
+      expect(src).toContain("Dawo Software");
+      expect(src).toContain("Netherlands");
+      expect(src).not.toMatch(/England and Wales|UK GDPR/);
+    }
+  });
 });
