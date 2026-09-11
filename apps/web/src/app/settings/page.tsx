@@ -29,6 +29,7 @@ import {
   type ApiKeyItem,
 } from "@/lib/client";
 import { BrokerTrustGate, connectWithTrust } from "@/components/onboarding/BrokerTrustGate";
+import { ConnectedApps } from "@/components/settings/ConnectedApps";
 import type { BrokerConnection } from "@/lib/types";
 import { useFormat } from "@/lib/useFormat";
 import { useTheme } from "@/lib/useTheme";
@@ -920,6 +921,7 @@ function SettingsPageInner() {
             ref={(el) => { sectionRefs.current.brokers = el; }}
           >
             <h2 className="settingsSectionTitle rd-display">Broker Connections</h2>
+            <ConnectedApps />
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
               <button className="btn btnPrimary" onClick={() => void handleConnect()} disabled={busy} style={{ fontSize: "0.82rem" }}>
                 Connect Brokerage

@@ -57,7 +57,7 @@ export function BrokerTrustGate({ open, onContinue, onClose, who }: { open: bool
         <div><div style={h}>Where your data goes</div><p style={{ ...ul, paddingLeft: 0, listStyle: "none" }}>{TRUST_GATE.where}</p></div>
         <div><div style={h}>Taking it back</div><p style={{ ...ul, paddingLeft: 0 }}>{TRUST_GATE.leave}</p></div>
         <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--muted)" }}>
-          Positions, balances and transactions arrive through {BROKER_CONNECTOR}, read-only. The detail is in the <a href="/privacy" target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent-text)" }}>privacy policy</a>. Research, not advice; nothing is executed.
+          Positions, balances and transactions arrive through {BROKER_CONNECTOR}, read-only. The detail is in the <a href="/privacy" target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent-text)" }}>privacy policy</a>. Research, not advice; nothing is executed and nothing is recommended, here or through any assistant you connect to Dawo.
         </p>
         <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" }}>
           <button type="button" onClick={onClose} style={{ font: "inherit", padding: "8px 14px", borderRadius: 8, border: "1px solid var(--border)", background: "transparent", color: "var(--text)", cursor: "pointer" }}>Not now</button>

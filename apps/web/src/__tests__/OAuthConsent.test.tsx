@@ -32,7 +32,7 @@ describe("OAuth consent", () => {
     await waitFor(() => expect(screen.getByText("Claude")).toBeTruthy());
     expect(screen.getByText(/wants to use Dawo on your behalf/)).toBeTruthy();
     expect(screen.getByText(/A view you state in the conversation/)).toBeTruthy();
-    expect(screen.getByText(/Place a trade, move money/)).toBeTruthy();
+    expect(screen.getByText(/Trade, move money, or change anything at a broker/)).toBeTruthy();
     fireEvent.click(screen.getByText(/Allow Claude/));
     await waitFor(() => expect(replace).toHaveBeenCalledWith("https://claude.ai/cb?code=x"));
     expect(oauth.approveAuthorization).toHaveBeenCalledWith("auth-1");

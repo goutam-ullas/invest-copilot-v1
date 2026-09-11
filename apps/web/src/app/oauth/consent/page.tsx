@@ -12,7 +12,7 @@
  */
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { TRUST_GATE } from "@/lib/trust";
+import { CONNECTOR } from "@/lib/trust";
 
 type Details = {
   client: { name?: string; client_name?: string; client_uri?: string; logo_uri?: string; redirect_uris?: string[] };
@@ -21,12 +21,7 @@ type Details = {
   redirect_url?: string;
 };
 
-const SHARES = [
-  "Your holdings and their weights, and which have a read or a recorded view.",
-  "The read on any name you hold: what each price needs, the last print, the trend, the evidence with its sources.",
-  "What cutting a position would cost, lot by lot; the watches on a name; the public read ledger.",
-  "A view you state in the conversation, recorded in your own words as yours.",
-];
+const SHARES = CONNECTOR.shares;
 
 export default function OAuthConsentPage() {
   const [authId, setAuthId] = useState<string | null>(null);
@@ -82,7 +77,7 @@ export default function OAuthConsentPage() {
         {details && (
           <>
             <div><div style={h}>What it can read and record</div><ul style={ul}>{SHARES.map((t) => <li key={t}>{t}</li>)}</ul></div>
-            <div><div style={h}>What Dawo can never do</div><ul style={ul}>{TRUST_GATE.never.map((t) => <li key={t}>{t}</li>)}</ul></div>
+            <div><div style={h}>What it can never do</div><ul style={ul}>{CONNECTOR.never.map((t) => <li key={t}>{t}</li>)}</ul></div>
             <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--muted)" }}>
               Research, not advice: nothing is executed and nothing is recommended; a view recorded through this connection is yours.
               {client?.client_uri ? <> The application is at <span style={{ color: "var(--text-2)" }}>{client.client_uri}</span>.</> : null}

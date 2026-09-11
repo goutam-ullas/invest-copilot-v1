@@ -1,6 +1,6 @@
 // apps/web/src/app/privacy/page.tsx
 import type { Metadata } from "next";
-import { BROKER_CONNECT_SENTENCE } from "@/lib/trust";
+import { BROKER_CONNECT_SENTENCE, CONNECTOR } from "@/lib/trust";
 import LegalNav from "@/components/legal/LegalNav";
 
 export const metadata: Metadata = {
@@ -129,6 +129,26 @@ export default function PrivacyPage() {
         </p>
       </Section>
 
+      <Section title="4b. Connectors (Claude, ChatGPT and other assistants)">
+        <p>
+          You can let an assistant use Dawo on your behalf through Dawo&apos;s connector. The connection is
+          authorised through our sign-in provider (Supabase Auth, OAuth 2.1) on a consent screen that names the
+          application and lists what it can do. Nothing is shared until you approve.
+        </p>
+        <h3 style={h3Style}>What a connected assistant can read and record</h3>
+        <ul style={ulStyle}>{CONNECTOR.shares.map((t) => <li key={t}>{t}</li>)}</ul>
+        <h3 style={h3Style}>What it can never do</h3>
+        <ul style={ulStyle}>{CONNECTOR.never.map((t) => <li key={t}>{t}</li>)}</ul>
+        <h3 style={h3Style}>Where the data goes</h3>
+        <p>{CONNECTOR.where}</p>
+        <h3 style={h3Style}>Ending the connection</h3>
+        <p>{CONNECTOR.revoke}</p>
+        <p style={{ marginTop: 8 }}>
+          Dawo is research, not advice: nothing is executed and nothing is recommended through a connector, and a view
+          recorded through one is yours, kept exactly as any view you record in the app.
+        </p>
+      </Section>
+
       <Section title="5. Data sharing">
         <p>
           We do not sell, rent, or trade your personal information. We share data only as described in
@@ -142,6 +162,7 @@ export default function PrivacyPage() {
           <li><strong>Account data</strong>: retained until you delete your account.</li>
           <li><strong>Portfolio positions and lots</strong>: retained until you delete them or your account.</li>
           <li><strong>Broker connections and tokens</strong>: deleted when you disconnect the broker or delete your account.</li>
+          <li><strong>Connector grants</strong> (assistants you let use Dawo): ended the moment you revoke them, in the assistant or in Settings; views recorded through a connector are kept with your account like any other.</li>
           <li><strong>Server logs</strong>: 30 days.</li>
           <li><strong>Deleted accounts</strong>: residual data purged within 30 days of account deletion.</li>
         </ul>

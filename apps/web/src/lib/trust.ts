@@ -43,3 +43,22 @@ export const TRUST_GATE = {
   where: "Stored in your own account, scoped to you. Symbols and holdings context go to Anthropic's Claude (OpenAI as fallback) only to produce your read, never for training.",
   leave: "Disconnect a broker or delete your account in Settings; export any read as a memo.",
 } as const;
+
+/** What a connected assistant (Claude, ChatGPT or any MCP client) can do
+ *  through Dawo's connector, in the words the consent screen and the privacy
+ *  policy both use, so the two cannot drift. */
+export const CONNECTOR = {
+  shares: [
+    "Your holdings and their weights, and which have a read or a recorded view.",
+    "The read on any name you hold: what each price needs, the last print, the trend, the evidence with its sources.",
+    "What cutting a position would cost, lot by lot; the watches on a name; the public read ledger.",
+    "A view you state in the conversation, recorded in your own words as yours.",
+  ],
+  never: [
+    "Trade, move money, or change anything at a broker; the connector has no such tool.",
+    "Recommend a stock or a stance; every figure carries its date and source, and the view is yours.",
+    "See your broker credentials, your email address beyond the sign-in, or your payment details.",
+  ],
+  where: "What a tool returns is shown inside the assistant's conversation, so the assistant's provider (Anthropic or OpenAI) receives it under their own retention terms. Dawo sends nothing to them outside the tools you invoke.",
+  revoke: "Disconnect in the assistant, or revoke the connection in Dawo under Settings, Broker Connections, Connected apps. Revoking ends the connection at once; views already recorded stay in your record.",
+} as const;

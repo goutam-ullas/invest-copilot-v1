@@ -25,5 +25,9 @@ describe("symbol deep link", () => {
     const src = readFileSync(join(__dirname, "..", "app", "privacy", "page.tsx"), "utf8");
     expect(src).not.toMatch(/Plaid|Schwab OAuth/);
     expect(src).toContain("BROKER_CONNECT_SENTENCE");
+    // The connectors section draws from the same trust facts as the consent screen.
+    expect(src).toContain("Connectors (Claude, ChatGPT and other assistants)");
+    expect(src).toContain("CONNECTOR.shares");
+    expect(src).toContain("CONNECTOR.revoke");
   });
 });
