@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
+import { EvidenceBar } from "@/components/charts/Bars";
 
 function useReducedMotion() {
   const [reduced, setReduced] = useState(false);
@@ -496,15 +497,9 @@ export function HeroDriverPlay() {
                 {/* The evidence is a count of claims for and against, so it is drawn as
                     one: a two-segment bar on a shared scale, the lean in colour, the
                     counts in words beside it. */}
-                <span className="landingEv" style={{ color: r.lean === "higher" ? "var(--tone-good)" : "var(--tone-bad)" }}>
-                  <span className="landingEvBar" aria-hidden>
-                    <i className="landingEvFor" style={{ flex: r.claimsFor }} />
-                    <i className="landingEvAgainst" style={{ flex: r.claimsAgainst }} />
-                  </span>
-                  <span className="landingEvText">
-                    {r.lean === "higher" ? "↑ higher" : "↓ lower"} · <span className="rd-num">{r.claimsFor}</span> for{r.claimsAgainst ? <>, <span className="rd-num">{r.claimsAgainst}</span> against</> : null}
-                  </span>
-                </span>
+                <EvidenceBar lean={r.lean} claimsFor={r.claimsFor} claimsAgainst={r.claimsAgainst}>
+                  {r.lean === "higher" ? "↑ higher" : "↓ lower"} · <span className="rd-num">{r.claimsFor}</span> for{r.claimsAgainst ? <>, <span className="rd-num">{r.claimsAgainst}</span> against</> : null}
+                </EvidenceBar>
               </td>
               <td>
                 <input

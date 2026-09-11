@@ -1,5 +1,6 @@
 import { FaqAccordion, HashScroller, HeroDriverPlay } from "./LandingInteractive";
 import { LandingNav } from "./LandingNav";
+import { BuildBar, CompareBars, Swatch } from "@/components/charts/Bars";
 
 // Beta access model — everything free, one line: anonymous vs account.
 //
@@ -25,7 +26,7 @@ const PRICING_V2 = process.env.NEXT_PUBLIC_PRICING_V2 !== "0";
 const DEMO_EXPOSURE_PARTS = [
   { label: "Broker shows", value: "22.0%", pct: 22.0, swatch: "var(--accent)" },
   { label: "Unvested grants", value: "+16.4%", pct: 16.4, swatch: "var(--tone-warn)" },
-  { label: "Through your funds", value: "+3.1%", pct: 3.1, swatch: "var(--landing-swatch-warn-soft)" },
+  { label: "Through your funds", value: "+3.1%", pct: 3.1, swatch: "var(--bars-warn-soft)" },
 ];
 const DEMO_EXPOSURE = [
   ...DEMO_EXPOSURE_PARTS.map((p) => ({ label: p.label, value: p.value, tone: null as string | null, swatch: p.swatch })),
@@ -118,42 +119,10 @@ function FigRow({ figs }: { figs: { label: string; value: string; tone: string |
       {figs.map((f) => (
         <div key={f.label}>
           <div className="landingFigLabel">
-            {f.swatch ? <i className="landingSwatch" style={{ background: f.swatch }} aria-hidden /> : null}
+            {f.swatch ? <Swatch color={f.swatch} /> : null}
             {f.label}
           </div>
           <div className="landingFigValue rd-num" style={f.tone ? { color: f.tone } : undefined}>{f.value}</div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/** One stacked bar on a 0–100% track: the parts of a position add up in front of the reader. */
-function BuildBar({ parts, total, label }: { parts: { label: string; pct: number; swatch: string }[]; total: string; label: string }) {
-  const sum = parts.reduce((a, p) => a + p.pct, 0);
-  return (
-    <div className="landingBuild" role="img" aria-label={label}>
-      <div className="landingBuildTrack">
-        {parts.map((p) => (
-          <span key={p.label} className="landingBuildSeg" style={{ width: `${p.pct}%`, background: p.swatch }} title={`${p.label} ${p.pct}%`} />
-        ))}
-        <span className="landingBuildTotal rd-num" style={{ left: `${sum}%` }}>{total}</span>
-      </div>
-      <div className="landingBuildAxis" aria-hidden><span>0%</span><span>of the whole portfolio</span><span>100%</span></div>
-    </div>
-  );
-}
-
-/** Two (or a few) amounts on one scale — a plain comparison, largest sets the scale. */
-function CompareBars({ rows, label }: { rows: { label: string; value: string; amt: number; tone: string }[]; label: string }) {
-  const max = Math.max(...rows.map((r) => r.amt));
-  return (
-    <div className="landingCmp" role="img" aria-label={label}>
-      {rows.map((r) => (
-        <div key={r.label} className="landingCmpRow">
-          <span className="landingCmpLabel">{r.label}</span>
-          <span className="landingCmpTrack"><span className="landingCmpFill" style={{ width: `${(r.amt / max) * 100}%`, background: r.tone }} /></span>
-          <span className="landingCmpVal rd-num">{r.value}</span>
         </div>
       ))}
     </div>

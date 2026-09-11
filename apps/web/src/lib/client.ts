@@ -5744,9 +5744,31 @@ export type ReduceCost = {
   total_cost?: number;
   cost_per_pound_moved?: number | null;
   lots_used?: number;
+  /** The lots behind the figure, in the order they are drawn (cheapest gain first). */
+  lots?: ReduceLot[];
+  /** The same sale costed after its near-term lots turn long-term; null when none do. */
+  if_waited?: ReduceIfWaited | null;
   wash_sale_risks?: any;
   unconvertible_lots?: any[];
   basis?: string;
+};
+
+export type ReduceLot = {
+  acquired: string | null;
+  quantity: number;
+  proceeds: number;
+  realised_gain: number;
+  term: "short" | "long" | null;
+  days_to_long_term: number | null;
+  fraction_of_lot: number;
+};
+
+export type ReduceIfWaited = {
+  days: number;
+  lots_crossing: number;
+  estimated_tax: number;
+  total_cost: number;
+  basis: string;
 };
 
 /** What trimming one holding would actually cost, lot by lot — the tax path

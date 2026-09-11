@@ -17,9 +17,26 @@
  */
 
 import React from "react";
-import { getCostToReduce, type ReduceCost, type TrueConcentration } from "@/lib/client";
+import { getCostToReduce, type ReduceCost, type ReduceLot, type TrueConcentration } from "@/lib/client";
 import { SPACE, TYPE } from "@/components/ds/tokens";
 import { Card, Caveat, Stat, money, pct } from "./shared";
+import { CompareBars } from "@/components/charts/Bars";
+
+function lotDate(iso: string | null): string {
+  if (!iso) return "undated";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-GB", { month: "short", year: "numeric" });
+}
+function shares(q: number): string {
+  return `${q % 1 === 0 ? q.toFixed(0) : q.toFixed(2)} sh`;
+}
+function treatment(l: ReduceLot): string {
+  if (l.term === null) return "pooled";
+  if (l.term === "long") return "long-term";
+  return l.days_to_long_term != null && l.days_to_long_term > 0
+    ? `short-term · long-term in ${l.days_to_long_term} days`
+    : "short-term";
+}
 
 /** The steps someone actually thinks in: a third off, half, most of it. */
 function targets(current: number): number[] {
@@ -124,6 +141,51 @@ export function CostToReduce({ concentration, onSetLimit }: { concentration: Tru
                 }
               />
             </div>
+
+            {/* The lots behind the figure, in the order drawn. No tax column: the
+                estimate is progressive on the year's total, so a per-lot split
+                would be an allocation dressed as a fact. */}
+            {(result.lots?.length ?? 0) > 0 && (
+              <div style={{ overflowX: "auto" }}>
+                <table className="landingStressTable" style={{ margin: 0, maxWidth: "none", fontSize: "0.78rem" }} aria-label="lots sold, cheapest gain first">
+                  <thead>
+                    <tr>
+                      <th>Lot</th>
+                      <th className="num">Sold</th>
+                      <th className="num">Proceeds</th>
+                      <th className="num">Gain</th>
+                      <th>Treatment</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {result.lots!.map((l, i) => (
+                      <tr key={`${l.acquired ?? "lot"}-${i}`}>
+                        <td style={{ fontWeight: 500 }}>{lotDate(l.acquired)}{l.fraction_of_lot < 0.999 ? <span style={{ color: "var(--muted)" }}> · part</span> : null}</td>
+                        <td className="rd-num">{shares(l.quantity)}</td>
+                        <td className="rd-num">{money(l.proceeds, result.currency)}</td>
+                        <td className="rd-num" style={{ color: l.realised_gain < 0 ? "var(--tone-good)" : undefined }}>{money(l.realised_gain, result.currency)}</td>
+                        <td style={{ color: "var(--muted)" }}>{treatment(l)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* The one timing choice the figure turns on, as two bars on one scale. */}
+            {result.if_waited && result.total_cost != null && (
+              <div style={{ display: "grid", gap: SPACE.sm }}>
+                <div style={TYPE.microLabel}>All-in cost, by when you sell</div>
+                <CompareBars
+                  label={`All-in cost: ${money(result.total_cost, result.currency)} selling today, ${money(result.if_waited.total_cost, result.currency)} in ${result.if_waited.days} days`}
+                  rows={[
+                    { label: "Sell today", value: money(result.total_cost, result.currency), amt: result.total_cost, tone: "var(--tone-warn)" },
+                    { label: `In ${result.if_waited.days} days`, value: money(result.if_waited.total_cost, result.currency), amt: result.if_waited.total_cost, tone: "var(--accent)" },
+                  ]}
+                />
+                <div style={{ ...TYPE.caption, lineHeight: 1.5 }}>{result.if_waited.basis}</div>
+              </div>
+            )}
 
             {(result.shortfall ?? 0) > 0.01 && (
               <Caveat>

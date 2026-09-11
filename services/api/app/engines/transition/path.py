@@ -1396,6 +1396,53 @@ def _cross_border_flags(residence: str | None, holdings: list[dict]) -> list[dic
 # two cannot disagree — the difference is only that this one needs no target
 # and answers in one number.
 
+def _if_waited(
+    user_id: str,
+    selected: list[dict],
+    account_type: str | None,
+    residence: str | None,
+    trading_cost: float,
+) -> dict | None:
+    """The same sale costed after its near-term lots turn long-term.
+
+    Returns None when no selected lot is short-term and within
+    NEAR_LONG_TERM_DAYS of crossing, or when the tax cannot be estimated.
+    """
+    crossing = [
+        s for s in selected
+        if s.get("term") == "short"
+        and s.get("days_to_long_term") is not None
+        and 0 < s["days_to_long_term"] <= NEAR_LONG_TERM_DAYS
+    ]
+    if not crossing:
+        return None
+    days = max(int(s["days_to_long_term"]) for s in crossing)
+    waited = [
+        dict(s, term="long", days_to_long_term=0)
+        if s.get("term") == "short" and s.get("days_to_long_term") is not None
+        and 0 < s["days_to_long_term"] <= NEAR_LONG_TERM_DAYS
+        else s
+        for s in selected
+    ]
+    tax = _tax_for_slice(user_id, waited, account_type, residence=residence)
+    liability = tax.get("estimated_tax")
+    if liability is None:
+        liability = tax.get("estimated_total_tax")
+    if liability is None:
+        return None
+    return {
+        "days": days,
+        "lots_crossing": len(crossing),
+        "estimated_tax": round(float(liability), 2),
+        "total_cost": round(float(liability) + trading_cost, 2),
+        "basis": (
+            f"{len(crossing)} lot{'s' if len(crossing) != 1 else ''} cross into "
+            f"long-term treatment within {days} days; this is the same sale at "
+            "today's prices with those lots taxed as long-term."
+        ),
+    }
+
+
 def cost_to_reduce(
     user_id: str,
     symbol: str,
@@ -1490,6 +1537,28 @@ def cost_to_reduce(
             residence,
         )
 
+        # The lots behind the figure, in the order they are drawn, so the reader
+        # can see where the number comes from. No per-lot tax: the estimate is
+        # progressive on the year's total, so a per-lot split would be an
+        # allocation dressed as a fact.
+        lots_out = [{
+            "acquired": s.get("acquired"),
+            "quantity": round(float(s["quantity"]), 4),
+            "proceeds": round(float(s["proceeds"]), 2),
+            "realised_gain": round(float(s["realised_gain"]), 2),
+            "term": s.get("term"),
+            "days_to_long_term": s.get("days_to_long_term"),
+            "fraction_of_lot": round(float(s.get("fraction_of_lot") or 1.0), 4),
+        } for s in drawn["selected"]]
+
+        # The one timing choice the figure turns on: short-term lots that cross
+        # into long-term treatment within NEAR_LONG_TERM_DAYS. The same slice is
+        # re-costed with those lots as long-term, at today's prices — a what-if
+        # on the rate, not a forecast of the price.
+        if_waited = _if_waited(
+            user_id, drawn["selected"], account_type, residence, cost,
+        )
+
         return {
             "ok": True,
             "engine_version": ENGINE_VERSION,
@@ -1499,6 +1568,8 @@ def cost_to_reduce(
             "current_value": round(current_value, 2),
             "to_weight": round(to_weight, 6),
             "nothing_to_do": False,
+            "lots": lots_out,
+            "if_waited": if_waited,
             "sell_value": round(drawn["proceeds"], 2),
             "shortfall": round(drawn["shortfall"], 2),
             "realised_gain": round(drawn["realised_gain"], 2),

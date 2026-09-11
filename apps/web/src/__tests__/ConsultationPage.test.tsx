@@ -91,7 +91,7 @@ describe("ConsultationPage states", () => {
     };
     render(<ConsultationPage symbol="ACME" initial={withEvidence} />);
     expect(screen.getByText(/↓ lower/)).toBeTruthy();
-    expect(screen.getByText("(1·2)")).toBeTruthy();
+    expect(screen.getByText("1 for, 2 against")).toBeTruthy();
     expect(screen.getByText(/Rivals cut price/)).toBeTruthy();
     expect(screen.getByText(/The filings and calls lean/)).toBeTruthy();
     expect(screen.queryByText(/revenue direction: raised/)).toBeNull();      // a broadcast guidance is not "the claim behind" one driver

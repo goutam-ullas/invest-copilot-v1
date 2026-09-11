@@ -13,6 +13,7 @@
  * position (the consequence collapses), no occasion (block 1 says so).
  */
 import React, { useEffect, useMemo, useState } from "react";
+import { EvidenceBar } from "@/components/charts/Bars";
 import type { DriverConsultation, DriverRow, DriverSensitivity, DriverReprice, ExaminedConvictionRow } from "@/lib/types";
 import { getDriverClaims, overrideDriverTag, reviewDriverStructure, getWatchSeries, recordWatchPrint, recordVendorClaim } from "@/lib/client";
 import type { HoldingSnapshot } from "@/lib/signals";
@@ -202,9 +203,9 @@ export function DriverTable({ c, userValues, onUserValue, editable, reprice, rep
             <tr style={{ color: "var(--muted)", textAlign: "left" }}>
               <th style={{ padding: "6px 6px" }} aria-label="sensitivity" />
               <th style={{ padding: "6px 6px" }}>Driver</th>
-              <th style={{ padding: "6px 6px" }}>Last printed</th>
-              <th style={{ padding: "6px 6px" }}>Trend</th>
-              <th style={{ padding: "6px 6px", color: "var(--accent, #1A8FD4)" }}>Price needs</th>
+              <th style={{ padding: "6px 6px", textAlign: "right" }}>Last printed</th>
+              <th style={{ padding: "6px 6px", textAlign: "right" }}>Trend</th>
+              <th style={{ padding: "6px 6px", textAlign: "right", color: "var(--accent, #1A8FD4)" }}>Price needs</th>
               <th style={{ padding: "6px 6px" }}>Evidence</th>
               <th style={{ padding: "6px 6px", color: "var(--tone-info, #a78bfa)" }}>You</th>
             </tr>
@@ -225,14 +226,14 @@ export function DriverTable({ c, userValues, onUserValue, editable, reprice, rep
                     {row.label || humanize(id)}
                     {row.carrier && <span style={{ ...muted, marginLeft: 6 }}>segment</span>}
                   </td>
-                  <td style={{ padding: "7px 6px" }} title={reportedTitle}>
+                  <td style={{ padding: "7px 6px", textAlign: "right" }} title={reportedTitle}>
                     {fmtLevel(row.reported?.value, row.unit)}
                     {row.reported?.n_observations ? <span style={{ ...muted, marginLeft: 4 }}>({row.reported.n_observations})</span> : null}
                   </td>
-                  <td style={{ padding: "7px 6px" }} title={row.trend?.basis || ""}>
+                  <td style={{ padding: "7px 6px", textAlign: "right" }} title={row.trend?.basis || ""}>
                     {unpriceable ? <span style={muted}>unpriceable until observed</span> : fmtLevel(t0, row.unit)}
                   </td>
-                  <td style={{ padding: "7px 6px", color: "var(--accent, #1A8FD4)", fontWeight: 600 }} title={pi?.basis || ""}>
+                  <td style={{ padding: "7px 6px", textAlign: "right", color: "var(--accent, #1A8FD4)", fontWeight: 600 }} title={pi?.basis || ""}>
                     {pi?.value != null ? fmtLevel(pi.value, row.unit) : <span style={{ ...muted, fontWeight: 400 }}>{shortBasis(pi?.basis)}</span>}
                   </td>
                   <td style={{ padding: "7px 6px" }} title={row.evidence_implied?.basis || ""}>
@@ -304,13 +305,14 @@ function shortBasis(b?: string | null): string {
 /** The evidence column: a lean word with its count, never a number the reader could mistake for a magnitude. */
 function EvidenceLean({ ev }: { ev?: DriverRow["evidence_implied"] | null }) {
   if (!ev || !ev.lean) return <span style={muted}>{ev?.pending ? "claims not yet tagged" : "no claims"}</span>;
-  const tone = ev.lean === "higher" ? "var(--tone-good, #4ade80)" : ev.lean === "lower" ? "var(--tone-bad, #f87171)" : "var(--muted)";
   const arrow = ev.lean === "higher" ? "↑" : ev.lean === "lower" ? "↓" : ev.lean === "mixed" ? "↕" : "·";
-  const count = (ev.for || 0) + (ev.against || 0);
+  const f = ev.for || 0, a = ev.against || 0;
+  // The counts are drawn as a for/against bar (the same form as the landing's
+  // driver table) and kept in words beside it; still never a magnitude.
   return (
-    <span style={{ color: tone, whiteSpace: "nowrap" }}>
-      {arrow} {ev.lean}{count ? <span style={{ ...muted, marginLeft: 4 }}>({ev.for || 0}·{ev.against || 0})</span> : null}
-    </span>
+    <EvidenceBar lean={ev.lean} claimsFor={f} claimsAgainst={a}>
+      {arrow} {ev.lean}{f + a ? <span style={{ ...muted, marginLeft: 4 }}>{f} for{a ? `, ${a} against` : ""}</span> : null}
+    </EvidenceBar>
   );
 }
 

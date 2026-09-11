@@ -140,3 +140,64 @@ def test_it_never_raises(monkeypatch, wired):
 
 def test_it_does_not_read_as_a_recommendation(wired):
     assert_no_recommendation(path_engine.cost_to_reduce("u1", "ACME", 0.20))
+
+
+# ── The lots behind the figure, and the timing choice ────────────────────────
+
+@pytest.fixture
+def term_aware_tax(monkeypatch):
+    """A tax stub that charges short-term gains at 35% and long-term at 20%,
+    so a lot crossing into long-term treatment changes the number."""
+    def _tax(_user, selected, *a, **k):
+        due = 0.0
+        for s in selected:
+            if s["realised_gain"] > 0:
+                due += s["realised_gain"] * (0.35 if s.get("term") == "short" else 0.20)
+        return {"estimated_tax": round(due, 2)}
+    monkeypatch.setattr(path_engine, "_tax_for_slice", _tax)
+
+
+def test_the_lots_behind_the_figure_are_returned_in_draw_order(wired):
+    result = path_engine.cost_to_reduce("u1", "ACME", 0.20)
+    lots = result["lots"]
+    assert [l["realised_gain"] for l in lots] == [-2000.0, 1000.0]
+    assert all(l["acquired"] == "2020-01-01" and l["term"] == "long" for l in lots)
+    assert "estimated_tax" not in lots[0]          # no per-lot split of a progressive estimate
+
+
+def test_no_near_term_lot_means_no_wait_comparison(wired):
+    result = path_engine.cost_to_reduce("u1", "ACME", 0.20)
+    assert result["if_waited"] is None
+
+
+def test_a_lot_about_to_turn_long_term_is_costed_both_ways(monkeypatch, wired, term_aware_tax):
+    lots = [
+        _lot(1, 20000.0, 12000.0),
+        dict(_lot(2, 10000.0, 4000.0, term="short"), days_to_long_term=47),
+        _lot(3, 10000.0, -2000.0),
+    ]
+    monkeypatch.setattr(path_engine, "_open_lots", lambda *a, **k: {"lots": lots, "unconvertible": []})
+    result = path_engine.cost_to_reduce("u1", "ACME", 0.20)
+    # Drawn: the loss lot, then the short lot. Today: 4000 × 35% = 1400.
+    assert result["estimated_tax"] == pytest.approx(1400.0)
+    w = result["if_waited"]
+    assert w["days"] == 47 and w["lots_crossing"] == 1
+    assert w["estimated_tax"] == pytest.approx(800.0)           # 4000 × 20%
+    assert w["total_cost"] == pytest.approx(800.0 + result["trading_cost"])
+    assert "47 days" in w["basis"]
+
+
+def test_a_lot_too_far_from_long_term_does_not_count(monkeypatch, wired, term_aware_tax):
+    lots = [dict(_lot(2, 10000.0, 4000.0, term="short"), days_to_long_term=200),
+            _lot(3, 10000.0, -2000.0)]
+    monkeypatch.setattr(path_engine, "_open_lots", lambda *a, **k: {"lots": lots, "unconvertible": []})
+    result = path_engine.cost_to_reduce("u1", "ACME", 0.20)
+    assert result["if_waited"] is None
+
+
+def test_the_wait_comparison_never_reads_as_advice(monkeypatch, wired, term_aware_tax):
+    lots = [dict(_lot(2, 10000.0, 4000.0, term="short"), days_to_long_term=30),
+            _lot(3, 10000.0, -2000.0)]
+    monkeypatch.setattr(path_engine, "_open_lots", lambda *a, **k: {"lots": lots, "unconvertible": []})
+    result = path_engine.cost_to_reduce("u1", "ACME", 0.20)
+    assert_no_recommendation(result["if_waited"]["basis"])

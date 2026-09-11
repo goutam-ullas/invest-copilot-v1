@@ -25,6 +25,7 @@ import { getNextStep, getTrueConcentration, type NextStep, type TrueConcentratio
 import { SPACE, TYPE } from "@/components/ds/tokens";
 import { CostToReduce } from "./CostToReduce";
 import { Card, pct } from "./shared";
+import { BuildBar, Swatch } from "@/components/charts/Bars";
 
 export function PositionHeadline({ onAct, onSetLimit }: { onAct?: (step: NextStep["step"]) => void; onSetLimit?: (weight: number) => void }) {
   const [conc, setConc] = React.useState<TrueConcentration | null>(null);
@@ -60,21 +61,38 @@ export function PositionHeadline({ onAct, onSetLimit }: { onAct?: (step: NextSte
               {conc.headline}
             </div>
 
-            <div
-              style={{
-                display: "flex", gap: SPACE.xl, flexWrap: "wrap",
-                borderTop: "1px solid var(--border-soft)", paddingTop: SPACE.sm,
-              }}
-            >
-              <Figure label="Broker" value={pct(conc.broker_weight, 1)} />
-              {(conc.unvested_value ?? 0) > 0 && (
-                <Figure label="With unvested" value={pct(conc.true_weight, 1)} tone="warn" />
-              )}
-              {conc.lookthrough_available && conc.via_funds_weight !== null && (
-                <Figure label="Through your funds" value={pct(conc.via_funds_weight, 1)} />
-              )}
-              <Figure label="All in" value={pct(conc.combined_weight, 1)} tone="warn" />
-            </div>
+            {/* The parts add up on one 0–100% track (the landing draws the same
+                bar). A fund look-through that could not be read is absent from
+                the bar, not drawn at zero: the caption below says so. */}
+            {(() => {
+              const broker = conc.broker_weight ?? 0;
+              const unvested = (conc.unvested_value ?? 0) > 0 ? Math.max(0, (conc.true_weight ?? broker) - broker) : 0;
+              const funds = conc.lookthrough_available && conc.via_funds_weight != null ? Math.max(0, conc.via_funds_weight) : null;
+              const parts = [
+                { label: "Broker shows", pct: broker * 100, swatch: "var(--accent)" },
+                ...(unvested > 0 ? [{ label: "Unvested grants", pct: unvested * 100, swatch: "var(--tone-warn)" }] : []),
+                ...(funds != null && funds > 0 ? [{ label: "Through your funds", pct: funds * 100, swatch: "var(--bars-warn-soft)" }] : []),
+              ];
+              return (
+                <div style={{ display: "grid", gap: SPACE.sm, borderTop: "1px solid var(--border-soft)", paddingTop: SPACE.sm }}>
+                  <BuildBar
+                    parts={parts}
+                    total={pct(conc.combined_weight, 1)}
+                    label={`${conc.symbol ?? "This company"}: ${parts.map((p) => `${p.label} ${p.pct.toFixed(1)}%`).join(", ")}, ${pct(conc.combined_weight, 1)} all in`}
+                  />
+                  <div style={{ display: "flex", gap: SPACE.xl, flexWrap: "wrap" }}>
+                    <Figure label="Broker shows" value={pct(conc.broker_weight, 1)} swatch="var(--accent)" />
+                    {unvested > 0 && (
+                      <Figure label="Unvested grants" value={`+${pct(unvested, 1)}`} swatch="var(--tone-warn)" />
+                    )}
+                    {funds != null && (
+                      <Figure label="Through your funds" value={`+${pct(funds, 1)}`} swatch="var(--bars-warn-soft)" />
+                    )}
+                    <Figure label="All in" value={pct(conc.combined_weight, 1)} tone="warn" />
+                  </div>
+                </div>
+              );
+            })()}
 
             <div style={{ ...TYPE.caption, fontSize: "0.72rem", lineHeight: 1.5 }}>
               {conc.basis}
@@ -139,10 +157,10 @@ export function PositionHeadline({ onAct, onSetLimit }: { onAct?: (step: NextSte
   );
 }
 
-function Figure({ label, value, tone }: { label: string; value: string; tone?: "warn" }) {
+function Figure({ label, value, tone, swatch }: { label: string; value: string; tone?: "warn"; swatch?: string }) {
   return (
     <div style={{ display: "grid", gap: 1 }}>
-      <div style={{ ...TYPE.microLabel, fontSize: "0.62rem" }}>{label}</div>
+      <div style={{ ...TYPE.microLabel, fontSize: "0.62rem" }}>{swatch ? <Swatch color={swatch} /> : null}{label}</div>
       <div
         style={{
           ...TYPE.numeric, fontSize: "1.02rem", fontWeight: 600,
