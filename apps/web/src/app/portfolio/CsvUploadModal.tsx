@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DemoPortfolios } from "@/components/beta/DemoPortfolios";
 import { trackEvent } from "@/providers/PostHogProvider";
+import { normalizePastedHoldings, type PasteResult } from "@/lib/pasteHoldings";
 import { portfolioExtractScreenshot } from "@/lib/client";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -262,7 +263,9 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
   const [importTab, setImportTab] = useState<ImportTab>("holdings");
   const [mode, setMode] = useState<"file" | "paste" | "demo">(isDemoSession ? "demo" : "file");
   const [dragging, setDragging] = useState(false);
-  const [pasteText, setPasteText] = useState("");
+  const [pasteTextState, setPasteText] = useState("");
+  const pasteText = pasteTextState;
+  const [pasteRead, setPasteRead] = useState<PasteResult | null>(null);
   const [preview, setPreview] = useState<ParseResult | null>(null);
   const [txnPreview, setTxnPreview] = useState<TransactionParseResult | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -399,8 +402,13 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
       if (isTransactions) {
         setTxnPreview(parseTransactionCsv(text));
         setPreview(null);
+        setPasteRead(null);
       } else {
-        setPreview(parseCsvText(text));
+        // Free text (a ChatGPT table, a note, a statement) becomes the
+        // importer's CSV first; a CSV with a header passes through untouched.
+        const norm = normalizePastedHoldings(text);
+        setPasteRead(norm.changed || norm.skipped.length ? norm : null);
+        setPreview(parseCsvText(norm.changed ? norm.csv : text));
         setTxnPreview(null);
       }
     } else {
@@ -511,12 +519,15 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
         setError("No extracted data. Upload a screenshot first."); return;
       }
     } else if (mode === "paste") {
-      if (!pasteText.trim()) { setError("Paste your CSV content first."); return; }
+      let pasteText = pasteTextState;
+      if (!pasteText.trim()) { setError("Paste your holdings first: a table from ChatGPT, a note, or a CSV."); return; }
       if (isTransactions) {
         const result = parseTransactionCsv(pasteText);
         if (result.headerError) { setError(result.headerError); return; }
         if (result.rows.filter((r) => !r.error).length === 0) { setError("All rows have errors. Fix the issues shown in the preview above and try again."); return; }
       } else {
+        const norm = normalizePastedHoldings(pasteText);
+        if (norm.changed) pasteText = norm.csv;
         const result = parseCsvText(pasteText);
         if (result.headerError) { setError(result.headerError); return; }
         if (result.rows.filter((r) => !r.error).length === 0) { setError("All rows have errors. Fix the issues shown in the preview above and try again."); return; }
@@ -825,7 +836,7 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
               <span>
                 {isTransactions
                   ? "Required: symbol, action (buy/sell), qty, price, trade_date"
-                  : "Required: symbol, qty, avg_cost. Optional: purchase_date"}
+                  : "Paste a CSV, a table from ChatGPT, or lines like “NVDA 120 @ 95.50”; check the rows below before importing"}
               </span>
               <button
                 type="button"
@@ -863,6 +874,16 @@ export default function CsvUploadModal({ busy, onUpload, onClose, planTier, acco
               rows={8}
               spellCheck={false}
             />
+            {pasteRead && !isTransactions && (
+              <div data-testid="paste-read" style={{ marginTop: 8, fontSize: "0.78rem", color: "var(--muted)", lineHeight: 1.5 }}>
+                {pasteRead.changed
+                  ? <>Read {pasteRead.rows.length} holding{pasteRead.rows.length === 1 ? "" : "s"} from your paste: {pasteRead.rows.map((r) => `${r.symbol} ${r.quantity}${r.avg_cost != null ? ` @ ${r.avg_cost}` : ""}`).join(", ")}. Check them in the preview below; nothing is imported until you confirm.</>
+                  : <>No holdings could be read from that text.</>}
+                {pasteRead.skipped.length > 0 && (
+                  <div style={{ marginTop: 4 }}>Skipped, not guessed: {pasteRead.skipped.slice(0, 5).map((l) => `“${l.slice(0, 60)}”`).join("; ")}{pasteRead.skipped.length > 5 ? ` and ${pasteRead.skipped.length - 5} more` : ""}.</div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
