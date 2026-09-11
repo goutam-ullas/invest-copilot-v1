@@ -322,7 +322,8 @@ export default function TrackRecordPage() {
           enough views to mean something; the first are expected in Q4 2026. What is shown here is the count so far,
           and the misses will be shown beside the hits. The product&apos;s own record, what each read said the price needed and
           what the company printed next, is{" "}
-          <a href="/ledger" style={{ color: "var(--accent-text)" }}>the ledger</a>.
+          <a href="/ledger" style={{ color: "var(--accent-text)" }}>the ledger</a>. Both are reachable from Claude or ChatGPT through{" "}
+          <a href="/connect" style={{ color: "var(--accent-text)" }}>the connector</a>.
         </p>
       </div>
 
