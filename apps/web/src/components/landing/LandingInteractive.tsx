@@ -449,9 +449,9 @@ const HERO_DRIVER_IDS: Record<string, string> = {
   "GAAP gross margin": "gaap_gross_margin",
 };
 const HERO_ROWS = [
-  { driver: "Data Center revenue", printed: "+117%", trend: 40, needs: "+24%", evidence: "↑ leans higher · 14 for, 9 against", unit: "%", perPoint: 0.019 },
-  { driver: "Gaming revenue", printed: "+41%", trend: 40, needs: "can't reach it alone", evidence: "↑ leans higher · 2 for", unit: "%", perPoint: 0.0035 },
-  { driver: "GAAP gross margin", printed: "75.0%", trend: 75, needs: "can't reach it alone", evidence: "↓ leans lower · 1 for, 4 against", unit: "%", perPoint: 0.024 },
+  { driver: "Data Center revenue", printed: "+117%", trend: 40, needs: "+24%", lean: "higher", claimsFor: 14, claimsAgainst: 9, unit: "%", perPoint: 0.019 },
+  { driver: "Gaming revenue", printed: "+41%", trend: 40, needs: "can't reach it alone", lean: "higher", claimsFor: 2, claimsAgainst: 0, unit: "%", perPoint: 0.0035 },
+  { driver: "GAAP gross margin", printed: "75.0%", trend: 75, needs: "can't reach it alone", lean: "lower", claimsFor: 1, claimsAgainst: 4, unit: "%", perPoint: 0.024 },
 ];
 const HERO_AT_TREND = 344;
 const HERO_TODAY = 230;
@@ -483,7 +483,7 @@ export function HeroDriverPlay() {
       </p>
       <table className="landingStressTable" aria-label="driver table">
         <thead>
-          <tr><th>Driver</th><th>Last printed</th><th>Trend</th><th>Price needs</th><th>Evidence</th><th>You</th></tr>
+          <tr><th>Driver</th><th className="num">Last printed</th><th className="num">Trend</th><th className="num">Price needs</th><th>Evidence</th><th>You</th></tr>
         </thead>
         <tbody>
           {HERO_ROWS.map((r) => (
@@ -492,7 +492,20 @@ export function HeroDriverPlay() {
               <td className="rd-num">{r.printed}</td>
               <td className="rd-num">{r.trend === 75 ? "75.0%" : `+${r.trend}%`}</td>
               <td className="rd-num" style={{ color: r.needs.startsWith("+") ? "var(--accent-text)" : "var(--muted)", fontWeight: r.needs.startsWith("+") ? 600 : 400 }}>{r.needs}</td>
-              <td style={{ color: r.evidence.startsWith("↑") ? "var(--tone-good)" : "var(--tone-bad)" }}>{r.evidence}</td>
+              <td>
+                {/* The evidence is a count of claims for and against, so it is drawn as
+                    one: a two-segment bar on a shared scale, the lean in colour, the
+                    counts in words beside it. */}
+                <span className="landingEv" style={{ color: r.lean === "higher" ? "var(--tone-good)" : "var(--tone-bad)" }}>
+                  <span className="landingEvBar" aria-hidden>
+                    <i className="landingEvFor" style={{ flex: r.claimsFor }} />
+                    <i className="landingEvAgainst" style={{ flex: r.claimsAgainst }} />
+                  </span>
+                  <span className="landingEvText">
+                    {r.lean === "higher" ? "↑ higher" : "↓ lower"} · <span className="rd-num">{r.claimsFor}</span> for{r.claimsAgainst ? <>, <span className="rd-num">{r.claimsAgainst}</span> against</> : null}
+                  </span>
+                </span>
+              </td>
               <td>
                 <input
                   aria-label={`your rate for ${r.driver}`}

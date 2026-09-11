@@ -18,11 +18,18 @@ const PRICING_V2 = process.env.NEXT_PUBLIC_PRICING_V2 !== "0";
 // the numbers stay consistent when a reader adds them up: a 41.5% all-in stake
 // in ACME (§1), a mix to move it toward (§2), and what that move costs (§3).
 // Every figure is demonstration-only and each section says so beneath the card.
+// The exposure is a BUILD (broker + unvested + funds = all in), so it is drawn
+// as one stacked bar on a 0–100% track: the reader sees the three parts add up
+// and how much of the whole portfolio the one bet is. The figures under it are
+// the parts, not running totals — 22.0 + 16.4 + 3.1 = 41.5.
+const DEMO_EXPOSURE_PARTS = [
+  { label: "Broker shows", value: "22.0%", pct: 22.0, swatch: "var(--accent)" },
+  { label: "Unvested grants", value: "+16.4%", pct: 16.4, swatch: "var(--tone-warn)" },
+  { label: "Through your funds", value: "+3.1%", pct: 3.1, swatch: "var(--landing-swatch-warn-soft)" },
+];
 const DEMO_EXPOSURE = [
-  { label: "Broker shows", value: "22.0%", tone: null as string | null },
-  { label: "With unvested", value: "38.4%", tone: "var(--tone-warn)" },
-  { label: "Through your funds", value: "3.1%", tone: null as string | null },
-  { label: "All in", value: "41.5%", tone: "var(--tone-warn)" },
+  ...DEMO_EXPOSURE_PARTS.map((p) => ({ label: p.label, value: p.value, tone: null as string | null, swatch: p.swatch })),
+  { label: "All in", value: "41.5%", tone: "var(--tone-warn)", swatch: undefined },
 ];
 
 const DEMO_MIX = [
@@ -32,12 +39,19 @@ const DEMO_MIX = [
   { label: "Cash", pct: 8 },
 ];
 
+// "What it lived through" is three named drawdowns, so it is drawn as three
+// bars: depth on one shared scale, and beside each the time back to even. The
+// deepest (2008, −31%, 4.5 years) is the figure the card used to state alone.
 const DEMO_MIX_OUTCOMES = [
-  { label: "Per year", value: "+7.2%", tone: null as string | null },
+  { label: "Per year, 1970–2025", value: "+7.2%", tone: null as string | null },
   { label: "Deepest fall", value: "−31%", tone: "var(--tone-bad)" },
-  { label: "Back to even", value: "4.5 yrs", tone: null as string | null },
-  { label: "In 2022", value: "−11%", tone: "var(--tone-bad)" },
 ];
+const DEMO_DRAWDOWNS = [
+  { year: "1973", depth: 27, back: "3.8 yrs" },
+  { year: "2008", depth: 31, back: "4.5 yrs" },
+  { year: "2022", depth: 11, back: "1.6 yrs" },
+];
+const DRAWDOWN_SCALE = 35;
 
 /** The three lots behind the tax figure: the order is cheapest gain first. */
 const DEMO_LOTS = [
@@ -46,6 +60,12 @@ const DEMO_LOTS = [
   { lot: "Mar 2021", shares: "200 sh", gain: "$12,700", tax: "$2,220", note: "long-term" },
 ];
 
+// The one choice the tax figure turns on: sell today, or after the two
+// short-term lots cross into long-term treatment. Two bars on one scale.
+const DEMO_TAX_TIMING = [
+  { label: "Sell today", value: "$4,210", amt: 4210, tone: "var(--tone-warn)" },
+  { label: "In 47 days", value: "$3,180", amt: 3180, tone: "var(--accent)" },
+];
 const DEMO_TAX = [
   { label: "You would sell", value: "$69,000", tone: null as string | null },
   { label: "Realised gain", value: "$20,700", tone: null as string | null },
@@ -92,13 +112,64 @@ const FEE_SOURCE = {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-function FigRow({ figs }: { figs: { label: string; value: string; tone: string | null }[] }) {
+function FigRow({ figs }: { figs: { label: string; value: string; tone: string | null; swatch?: string }[] }) {
   return (
     <div className="landingFigs">
       {figs.map((f) => (
         <div key={f.label}>
-          <div className="landingFigLabel">{f.label}</div>
+          <div className="landingFigLabel">
+            {f.swatch ? <i className="landingSwatch" style={{ background: f.swatch }} aria-hidden /> : null}
+            {f.label}
+          </div>
           <div className="landingFigValue rd-num" style={f.tone ? { color: f.tone } : undefined}>{f.value}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** One stacked bar on a 0–100% track: the parts of a position add up in front of the reader. */
+function BuildBar({ parts, total, label }: { parts: { label: string; pct: number; swatch: string }[]; total: string; label: string }) {
+  const sum = parts.reduce((a, p) => a + p.pct, 0);
+  return (
+    <div className="landingBuild" role="img" aria-label={label}>
+      <div className="landingBuildTrack">
+        {parts.map((p) => (
+          <span key={p.label} className="landingBuildSeg" style={{ width: `${p.pct}%`, background: p.swatch }} title={`${p.label} ${p.pct}%`} />
+        ))}
+        <span className="landingBuildTotal rd-num" style={{ left: `${sum}%` }}>{total}</span>
+      </div>
+      <div className="landingBuildAxis" aria-hidden><span>0%</span><span>of the whole portfolio</span><span>100%</span></div>
+    </div>
+  );
+}
+
+/** Two (or a few) amounts on one scale — a plain comparison, largest sets the scale. */
+function CompareBars({ rows, label }: { rows: { label: string; value: string; amt: number; tone: string }[]; label: string }) {
+  const max = Math.max(...rows.map((r) => r.amt));
+  return (
+    <div className="landingCmp" role="img" aria-label={label}>
+      {rows.map((r) => (
+        <div key={r.label} className="landingCmpRow">
+          <span className="landingCmpLabel">{r.label}</span>
+          <span className="landingCmpTrack"><span className="landingCmpFill" style={{ width: `${(r.amt / max) * 100}%`, background: r.tone }} /></span>
+          <span className="landingCmpVal rd-num">{r.value}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Three drawdowns on one depth scale, with the time back to even beside each. */
+function DrawdownChart({ rows, scale, label }: { rows: { year: string; depth: number; back: string }[]; scale: number; label: string }) {
+  return (
+    <div className="landingDd" role="img" aria-label={label}>
+      {rows.map((r) => (
+        <div key={r.year} className="landingDdRow">
+          <span className="landingDdYear rd-num">{r.year}</span>
+          <span className="landingDdTrack"><span className="landingDdFill" style={{ width: `${(r.depth / scale) * 100}%` }} /></span>
+          <span className="landingDdVal rd-num">−{r.depth}%</span>
+          <span className="landingDdBack">back to even in <b className="rd-num">{r.back}</b></span>
         </div>
       ))}
     </div>
@@ -179,6 +250,7 @@ export function LandingPage() {
             <p className="landingProofLead">
               Your broker shows 22% in ACME. Unvested grants take it to 38%. Your funds hold another 3.1%.
             </p>
+            <BuildBar parts={DEMO_EXPOSURE_PARTS} total="41.5%" label="ACME: 22.0% at the broker, 16.4% unvested, 3.1% through funds, 41.5% all in" />
             <FigRow figs={DEMO_EXPOSURE} />
             <p className="landingProofNote">Your salary and 41% of your savings are the same bet.</p>
           </div>
@@ -212,6 +284,7 @@ export function LandingPage() {
             <div className="landingProofCard">
               <div className="landingProofLabel">What this shape lived through</div>
               <FigRow figs={DEMO_MIX_OUTCOMES} />
+              <DrawdownChart rows={DEMO_DRAWDOWNS} scale={DRAWDOWN_SCALE} label="Drawdowns of this mix: 1973 −27%, back to even in 3.8 years; 2008 −31%, 4.5 years; 2022 −11%, 1.6 years" />
               <p className="landingProofNote">
                 When one looks right, freeze it as your policy — the document you keep, re-read in
                 two years, and hand to whoever has to decide for you.
@@ -234,7 +307,7 @@ export function LandingPage() {
               <div className="landingProofLabel">ACME 41.5% → 25%</div>
               <FigRow figs={DEMO_TAX} />
               <table className="landingStressTable landingLotsTable" aria-label="lots sold, cheapest gain first">
-                <thead><tr><th>Lot</th><th>Sold</th><th>Gain</th><th>Tax</th><th></th></tr></thead>
+                <thead><tr><th>Lot</th><th className="num">Sold</th><th className="num">Gain</th><th className="num">Tax</th><th>Treatment</th></tr></thead>
                 <tbody>
                   {DEMO_LOTS.map((l) => (
                     <tr key={l.lot}>
@@ -247,6 +320,8 @@ export function LandingPage() {
                   ))}
                 </tbody>
               </table>
+              <div className="landingProofLabel" style={{ marginTop: 14 }}>All-in cost, by when you sell</div>
+              <CompareBars rows={DEMO_TAX_TIMING} label="All-in cost: $4,210 selling today, $3,180 in 47 days when two lots turn long-term" />
               <p className="landingProofNote">
                 6.1% of what you move. Two lots cross into long-term treatment in 47 days — waiting
                 that long brings it to $3,180.

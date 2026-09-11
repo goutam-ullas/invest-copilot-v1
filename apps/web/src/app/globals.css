@@ -1551,6 +1551,54 @@ html { scroll-behavior: smooth; }
 .landingChatPills { justify-content: flex-start; }
 .landingDeskFoot { display: grid; gap: 6px; justify-items: center; text-align: center; max-width: 820px; margin: 18px auto 0; }
 .landingDeskFoot .landingDemoDisclaimer { text-align: center; }
+/* ── Charts on the landing (2026-09-11): each figure that is a relation is
+   drawn as one. Build bar (parts add up on a 0–100% track), drawdown bars
+   (three falls on one depth scale), evidence bar (claims for vs against).
+   Numeric columns are right-aligned and tabular. ── */
+:root { --landing-swatch-warn-soft: rgba(251, 191, 36, 0.5); }
+.landingStressTable th.num, .landingStressTable td.rd-num { text-align: right; font-variant-numeric: tabular-nums; }
+.landingSwatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: 1px; }
+.landingBuild { margin: 2px 0 14px; }
+.landingBuildTrack {
+  position: relative; display: flex; height: 14px; border-radius: 4px; overflow: visible;
+  background: var(--border-soft);
+}
+.landingBuildSeg { display: block; height: 100%; }
+.landingBuildSeg:first-child { border-radius: 4px 0 0 4px; }
+.landingBuildSeg + .landingBuildSeg { box-shadow: -2px 0 0 var(--card); }
+.landingBuildTotal {
+  position: absolute; top: -2px; transform: translateX(8px); font-size: 0.78rem; font-weight: 700;
+  color: var(--tone-warn); line-height: 18px; white-space: nowrap;
+}
+.landingBuildAxis {
+  display: flex; justify-content: space-between; margin-top: 5px;
+  font-size: 0.62rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
+}
+.landingDd { display: grid; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-soft); }
+.landingDdRow { display: grid; grid-template-columns: 40px minmax(60px, 1fr) 46px auto; gap: 10px; align-items: center; font-size: 0.8rem; }
+.landingDdYear { color: var(--text-2); font-weight: 600; }
+.landingDdTrack { height: 8px; border-radius: 4px; background: var(--border-soft); overflow: hidden; }
+.landingDdFill { display: block; height: 100%; border-radius: 4px; background: var(--tone-bad); }
+.landingDdVal { color: var(--tone-bad); font-weight: 700; text-align: right; }
+.landingDdBack { color: var(--muted); white-space: nowrap; }
+.landingDdBack b { color: var(--text); font-weight: 600; }
+.landingCmp { display: grid; gap: 7px; }
+.landingCmpRow { display: grid; grid-template-columns: 78px 1fr 56px; gap: 10px; align-items: center; font-size: 0.8rem; }
+.landingCmpLabel { color: var(--text-2); }
+.landingCmpTrack { height: 8px; border-radius: 4px; background: var(--border-soft); overflow: hidden; }
+.landingCmpFill { display: block; height: 100%; border-radius: 4px; }
+.landingCmpVal { color: var(--text); font-weight: 700; text-align: right; }
+.landingEv { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.landingEvBar { display: inline-flex; width: 44px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--border-soft); }
+.landingEvBar i { display: block; height: 100%; }
+.landingEvBar i + i { box-shadow: -1.5px 0 0 var(--card); }
+.landingEvFor { background: var(--tone-good); }
+.landingEvAgainst { background: var(--tone-bad); }
+.landingEvText { font-size: 0.78rem; }
+@media (max-width: 600px) {
+  .landingDdRow { grid-template-columns: 40px 1fr 46px; }
+  .landingDdBack { grid-column: 2 / 4; margin-top: -4px; font-size: 0.74rem; }
+}
 .landingPlanGrid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
   gap: 28px; align-items: start; max-width: 1180px; margin: 0 auto;
