@@ -73,9 +73,10 @@ export function OccasionCard({
         if (xe && xe.invertible && xe.implied_5y_cagr != null) {
           const need = `${(xe.implied_5y_cagr * 100).toFixed(1)}%`;
           const own = xe.own_history?.required_vs_own_ratio;
-          const reading = xe.own_history?.reading;
-          line = own != null && reading
-            ? `At this price ${symbol} has to grow revenue ${need} a year for five years — ${own.toFixed(2)}× its own pace, which is ${reading}.`
+          // Positional only: the ratio to its own pace is the figure; "demanding"
+          // or "undemanding" is a reading the product no longer makes.
+          line = own != null
+            ? `At this price ${symbol} has to grow revenue ${need} a year for five years — ${own.toFixed(1)}× its own pace.`
             : `At this price ${symbol} has to grow revenue ${need} a year for five years.`;
         }
         const q = (kase as { suggested_questions?: string[] } | null)

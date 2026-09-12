@@ -61,17 +61,19 @@ export const TYPE = {
 
   /** Secondary / supporting text. Muted by default. */
   caption: {
-    fontSize: "0.74rem",
+    // Legibility pass 0: small text is secondary ink, never muted; 0.8rem is
+    // the floor for anything read.
+    fontSize: "0.8rem",
     fontWeight: 400,
-    color: "var(--muted)",
+    color: "var(--text-2, var(--muted))",
     lineHeight: 1.5,
   } as React.CSSProperties,
 
   /** Tiny uppercase label above a value or group (the only "micro" size). */
   microLabel: {
-    fontSize: "0.62rem",
+    fontSize: "0.68rem",
     fontWeight: 700,
-    color: "var(--muted)",
+    color: "var(--text-2, var(--muted))",
     textTransform: "uppercase",
     letterSpacing: "0.06em",
   } as React.CSSProperties,

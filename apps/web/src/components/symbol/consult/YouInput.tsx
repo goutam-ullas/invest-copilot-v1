@@ -4,7 +4,7 @@
 import React, { useEffect, useState } from "react";
 import { fmtLevel } from "./format";
 
-const muted: React.CSSProperties = { fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.5 };
+const muted: React.CSSProperties = { fontSize: "0.85rem", color: "var(--text-2, var(--muted))", lineHeight: 1.5 };
 
 export function YouInput({ id, label, unit, t0, value, onValue, onEnter }: {
   id: string; label: string; unit?: string | null; t0: number | null | undefined; value: number | undefined;

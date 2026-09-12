@@ -3850,8 +3850,8 @@ export type ReadLedger = {
 };
 
 /** The read ledger: every read's claim per driver, sealed on the day, scored by the company's next print. */
-export async function getReadLedger(region = "us", limit = 500): Promise<ReadLedger> {
-  return fetchJsonNoAuth<ReadLedger>(`/engines/ledger/reads?region=${region}&limit=${limit}`, undefined, { timeoutMs: 30_000 });
+export async function getReadLedger(region = "us", limit = 500, allDrivers = false): Promise<ReadLedger> {
+  return fetchJsonNoAuth<ReadLedger>(`/engines/ledger/reads?region=${region}&limit=${limit}${allDrivers ? "&all_drivers=true" : ""}`, undefined, { timeoutMs: 30_000 });
 }
 
 export async function getPublicTrackRecord(region = "us") {

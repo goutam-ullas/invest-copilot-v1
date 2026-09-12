@@ -11415,7 +11415,7 @@ body {
   --border-soft: rgba(245, 240, 230, 0.05);
   --border-strong: rgba(245, 240, 230, 0.16);
   --overlay-rgb: 245, 240, 230;
-  --text: #f4f1ea;          --text-2: #b6afa3;          --muted: #847d71;   --fg: #f4f1ea;
+  --text: #f4f1ea;          --text-2: #b6afa3;          --muted: #8f887c;   --fg: #f4f1ea;   /* muted lifted to 5:1 on a card (legibility pass 0) */
   --accent: #5aa9ec;        --accent-2: #5aa9ec;        --accent-rgb: 90, 169, 236;
   --accent-hover: #3f93da;  --accent-text: #7cc0f2;     --accent-subtle: rgba(90, 169, 236, 0.13);
   --brand-blue: #5aa9ec;    --brand-blue-hover: #3f93da;

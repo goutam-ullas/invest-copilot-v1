@@ -49,4 +49,15 @@ describe("LedgerPage", () => {
     render(<LedgerPage />);
     await waitFor(() => expect(screen.getByTestId("ledger-stale").textContent).toContain("No read has been recorded since 2000-01-03"));
   });
+
+  it("lists one driver per name by default and every driver on request", async () => {
+    const client = await import("@/lib/client");
+    (client.getReadLedger as any).mockResolvedValue(data);
+    render(<LedgerPage />);
+    await waitFor(() => expect(screen.getByTestId("all-drivers").textContent).toBe("one driver per name"));
+    expect((client.getReadLedger as any).mock.calls.at(-1)).toEqual(["us", 500, false]);
+    fireEvent.click(screen.getByTestId("all-drivers"));
+    await waitFor(() => expect((client.getReadLedger as any).mock.calls.at(-1)).toEqual(["us", 500, true]));
+    expect(screen.getByTestId("all-drivers").textContent).toBe("every driver");
+  });
 });

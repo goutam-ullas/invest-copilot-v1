@@ -172,12 +172,48 @@ def backfill_from_values(conn, region: str = "us") -> dict:
     return {"ok": True, "recorded": out}
 
 
-def public_reads(region: str = "us", limit: int = 500) -> dict:
-    """Every read on file, newest first, with its outcome; the counts; the rule."""
+def _top_drivers(conn, region: str) -> dict[str, str]:
+    """Per name, the driver with the largest price move per shock (newest version)."""
+    try:
+        rows = conn.execute(text(
+            "SELECT s.symbol, s.driver_id FROM driver_sensitivities s "
+            "JOIN (SELECT symbol, MAX(model_version) AS v FROM driver_sensitivities WHERE region = :r GROUP BY symbol) m "
+            "ON m.symbol = s.symbol AND m.v = s.model_version "
+            "WHERE s.region = :r AND s.price_up IS NOT NULL AND s.price_down IS NOT NULL "
+            "ORDER BY s.symbol, ABS(s.price_up - s.price_down) DESC"), {"r": region}).fetchall()
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return {}
+    out: dict[str, str] = {}
+    for sym, did in rows:
+        out.setdefault(str(sym), str(did))
+    return out
+
+
+def public_reads(region: str = "us", limit: int = 500, *, all_drivers: bool = False, include_drafts: bool = False) -> dict:
+    """The reads on file, newest first, with their outcomes; the counts; the rule.
+
+    Published by default: names with an ACTIVE structure only (a draft nobody
+    reviewed is not a claim to seal in public), and per name the driver the
+    price rests on (a per-line inversion on an 8 % segment is a true number and
+    a misleading headline). `all_drivers` lists every priced driver."""
     from ...db import get_engine
+    from .labels import humanize_label
     try:
         eng = get_engine()
         with eng.connect() as conn:
+            active: set[str] | None = None
+            if not include_drafts:
+                try:
+                    active = {str(r[0]) for r in conn.execute(text(
+                        "SELECT DISTINCT symbol FROM company_driver_models WHERE region = :r AND status = 'active'"), {"r": region}).fetchall()}
+                except Exception:
+                    conn.rollback()
+                    active = None
+            top = {} if all_drivers else _top_drivers(conn, region)
             try:
                 for (sym,) in conn.execute(text(
                         "SELECT DISTINCT symbol FROM driver_read_ledger WHERE region = :r AND outcome = 'pending'"),
@@ -190,25 +226,29 @@ def public_reads(region: str = "us", limit: int = 500) -> dict:
                 "SELECT symbol, read_at, structure_version, driver_id, driver_label, unit, kind, price_needs, trend, "
                 "last_print, last_print_period, spot, digest, next_print, next_print_period, next_print_source, outcome, scored_at "
                 "FROM driver_read_ledger WHERE region = :r ORDER BY read_at DESC, symbol, driver_id LIMIT :n"),
-                {"r": region, "n": limit}).fetchall()
-            totals = conn.execute(text(
-                "SELECT count(*), count(DISTINCT symbol), count(DISTINCT read_at), "
-                "count(*) FILTER (WHERE outcome = 'pending'), count(*) FILTER (WHERE outcome = 'above'), "
-                "count(*) FILTER (WHERE outcome = 'below'), count(*) FILTER (WHERE outcome = 'at'), min(read_at), max(read_at) "
-                "FROM driver_read_ledger WHERE region = :r"), {"r": region}).fetchone()
+                {"r": region, "n": max(limit, 2000)}).fetchall()
         keys = ["symbol", "read_at", "structure_version", "driver_id", "driver_label", "unit", "kind", "price_needs", "trend",
                 "last_print", "last_print_period", "spot", "digest", "next_print", "next_print_period", "next_print_source", "outcome", "scored_at"]
         out_rows = []
         for r in rows:
             d = dict(zip(keys, r))
+            if active is not None and d["symbol"] not in active:
+                continue
+            if not all_drivers and top.get(d["symbol"]) and d["driver_id"] != top[d["symbol"]]:
+                continue
+            d["driver_label"] = humanize_label(d.get("driver_label"), d.get("driver_id"))
             d["digest"] = (d["digest"] or "")[:16]
             d["scored_at"] = str(d["scored_at"])[:10] if d["scored_at"] else None
             out_rows.append(d)
-        t = totals or (0,) * 9
+        out_rows = out_rows[:limit]
+        days = {d["read_at"] for d in out_rows}
+        by = lambda o: sum(1 for d in out_rows if d["outcome"] == o)
         return {
             "ok": True, "region": region, "generated_at": datetime.now(timezone.utc).isoformat(),
-            "counts": {"reads": t[0], "names": t[1], "read_days": t[2], "pending": t[3], "above": t[4], "below": t[5], "at": t[6],
-                       "first_read": t[7], "last_read": t[8]},
+            "scope": {"active_only": active is not None, "all_drivers": all_drivers},
+            "counts": {"reads": len(out_rows), "names": len({d["symbol"] for d in out_rows}), "read_days": len(days),
+                       "pending": by("pending"), "above": by("above"), "below": by("below"), "at": by("at"),
+                       "first_read": min(days) if days else None, "last_read": max(days) if days else None},
             "rule": {
                 "claim": "For each driver the price can be solved for, the read states the rate that driver would have to run at, from today, for today's price to be right, with the others at their own trend. That rate is the claim.",
                 "score": "The company's next print for that driver, after the one the read saw, lands above, below or at that rate. Nothing else scores a read: not a stock price, not a verdict.",

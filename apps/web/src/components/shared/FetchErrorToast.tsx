@@ -20,8 +20,12 @@ export function FetchErrorToast() {
   const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    // Background reads never toast: the section they feed says what it could
+    // not load. A toast is for something the person asked for.
+    const QUIET = [/\/engines\/screener\//, /\/engines\/consensus-trend\//, /\/engines\/drivers\/[^/]+\/(frontier|history)/, /\/engines\/public\//, /\/engines\/ledger\//, /\/engines\/ideas\//];
     function onFail(ev: Event) {
       const detail = (ev as CustomEvent).detail || {};
+      if (QUIET.some((re) => re.test(String(detail.path || "")))) return;
       const now = Date.now();
       if (now - lastFireRef.current < 5000) return; // coalesce burst
       lastFireRef.current = now;

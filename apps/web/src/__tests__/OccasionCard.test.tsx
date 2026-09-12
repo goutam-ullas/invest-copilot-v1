@@ -155,7 +155,7 @@ describe("OccasionCard — the card fills in its own analysis", () => {
     render(<OccasionCard occasion={NVDA} />);
     expect(await screen.findByText(/has to grow revenue 22\.1% a year for five years/))
       .toBeTruthy();
-    expect(screen.getByText(/0\.32× its own pace, which is undemanding/)).toBeTruthy();
+    expect(screen.getByText(/0\.3× its own pace\./)).toBeTruthy();                       // the ratio, no reading word
   });
 
   it("derives the Ask affordance from the case's suggested questions", async () => {

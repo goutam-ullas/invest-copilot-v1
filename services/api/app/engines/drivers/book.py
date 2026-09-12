@@ -39,7 +39,7 @@ def history(symbol: str, driver_id: str, conn, region: str = "us", *, limit: int
     sym = symbol.upper()
     try:
         rows = conn.execute(text(
-            "SELECT read_at, price_needs, trend, spot, last_print, last_print_period, outcome, next_print, next_print_period, driver_label, unit "
+            "SELECT read_at, price_needs, trend, spot, last_print, last_print_period, outcome, next_print, next_print_period, driver_label, unit, structure_version "
             "FROM driver_read_ledger WHERE symbol = :s AND region = :r AND driver_id = :d ORDER BY read_at ASC LIMIT :n"),
             {"s": sym, "r": region, "d": driver_id, "n": limit}).fetchall()
         obs = conn.execute(text(
@@ -54,10 +54,12 @@ def history(symbol: str, driver_id: str, conn, region: str = "us", *, limit: int
     bars = [{"read_at": str(r[0])[:10], "price_needs": float(r[1]), "trend": None if r[2] is None else float(r[2]),
              "spot": None if r[3] is None else float(r[3]), "last_print": None if r[4] is None else float(r[4]),
              "last_print_period": str(r[5])[:10] if r[5] else None, "outcome": r[6],
-             "next_print": None if r[7] is None else float(r[7]), "next_print_period": str(r[8])[:10] if r[8] else None}
+             "next_print": None if r[7] is None else float(r[7]), "next_print_period": str(r[8])[:10] if r[8] else None,
+             "structure_version": r[11]}
             for r in rows]
     prints = [{"period_end": str(o[0])[:10], "value": float(o[1]), "source": o[2]} for o in reversed(obs)]
-    label = rows[-1][9] if rows else driver_id
+    from .labels import humanize_label
+    label = humanize_label(rows[-1][9] if rows else None, driver_id)
     unit = rows[-1][10] if rows else "pct"
     moved = _moved(bars, prints)
     return {"ok": True, "symbol": sym, "driver_id": driver_id, "label": label or driver_id, "unit": unit or "pct",
@@ -86,14 +88,25 @@ def _moved(bars: list[dict], prints: list[dict], window_days: int = MOVE_WINDOW_
         cutoff = (date.fromisoformat(last["read_at"]) - timedelta(days=window_days)).isoformat()
     except ValueError:
         return None
-    earlier = [b for b in bars if b["read_at"] <= cutoff]
-    ref = earlier[-1] if earlier else bars[0]
+    # A bar is compared only with bars of the same structure version: a
+    # re-derived model measures a different line, and that is its own event,
+    # not a move.
+    same = [b for b in bars if b.get("structure_version") == last.get("structure_version")]
+    earlier = [b for b in same if b["read_at"] <= cutoff]
+    ref = earlier[-1] if earlier else (same[0] if same else bars[0])
+    rederived = None
+    older = [b for b in bars if b.get("structure_version") != last.get("structure_version") and b["read_at"] < same[0]["read_at"]] if same else []
+    if older:
+        rederived = {"from_version": older[-1].get("structure_version"), "to_version": last.get("structure_version"),
+                     "on": same[0]["read_at"], "bar_before": older[-1]["price_needs"], "bar_after": same[0]["price_needs"]}
     if ref["read_at"] == last["read_at"]:
-        return None
+        return {"from": last["price_needs"], "to": last["price_needs"], "since": last["read_at"], "delta": 0.0,
+                "threshold": round(_threshold(prints), 6), "material": False, "rederived": rederived,
+                "basis": "one day on this structure version"} if rederived else None
     delta = last["price_needs"] - ref["price_needs"]
     thr = _threshold(prints)
     return {"from": ref["price_needs"], "to": last["price_needs"], "since": ref["read_at"], "delta": round(delta, 6),
-            "threshold": round(thr, 6), "material": abs(delta) >= thr,
+            "threshold": round(thr, 6), "material": abs(delta) >= thr, "rederived": rederived,
             "basis": f"half the standard deviation of the last {min(len(prints), 12)} prints" if len(prints) >= 3 else "two points, no print history; a fixed two-point band"}
 
 
@@ -134,10 +147,21 @@ def bar_moved(conn, user_id: str, region: str = "us") -> tuple[list[dict], dict]
                 continue
             checked += 1
             m = h["moved"]
-            if not m["material"]:
-                continue
             unit = h.get("unit") or "pct"
             fmt = (lambda v: f"{v * 100:.1f}%") if unit == "ratio" else (lambda v: f"{v * 100:+.1f}%")
+            rd = m.get("rederived")
+            if rd and rd.get("on") and rd["on"] >= (h["bars"][-1]["read_at"] if h["bars"] else ""):
+                # A re-derivation is its own card, once, on the day it lands.
+                cards.append({
+                    "id": f"rederived:{sym}:{did}:{rd['on']}", "altitude": "holding", "symbol": sym,
+                    "kind": "bar_rederived", "materiality": 0.8, "exposure_pct": None,
+                    "headline": (f"The model for {sym} was re-derived (v{rd['from_version']} → v{rd['to_version']}); "
+                                 f"what the price needs from {h['label']} is now measured on the new lines: {fmt(rd['bar_after'])} against {fmt(rd['bar_before'])} on the old"),
+                    "detail": {"driver_id": did, "label": h["label"], **rd, "spot": h["bars"][-1].get("spot")},
+                })
+                continue
+            if not m["material"]:
+                continue
             cards.append({
                 "id": f"bar_moved:{sym}:{did}:{h['bars'][-1]['read_at']}", "altitude": "holding", "symbol": sym,
                 "kind": "bar_moved", "materiality": 1.0, "exposure_pct": None,
@@ -180,15 +204,16 @@ def _labels(conn, symbol: str, region: str) -> dict[str, str]:
         except Exception:
             pass
         row = None
+    from .labels import humanize_label
     out: dict[str, str] = {}
     st = (row or {}).get("structure") or {}
     for seg in st.get("segments") or []:
         for d in seg.get("drivers") or []:
             if d.get("id"):
-                out[d["id"]] = d.get("label") or d["id"]
+                out[d["id"]] = humanize_label(d.get("label"), d["id"])
     for d in st.get("margin_drivers") or []:
         if d.get("id"):
-            out[d["id"]] = d.get("label") or d["id"]
+            out[d["id"]] = humanize_label(d.get("label"), d["id"])
     return out
 
 
@@ -229,7 +254,8 @@ def rests_on(conn, symbol: str, region: str = "us", *, user_id: str | None = Non
                 conn.rollback()
             except Exception:
                 pass
-    label = _labels(conn, sym, region).get(did) or did.replace("_", " ")
+    from .labels import humanize_label
+    label = _labels(conn, sym, region).get(did) or humanize_label(None, did)
     return {"driver_id": did, "label": label, "bar": bar, "trend": trend, "last_print": last,
             "alone_unreachable": bar is None,
             "state": _state(last, bar, print_=True) if bar is not None else "not observable",

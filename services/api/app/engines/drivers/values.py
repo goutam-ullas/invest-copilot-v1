@@ -22,6 +22,7 @@ from typing import Any
 from sqlalchemy import text
 
 from . import model as M
+from .labels import humanize_label
 
 log = logging.getLogger(__name__)
 
@@ -341,7 +342,7 @@ def build_table(symbol: str, conn, structure: dict, ctx: dict, region: str = "us
         rep_v, rep_b = reported_value(d_obs)
         tp, tb = trend_path(d, d_obs, ctx, segment_hint=hint)
         trend[did] = tp
-        table[did] = {"label": d.get("label") or did, "unit": d.get("unit") or "pct", "kind": d.get("kind"),
+        table[did] = {"label": humanize_label(d.get("label"), did), "unit": d.get("unit") or "pct", "kind": d.get("kind"),
                       "segment": seg, "history_source": d.get("history_source"),
                       "reported": {"value": rep_v, **rep_b, "n_observations": len(obs.get(did, []))},
                       "trend": {"path": tp, **tb},

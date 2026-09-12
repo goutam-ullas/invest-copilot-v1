@@ -32,12 +32,12 @@ const card: React.CSSProperties = {
   border: "1px solid var(--border, rgba(255,255,255,0.08))",
 };
 const eyebrow: React.CSSProperties = {
-  fontSize: "0.68rem", letterSpacing: "0.08em", textTransform: "uppercase",
-  color: "var(--muted)", fontWeight: 600, marginBottom: 6,
+  fontSize: "0.7rem", letterSpacing: "0.06em", textTransform: "uppercase",
+  color: "var(--text-2, var(--muted))", fontWeight: 600, marginBottom: 6,
 };
 const question: React.CSSProperties = { fontSize: "1.05rem", fontWeight: 700, color: "var(--text)", margin: "0 0 8px" };
-const muted: React.CSSProperties = { fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.5 };
-const body: React.CSSProperties = { fontSize: "0.9rem", color: "var(--text-2, var(--text))", lineHeight: 1.55 };
+const muted: React.CSSProperties = { fontSize: "0.85rem", color: "var(--text-2, var(--muted))", lineHeight: 1.5 };
+const body: React.CSSProperties = { fontSize: "0.95rem", color: "var(--text)", lineHeight: 1.55 };
 
 export function Block({ id, eyebrowText, title, children }: { id: string; eyebrowText: string; title: string; children: React.ReactNode }) {
   return (

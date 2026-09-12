@@ -12601,11 +12601,12 @@ def driver_vendor_claim(symbol: str, req: VendorClaimReq, region: str = "us", us
 
 
 @router.get("/ledger/reads")
-def get_read_ledger(region: str = "us", limit: int = 500):
-    """The read ledger: every read's claim per driver, sealed on the day, scored
-    by the company's next print. No auth. Replaces the verdict ledger."""
+def get_read_ledger(region: str = "us", limit: int = 500, all_drivers: bool = False):
+    """The read ledger: the claim per name (the driver the price rests on; every
+    driver with all_drivers=true) for names with an active structure, sealed
+    on the day, scored by the company's next print. No auth."""
     from ..engines.drivers.read_ledger import public_reads
-    return public_reads(region=region, limit=max(1, min(int(limit), 2000)))
+    return public_reads(region=region, limit=max(1, min(int(limit), 2000)), all_drivers=bool(all_drivers))
 
 
 @router.get("/public/reads")

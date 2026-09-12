@@ -2452,7 +2452,8 @@ export type BarHistory = { ok: boolean; symbol: string; driver_id: string; label
                                           last_print_period: string | null; outcome: string | null; next_print: number | null; next_print_period: string | null }>;
                            prints?: Array<{ period_end: string; value: number; source?: string | null }>;
                            first_read?: string | null; n_days?: number;
-                           moved?: { from: number; to: number; since: string; delta: number; threshold: number; material: boolean; basis?: string } | null;
+                           moved?: { from: number; to: number; since: string; delta: number; threshold: number; material: boolean; basis?: string;
+                                     rederived?: { from_version: number | null; to_version: number | null; on: string; bar_before: number; bar_after: number } | null } | null;
                            basis?: string };
 export type RestsOn = { driver_id: string; label: string; bar: number | null; trend: number | null; last_print: number | null;
                         alone_unreachable: boolean; state: string; your_bar: number | null; your_state: string | null };

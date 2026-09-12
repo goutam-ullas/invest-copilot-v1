@@ -34,7 +34,7 @@ export function CoverageTable({ onOpen, initial }: { onOpen?: (symbol: string) =
   const rows = data.holdings || [];
   const cov = data.coverage;
   if (rows.length === 0) return <p style={{ fontSize: "0.85rem", color: "var(--muted)" }}>No holdings yet. Connect a broker or import a CSV and each name gets a read.</p>;
-  const muted: React.CSSProperties = { color: "var(--muted)", fontSize: "0.82rem" };
+  const muted: React.CSSProperties = { color: "var(--text-2, var(--muted))", fontSize: "0.85rem" };
   return (
     <div>
       {cov && (

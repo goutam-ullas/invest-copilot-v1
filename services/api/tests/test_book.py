@@ -67,7 +67,7 @@ def test_the_bar_moved_card_fires_once_per_real_move_on_a_held_name(db_engine):
     assert check["ran"] and len(cards) == 1
     card = cards[0]
     assert card["kind"] == "bar_moved" and card["symbol"] == "ACME"
-    assert card["headline"] == "What the price needs from Revenue growth moved from +20.0% to +30.0% since 2026-09-03"
+    assert card["headline"] == "What the price needs from Revenue moved from +20.0% to +30.0% since 2026-09-03"
     assert card["detail"]["driver_id"] == "revenue_growth" and card["detail"]["spot"] == 100.0
     with db_engine.connect() as c:
         cards2, _ = B.bar_moved(c, "nobody")
@@ -110,3 +110,24 @@ def test_coverage_carries_the_book_and_triage_carries_the_card(db_engine, monkey
         today = surface(c, "u1")
     assert any(card["kind"] == "bar_moved" for card in today["cards"])
     assert any(ch["name"] == "bar_moved" and ch["ran"] for ch in today["checked"])
+
+
+def test_a_move_is_measured_within_a_structure_version_and_a_rederivation_is_its_own_card(db_engine):
+    with db_engine.connect() as c:
+        # The jump on 2026-09-12 came with a new structure version: not a move, a re-derivation.
+        c.execute(text("UPDATE driver_read_ledger SET structure_version = 1 WHERE read_at < '2026-09-12'"))
+        c.execute(text("UPDATE driver_read_ledger SET structure_version = 2 WHERE read_at = '2026-09-12'"))
+        c.commit()
+        h = B.history("ACME", "revenue_growth", c)
+        m = h["moved"]
+        assert m["material"] is False and m["rederived"]["from_version"] == 1 and m["rederived"]["to_version"] == 2
+        assert m["rederived"]["bar_before"] == 0.19 and m["rederived"]["bar_after"] == 0.30
+        cards, _ = B.bar_moved(c, "u1")
+        assert len(cards) == 1 and cards[0]["kind"] == "bar_rederived"
+        assert "re-derived (v1 → v2)" in cards[0]["headline"] and "+30.0% against +19.0% on the old" in cards[0]["headline"]
+        # A second day on the new version, still at 30%: no card at all.
+        c.execute(text("INSERT INTO driver_read_ledger (symbol, region, read_at, driver_id, driver_label, unit, price_needs, trend, spot, digest, outcome, structure_version) "
+                       "VALUES ('ACME', 'us', '2026-09-14', 'revenue_growth', 'Revenue growth', 'pct', 0.30, 0.10, 100, 'd14', 'pending', 2)"))
+        c.commit()
+        cards, _ = B.bar_moved(c, "u1")
+        assert cards == []

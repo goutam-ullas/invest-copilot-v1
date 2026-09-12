@@ -91,22 +91,25 @@ describe("What the Price Needs", () => {
 
   it("the bar over time draws the ledger's days and the prints, and says when it moved", () => {
     const h: any = { ok: true, symbol: "NVDA", driver_id: "data_center_revenue_growth", label: "Data Center Revenue", unit: "pct",
-      bars: [{ read_at: "2026-09-07", price_needs: 0.24 }, { read_at: "2026-09-08", price_needs: 0.235 }, { read_at: "2026-09-11", price_needs: 0.23 }, { read_at: "2026-09-12", price_needs: 0.2246 }],
+      bars: [{ read_at: "2026-09-07", price_needs: 0.24 }, { read_at: "2026-09-08", price_needs: 0.235 }, { read_at: "2026-09-09", price_needs: 0.232 }, { read_at: "2026-09-11", price_needs: 0.23 }, { read_at: "2026-09-12", price_needs: 0.2246 }],
       prints: [{ period_end: "2026-04-26", value: 0.78 }, { period_end: "2026-07-26", value: 1.17 }],
-      first_read: "2026-09-07", n_days: 4,
+      first_read: "2026-09-07", n_days: 5,
       moved: { from: 0.24, to: 0.2246, since: "2026-09-07", delta: -0.0154, threshold: 0.1, material: false },
       basis: "each point is what the price needed on that day" };
     render(<BarOverTime h={h} />);
     const el = screen.getByTestId("bar-over-time");
-    expect(el.querySelector("polyline")!.getAttribute("points")!.split(" ").length).toBe(4);
-    expect(el.textContent).toContain("4 trading days on record since 2026-09-07");
+    expect(el.querySelector("polyline")!.getAttribute("points")!.split(" ").length).toBe(5);
+    expect(el.textContent).toContain("5 trading days on record since 2026-09-07");
     expect(el.textContent).toContain("moved from +24% to +22%");
     expect(el.textContent).toContain("within the prints' own spread");
-    expect(el.querySelector("svg")!.getAttribute("aria-label")).toContain("prints 2026-04-26 +78%, 2026-07-26 +117%");
+    expect(el.querySelector("svg")!.getAttribute("aria-label")).toContain("prints 2026-07-26 +117%");   // the April print is outside the window
+    expect(el.textContent).toContain("print +117% ↑");                                                   // off the bars' own scale, at the edge
   });
 
-  it("with one day on record the bar over time says so instead of drawing a point", () => {
-    render(<BarOverTime h={{ ok: true, symbol: "X", driver_id: "d", label: "Line", unit: "pct", bars: [{ read_at: "2026-09-12", price_needs: 0.2 }], prints: [], first_read: "2026-09-12", n_days: 1 } as any} />);
-    expect(screen.getByTestId("bar-over-time").textContent).toContain("recorded since 2026-09-12");
+  it("under five days the bar over time says so instead of drawing a line", () => {
+    render(<BarOverTime h={{ ok: true, symbol: "X", driver_id: "d", label: "Line", unit: "pct", bars: [{ read_at: "2026-09-11", price_needs: 0.2 }, { read_at: "2026-09-12", price_needs: 0.2 }], prints: [], first_read: "2026-09-11", n_days: 2 } as any} />);
+    const el = screen.getByTestId("bar-over-time");
+    expect(el.textContent).toContain("recorded since 2026-09-11 (2 trading days)");
+    expect(el.querySelector("svg")).toBeNull();
   });
 });

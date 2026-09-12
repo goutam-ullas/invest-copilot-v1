@@ -107,3 +107,11 @@ def test_build_never_raises_and_attaches_all_four_parts():
     assert set(out) >= {"sentence", "ruler", "path", "against"}
     out = X.build(_read())
     assert out["sentence"]["text"] and len(out["ruler"]) == 3 and out["path"] and out["against"]
+
+
+def test_the_shock_in_the_sub_line_never_shows_four_decimals():
+    r = _read()
+    r["sensitivities"][0]["shock_size"] = 0.203408
+    assert X.sentence(r)["sub"].startswith("A 20.3-point miss on that line")
+    r["sensitivities"][0]["shock_size"] = 0.05
+    assert X.sentence(r)["sub"].startswith("A 5-point miss on that line")

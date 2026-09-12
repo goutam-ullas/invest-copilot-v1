@@ -38,9 +38,11 @@ export default function LedgerPage() {
   const [data, setData] = useState<ReadLedger | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | "scored" | "pending">("all");
+  // By default one claim per name, the driver the price rests on; every priced driver on request.
+  const [allDrivers, setAllDrivers] = useState(false);
   useEffect(() => {
-    getReadLedger().then(setData).catch((e) => setError(e?.message || "The ledger could not be loaded."));
-  }, []);
+    getReadLedger("us", 500, allDrivers).then(setData).catch((e) => setError(e?.message || "The ledger could not be loaded."));
+  }, [allDrivers]);
   const rows = useMemo(() => {
     if (!data) return [];
     if (filter === "scored") return data.rows.filter((r) => r.outcome !== "pending");
@@ -113,9 +115,13 @@ export default function LedgerPage() {
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
                 <div style={th}>Every claim · {rows.length}</div>
                 <div style={{ display: "flex", gap: 6 }}>
+                  <button type="button" onClick={() => setAllDrivers((v) => !v)} aria-pressed={allDrivers} data-testid="all-drivers"
+                    style={{ font: "inherit", fontSize: "0.8rem", padding: "4px 10px", borderRadius: 999, border: `1px solid ${allDrivers ? "var(--accent)" : "var(--border)"}`, background: allDrivers ? "var(--accent-bg)" : "transparent", color: allDrivers ? "var(--accent-text)" : "var(--text-2)", cursor: "pointer", marginRight: 8 }}>
+                    {allDrivers ? "every driver" : "one driver per name"}
+                  </button>
                   {(["all", "scored", "pending"] as const).map((f) => (
                     <button key={f} type="button" onClick={() => setFilter(f)} aria-pressed={filter === f}
-                      style={{ font: "inherit", fontSize: "0.75rem", padding: "4px 10px", borderRadius: 999, border: `1px solid ${filter === f ? "var(--accent)" : "var(--border)"}`, background: filter === f ? "var(--accent-bg)" : "transparent", color: filter === f ? "var(--accent-text)" : "var(--text-2)", cursor: "pointer" }}>
+                      style={{ font: "inherit", fontSize: "0.8rem", padding: "4px 10px", borderRadius: 999, border: `1px solid ${filter === f ? "var(--accent)" : "var(--border)"}`, background: filter === f ? "var(--accent-bg)" : "transparent", color: filter === f ? "var(--accent-text)" : "var(--text-2)", cursor: "pointer" }}>
                       {f}
                     </button>
                   ))}

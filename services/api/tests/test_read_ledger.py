@@ -51,7 +51,7 @@ def test_the_next_print_scores_the_read(db_engine, monkeypatch):
         assert RL.score_reads(c, "NVDA") == 1
         row = c.execute(text("SELECT next_print, next_print_period, outcome FROM driver_read_ledger")).fetchone()
     assert row[0] == 0.31 and row[1] == "2026-10-25" and row[2] == "above"       # the first print after, not the latest
-    out = RL.public_reads("us")
+    out = RL.public_reads("us", include_drafts=True)                       # this fixture stores no structure
     assert out["ok"] and out["counts"]["above"] == 1 and out["counts"]["pending"] == 0
     assert out["rows"][0]["digest"] and len(out["rows"][0]["digest"]) == 16
     assert "not a stock price, not a verdict" in out["rule"]["score"]
@@ -69,3 +69,25 @@ def test_backfill_from_persisted_values(db_engine):
         row = c.execute(text("SELECT read_at, price_needs, trend, last_print, spot, structure_version FROM driver_read_ledger")).fetchone()
     assert out == {"ok": True, "recorded": {"NVDA": 1}}
     assert tuple(row) == ("2026-09-10", 0.24, 0.40, 1.17, 230.36, 12)
+
+
+def test_the_public_ledger_publishes_active_names_and_the_top_driver_by_default(db_engine):
+    from app.engines.drivers.store import store_structure
+    from tests.test_driver_values import _total
+    with db_engine.connect() as c:
+        store_structure(c, "NVDA", "us", _total(), status="active", identity={"ok": True}, authored_by="t")
+        store_structure(c, "DRFT", "us", _total(), status="draft", identity={"ok": True}, authored_by="t")
+        RL.record_reads(c, "NVDA", 12, TABLE, 230.0, read_at="2026-09-11")
+        RL.record_reads(c, "DRFT", 1, TABLE, 50.0, read_at="2026-09-11")
+        c.execute(text("INSERT INTO driver_read_ledger (symbol, region, read_at, structure_version, driver_id, driver_label, unit, price_needs, trend, spot, digest, outcome) "
+                       "VALUES ('NVDA', 'us', '2026-09-11', 12, 'gaming_revenue_growth', 'Gaming revenue growth', 'pct', 0.9, 0.4, 230, 'g', 'pending')"))
+        c.execute(text("INSERT INTO driver_sensitivities (symbol, region, model_version, driver_id, shock_size, shock_basis, price_up, price_down) "
+                       "VALUES ('NVDA', 'us', 12, 'data_center_revenue_growth', 0.05, 'x', 498, 261), ('NVDA', 'us', 12, 'gaming_revenue_growth', 0.05, 'x', 371, 351)"))
+        c.commit()
+    out = RL.public_reads("us")
+    assert out["scope"] == {"active_only": True, "all_drivers": False}
+    assert [(r["symbol"], r["driver_id"]) for r in out["rows"]] == [("NVDA", "data_center_revenue_growth")]
+    assert out["rows"][0]["driver_label"] == "Data Center revenue" and out["counts"]["names"] == 1
+    every = RL.public_reads("us", all_drivers=True)
+    assert sorted(r["driver_id"] for r in every["rows"]) == ["data_center_revenue_growth", "gaming_revenue_growth"]
+    assert all(r["symbol"] == "NVDA" for r in every["rows"])
