@@ -23,6 +23,14 @@ Kill  neither holds: block 3 stays on v1 and XE_CASE_V2 stays off.
 
 Reported, not gated: per-symbol preference, mean length of each arm (a judge
 can prefer the longer text), and the guard-drop kinds.
+
+Attempt 2 (register item 7, approved 2026-09-12 with a one-symbol pilot first)
+  --claims=all   v2's pack carries EVERY typed claim per driver (the 2026-09-06
+                 judge rewarded v1's breadth; v2 had shown 30 of NVDA's 52).
+  --pilot        one symbol, `pairs` pairs, ~a third of the full cost. PRE-REGISTERED
+                 proceed rule: v2 preferred in >= 7 of 10 judged pairs on that symbol
+                 AND zero leaks -> run the full 30-pair test; otherwise stop, v1 stays.
+                 The pilot never flips the flag on its own.
 """
 from __future__ import annotations
 
@@ -72,7 +80,16 @@ def v1_text(case: dict) -> str:
 def main() -> int:
     ensure_tracking_for_standalone_run("Seam C case test (Phase 6)")
     symbols, pairs, gen, judge, workers, dry, out = ["NVDA", "GOOGL", "AMZN"], 10, "claude-opus-5", "claude-sonnet-5", 4, False, None
+    max_claims: int | None = None
+    pilot = False
     for a in sys.argv[1:]:
+        if a.startswith("--claims="):
+            v = a.split("=", 1)[1].strip().lower()
+            max_claims = 0 if v == "all" else int(v)
+            continue
+        if a == "--pilot":
+            pilot = True
+            continue
         if a.startswith("--symbols="):
             symbols = [x.strip().upper() for x in a.split("=", 1)[1].split(",") if x.strip()]
         elif a.startswith("--pairs="):
@@ -96,15 +113,19 @@ def main() -> int:
     from app.integrations.openai_llm import _call_claude
     V1.CASE_LAYER_ENABLED = True
     rng = random.Random(20260906)
+    if pilot and len(symbols) != 1:
+        print("--pilot takes exactly one symbol"); return 2
     report = {"date": date.today().isoformat(), "symbols": symbols, "pairs": pairs, "generator": gen, "judge": judge,
-              "gate": {"share": GATE_SHARE, "alpha": ALPHA, "leaks": 0}, "results": {}}
+              "claims_per_driver": "all" if max_claims == 0 else (max_claims or C.MAX_CLAIMS_PER_DRIVER),
+              "pilot": pilot, "gate": ({"proceed_wins": 7, "of": 10, "leaks": 0} if pilot else {"share": GATE_SHARE, "alpha": ALPHA, "leaks": 0}),
+              "results": {}}
     total_calls = 0
     with get_engine().connect() as conn:
         for s in symbols:
             c = consult(s, "us", conn=conn, persist=False)
             if not c.get("ok"):
                 print(f"{s}: cannot be priced ({c.get('reason')}), skipped"); continue
-            pack2 = C.build_pack(c)
+            pack2 = C.build_pack(c, max_claims=max_claims)
             pack1 = V1.build_pack(s, "us", conn=conn)
             claims1 = fetch_claims(s, "us") or []
             n_calls = 2 * pairs + pairs
@@ -152,15 +173,20 @@ def main() -> int:
     leaks = sum(r["leaks"] for r in report["results"].values())
     p = two_sided_p(wins, n)
     share = wins / n if n else 0.0
-    passed = share >= GATE_SHARE and p < ALPHA and leaks == 0
-    verdict = (f"GATE PASSED: v2 preferred {wins}/{n} ({share:.0%}), p={p:.3f}, leaks {leaks}" if passed else
-               f"GATE MISSED: v2 preferred {wins}/{n} ({share:.0%}), p={p:.3f}, leaks {leaks} "
-               f"(needs >= {GATE_SHARE:.0%}, p < {ALPHA}, zero leaks)")
+    if pilot:
+        passed = wins >= 7 and n >= 10 and leaks == 0
+        verdict = (f"PILOT PROCEED: v2 preferred {wins}/{n}, leaks {leaks}; run the full 30-pair test" if passed else
+                   f"PILOT STOP: v2 preferred {wins}/{n}, leaks {leaks} (needs >= 7 of 10 and zero leaks); v1 stays")
+    else:
+        passed = share >= GATE_SHARE and p < ALPHA and leaks == 0
+        verdict = (f"GATE PASSED: v2 preferred {wins}/{n} ({share:.0%}), p={p:.3f}, leaks {leaks}" if passed else
+                   f"GATE MISSED: v2 preferred {wins}/{n} ({share:.0%}), p={p:.3f}, leaks {leaks} "
+                   f"(needs >= {GATE_SHARE:.0%}, p < {ALPHA}, zero leaks)")
     report["summary"] = {"wins": wins, "n": n, "share": round(share, 3), "p_two_sided": round(p, 4), "leaks": leaks, "passed": passed}
     report["verdict"] = verdict
     print("\nSUMMARY", json.dumps(report["summary"])); print(verdict)
     out = out or os.path.join(os.path.dirname(__file__), "..", "..", "..", "docs", "driver-model",
-                              f"seam_c_case_test_{report['date']}.json")
+                              f"seam_c_{'pilot' if pilot else 'case_test'}_{report['date']}.json")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w") as f:
         json.dump(report, f, indent=1, default=str)

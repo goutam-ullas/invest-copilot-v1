@@ -117,3 +117,16 @@ def test_the_read_serves_the_cache_or_the_latest_flagged_stale_and_never_spends(
         r3 = C.case_for_consultation(c, conn=conn, allow_generate=False)
         assert r3["ok"] and r3["stale"] is True and r3["written_for_case_id"] == r1["case_id"] and calls == [1]
         assert "Bear weighting" in C.render_text(r3)
+
+
+def test_the_claim_cap_lifts_for_attempt_two():
+    """Register item 7: the pack shows five claims per driver by default and every claim when asked."""
+    c = _consultation()
+    did = next(iter(c["drivers"]))
+    c.setdefault("evidence", {})[did] = {"lean": "higher", "for": 7, "against": 0,
+                                         "claims": [{"text": f"claim {i}", "polarity": "higher", "tier": 1, "source": "filing", "weight": i} for i in range(7)]}
+    by_id = {r["driver_id"]: r for r in C.build_pack(c)["drivers"]}
+    assert len(by_id[did]["claims"]) == 5
+    assert [k["text"] for k in by_id[did]["claims"]][0] == "claim 6"           # heaviest first
+    assert len({r["driver_id"]: r for r in C.build_pack(c, max_claims=0)["drivers"]}[did]["claims"]) == 7
+    assert len({r["driver_id"]: r for r in C.build_pack(c, max_claims=2)["drivers"]}[did]["claims"]) == 2

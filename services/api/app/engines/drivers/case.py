@@ -35,7 +35,10 @@ log = logging.getLogger(__name__)
 
 CASE_V2 = os.getenv("XE_CASE_V2", "0").lower() in ("1", "true", "yes")
 CASE_MODEL = os.getenv("XE_CASE_V2_MODEL", "claude-opus-5")
-MAX_CLAIMS_PER_DRIVER = 5
+# Claims shown per driver, by weight. The 2026-09-06 gate showed the judge
+# rewarding v1's evidence breadth (every typed claim) over v2's five-per-driver
+# pack, so attempt 2 (register item 7) lifts the cap: 0 means every claim.
+MAX_CLAIMS_PER_DRIVER = int(os.getenv("XE_CASE_V2_MAX_CLAIMS", "5") or "5")
 PROSE_FIELDS = ("story", "bear_weighting", "bull_weighting", "variant_perception")
 
 CONTRACT = """You write the case for a company whose operating model an engine has already priced.
@@ -83,10 +86,13 @@ def _r(x: Any, nd: int = 3) -> Any:
         return None
 
 
-def build_pack(consultation: dict, claims_by_driver: dict[str, list[dict]] | None = None) -> dict[str, Any]:
+def build_pack(consultation: dict, claims_by_driver: dict[str, list[dict]] | None = None, *,
+               max_claims: int | None = None) -> dict[str, Any]:
     """What the model is shown, which is also the allowed-digit set. Built from
-    the consultation read so the words describe exactly what the page prints."""
+    the consultation read so the words describe exactly what the page prints.
+    `max_claims` caps the claims per driver (default MAX_CLAIMS_PER_DRIVER; 0 = all)."""
     c = consultation
+    cap = MAX_CLAIMS_PER_DRIVER if max_claims is None else max_claims
     drivers = c.get("drivers") or {}
     sens = {s["driver_id"]: s for s in c.get("sensitivities") or []}
     ev = c.get("evidence") or {}
@@ -94,7 +100,7 @@ def build_pack(consultation: dict, claims_by_driver: dict[str, list[dict]] | Non
     for did, row in drivers.items():
         e = ev.get(did) or {}
         claims = [{"text": k.get("text"), "polarity": k.get("polarity"), "tier": k.get("tier"), "source": k.get("source")}
-                  for k in sorted(e.get("claims") or [], key=lambda k: -(k.get("weight") or 0))[:MAX_CLAIMS_PER_DRIVER]]
+                  for k in (sorted(e.get("claims") or [], key=lambda k: -(k.get("weight") or 0))[:cap] if cap else sorted(e.get("claims") or [], key=lambda k: -(k.get("weight") or 0)))]
         rows.append({
             "driver_id": did, "label": row.get("label"), "unit": row.get("unit"), "kind": row.get("kind"),
             "segment": row.get("segment"), "carrier": bool(row.get("carrier")),

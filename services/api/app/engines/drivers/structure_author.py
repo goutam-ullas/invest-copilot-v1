@@ -56,6 +56,8 @@ Rules
 4. growth_expr for a segment uses ONLY that segment's driver ids and the operators + - * / ** ( )
    and min/max/abs. It must yield the segment's revenue growth as a fraction.
 5. margin_drivers (two at most) and margin_expr yield the operating margin as a fraction.
+   Margins are GAAP, as the filings report them (the XBRL facts), never a non-GAAP or
+   "adjusted" figure the company also publishes; the label says GAAP where both exist.
 6. No numbers anywhere except inside arithmetic (e.g. '- 1'). No probabilities, no forecasts.
 7. A decomposition driver must be a metric the company STATES in its earnings releases -- the
    list "Operating metrics this company states" below is the whole allowed set. Copy the stated
