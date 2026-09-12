@@ -1127,7 +1127,7 @@ export function AppLayout() {
         </div>
 
         {/* Terminal (left) — CopilotPanel, adjustable width. Hidden on mobile via CSS. */}
-        {(() => { const collapsed = !!boardSymbol && !copilotPinned; return (
+        {(() => { const collapsed = rightView === "board" && !copilotPinned; return (
         <div className={`desktopCopilotCol${collapsed ? " copilotCollapsed" : ""}`} style={{ width: collapsed ? 56 : copilotWidth }} data-testid="copilot-col" data-collapsed={collapsed ? "1" : "0"}>
           {collapsed ? (
             <div className="copilotCollapsedRail">
@@ -1136,7 +1136,7 @@ export function AppLayout() {
             </div>
           ) : (
           <div style={{ flex: 1, overflow: "hidden" }}>
-            {!!boardSymbol && (
+            {rightView === "board" && (
               <div style={{ display: "flex", justifyContent: "flex-end", padding: "6px 8px 0" }}>
                 <button type="button" onClick={() => pinCopilot(false)} aria-label="Collapse Ask Dawo"
                         style={{ appearance: "none", background: "transparent", border: "1px solid var(--border)", color: "var(--text-2)", borderRadius: 6, fontSize: "0.75rem", padding: "2px 8px", cursor: "pointer" }}>
@@ -1169,7 +1169,7 @@ export function AppLayout() {
         ); })()}
 
         {/* Resize handle — desktop only */}
-        {!(!!boardSymbol && !copilotPinned) && <div className="resizeHandle" onMouseDown={handleResizeStart} />}
+        {!(rightView === "board" && !copilotPinned) && <div className="resizeHandle" onMouseDown={handleResizeStart} />}
 
         {/* View Panel (right half) — like Claude Code's right panel */}
         <div className="desktopViewCol">
