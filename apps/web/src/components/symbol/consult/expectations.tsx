@@ -275,6 +275,16 @@ export function FrontierGrid({ f, userValues }: { f: Frontier | null | undefined
 }
 
 // ── The bar in dollars ──────────────────────────────────────────────────────
+const fyLabel = (fy?: string | null) => {
+  if (!fy) return "";
+  const m = /^(\d{4})-(\d{2})-\d{2}$/.exec(fy);
+  if (!m) return `FY${fy}`;
+  const mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m[2]) - 1];
+  return `FY to ${mon} ${m[1]}`;
+};
+const sourceWords = (src?: string | null) =>
+  src === "company_segments" ? "the company's segment table" : src === "xbrl" ? "the income statement" : src ? src.replace(/_/g, " ") : "—";
+
 export function DollarsBlock({ s, userPath }: { s: DollarScale | null | undefined; userPath?: number[] | null }) {
   if (!s) return null;
   const figs = s.stated_figures || [];
@@ -291,7 +301,7 @@ export function DollarsBlock({ s, userPath }: { s: DollarScale | null | undefine
   return (
     <div data-testid="dollars" style={{ display: "grid", gap: 10 }}>
       <div style={{ display: "flex", gap: 22, flexWrap: "wrap" }}>
-        <Stat k={`${s.line}, FY${s.fy}`} v={big(s.level)} />
+        <Stat k={`${s.line}, ${fyLabel(s.fy)}`} v={big(s.level)} />
         {s.at_bar && <Stat k={`At the bar, year ${yrs}`} v={big(last(s.at_bar))} tone="var(--accent-text, var(--accent))" />}
         {s.at_trend && <Stat k={`At trend, year ${yrs}`} v={big(last(s.at_trend))} />}
         {userPath && <Stat k={`At your rate, year ${yrs}`} v={big(last(userPath))} tone="var(--tone-info, #a78bfa)" />}
@@ -299,7 +309,7 @@ export function DollarsBlock({ s, userPath }: { s: DollarScale | null | undefine
       <p style={{ ...muted, margin: 0 }}>
         {s.at_bar && s.level ? <>At the bar, {s.line} is {(last(s.at_bar)! / s.level).toFixed(1)}× today&apos;s in {yrs} years</> : null}
         {s.at_bar && s.at_trend && s.level ? <>; at trend, {(last(s.at_trend)! / s.level).toFixed(1)}×.</> : s.at_trend && s.level ? <>At trend, {s.line} is {(last(s.at_trend)! / s.level).toFixed(1)}× today&apos;s in {yrs} years.</> : null}
-        {" "}Level: {s.level_source}.
+        {" "}The level is from {sourceWords(s.level_source)}.
       </p>
       {figs.length > 0 ? <StatedFigures figs={figs} /> : <p style={{ ...muted, margin: 0 }}>No stated figure from a counterparty is on file for this name yet.</p>}
       <p style={{ ...muted, margin: 0, fontSize: "0.7rem" }}>{s.basis}</p>

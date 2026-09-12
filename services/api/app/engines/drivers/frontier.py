@@ -170,9 +170,19 @@ def _stated_figures(symbol: str, conn, region: str = "us", limit: int = 6) -> li
                 out.append({"counterparty": cp, "relation": meta.get("relation") or meta.get("role"), "kind": c.get("kind"),
                             "title": c.get("title"), "description": c.get("description"), "filed": c.get("filed"),
                             "url": c.get("url"), "source": c.get("source"), "is_guidance": bool(c.get("is_guidance"))})
-        out.sort(key=lambda x: (0 if x["is_guidance"] else 1, str(x.get("filed") or "")), reverse=False)
-        out.sort(key=lambda x: str(x.get("filed") or ""), reverse=True)
-        return out[:limit]
+        # Spend-shaped claims first (they are the denominators a reader wants),
+        # newest first within a kind, and no counterparty takes every slot.
+        rank = {"capex": 0, "spend": 0, "capacity": 1, "backlog": 1, "demand": 2, "commitment": 3}
+        out.sort(key=lambda x: (rank.get(str(x.get("kind") or ""), 4), 0 if x["is_guidance"] else 1, -int(str(x.get("filed") or "0").replace("-", "")[:8] or 0)))
+        picked: list[dict] = []
+        seen: dict[str, int] = {}
+        for x in out:
+            if seen.get(x["counterparty"], 0) >= 2:
+                continue
+            picked.append(x); seen[x["counterparty"]] = seen.get(x["counterparty"], 0) + 1
+            if len(picked) >= limit:
+                break
+        return picked
     except Exception as e:
         log.debug("stated figures for %s: %s", symbol, e)
         return []

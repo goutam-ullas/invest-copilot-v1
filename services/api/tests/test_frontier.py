@@ -94,6 +94,8 @@ def test_the_scale_compounds_a_sourced_level_and_never_divides(db_engine, monkey
     if table["drivers"]["revenue_growth"]["price_implied"]["value"] is not None:
         assert sc["at_bar"][0] == pytest.approx(1.0e9 * (1 + table["drivers"]["revenue_growth"]["price_implied"]["value"]), rel=1e-9)
     assert [f["counterparty"] for f in sc["stated_figures"]] == ["BIGCO"]           # only the quantified claim
+    stated = F._stated_figures("ACME", None)
+    assert [f["kind"] for f in stated] == ["capex"]
     assert sc["stated_figures"][0]["is_guidance"] and "does not divide" in sc["basis"]
     margin = F.scale_from("ACME", c if False else db_engine.connect(), _total(), table, ctx, "operating_margin")
     assert not margin["ok"] and "no dollar path" in margin["reason"]
@@ -109,3 +111,16 @@ def test_compute_is_cached_and_refuses_a_draft_without_a_bearer(db_engine):
     F._CACHE.clear()
     assert F.compute("ACME", require_active=True) == {"ok": False, "symbol": "ACME", "reason": "no active structure"}
     assert F.compute("ACME", require_active=False)["ok"]
+
+
+def test_stated_figures_prefer_spend_kinds_and_spread_counterparties(monkeypatch):
+    monkeypatch.setattr("app.engines.drivers.cross_entity.counterparties_of", lambda sym, conn=None: {"A": {}, "B": {}})
+    def claims(conn, cp, region="us", limit=60):
+        base = {"source": "x", "source_ref": "r", "url": None, "direction": "up", "quantified": True, "is_guidance": False, "description": "d", "title": "t"}
+        if cp == "A":
+            return [dict(base, kind="commitment", filed="2026-08-01"), dict(base, kind="capex", filed="2026-05-01"),
+                    dict(base, kind="demand", filed="2026-07-01"), dict(base, kind="capacity", filed="2026-06-01")]
+        return [dict(base, kind="capex", filed="2026-07-15"), dict(base, kind="commitment", filed="2026-08-20")]
+    monkeypatch.setattr("app.engines.drivers.cross_entity.claims_of", claims)
+    got = F._stated_figures("ACME", None, limit=6)
+    assert [(g["counterparty"], g["kind"]) for g in got] == [("B", "capex"), ("A", "capex"), ("A", "capacity"), ("B", "commitment")]
