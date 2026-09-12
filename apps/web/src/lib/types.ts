@@ -2446,6 +2446,17 @@ export type DollarScale = { ok: boolean; reason?: string; driver_id?: string; la
                             stated_figures?: Array<{ counterparty: string; relation?: string | null; kind?: string; title?: string; description?: string | null;
                                                      filed?: string | null; url?: string | null; source?: string; is_guidance?: boolean }>;
                             basis?: string };
+/** What the Price Needs (release 3): the bar over time for one driver, from the read ledger. */
+export type BarHistory = { ok: boolean; symbol: string; driver_id: string; label?: string; unit?: string; error?: string;
+                           bars?: Array<{ read_at: string; price_needs: number; trend: number | null; spot: number | null; last_print: number | null;
+                                          last_print_period: string | null; outcome: string | null; next_print: number | null; next_print_period: string | null }>;
+                           prints?: Array<{ period_end: string; value: number; source?: string | null }>;
+                           first_read?: string | null; n_days?: number;
+                           moved?: { from: number; to: number; since: string; delta: number; threshold: number; material: boolean; basis?: string } | null;
+                           basis?: string };
+export type RestsOn = { driver_id: string; label: string; bar: number | null; trend: number | null; last_print: number | null;
+                        alone_unreachable: boolean; state: string; your_bar: number | null; your_state: string | null };
+
 export type FrontierResponse = { ok: boolean; symbol: string; reason?: string; structure?: { version: number; status: string };
                                  frontier?: Frontier; scale?: DollarScale; note?: string };
 
@@ -2526,6 +2537,9 @@ export type ConvictionCoverage = {
     last_print?: string | null;
     read?: { as_of?: string | null; spot?: number | null; trend_price?: number | null; common_growth_delta?: number | null } | null;
     view?: { stance?: string | null; reason?: string | null; created_at?: string | null; revisit?: string | null; repriced?: number | null } | null;
+    /** What the Price Needs (release 3): the driver the price rests on, its bar, and the user's own. */
+    rests_on?: RestsOn | null;
   }[];
   coverage?: { n_holdings: number; n_with_view: number; money_pct: number; n_with_read: number };
+  shared_dependencies?: Array<{ counterparty: string; symbols: string[]; weight_pct: number; basis?: string }>;
 };

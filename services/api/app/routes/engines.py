@@ -12628,6 +12628,25 @@ def driver_frontier_route(symbol: str, region: str = "us", authorization: str | 
     return out
 
 
+@router.get("/drivers/{symbol}/history")
+def driver_history_route(symbol: str, driver_id: str, region: str = "us", authorization: str | None = Header(default=None, alias="Authorization")):
+    """What the Price Needs, release 3: the bar over time for one driver, from the
+    read ledger, beside the prints. No user data; without a bearer only names
+    with an active structure are served."""
+    from ..engines.drivers.book import history
+    from ..engines.drivers.store import latest_structure
+    from ..db import get_engine
+    with get_engine().connect() as conn:
+        if not authorization:
+            row = latest_structure(conn, symbol.upper(), region)
+            if not row or row.get("status") != "active":
+                raise HTTPException(status_code=404, detail={"ok": False, "symbol": symbol.upper(), "reason": "no active structure"})
+        out = history(symbol.upper(), driver_id, conn, region)
+    if not out.get("ok"):
+        raise HTTPException(status_code=404, detail=out)
+    return out
+
+
 @router.get("/public/read/{symbol}")
 def public_read_route(symbol: str, region: str = "us"):
     """The public read for one covered name: no user context, cached an hour. No auth."""

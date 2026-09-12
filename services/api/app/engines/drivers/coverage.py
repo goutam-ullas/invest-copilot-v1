@@ -119,12 +119,19 @@ def conviction_coverage(user_id: str, region: str = "us", *, conn=None) -> dict[
         prints = _last_prints(conn, syms, region)
         ctx = _contexts(conn, syms, region)
         views = _views(user_id, syms, region)
+        from .book import rests_on, shared_dependencies
         holdings = []
         for p in pos:
             s = p["symbol"]
             c = ctx.get(s) or {}
             v = views.get(s)
+            try:
+                ro = rests_on(conn, s, region, user_id=user_id) if st.get(s) else None
+            except Exception:
+                ro = None
             holdings.append({
+                # What the Price Needs, release 3: the driver the price rests on and its bar.
+                "rests_on": ro,
                 "symbol": s, "qty": p["qty"], "mkt_value": p["mkt_value"],
                 "weight_pct": (p["mkt_value"] / total * 100.0) if total else None,
                 "unrealized_pnl_pct": p["unrealized_pnl_pct"],
@@ -137,7 +144,11 @@ def conviction_coverage(user_id: str, region: str = "us", *, conn=None) -> dict[
         holdings.sort(key=lambda h: -(h["weight_pct"] or 0.0))
         with_view = [h for h in holdings if h["view"]]
         money = sum(h["mkt_value"] for h in with_view)
-        return {"ok": True, "holdings": holdings,
+        try:
+            shared = shared_dependencies(conn, holdings, region)
+        except Exception:
+            shared = []
+        return {"ok": True, "holdings": holdings, "shared_dependencies": shared,
                 "coverage": {"n_holdings": len(holdings), "n_with_view": len(with_view),
                              "money_pct": (money / total * 100.0) if total else 0.0,
                              "n_with_read": sum(1 for h in holdings if h["structure"])}}

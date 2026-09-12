@@ -16,7 +16,7 @@
  * public read page renders the same blocks without inputs.
  */
 import React from "react";
-import type { DriverConsultation, Expectations, Frontier, DollarScale } from "@/lib/types";
+import type { DriverConsultation, Expectations, Frontier, DollarScale, BarHistory } from "@/lib/types";
 import { YouInput } from "./YouInput";
 
 const muted: React.CSSProperties = { fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.5 };
@@ -334,10 +334,70 @@ function StatedFigures({ figs }: { figs: NonNullable<DollarScale["stated_figures
   );
 }
 
+// ── The bar over time ───────────────────────────────────────────────────────
+export function BarOverTime({ h }: { h: BarHistory | null | undefined }) {
+  if (!h?.ok) return null;
+  const bars = h.bars || [];
+  const unit = h.unit || "pct";
+  if (bars.length < 2) {
+    return (
+      <p data-testid="bar-over-time" style={{ ...muted, margin: 0 }}>
+        {bars.length === 1
+          ? <>The bar on {h.label} has been recorded since {h.first_read}; it is drawn as a line once there are a few days of it. The read ledger gains a row every trading day.</>
+          : <>No bar has been recorded for {h.label || h.driver_id} yet; the read ledger gains a row every trading day from the first read.</>}
+      </p>
+    );
+  }
+  const W = 560, H = 190, L = 48, R = 16, T = 16, B = 30;
+  const days = bars.map((b) => b.read_at);
+  const prints = (h.prints || []).filter((p) => p.period_end >= days[0].slice(0, 4) + "-01-01");
+  const ys = [...bars.map((b) => b.price_needs), ...prints.map((p) => p.value)];
+  let lo = Math.min(...ys, 0), hi = Math.max(...ys);
+  if (hi === lo) hi = lo + 0.1;
+  const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const t = (d: string) => Date.parse(d);
+  const x0 = Math.min(t(days[0]), ...prints.map((p) => t(p.period_end))), x1 = Math.max(t(days[days.length - 1]), ...prints.map((p) => t(p.period_end)));
+  const xAt = (d: string) => L + ((t(d) - x0) / Math.max(1, x1 - x0)) * (W - L - R);
+  const yAt = (v: number) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const pts = bars.map((b) => `${xAt(b.read_at).toFixed(1)},${yAt(b.price_needs).toFixed(1)}`).join(" ");
+  const ticks = [lo + pad, (lo + hi) / 2, hi - pad];
+  const mon = (d: string) => new Date(d).toLocaleDateString("en-GB", { month: "short", year: "2-digit" });
+  const m = h.moved;
+  return (
+    <div data-testid="bar-over-time" style={{ display: "grid", gap: 6 }}>
+      <div style={{ overflowX: "auto" }}>
+        <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ maxWidth: W, display: "block", minWidth: 320 }} role="img"
+             aria-label={`What the price needed from ${h.label}, ${days[0]} to ${days[days.length - 1]}: ${bars.map((b) => fmt(b.price_needs, unit)).join(", ")}; prints ${prints.map((p) => `${p.period_end} ${fmt(p.value, unit)}`).join(", ")}`}>
+          <g stroke="var(--border-soft)" strokeWidth="1">
+            <line x1={L} y1={T} x2={L} y2={H - B} /><line x1={L} y1={H - B} x2={W - R} y2={H - B} />
+            {ticks.map((v) => <line key={v} x1={L} y1={yAt(v)} x2={W - R} y2={yAt(v)} strokeDasharray="2 4" />)}
+          </g>
+          {ticks.map((v) => <text key={`t${v}`} x={L - 6} y={yAt(v) + 3} textAnchor="end" fontSize="9" fill="var(--muted)">{fmt(v, unit)}</text>)}
+          <text x={L} y={H - B + 14} fontSize="9" fill="var(--muted)">{mon(days[0])}</text>
+          <text x={W - R} y={H - B + 14} textAnchor="end" fontSize="9" fill="var(--muted)">{mon(days[days.length - 1])}</text>
+          <polyline fill="none" stroke="var(--accent)" strokeWidth="2.5" points={pts} />
+          {bars.map((b) => <circle key={b.read_at} cx={xAt(b.read_at)} cy={yAt(b.price_needs)} r="2.5" fill="var(--accent)" />)}
+          {prints.map((p) => (
+            <g key={p.period_end}>
+              <circle cx={xAt(p.period_end)} cy={yAt(p.value)} r="4.5" fill="var(--muted)" />
+              <text x={xAt(p.period_end) + 7} y={yAt(p.value) + 3} fontSize="9" fill="var(--muted)">print {fmt(p.value, unit)}</text>
+            </g>
+          ))}
+        </svg>
+      </div>
+      <p style={{ ...muted, margin: 0 }}>
+        {h.n_days} trading {h.n_days === 1 ? "day" : "days"} on record since {h.first_read}.
+        {m ? <> Since {m.since} the bar moved from {fmt(m.from, unit)} to {fmt(m.to, unit)}{m.material ? ", more than half the prints' own spread" : ", within the prints' own spread"}.</> : null}
+      </p>
+      <p style={{ ...muted, margin: 0, fontSize: "0.7rem" }}>{h.basis}</p>
+    </div>
+  );
+}
+
 /** The blocks together, in reading order, for any surface. */
-export function ExpectationsBlocks({ c, userValues, onUserValue, onEnter, editable, frontier, scale }: {
+export function ExpectationsBlocks({ c, userValues, onUserValue, onEnter, editable, frontier, scale, history }: {
   c: DriverConsultation; userValues?: Record<string, number>; onUserValue?: (id: string, v: number | null) => void; onEnter?: () => void; editable?: boolean;
-  frontier?: Frontier | null; scale?: DollarScale | null;
+  frontier?: Frontier | null; scale?: DollarScale | null; history?: BarHistory | null;
 }) {
   const x = c.expectations;
   if (!x?.sentence?.text) return null;
@@ -365,6 +425,12 @@ export function ExpectationsBlocks({ c, userValues, onUserValue, onEnter, editab
         <div style={{ ...label, marginBottom: 8 }}>The path · year by year</div>
         <PathChart x={x} />
       </div>
+      {history?.ok && (
+        <div style={{ marginTop: 14 }}>
+          <div style={{ ...label, marginBottom: 8 }}>The bar over time</div>
+          <BarOverTime h={history} />
+        </div>
+      )}
       {frontier?.ok && (
         <div style={{ marginTop: 14 }}>
           <div style={{ ...label, marginBottom: 8 }}>The frontier · the two lines that move the price most</div>

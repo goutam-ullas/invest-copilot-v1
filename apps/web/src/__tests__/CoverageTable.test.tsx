@@ -26,10 +26,30 @@ describe("the coverage table", () => {
     expect(screen.getByText(/1 name has no read yet/)).toBeTruthy();
     expect(screen.getByText("hold", { selector: "b" })).toBeTruthy();
     expect(screen.getAllByText(/no view recorded/).length).toBe(2);
-    expect(screen.getByText(/-6\.1%/)).toBeTruthy();
+    expect(document.querySelector("td[title*='-6.1%']")).toBeTruthy();                  // the common delta, now the cell's title
     expect(screen.getAllByText(/no read yet/).length).toBe(2);                              // the readout and KO's row
     fireEvent.click(screen.getByText("MSFT"));
     expect(open).toHaveBeenCalledWith("MSFT");
     expect(document.body.textContent).not.toMatch(/verdict|conviction|Undervalued|POSITIVE/i);
+  });
+
+  it("the book (What the Price Needs, release 3): what each price rests on, its bar, the state against it, the user's bar, and the shared dependency", () => {
+    const book: any = { ...DATA,
+      holdings: [
+        { ...DATA.holdings![0], rests_on: { driver_id: "data_center_revenue_growth", label: "Data Center Revenue", bar: 0.2246, trend: 0.40, last_print: 1.17, alone_unreachable: false, state: "cleared", your_bar: 0.30, your_state: "above" } },
+        { ...DATA.holdings![1], rests_on: { driver_id: "m365_growth", label: "M365 commercial cloud growth", bar: null, trend: 0.15, last_print: 0.16, alone_unreachable: true, state: "not observable", your_bar: null, your_state: null } },
+        DATA.holdings![2],
+      ],
+      shared_dependencies: [{ counterparty: "META", symbols: ["NVDA", "MSFT"], weight_pct: 82.5 }] };
+    render(<CoverageTable initial={book} />);
+    const table = screen.getByRole("table", { name: /holdings and recorded views/ });
+    expect(table.textContent).toContain("Data Center Revenue");
+    expect(table.textContent).toContain("+22%");
+    expect(table.textContent).toContain("cleared");
+    expect(table.textContent).toContain("+30%");
+    expect(table.textContent).toContain("above");
+    expect(table.textContent).toContain("can't reach it alone");
+    expect(screen.getAllByText(/no read yet/).length).toBe(2);                              // unchanged: the readout and KO's row
+    expect(screen.getByTestId("shared-dependencies").textContent).toContain("NVDA, MSFT rest on claims from META (83% of the book)");
   });
 });

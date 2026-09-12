@@ -1,4 +1,5 @@
 "use client";
+import { getPublicRead } from "@/lib/client";
 
 /**
  * IdeaLab — the L3 marquee: a separate PLAY mode of the symbol artifact.
@@ -149,6 +150,18 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
   // The single shared "Your View" state — ValuationTab's editors bubble it up,
   // the pin (twin cards + readout) + the bottom twin consume it. This is the
   // whole live-reprice bridge: one unified blendValuation inside ValuationTab.
+  // Register item 8 (the published number): name the difference between the
+  // spine's prior on this tile and the driver read at trend, from the public
+  // read (cached an hour; only names with an active structure have one).
+  const [driverAtTrend, setDriverAtTrend] = React.useState<number | null>(null);
+  React.useEffect(() => {
+    let alive = true;
+    setDriverAtTrend(null);
+    try {
+      Promise.resolve(getPublicRead(symbol)).then((r) => { if (alive && r?.ok && r.price?.at_trend != null) setDriverAtTrend(r.price.at_trend); }).catch(() => undefined);
+    } catch { /* the tile stands without it */ }
+    return () => { alive = false; };
+  }, [symbol]);
   const [yourView, setYourView] = useState<YourViewSummary | null>(null);
   // Pin chart mode — the price-probability Distribution (default) or the
   // bull/base/bear target Ladder. Lifted here so the toggle lives in the pin
@@ -609,6 +622,9 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
           accentColor="dawo"
           dense
           fairValueLabel="Fair value"
+          headerNote={driverAtTrend != null
+            ? <span data-testid="published-number-note">The driver read at trend prices {`$${driverAtTrend.toLocaleString(undefined, { maximumFractionDigits: 0 })}`}; this tile is the model&apos;s market-anchored prior. The two ask different questions.</span>
+            : undefined}
         />
         {hasEdits ? (
           <FairValueTile

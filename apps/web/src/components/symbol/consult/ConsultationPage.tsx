@@ -7,8 +7,8 @@
  * examined-conviction capture, now carrying driver values.
  */
 import React, { useCallback, useEffect, useState } from "react";
-import { getDriverConsultation, getDriverFrontier, repriceDrivers, recordExaminedConviction } from "@/lib/client";
-import type { DriverConsultation, DriverReprice, FrontierResponse } from "@/lib/types";
+import { getDriverConsultation, getDriverFrontier, getDriverHistory, repriceDrivers, recordExaminedConviction } from "@/lib/client";
+import type { DriverConsultation, DriverReprice, FrontierResponse, BarHistory } from "@/lib/types";
 import type { HoldingSnapshot } from "@/lib/signals";
 import { LoadingState } from "@/components/shared/LoadingState";
 import { useAuth } from "@/providers/AuthProvider";
@@ -54,6 +54,18 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
   const [seeded, setSeeded] = useState(false);
   // Release 2: the frontier and the bar in dollars load beside the read (cached an hour server-side).
   const [frontier, setFrontier] = useState<FrontierResponse | null>(null);
+  // Release 3: the bar over time for the driver the price rests on.
+  const [history, setHistory] = useState<BarHistory | null>(null);
+  const topDriver = c?.expectations?.sentence?.parts?.driver_id || null;
+  useEffect(() => {
+    let alive = true;
+    setHistory(null);
+    if (!topDriver) return;
+    try {
+      Promise.resolve(getDriverHistory(symbol, topDriver, region)).then((r) => { if (alive && r?.ok) setHistory(r); }).catch(() => undefined);
+    } catch { /* the read stands without it */ }
+    return () => { alive = false; };
+  }, [symbol, region, topDriver]);
   useEffect(() => {
     let alive = true;
     setFrontier(null);
@@ -166,7 +178,7 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
         <>
           <Block id="needs" eyebrowText="What the price needs" title="What does today's price need to be true?">
             <ExpectationsBlocks c={c} userValues={userValues} onUserValue={onUserValue} onEnter={onReprice} editable
-                                frontier={frontier?.frontier ?? null} scale={frontier?.scale ?? null} />
+                                frontier={frontier?.frontier ?? null} scale={frontier?.scale ?? null} history={history} />
           </Block>
           <FilingsBlock c={c} />
           <details data-testid="the-numbers" style={{ display: "grid", gap: 12 }}>

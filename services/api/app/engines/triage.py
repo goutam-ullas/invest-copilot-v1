@@ -254,10 +254,15 @@ def surface(conn, user_id: str, region: str = "us") -> dict:
         policy_cards, policy_checks = _from_policy(user_id, region=region)
         print_cards, print_check = driver_prints(conn, user_id)
         watch_cards, watch_check = watch_fires(conn, user_id, region)
+        try:
+            from .drivers.book import bar_moved
+            moved_cards, moved_check = bar_moved(conn, user_id, region)
+        except Exception as e:
+            moved_cards, moved_check = [], {"name": "bar_moved", "ran": False, "reason": str(e)}
 
-        checked = [holding_check, print_check, watch_check] + list(policy_checks)
+        checked = [holding_check, print_check, watch_check, moved_check] + list(policy_checks)
         ran_any = any(bool(c.get("ran")) for c in checked)
-        cards = _rank(holding_cards + print_cards + watch_cards + policy_cards)[:MAX_CARDS]
+        cards = _rank(holding_cards + print_cards + watch_cards + moved_cards + policy_cards)[:MAX_CARDS]
 
         return {
             "ok": True,
@@ -269,7 +274,7 @@ def surface(conn, user_id: str, region: str = "us") -> dict:
             "all_clear": bool(ran_any and not cards),
             "nothing_examined": not ran_any,
             "checked": checked,
-            "held_over": max(0, len(holding_cards) + len(print_cards) + len(watch_cards) + len(policy_cards) - MAX_CARDS),
+            "held_over": max(0, len(holding_cards) + len(print_cards) + len(watch_cards) + len(moved_cards) + len(policy_cards) - MAX_CARDS),
         }
     except Exception as e:
         log.warning("triage.surface(%s) failed: %s", user_id, e)

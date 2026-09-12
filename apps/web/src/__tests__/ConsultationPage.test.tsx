@@ -9,6 +9,7 @@ vi.mock("@/lib/client", () => ({
   repriceDrivers: vi.fn(),
   recordExaminedConviction: vi.fn(),
   getDriverFrontier: vi.fn().mockResolvedValue({ ok: false }),
+  getDriverHistory: vi.fn().mockResolvedValue({ ok: false }),
   getWatchSeries: vi.fn(),
   recordWatchPrint: vi.fn(),
   recordVendorClaim: vi.fn(),

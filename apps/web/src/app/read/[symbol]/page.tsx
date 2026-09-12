@@ -8,7 +8,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { LandingNav } from "@/components/landing/LandingNav";
 import { ReadArticle } from "@/components/public/ReadArticle";
-import type { DriverConsultation, FrontierResponse } from "@/lib/types";
+import type { DriverConsultation, FrontierResponse, BarHistory } from "@/lib/types";
 
 const API_ORIGIN = process.env.BACKEND_URL || "https://api-morning-silence-6501.fly.dev";
 const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://www.dawo.ai").trim();
@@ -38,6 +38,17 @@ async function loadFrontier(symbol: string): Promise<FrontierResponse | null> {
   }
 }
 
+async function loadHistory(symbol: string, driverId: string | null | undefined): Promise<BarHistory | null> {
+  if (!driverId) return null;
+  try {
+    const r = await fetch(`${API_ORIGIN}/engines/drivers/${encodeURIComponent(symbol)}/history?driver_id=${encodeURIComponent(driverId)}`, { next: { revalidate: 3600 } });
+    if (!r.ok) return null;
+    return (await r.json()) as BarHistory;
+  } catch {
+    return null;
+  }
+}
+
 export async function generateMetadata({ params }: { params: Promise<{ symbol: string }> }): Promise<Metadata> {
   const sym = clean((await params).symbol);
   if (!sym) return { title: "Read" };
@@ -59,12 +70,13 @@ export default async function PublicReadPage({ params }: { params: Promise<{ sym
   if (!sym) notFound();
   const [c, frontier] = await Promise.all([load(sym), loadFrontier(sym)]);
   if (!c || !c.ok) notFound();
+  const history = await loadHistory(sym, c.expectations?.sentence?.parts?.driver_id);
   const asOf = (c.price?.stamp as any)?.as_of ?? null;
   return (
     <div className="landing">
       <LandingNav current="home" />
       <main style={{ maxWidth: 980, margin: "0 auto", padding: "40px 24px 64px" }}>
-        <ReadArticle c={c} asOf={asOf} frontier={frontier} />
+        <ReadArticle c={c} asOf={asOf} frontier={frontier} history={history} />
       </main>
     </div>
   );

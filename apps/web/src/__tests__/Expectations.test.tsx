@@ -2,7 +2,7 @@
 import React from "react";
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ExpectationsBlocks, Ruler, FrontierGrid, DollarsBlock } from "@/components/symbol/consult/expectations";
+import { ExpectationsBlocks, Ruler, FrontierGrid, DollarsBlock, BarOverTime } from "@/components/symbol/consult/expectations";
 
 const x: any = {
   sentence: { text: "For today's price to be right, Data Center Revenue has to grow about +22% next year, easing toward the long run after that, with every other line on its own trend. That is below its trend (+40%) and well below the last print (+117%, July 2026). No other line can reach the price on its own.",
@@ -87,5 +87,26 @@ describe("What the Price Needs", () => {
     expect(d.textContent).not.toMatch(/\d+% of (their|its|the) capex/);            // no division on the page
     render(<DollarsBlock s={{ ok: false, reason: "no revenue level on file for this line", stated_figures: [] }} />);
     expect(screen.getAllByTestId("dollars")[1].textContent).toContain("no revenue level on file");
+  });
+
+  it("the bar over time draws the ledger's days and the prints, and says when it moved", () => {
+    const h: any = { ok: true, symbol: "NVDA", driver_id: "data_center_revenue_growth", label: "Data Center Revenue", unit: "pct",
+      bars: [{ read_at: "2026-09-07", price_needs: 0.24 }, { read_at: "2026-09-08", price_needs: 0.235 }, { read_at: "2026-09-11", price_needs: 0.23 }, { read_at: "2026-09-12", price_needs: 0.2246 }],
+      prints: [{ period_end: "2026-04-26", value: 0.78 }, { period_end: "2026-07-26", value: 1.17 }],
+      first_read: "2026-09-07", n_days: 4,
+      moved: { from: 0.24, to: 0.2246, since: "2026-09-07", delta: -0.0154, threshold: 0.1, material: false },
+      basis: "each point is what the price needed on that day" };
+    render(<BarOverTime h={h} />);
+    const el = screen.getByTestId("bar-over-time");
+    expect(el.querySelector("polyline")!.getAttribute("points")!.split(" ").length).toBe(4);
+    expect(el.textContent).toContain("4 trading days on record since 2026-09-07");
+    expect(el.textContent).toContain("moved from +24% to +22%");
+    expect(el.textContent).toContain("within the prints' own spread");
+    expect(el.querySelector("svg")!.getAttribute("aria-label")).toContain("prints 2026-04-26 +78%, 2026-07-26 +117%");
+  });
+
+  it("with one day on record the bar over time says so instead of drawing a point", () => {
+    render(<BarOverTime h={{ ok: true, symbol: "X", driver_id: "d", label: "Line", unit: "pct", bars: [{ read_at: "2026-09-12", price_needs: 0.2 }], prints: [], first_read: "2026-09-12", n_days: 1 } as any} />);
+    expect(screen.getByTestId("bar-over-time").textContent).toContain("recorded since 2026-09-12");
   });
 });

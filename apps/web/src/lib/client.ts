@@ -3512,7 +3512,7 @@ export async function dismissAdvisorInsight(insightId: number) {
 // Morning Brief
 // ---------------------------------------------------------------------------
 
-import type { FrontierResponse } from "./types";
+import type { FrontierResponse, BarHistory } from "./types";
 import type { MorningBrief, DriverConsultation, DriverReprice } from "./types";
 
 export async function fetchMorningBrief() {
@@ -6725,6 +6725,24 @@ export async function recordVendorClaim(symbol: string, p: { vendor: string; kin
 }
 export async function getConvictionCoverage(region = "us"): Promise<ConvictionCoverage> {
   return fetchJson<ConvictionCoverage>(`/engines/drivers-coverage?region=${region}`, undefined, { directBackend: true, timeoutMs: 30_000 });
+}
+
+/** What the Price Needs, release 3: the bar over time for one driver, from the read ledger. No user data. */
+export async function getDriverHistory(symbol: string, driverId: string, region = "us"): Promise<BarHistory> {
+  return fetchJson<BarHistory>(
+    `/engines/drivers/${encodeURIComponent(symbol.toUpperCase())}/history?driver_id=${encodeURIComponent(driverId)}&region=${region}`,
+    undefined,
+    { directBackend: true, timeoutMs: 20_000, soft404: true },
+  );
+}
+
+/** The public read for a covered name (cached an hour server-side; active structures only). */
+export async function getPublicRead(symbol: string, region = "us"): Promise<DriverConsultation & { note?: string }> {
+  return fetchJson<DriverConsultation & { note?: string }>(
+    `/engines/public/read/${encodeURIComponent(symbol.toUpperCase())}?region=${region}`,
+    undefined,
+    { directBackend: true, timeoutMs: 45_000, soft404: true },
+  );
 }
 
 /** What the Price Needs, release 2: the frontier grid and the bar in dollars. No user data; cached an hour per name. */
