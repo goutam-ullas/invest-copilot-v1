@@ -16,7 +16,7 @@
  * public read page renders the same blocks without inputs.
  */
 import React from "react";
-import type { DriverConsultation, Expectations } from "@/lib/types";
+import type { DriverConsultation, Expectations, Frontier, DollarScale } from "@/lib/types";
 import { YouInput } from "./YouInput";
 
 const muted: React.CSSProperties = { fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.5 };
@@ -211,13 +211,139 @@ export function AgainstTheBar({ x }: { x: Expectations | null | undefined }) {
   );
 }
 
-/** The four blocks together, in reading order, for any surface. */
-export function ExpectationsBlocks({ c, userValues, onUserValue, onEnter, editable }: {
+// ── The frontier ────────────────────────────────────────────────────────────
+const usd = (v: number | null | undefined) => (v == null ? "—" : `$${Math.round(v).toLocaleString()}`);
+const big = (v: number | null | undefined) => {
+  if (v == null) return "—";
+  const a = Math.abs(v);
+  return a >= 1e12 ? `$${(v / 1e12).toFixed(2)} tn` : a >= 1e9 ? `$${(v / 1e9).toFixed(1)} bn` : a >= 1e6 ? `$${(v / 1e6).toFixed(0)} m` : `$${Math.round(v).toLocaleString()}`;
+};
+const nearest = (levels: number[], v: number | null | undefined) => {
+  if (v == null || !levels.length) return -1;
+  let best = 0;
+  for (let i = 1; i < levels.length; i++) if (Math.abs(levels[i] - v) < Math.abs(levels[best] - v)) best = i;
+  return Math.abs(levels[best] - v) <= Math.abs(levels[1] - levels[0]) / 2 + 1e-9 ? best : -1;
+};
+
+export function FrontierGrid({ f, userValues }: { f: Frontier | null | undefined; userValues?: Record<string, number> }) {
+  if (!f?.ok || !f.axes || !f.cells || !f.states) return null;
+  const { a, b } = f.axes;
+  const ia = nearest(a.levels, a.last_print), ib = nearest(b.levels, b.last_print);
+  const ta = nearest(a.levels, a.trend), tb = nearest(b.levels, b.trend);
+  const ya = nearest(a.levels, userValues?.[a.driver_id]), yb = nearest(b.levels, userValues?.[b.driver_id]);
+  const tone = (st: string | null) => st === "on" ? { background: "var(--accent-bg)", color: "var(--accent-text, var(--accent))", border: "1px solid var(--accent-border, var(--accent))", fontWeight: 600 }
+    : st === "above" ? { background: "var(--tone-good-bg)", color: "var(--tone-good)", border: "1px solid transparent" }
+    : st === "below" ? { background: "var(--tone-bad-bg)", color: "var(--tone-bad)", border: "1px solid transparent" }
+    : { background: "transparent", color: "var(--muted)", border: "1px solid transparent" };
+  const cell: React.CSSProperties = { padding: "5px 2px", textAlign: "center", borderRadius: 3, fontSize: "0.7rem", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
+  return (
+    <div data-testid="frontier" style={{ display: "grid", gap: 8 }}>
+      <p style={{ ...muted, margin: 0 }}>
+        Every cell is the model&apos;s price with <b style={{ color: "var(--text)" }}>{a.label}</b> (across) and <b style={{ color: "var(--text)" }}>{b.label}</b> (down) at those levels, the rest at trend.
+        The highlighted cells are where today&apos;s price ({usd(f.spot)}) sits: <span style={{ color: "var(--tone-good)" }}>above</span> and <span style={{ color: "var(--tone-bad)" }}>below</span> are positions on the grid, not judgements.
+      </p>
+      <div style={{ overflowX: "auto" }}>
+        <div style={{ display: "grid", gridTemplateColumns: `minmax(96px, auto) repeat(${a.levels.length}, minmax(52px, 1fr))`, gap: 3, minWidth: 460 }} role="table" aria-label={`${a.label} across, ${b.label} down; model prices`}>
+          <div style={{ ...cell, textAlign: "right", color: "var(--muted)", fontSize: "0.62rem" }} aria-hidden>{b.label} ↓ · {a.label} →</div>
+          {a.levels.map((l, j) => (
+            <div key={`h${j}`} style={{ ...cell, color: "var(--muted)", fontSize: "0.64rem", fontWeight: j === ia || j === ta ? 700 : 400 }} role="columnheader">
+              {fmt(l, a.unit)}{j === ia ? <span title="last print"> ●</span> : j === ta ? <span title="trend"> ○</span> : null}{j === ya ? <span style={{ color: "var(--tone-info, #a78bfa)" }} title="you"> ◆</span> : null}
+            </div>
+          ))}
+          {b.levels.map((lb, i) => (
+            <React.Fragment key={`r${i}`}>
+              <div style={{ ...cell, textAlign: "right", color: "var(--muted)", fontSize: "0.66rem", fontWeight: i === ib || i === tb ? 700 : 400 }} role="rowheader">
+                {fmt(lb, b.unit)}{i === ib ? <span title="last print"> ●</span> : i === tb ? <span title="trend"> ○</span> : null}{i === yb ? <span style={{ color: "var(--tone-info, #a78bfa)" }} title="you"> ◆</span> : null}
+              </div>
+              {a.levels.map((la, j) => {
+                const st = f.states![i][j]; const v = f.cells![i][j];
+                const anchor = (i === ib && j === ia) || (i === tb && j === ta);
+                return (
+                  <div key={`c${i}-${j}`} role="cell" data-state={st ?? "none"} title={`${a.label} ${fmt(la, a.unit)}, ${b.label} ${fmt(lb, b.unit)} → ${usd(v)}`}
+                       style={{ ...cell, ...tone(st), outline: anchor ? "2px solid var(--text-2)" : undefined, outlineOffset: -2 }}>
+                    {usd(v)}
+                  </div>
+                );
+              })}
+            </React.Fragment>
+          ))}
+        </div>
+      </div>
+      <p style={{ ...muted, margin: 0, fontSize: "0.7rem" }}>● the last print · ○ the trend · ◆ you. {f.basis}</p>
+    </div>
+  );
+}
+
+// ── The bar in dollars ──────────────────────────────────────────────────────
+export function DollarsBlock({ s, userPath }: { s: DollarScale | null | undefined; userPath?: number[] | null }) {
+  if (!s) return null;
+  const figs = s.stated_figures || [];
+  if (!s.ok) {
+    return (
+      <div data-testid="dollars" style={{ display: "grid", gap: 8 }}>
+        <p style={{ ...muted, margin: 0 }}>{s.reason}.</p>
+        {figs.length > 0 && <StatedFigures figs={figs} />}
+      </div>
+    );
+  }
+  const yrs = s.years || 5;
+  const last = (arr?: number[] | null) => (arr && arr.length ? arr[arr.length - 1] : null);
+  return (
+    <div data-testid="dollars" style={{ display: "grid", gap: 10 }}>
+      <div style={{ display: "flex", gap: 22, flexWrap: "wrap" }}>
+        <Stat k={`${s.line}, FY${s.fy}`} v={big(s.level)} />
+        {s.at_bar && <Stat k={`At the bar, year ${yrs}`} v={big(last(s.at_bar))} tone="var(--accent-text, var(--accent))" />}
+        {s.at_trend && <Stat k={`At trend, year ${yrs}`} v={big(last(s.at_trend))} />}
+        {userPath && <Stat k={`At your rate, year ${yrs}`} v={big(last(userPath))} tone="var(--tone-info, #a78bfa)" />}
+      </div>
+      <p style={{ ...muted, margin: 0 }}>
+        {s.at_bar && s.level ? <>At the bar, {s.line} is {(last(s.at_bar)! / s.level).toFixed(1)}× today&apos;s in {yrs} years</> : null}
+        {s.at_bar && s.at_trend && s.level ? <>; at trend, {(last(s.at_trend)! / s.level).toFixed(1)}×.</> : s.at_trend && s.level ? <>At trend, {s.line} is {(last(s.at_trend)! / s.level).toFixed(1)}× today&apos;s in {yrs} years.</> : null}
+        {" "}Level: {s.level_source}.
+      </p>
+      {figs.length > 0 ? <StatedFigures figs={figs} /> : <p style={{ ...muted, margin: 0 }}>No stated figure from a counterparty is on file for this name yet.</p>}
+      <p style={{ ...muted, margin: 0, fontSize: "0.7rem" }}>{s.basis}</p>
+    </div>
+  );
+}
+
+function StatedFigures({ figs }: { figs: NonNullable<DollarScale["stated_figures"]> }) {
+  return (
+    <div style={{ display: "grid", gap: 6 }}>
+      <div style={{ ...label }}>What its counterparties have stated, with a figure</div>
+      {figs.map((f, i) => (
+        <div key={`${f.counterparty}-${i}`} style={{ display: "grid", gridTemplateColumns: "minmax(80px, 120px) minmax(0, 1fr)", gap: 10, fontSize: "0.82rem", alignItems: "baseline" }}>
+          <span style={{ color: "var(--text)", fontWeight: 600 }}>{f.counterparty}{f.relation ? <span style={{ ...muted, display: "block", fontSize: "0.66rem" }}>{f.relation}</span> : null}</span>
+          <span style={{ color: "var(--text-2, var(--text))" }}>
+            {f.description || f.title}
+            <span style={{ ...muted, marginLeft: 6, fontSize: "0.7rem" }}>{f.is_guidance ? "guidance · " : ""}{f.source}{f.filed ? ` · ${String(f.filed).slice(0, 10)}` : ""}{f.url ? <> · <a href={f.url} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent-text, var(--accent))" }}>source ↗</a></> : null}</span>
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The blocks together, in reading order, for any surface. */
+export function ExpectationsBlocks({ c, userValues, onUserValue, onEnter, editable, frontier, scale }: {
   c: DriverConsultation; userValues?: Record<string, number>; onUserValue?: (id: string, v: number | null) => void; onEnter?: () => void; editable?: boolean;
+  frontier?: Frontier | null; scale?: DollarScale | null;
 }) {
   const x = c.expectations;
   if (!x?.sentence?.text) return null;
   const topId = x.sentence.parts?.driver_id;
+  // The user's rate compounded the way the bar is: the same fade shape as the read's path, anchored on their number.
+  const userPath = (() => {
+    const you = topId ? userValues?.[topId] : undefined;
+    const p = x.path;
+    if (you == null || !p?.price_needs?.length || !scale?.ok || !scale.level || p.driver_id !== scale.driver_id) return null;
+    const t0 = p.price_needs[0];
+    if (!t0) return null;
+    const yrs = scale.years || 5;
+    let v = scale.level; const out: number[] = [];
+    for (let t = 0; t < yrs; t++) { const g = you * (p.price_needs[Math.min(t, p.price_needs.length - 1)] / t0); v *= 1 + g; out.push(v); }
+    return out;
+  })();
   return (
     <>
       <ExpectationsSentence x={x} userValue={topId ? userValues?.[topId] : null} />
@@ -229,6 +355,18 @@ export function ExpectationsBlocks({ c, userValues, onUserValue, onEnter, editab
         <div style={{ ...label, marginBottom: 8 }}>The path · year by year</div>
         <PathChart x={x} />
       </div>
+      {frontier?.ok && (
+        <div style={{ marginTop: 14 }}>
+          <div style={{ ...label, marginBottom: 8 }}>The frontier · the two lines that move the price most</div>
+          <FrontierGrid f={frontier} userValues={userValues} />
+        </div>
+      )}
+      {scale && (
+        <div style={{ marginTop: 14 }}>
+          <div style={{ ...label, marginBottom: 8 }}>In dollars, in the world</div>
+          <DollarsBlock s={scale} userPath={userPath} />
+        </div>
+      )}
       <div style={{ marginTop: 14 }}>
         <div style={{ ...label, marginBottom: 8 }}>Against the bar</div>
         <AgainstTheBar x={x} />

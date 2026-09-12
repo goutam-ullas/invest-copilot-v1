@@ -7,8 +7,8 @@
  * examined-conviction capture, now carrying driver values.
  */
 import React, { useCallback, useEffect, useState } from "react";
-import { getDriverConsultation, repriceDrivers, recordExaminedConviction } from "@/lib/client";
-import type { DriverConsultation, DriverReprice } from "@/lib/types";
+import { getDriverConsultation, getDriverFrontier, repriceDrivers, recordExaminedConviction } from "@/lib/client";
+import type { DriverConsultation, DriverReprice, FrontierResponse } from "@/lib/types";
 import type { HoldingSnapshot } from "@/lib/signals";
 import { LoadingState } from "@/components/shared/LoadingState";
 import { useAuth } from "@/providers/AuthProvider";
@@ -52,6 +52,16 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
   const [captured, setCaptured] = useState(false);
   const { isDemoSession } = useAuth();
   const [seeded, setSeeded] = useState(false);
+  // Release 2: the frontier and the bar in dollars load beside the read (cached an hour server-side).
+  const [frontier, setFrontier] = useState<FrontierResponse | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setFrontier(null);
+    try {
+      Promise.resolve(getDriverFrontier(symbol, region)).then((r) => { if (alive && r?.ok) setFrontier(r); }).catch(() => undefined);
+    } catch { /* the read stands without it */ }
+    return () => { alive = false; };
+  }, [symbol, region]);
 
   // The rates typed on the landing page arrive in the You column, and the
   // read reprices on them once it has loaded, so the number the visitor just
@@ -155,7 +165,8 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
       {c.expectations?.sentence?.text ? (
         <>
           <Block id="needs" eyebrowText="What the price needs" title="What does today's price need to be true?">
-            <ExpectationsBlocks c={c} userValues={userValues} onUserValue={onUserValue} onEnter={onReprice} editable />
+            <ExpectationsBlocks c={c} userValues={userValues} onUserValue={onUserValue} onEnter={onReprice} editable
+                                frontier={frontier?.frontier ?? null} scale={frontier?.scale ?? null} />
           </Block>
           <FilingsBlock c={c} />
           <details data-testid="the-numbers" style={{ display: "grid", gap: 12 }}>

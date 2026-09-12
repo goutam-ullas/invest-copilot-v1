@@ -12615,6 +12615,19 @@ def public_reads_index(region: str = "us"):
     return {"ok": True, "region": region, "names": covered_names(region)}
 
 
+@router.get("/drivers/{symbol}/frontier")
+def driver_frontier_route(symbol: str, region: str = "us", authorization: str | None = Header(default=None, alias="Authorization")):
+    """What the Price Needs, release 2: the frontier (the two most sensitive
+    drivers on a priced grid) and the bar in dollars. No user data, so no
+    auth is required; without a bearer only names with an active structure
+    are served, as the public read does. Cached an hour per name."""
+    from ..engines.drivers.frontier import compute
+    out = compute(symbol.upper(), region, require_active=not bool(authorization))
+    if not out.get("ok"):
+        raise HTTPException(status_code=404, detail=out)
+    return out
+
+
 @router.get("/public/read/{symbol}")
 def public_read_route(symbol: str, region: str = "us"):
     """The public read for one covered name: no user context, cached an hour. No auth."""

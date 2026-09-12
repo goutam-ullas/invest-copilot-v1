@@ -79,8 +79,19 @@ def t_get_read(user_id: str, p: dict) -> dict:
     if not out.get("ok"):
         return {"ok": False, "symbol": _sym(p), "detail": f"No read yet for {_sym(p)}: {out.get('reason') or 'no structure'}. One is authored on first open in the app, under the daily cap."}
     keep = ("symbol", "structure", "expectations", "drivers", "fragile", "price", "evidence", "occasion", "watches", "events", "sensitivities")
-    return {**{k: out.get(k) for k in keep if k in out},
+    # Release 2: the frontier and the bar in dollars ride along (cached an hour per name).
+    extra: dict = {}
+    try:
+        from ..engines.drivers.frontier import compute as _frontier
+        fx = _frontier(_sym(p), p.get("region") or "us")
+        if fx.get("ok"):
+            extra = {"frontier": fx.get("frontier"), "scale": fx.get("scale")}
+    except Exception:
+        extra = {}
+    return {**{k: out.get(k) for k in keep if k in out}, **extra,
             "how_to_read": ("'Price needs' is the first-year rate on a path fading to the long-run rate, with the other drivers at trend. "
+                            "'frontier' prices a grid of the two most sensitive drivers (cells within 2% of spot are the line the price sits on); "
+                            "'scale' compounds the driver's revenue line along the bar and along the trend, beside figures its counterparties stated, which Dawo never divides. "
                             "Sensitivities shift a driver's whole path (every year) by the shock and report the price either way; "
                             "the reprice tool sets only the first-year rate, so it moves the price less than a sensitivity of the same size."),
             "note": RESEARCH_LINE}

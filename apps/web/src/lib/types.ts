@@ -2434,6 +2434,21 @@ export type Expectations = {
   basis?: string;
 };
 
+/** What the Price Needs (release 2): the frontier and the bar in dollars, from /engines/drivers/{symbol}/frontier. */
+export type FrontierAxis = { driver_id: string; label: string; unit: string; levels: number[]; center: number; step: number;
+                             trend: number; bar: number | null; last_print: number | null; last_print_period: string | null };
+export type Frontier = { ok: boolean; reason?: string; spot?: number; axes?: { a: FrontierAxis; b: FrontierAxis };
+                         cells?: Array<Array<number | null>>; states?: Array<Array<"on" | "above" | "below" | null>>;
+                         anchors?: { at_trend: number | null; at_bar: number | null; read_at_trend: number | null; spot: number | null };
+                         on_line_band?: number; basis?: string };
+export type DollarScale = { ok: boolean; reason?: string; driver_id?: string; label?: string; unit?: string; line?: string; fy?: string;
+                            level?: number; level_source?: string; years?: number; at_bar?: number[] | null; at_trend?: number[] | null;
+                            stated_figures?: Array<{ counterparty: string; relation?: string | null; kind?: string; title?: string; description?: string | null;
+                                                     filed?: string | null; url?: string | null; source?: string; is_guidance?: boolean }>;
+                            basis?: string };
+export type FrontierResponse = { ok: boolean; symbol: string; reason?: string; structure?: { version: number; status: string };
+                                 frontier?: Frontier; scale?: DollarScale; note?: string };
+
 export type DriverConsultation = {
   ok: boolean;
   symbol: string;

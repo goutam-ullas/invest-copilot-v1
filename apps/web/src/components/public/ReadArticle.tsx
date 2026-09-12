@@ -5,7 +5,7 @@
  * evidence line its source. Ends with the two doors in: the demo on this
  * name, and the connector.
  */
-import type { DriverConsultation } from "@/lib/types";
+import type { DriverConsultation, FrontierResponse } from "@/lib/types";
 import { ExpectationsBlocks } from "@/components/symbol/consult/expectations";
 
 const fmt = (v: number | null | undefined, unit?: string | null, d = 1) =>
@@ -13,7 +13,7 @@ const fmt = (v: number | null | undefined, unit?: string | null, d = 1) =>
 const money = (v: number | null | undefined) => (v == null ? "—" : `$${v.toFixed(2)}`);
 const day = (s: string | null | undefined) => (s ? String(s).slice(0, 10) : null);
 
-export function ReadArticle({ c, asOf }: { c: DriverConsultation; asOf?: string | null }) {
+export function ReadArticle({ c, asOf, frontier }: { c: DriverConsultation; asOf?: string | null; frontier?: FrontierResponse | null }) {
   const drivers = Object.entries(c.drivers ?? {}).filter(([id]) => !id.startsWith("__"));
   const priced = drivers.filter(([, r]) => (r as any)?.price_implied?.value != null);
   const spot = c.price?.spot ?? null;
@@ -45,7 +45,7 @@ export function ReadArticle({ c, asOf }: { c: DriverConsultation; asOf?: string 
       {c.expectations?.sentence?.text ? (
         <section style={{ ...card, marginTop: 24 }} data-testid="public-expectations">
           <div style={{ fontSize: "0.66rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 700, marginBottom: 8 }}>What the price needs</div>
-          <ExpectationsBlocks c={c} />
+          <ExpectationsBlocks c={c} frontier={frontier?.frontier ?? null} scale={frontier?.scale ?? null} />
         </section>
       ) : null}
 

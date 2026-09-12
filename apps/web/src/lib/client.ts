@@ -3512,6 +3512,7 @@ export async function dismissAdvisorInsight(insightId: number) {
 // Morning Brief
 // ---------------------------------------------------------------------------
 
+import type { FrontierResponse } from "./types";
 import type { MorningBrief, DriverConsultation, DriverReprice } from "./types";
 
 export async function fetchMorningBrief() {
@@ -6724,6 +6725,15 @@ export async function recordVendorClaim(symbol: string, p: { vendor: string; kin
 }
 export async function getConvictionCoverage(region = "us"): Promise<ConvictionCoverage> {
   return fetchJson<ConvictionCoverage>(`/engines/drivers-coverage?region=${region}`, undefined, { directBackend: true, timeoutMs: 30_000 });
+}
+
+/** What the Price Needs, release 2: the frontier grid and the bar in dollars. No user data; cached an hour per name. */
+export async function getDriverFrontier(symbol: string, region = "us"): Promise<FrontierResponse> {
+  return fetchJson<FrontierResponse>(
+    `/engines/drivers/${encodeURIComponent(symbol.toUpperCase())}/frontier?region=${region}`,
+    undefined,
+    { directBackend: true, timeoutMs: 45_000, soft404: true },
+  );
 }
 
 export async function getDriverConsultation(symbol: string, region = "us"): Promise<DriverConsultation> {
