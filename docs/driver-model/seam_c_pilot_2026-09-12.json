@@ -1,0 +1,162 @@
+{
+ "date": "2026-09-12",
+ "symbols": [
+  "NVDA"
+ ],
+ "pairs": 10,
+ "generator": "claude-opus-5",
+ "judge": "claude-sonnet-5",
+ "claims_per_driver": "all",
+ "pilot": true,
+ "gate": {
+  "proceed_wins": 7,
+  "of": 10,
+  "leaks": 0
+ },
+ "results": {
+  "NVDA": {
+   "rows": [
+    {
+     "i": 0,
+     "v2_is_a": false,
+     "preferred": "A",
+     "v2_won": false,
+     "why": "Case A grounds its argument in specific, checkable company mechanics (CUDA/NVLink lock-in, hyperscaler custom silicon, HBM/packaging supply, China export controls, vendor-financed demand) while Case B leans heavily on generic financial-statement line items and repetitive \"watch this driver\" framing that reads like a template applied to any large-cap earnings model.",
+     "v1_len": 5625,
+     "v2_len": 5886,
+     "v2_leaks": 0,
+     "v2_guard_log": [],
+     "v1_dropped": null
+    },
+    {
+     "i": 1,
+     "v2_is_a": true,
+     "preferred": "A",
+     "v2_won": true,
+     "why": "Case A ties its bull/bear case to specific, checkable disclosures (a named campus exclusivity deal, hyperscaler capex/backlog prints, Graviton/TPU/Trainium substitution, HBM/foundry allocation, guided margin levels) whereas Case B stays largely at the level of generic thematic mechanisms (capex digestion, pricing normalization, lock-in) without pointing to specific observables to check.",
+     "v1_len": 5424,
+     "v2_len": 5868,
+     "v2_leaks": 0,
+     "v2_guard_log": [],
+     "v1_dropped": null
+    },
+    {
+     "i": 2,
+     "v2_is_a": false,
+     "preferred": "A",
+     "v2_won": false,
+     "why": "Case A grounds its scenarios in specific, checkable company facts (CUDA lock-in, HBM/packaging constraints, customer in-house silicon, export controls, depreciation schedules) while Case B leans heavily on generic templated variable names (data_center_revenue_growth, gaap_gross_margin) repeated abstractly without the same density of concrete, verifiable specifics.",
+     "v1_len": 5037,
+     "v2_len": 5755,
+     "v2_leaks": 0,
+     "v2_guard_log": [],
+     "v1_dropped": null
+    },
+    {
+     "i": 3,
+     "v2_is_a": true,
+     "preferred": "A",
+     "v2_won": true,
+     "why": "Case A ties its argument to specific, checkable disclosures (backlog/RPO growth, named products like Blackwell Ultra/Rubin/Nemotron/Cosmos, a frontier-lab exclusivity deal, gross margin guidance) and explicitly identifies which drivers can and cannot move the price, whereas Case B, though still fairly specific, relies more on generic scenario narration (\"a hyperscaler or two shifts workloads,\" \"competitive and customer pricing pressure trims the take rate\") without pointing to named observables to check.",
+     "v1_len": 5323,
+     "v2_len": 6804,
+     "v2_leaks": 0,
+     "v2_guard_log": [],
+     "v1_dropped": null
+    },
+    {
+     "i": 4,
+     "v2_is_a": false,
+     "preferred": "B",
+     "v2_won": true,
+     "why": "Case B ties its argument to specific checkable disclosures (RPO/backlog conversion, Blackwell Ultra/Rubin cadence, named exclusive compute deals, gross margin guide vs print, HBM/power pass-through, NVLink-alternative adoption) whereas Case A, though company-specific, stays largely at the level of thematic mechanisms without pointing to concrete disclosures or prints a reader could verify.",
+     "v1_len": 4880,
+     "v2_len": 5757,
+     "v2_leaks": 0,
+     "v2_guard_log": [],
+     "v1_dropped": null
+    },
+    {
+     "i": 5,
+     "v2_is_a": false,
+     "preferred": "B",
+     "v2_won": true,
+     "why": "Case B repeatedly anchors its argument to checkable disclosures (backlog/RPO, named capex programs, an exclusive compute arrangement, China license exclusion from guidance) while Case A stays at the level of generic industry narrative about hyperscalers, CUDA lock-in, and capex cycles without pointing to specific filings or events.",
+     "v1_len": 4856,
+     "v2_len": 5697,
+     "v2_leaks": 0,
+     "v2_guard_log": [],
+     "v1_dropped": null
+    },
+    {
+     "i": 6,
+     "v2_is_a": true,
+     "preferred": "A",
+     "v2_won": true,
+     "why": "Case A ties its argument to specific, checkable disclosures (backlog, RPO, named capex programs, secured power/land campuses, export-guidance exclusions, HBM/margin guidance) whereas Case B relies more on generic framings like \"discount-rate sensitivity\" and \"customer concentration\" without pointing to particular verifiable disclosures.",
+     "v1_len": 4756,
+     "v2_len": 6003,
+     "v2_leaks": 0,
+     "v2_guard_log": [],
+     "v1_dropped": null
+    },
+    {
+     "i": 7,
+     "v2_is_a": false,
+     "preferred": "B",
+     "v2_won": true,
+     "why": "Case B ties its argument to specific checkable disclosures (backlog/RPO, capex guidance, export-license status, segment margin mix, secured campus exclusivity) whereas Case A, though NVDA-specific in narrative, leans more on generic framing (customer concentration, franchise durability, competitive pressure) without pointing to as many concrete verifiable items.",
+     "v1_len": 5739,
+     "v2_len": 5934,
+     "v2_leaks": 0,
+     "v2_guard_log": [],
+     "v1_dropped": null
+    },
+    {
+     "i": 8,
+     "v2_is_a": false,
+     "preferred": "B",
+     "v2_won": true,
+     "why": "B ties its argument to specific, checkable disclosures (backlog/RPO, capex guidance, named Blackwell Ultra/Rubin cadence, secured gigawatt site capacity, exclusive campus arrangement, China exclusion) while A stays at the level of well-written but generic platform-economics narrative without naming concrete disclosures or contracts.",
+     "v1_len": 5160,
+     "v2_len": 5692,
+     "v2_leaks": 0,
+     "v2_guard_log": [],
+     "v1_dropped": null
+    },
+    {
+     "i": 9,
+     "v2_is_a": true,
+     "preferred": "A",
+     "v2_won": true,
+     "why": "Case A ties its argument to concrete, checkable disclosures (backlog/RPO growth, named hyperscaler capex guidance, secured power/land, exclusivity arrangement, HBM/foundry concentration) whereas Case B stays largely at the level of generic thematic drivers (CUDA lock-in, inference shift, sovereign demand pool) without pointing to specific observable disclosures to check.",
+     "v1_len": 4573,
+     "v2_len": 6846,
+     "v2_leaks": 0,
+     "v2_guard_log": [],
+     "v1_dropped": null
+    }
+   ],
+   "wins": 8,
+   "judged": 10,
+   "leaks": 0,
+   "v1_samples": [
+    "Nvidia sells the accelerated-computing platform \u2014 GPUs plus the CUDA software stack, networking and systems \u2014 that a handful of hyperscalers, model labs and sovereign buyers are using to build AI training and inference capacity. The real argument is not whether AI demand is real but whether the current spending wave is a durable capital cycle with Nvidia as the tolling point, or a front-loaded build-out whose buyers are concentrated, self-funding their own silicon, and capable of pausing. Secondarily, it is an argument about whether the extraordinary current margin is a structural property of the software moat or a scarcity rent that normalises as supply and competing accelerators arrive.\n\nThe largest customers \u2014 who are also designing their own accelerators \u2014 shift a meaningful share of internal training and inference workloads onto in-house silicon and rent Nvidia capacity only for peaks, so unit volume growth decouples from their capex disclosures. At the same time, memory and advanced packaging costs pass through while customers negotiate on price as supply loosens, compressing gross margin, and a digestion pause between platform generations leaves channel inventory and lease-financed capacity idle. Model efficiency gains would compound this by reducing the compute needed per unit of delivered intelligence.\n\nHyperscaler and sovereign capex keeps rising but at a decelerating rate as depreciation schedules and financing costs bite, and Nvidia keeps the large majority of merchant accelerator share because CUDA, NVLink and the rack-scale system design remain hard to replicate. Product cadence keeps ASPs high but mix shifts toward full systems and networking, which carry more bought-in content, so margin eases from the peak rather than collapsing. Growth moderates toward the pace of the underlying data-centre build rather than the pace of a shortage.\n\nInference, not training, becomes the dominant and recurring workload as reasoning models and agents put compute consumption on a per-query rather than per-training-run basis, turning the installed base into a replacement and expansion annuity. Enterprise and sovereign buyers, who are far earlier in adoption than the hyperscalers, become a second demand leg, while networking and software attach lift content per rack. Supply \u2014 advanced packaging and high-bandwidth memory \u2014 expands fast enough to convert backlog into revenue without Nvidia ceding price.\n\nConsensus debates the near-term revenue trajectory; the model's sensitivity says the argument is almost entirely about the discount rate and the terminal multiple, with the growth path and even the terminal margin barely moving the answer. Our reading is therefore that the disagreement is about the durability and riskiness of the cash flows, not their next few prints \u2014 whether these earnings deserve to be capitalised like a platform or like a cyclical component supplier with extreme customer concentration.\n\nHyperscaler custom silicon: The same few customers that drive the majority of revenue are designing their own training and inference accelerators, giving them a credible in-house alternative for steady-state workloads and leverage on price.\n\nCustomer concentration and cyclicality: A small number of buyers whose spending is discretionary capex means a single budget pause propagates directly into revenue, which argues for a higher required return and a lower capitalisation of terminal earnings.\n\nCUDA and rack-scale lock-in: Years of software, libraries and NVLink/system-level integration raise the switching cost of moving workloads to competing accelerators, letting Nvidia hold share and price through a supply-normalising cycle.\n\nInference shifts to recurring consumption: Reasoning models and agentic workloads consume compute per query rather than per training run, converting lumpy build-out demand into ongoing utilisation that supports replacement and expansion purchases.\n\nHBM and advanced packaging supply: Capacity at the memory and packaging chokepoints determines how much of the order book can actually be shipped; expansion converts backlog into revenue, while tightness both caps volume and raises input cost.\n\nSystems and networking mix: Selling full racks with third-party memory, CPUs and optics raises revenue per deal but adds bought-in content, diluting the gross margin earned on merchant GPU silicon alone.\n\nTerminal capitalisation of AI earnings: Whether the market ultimately rates these cash flows as a durable computing platform or as the peak of a semiconductor capital cycle determines the multiple applied to the exit year, which the model shows dominates the answer.\n\nExport controls and China access: Policy restrictions on advanced accelerators remove a demand pool outright and simultaneously fund a domestic competitor that will serve it, permanently shrinking the addressable base.\n\nCircular and vendor-linked financing: Investments in, and prepayments from, model labs that are themselves customers mean some demand is funded by Nvidia's own balance sheet, which makes revenue quality more sensitive to those customers' ability to raise outside capital.\n\nSovereign and enterprise second leg: National AI programmes and on-premise enterprise deployments are a buyer base that has barely started and is less price-sensitive, broadening demand away from the handful of cloud accounts.\n\nModel efficiency per unit of compute: Algorithmic and distillation advances that cut the FLOPs needed per delivered result reduce how much hardware a given level of AI usage requires, an effect that acts on demand outside any single model input.",
+    "Nvidia sells the accelerated-computing platform \u2014 GPUs plus the CUDA software stack and increasingly whole rack-scale systems \u2014 that a handful of hyperscalers, model labs and sovereign programs are using to build AI training and inference capacity. The argument is not whether the technology matters; it is whether a buildout funded by a small, concentrated set of customers with finite capital budgets keeps compounding for years, and whether Nvidia keeps the whole margin pool while its own customers design silicon against it. Everything turns on the durability of demand and of pricing power, not on near-term order books.\n\nThe largest buyers digest what they have installed: capex committees stretch depreciation lives, shift spend from training clusters to cheaper inference silicon, and ramp their own internal accelerators for first-party workloads, so a meaningful slice of the volume never reaches Nvidia. At the same time supply catches up \u2014 advanced packaging and memory constraints ease \u2014 and customers who once paid for scarcity start negotiating on price, so gross margin gives back the premium it earned during allocation. Systems-level selling brings in more bought-in content and dilutes the mix further.\n\nAI infrastructure spending continues but converges toward the cash-generation capacity of the buyers, so growth steps down from scarcity-driven to budget-driven, and an ever larger revenue base makes each incremental point harder. Nvidia holds the frontier training socket through CUDA lock-in and annual architecture cadence, while conceding share in commodity inference to custom ASICs and merchant rivals. Margin settles below the allocation-era peak as supply normalises and system content mixes in, but stays well above the historical average because software and networking attach persists.\n\nInference demand from reasoning models and agents turns compute into a recurring operating expense rather than a one-off training build, so utilisation stays high and the replacement cycle shortens; sovereign and enterprise buyers become a second demand pool independent of the hyperscalers. Nvidia converts rack-scale systems and networking into a full-platform sale, so each generation carries more content per deployment at a defended price, and CUDA plus the emerging software and services layer make switching costly even where cheaper silicon exists. Supply expands with packaging and memory capacity without the price concessions that usually accompany it.\n\nWe do not differ on the direction of the business \u2014 that AI compute demand is real and that Nvidia holds the architectural position. We differ on what the model is actually sensitive to: the outcome here is governed far more by the discount rate and the terminal multiple applied to a large, cyclical cash-flow stream than by the next few years of revenue growth or margin, which the price already treats as comfortably achievable against the company's own record.\n\nHyperscaler capex concentration: A small number of customers fund most of the buildout; any one of them pausing, stretching depreciation or reallocating budget removes a large block of demand at once and raises the perceived cyclicality of the earnings stream.\n\nCustomer in-house silicon: The same buyers are designing their own accelerators for first-party inference workloads, capping the share of total AI compute spend that reaches Nvidia and eroding pricing leverage on repeat purchases.\n\nCUDA and developer lock-in: The software stack, libraries and installed developer base make migrating frontier training workloads expensive, defending the socket and the price even as alternative silicon appears.\n\nShift from training to inference: Reasoning models and agentic workloads turn compute into recurring operating consumption tied to usage rather than one-off cluster builds, smoothing the demand profile and lengthening the runway.\n\nSupply normalisation and pricing: As advanced packaging and high-bandwidth memory capacity expands, allocation-era scarcity pricing fades and customers negotiate, compressing the gross margin that the terminal assumption rests on.\n\nRack-scale system mix: Selling whole systems with networking, memory and bought-in content raises revenue per deployment but carries lower pass-through margin than merchant chip sales.\n\nTerminal franchise durability: If accelerated computing becomes the default datacentre architecture, the exit valuation reflects an installed-base platform rather than the trough of a semiconductor capex cycle.\n\nExport controls and geography: Restrictions on advanced accelerators to major markets remove addressable demand outright and seed domestic competitors, while sovereign programs add an offsetting but politically contingent demand pool.\n\nFoundry and packaging single-sourcing: Dependence on one leading-edge foundry and constrained packaging and memory suppliers concentrates operational and geopolitical risk in the cost of capital rather than in near-term volumes.\n\nVendor financing and circular demand: Investments and commitments to model labs and neoclouds that then buy hardware make part of the demand self-referential, so revenue quality depends on those customers raising external capital.\n\nPower and datacentre build constraints: Grid interconnects, transformers and shell construction gate how fast purchased accelerators can be energised, pushing deployment timing regardless of order intent."
+   ],
+   "v2_samples": [
+    "The argument is almost entirely about data_center_revenue_growth: whether the accelerated-compute buildout keeps compounding at anything like the pace the recent prints and the cross-entity hyperscaler capex claims imply, or decays toward a far more ordinary rate. Everything else in the table \u2014 gaming_revenue_growth, prov_viz_revenue_growth, graphics_growth, non_dc_compute_networking_growth \u2014 is too small a share of the business to move the answer, and gaap_gross_margin barely registers in the price at all. So the case reduces to one question about one driver: how fast the data center line fades, and whether margin can be held while the mix shifts to full-scale systems.\n\ndata center revenue growth: For the price's requirement to hold, the data center line has to decelerate sharply out of the gate rather than fade gradually \u2014 meaning hyperscaler orders normalize, the one-year architecture cadence lands into a customer base that is digesting rather than expanding, and custom silicon absorbs a growing share of accelerator budgets. The tagged claims lean the other way: cloud backlog and remaining performance obligations building, capex guidance rising, exclusive compute-provider and secured power/shell capacity commitments, and management's own raised revenue direction and multi-architecture revenue confidence. Against that sit the in-house accelerator and commoditization risks, export-control and China-exclusion uncertainty, foundry and HBM supply concentration, and data center power constraints \u2014 each a concrete channel by which units get bought elsewhere or simply cannot be built. Heavily weighted toward continued acceleration from customer capex, backlog and capacity commitments, with a smaller but specific set of claims describing customers building their own accelerators, export restrictions excluding a major market, and physical limits on power, wafers and memory.\n\ngaap gross margin: Holding margin requires that the shift from board-level product to data-center-scale systems, plus reshored manufacturing and scarce HBM and power-delivery inputs, does not erode unit economics \u2014 that scale and pricing power offset a heavier bill of materials. Management maintains the margin direction and the filing argues scale economics have already absorbed a mix shift; the risk claims describe long lead-time node commitments made ahead of volatile demand, third-party assembly and quality exposure, and concentrated supply of critical inputs. The distinguishing feature is that the engine assigns this driver essentially no influence on the price, so the debate here is about credibility of the story rather than valuation. One claim argues scale and manufacturing leverage have already defended margin through a mix shift; several describe reshoring cost, inventory-to-demand mismatch, outsourced quality risk, and scarce memory and power components pushing the other way.\n\nBear weighting: A careful bear leans on data_center_revenue_growth alone, because it is the only driver with enough weight to matter and the claims against it are the specific, mechanical ones: hyperscalers shipping their own accelerators, a major geography excluded by licensing, and foundry, memory and power ceilings that cap shipments regardless of demand. The bear also points at gaap_gross_margin as corroboration \u2014 reshoring, scarce inputs and long lead-time node commitments describe a business whose cost base is hardening as its product becomes a system rather than a chip.\n\nBull weighting: The bull rests on data_center_revenue_growth and the sheer weight of corroborating evidence outside the company: customer capex guidance raised, cloud backlog and performance obligations building, token processing volumes climbing, and contracted land, power and exclusivity arrangements that convert intent into scheduled deliveries. The bull adds gaming_revenue_growth and graphics_growth as free options \u2014 the filing's local-inference argument gives the graphics segment a reason to grow that has nothing to do with the traditional refresh cycle, and neither is priced to contribute.\n\nWatch data center revenue growth: Sequential disclosure of committed customer capacity \u2014 power, shell and exclusivity arrangements converting into recognized data center revenue rather than remaining announcements. It separates contracted buildout from aspirational capex talk, which is the exact distinction between the trend path and the price's requirement.\n\nWatch data center revenue growth: Whether the largest cloud customers disclose rising internal-accelerator commitments alongside their external purchases, and whether export licensing for the restricted geography broadens or narrows. These are the two named channels by which demand exists but is not captured, and together they decide whether deceleration is demand-driven or share-driven.\n\nWatch gaap gross margin: Margin behavior as the revenue mix tilts further toward full-rack systems and reshored manufacturing, and any disclosure on memory or power-component procurement terms. It tests directly whether scale leverage or input scarcity wins, which is the one point where the bull and bear claim sets meet head-on.\n\nA holder of today's price must believe that the data center line decelerates far faster than its own record and far faster than customers' stated spending plans imply \u2014 that backlog, contracted power and exclusivity arrangements will not convert, or that in-house silicon and export restrictions will quietly take the incremental unit. The trend believer must doubt that a business this large can keep compounding at its recent rate without hitting the physical constraints the filings themselves name: wafer allocation, high-bandwidth memory supply, and data center power. Nothing in the smaller graphics and automotive drivers can adjudicate this; they are too small to shift the price whatever they print.",
+    "The whole argument sits on data_center_revenue_growth: the price is asking that the accelerated-compute franchise decelerate sharply from what it last printed and from its own trend, while gaap_gross_margin is asked to settle far below the level management has been guiding and sustaining. Everything else \u2014 gaming_revenue_growth, graphics_growth, prov_viz_revenue_growth, non_dc_compute_networking_growth \u2014 is too small to carry the valuation; no plausible value for any of them reaches today's price on its own. So the question is narrow: does hyperscaler and model-maker demand hold the Compute & Networking ramp, and does the shift from chips to full rack-scale systems preserve or erode unit economics.\n\ndata center revenue growth: For the price's requirement to hold, the current cloud/model-maker order cycle has to break down concretely: hyperscalers shifting incremental workloads onto their own silicon (the Graviton commitment ramp and the TPU/Trainium/custom-ASIC risk factor), export-control exclusion of China volumes despite the narrow H200 licensing, or physical ceilings \u2014 foundry allocation at a single advanced-node supplier, HBM and power-delivery scarcity, data center power and permitting limits \u2014 capping what can actually be shipped. The tagged claims lean the other way: raised revenue guidance, a stated multi-generation Blackwell/Rubin backlog conviction, secured gigawatt-scale hosting capacity with an exclusive compute role at a named campus, and cross-entity capex and backlog disclosures from the largest buyers all pointing up, with the bearish items confined to competitive and supply-constraint risk factors and analyst questions about CPU/LPX cannibalization of GPU content. Lean is higher, carried by A-tier guidance, opportunity and customer-capex claims; the against side is mostly B-tier risk-factor language about custom silicon, export controls, foundry dependency and a possible capex pullback.\n\ngaap gross margin: The price needs unit economics to compress materially and stay compressed, which requires a real mechanism: the mix shift from board-level product to full data-center-scale systems bringing in more third-party content, scarce HBM and power components priced by concentrated suppliers, reshoring production to higher-cost US and Latin America footprints, or inventory written down when long-lead advanced-node orders meet a demand air pocket. Management's tagged direction is maintained at the guided level and the filing argues scale economics have absorbed mix shift and a prior charge already; the offsetting claims are supply-concentration, quality-control and lead-time risks rather than evidence of realized erosion. Evidence lean is lower on count, but the single A-tier margin-resilience claim and maintained guidance sit against B-tier input-cost, reshoring and inventory-mismatch risk factors.\n\nBear weighting: A careful bear leans almost entirely on data_center_revenue_growth and gaap_gross_margin, because they are the only drivers with enough weight to move the outcome and the only ones where the filing's own risk language supplies a mechanism. The bear reads the custom-silicon, export-control, foundry-allocation and power-constraint claims as the path by which the recent ramp rate proves a cycle peak rather than a trend, and reads the rack-scale mix shift plus concentrated HBM and reshoring costs as a structural drag on gaap_gross_margin rather than a transient one.\n\nBull weighting: The bull leans on data_center_revenue_growth above all, pointing to raised guidance, the stated multi-architecture revenue conviction, secured hosting capacity and exclusivity at a named campus, and the independently disclosed capex, backlog and AI run-rate figures from the largest customers \u2014 evidence that demand is contracted forward rather than inferred. On gaap_gross_margin the bull leans on maintained guidance and the scale-economics claim, arguing mix shift has already been absorbed once; graphics_growth and gaming_revenue_growth are treated as optionality via local AI inference on PCs, not as load-bearing.\n\nWatch data center revenue growth: Whether the named hyperscalers' own disclosures keep raising capex and backlog while their in-house accelerator commitments (Graviton-style) scale, and whether the exclusive-provider campus commitment converts into disclosed shipment or revenue recognition. It separates genuine incremental demand from budget being reallocated to customer-designed silicon \u2014 the exact substitution the risk factors describe.\n\nWatch gaap gross margin: Realized margin against the maintained full-year guide as rack-scale systems become the dominant shipped configuration, plus any disclosure of inventory or purchase-commitment charges. A sustained print at the guided level with systems mix dominant would kill the mix-shift mechanism; a charge would confirm the lead-time and inventory risk.\n\nWatch data center revenue growth: Scope of export licensing and whether China volumes are included or excluded from guidance, and any foundry or HBM allocation commentary that caps shippable units. Both are ceilings that bind regardless of demand, and management has already flagged the exclusion explicitly.\n\nA holder of today's price must believe that the data center ramp is a cycle nearing its crest \u2014 that contracted customer capex and backlog reflect a one-time buildout that hyperscalers will progressively serve with their own silicon, and that rack-scale systems, scarce memory and reshored manufacturing permanently reset gaap_gross_margin below where it has been running and where management still guides. The trend believer must doubt that the risk-factor mechanisms bind on any relevant horizon, and must be willing to treat the smaller graphics-side drivers as irrelevant to the outcome, since none of them can reach today's price no matter how they print."
+   ]
+  }
+ },
+ "summary": {
+  "wins": 8,
+  "n": 10,
+  "share": 0.8,
+  "p_two_sided": 0.1094,
+  "leaks": 0,
+  "passed": true
+ },
+ "verdict": "PILOT PROCEED: v2 preferred 8/10, leaks 0; run the full 30-pair test"
+}
