@@ -150,18 +150,24 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
   // The single shared "Your View" state — ValuationTab's editors bubble it up,
   // the pin (twin cards + readout) + the bottom twin consume it. This is the
   // whole live-reprice bridge: one unified blendValuation inside ValuationTab.
-  // Register item 8 (the published number): name the difference between the
-  // spine's prior on this tile and the driver read at trend, from the public
-  // read (cached an hour; only names with an active structure have one).
-  const [driverAtTrend, setDriverAtTrend] = React.useState<number | null>(null);
+  // Register item 8, decided 2026-09-12: the driver read LEADS. When a name has
+  // an active structure, this tile's headline is the driver read at trend (every
+  // line on its own trend) and the spine's market-anchored prior moves to the
+  // rail line beneath it. Without a read the tile shows the prior as before.
+  const [driverRead, setDriverRead] = React.useState<{ atTrend: number; bar: number | null; label: string | null; unit: string } | null>(null);
   React.useEffect(() => {
     let alive = true;
-    setDriverAtTrend(null);
+    setDriverRead(null);
     try {
-      Promise.resolve(getPublicRead(symbol)).then((r) => { if (alive && r?.ok && r.price?.at_trend != null) setDriverAtTrend(r.price.at_trend); }).catch(() => undefined);
+      Promise.resolve(getPublicRead(symbol)).then((r) => {
+        if (!alive || !r?.ok || r.price?.at_trend == null || r.price?.extreme) return;
+        const parts = r.expectations?.sentence?.parts;
+        setDriverRead({ atTrend: r.price.at_trend, bar: parts?.bar ?? null, label: parts?.label ?? null, unit: parts?.unit || "pct" });
+      }).catch(() => undefined);
     } catch { /* the tile stands without it */ }
     return () => { alive = false; };
   }, [symbol]);
+  const driverAtTrend = driverRead?.atTrend ?? null;
   const [yourView, setYourView] = useState<YourViewSummary | null>(null);
   // Pin chart mode — the price-probability Distribution (default) or the
   // bull/base/bear target Ladder. Lifted here so the toggle lives in the pin
@@ -612,18 +618,25 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
           view={view}
           conviction={conviction}
           currentPrice={price}
-          baseTargetPrice={headlineTarget}
+          baseTargetPrice={driverAtTrend ?? headlineTarget}
           baseScenarioPrice={targetBase}
           isBlended={headlineIsProbWeighted}
           bearPrice={bearPrice}
           bullPrice={targetHigh}
-          upsidePct={dawoUpsidePct}
-          viewLabel="Dawo's view"
+          upsidePct={driverAtTrend != null ? (price ? driverAtTrend / price - 1 : null) : dawoUpsidePct}
+          viewLabel={driverAtTrend != null ? "Dawo's read" : "Dawo's view"}
           accentColor="dawo"
           dense
           fairValueLabel="Fair value"
           headerNote={driverAtTrend != null
-            ? <span data-testid="published-number-note">The driver read at trend prices {`$${driverAtTrend.toLocaleString(undefined, { maximumFractionDigits: 0 })}`}; this tile is the model&apos;s market-anchored prior. The two ask different questions.</span>
+            ? <span data-testid="published-number-note" style={{ fontSize: "0.62rem", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--accent-text, var(--accent))" }}>the driver read</span>
+            : undefined}
+          railNote={driverAtTrend != null
+            ? <span data-testid="driver-led-rail">
+                At trend, every line on its own
+                {driverRead?.bar != null && driverRead.label ? <> · the price needs {driverRead.unit === "ratio" ? `${(driverRead.bar * 100).toFixed(1)}%` : `${driverRead.bar >= 0 ? "+" : ""}${(driverRead.bar * 100).toFixed(0)}%`} on {driverRead.label}</> : null}
+                {headlineTarget != null ? <> · the market-anchored prior {`$${headlineTarget.toLocaleString(undefined, { maximumFractionDigits: 0 })}`}</> : null}
+              </span>
             : undefined}
         />
         {hasEdits ? (

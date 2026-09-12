@@ -28,6 +28,8 @@ type Props = {
   dense?: boolean;
   fairValueLabel?: string;
   headerNote?: React.ReactNode;
+  /** Replaces the bear/bull rail line when the headline is not a scenario figure (the driver read). */
+  railNote?: React.ReactNode;
   primaryMethod?: string | null;
   methodsVsPrice?: unknown;
   valuationRange?: unknown;
@@ -38,7 +40,7 @@ const usd = (v: number | null | undefined) =>
 const pct = (v: number | null | undefined) =>
   v == null || Number.isNaN(v) ? "—" : `${v > 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
 
-export function FairValueTile({ currentPrice, baseTargetPrice, bearPrice, bullPrice, upsidePct, viewLabel, accentColor, fairValueLabel, headerNote }: Props) {
+export function FairValueTile({ currentPrice, baseTargetPrice, bearPrice, bullPrice, upsidePct, viewLabel, accentColor, fairValueLabel, headerNote, railNote }: Props) {
   const accent = accentColor === "you" ? "var(--tone-info, #22d3ee)" : accentColor === "street" ? "var(--muted)" : "var(--accent, #1A8FD4)";
   const up = upsidePct ?? (baseTargetPrice != null && currentPrice ? baseTargetPrice / currentPrice - 1 : null);
   return (
@@ -57,7 +59,7 @@ export function FairValueTile({ currentPrice, baseTargetPrice, bearPrice, bullPr
         </span>
       </div>
       <div style={{ fontSize: "0.72rem", color: "var(--muted)" }}>
-        {fairValueLabel || "Fair value"} · bear {usd(bearPrice)} · bull {usd(bullPrice)}
+        {railNote ?? <>{fairValueLabel || "Fair value"} · bear {usd(bearPrice)} · bull {usd(bullPrice)}</>}
       </div>
     </div>
   );
