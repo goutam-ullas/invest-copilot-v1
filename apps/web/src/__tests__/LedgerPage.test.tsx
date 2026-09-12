@@ -5,7 +5,8 @@ import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 
 vi.mock("@/lib/client", () => ({ getReadLedger: vi.fn() }));
 vi.mock("@/components/landing/LandingNav", () => ({ LandingNav: () => <nav /> }));
-import LedgerPage, { ledgerIsStale, lastWeekdayBefore } from "@/app/ledger/page";
+import LedgerPage from "@/app/ledger/page";
+import { ledgerIsStale, lastWeekdayBefore } from "@/lib/ledgerStale";
 
 const data: any = {
   ok: true, region: "us", generated_at: "2026-09-11T10:00:00+00:00",
