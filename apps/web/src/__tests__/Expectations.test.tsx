@@ -27,7 +27,8 @@ describe("What the Price Needs", () => {
     expect(screen.getByText(/A 5-point miss on that line/)).toBeTruthy();
     const ruler = screen.getByTestId("ruler");
     expect(ruler.querySelectorAll("[data-tick='needs']").length).toBe(1);        // the margin line cannot reach the price alone
-    expect(ruler.textContent).toContain("alone, cannot reach the price");
+    expect(ruler.querySelector("[data-tick='needs']")!.textContent).toBe("+22%");
+    expect(screen.getByTestId("ruler-note").textContent).toContain("Only Data Center Revenue can reach today's price on its own");
     expect(screen.getByTestId("path-chart").querySelector("svg")!.getAttribute("aria-label")).toContain("+22%, +18%, +15%, +12%, +10%");
     const against = screen.getByTestId("against-the-bar");
     expect(against.textContent).toContain("cleared");
@@ -35,14 +36,15 @@ describe("What the Price Needs", () => {
     expect(against.textContent).toContain("not observable");
   });
 
-  it("puts the You marker on the ruler the moment a rate is typed, and only on growth lines", () => {
+  it("takes a typed rate only on growth lines, and shows it read-only when the table is not editable", () => {
     const onUserValue = vi.fn();
-    const { rerender } = render(<Ruler x={x} userValues={{}} onUserValue={onUserValue} />);
+    const { unmount } = render(<Ruler x={x} userValues={{}} onUserValue={onUserValue} />);
     const inputs = screen.getAllByRole("textbox");
     expect(inputs.length).toBe(1);                                              // the ratio line holds; no input
     fireEvent.change(inputs[0], { target: { value: "30" } });
     expect(onUserValue).toHaveBeenCalledWith("data_center_revenue_growth", 0.3);
-    rerender(<Ruler x={x} userValues={{ data_center_revenue_growth: 0.3 }} onUserValue={onUserValue} />);
+    unmount();
+    render(<Ruler x={x} userValues={{ data_center_revenue_growth: 0.3 }} />);
     const you = document.querySelector("[data-tick='you']");
     expect(you && you.textContent).toContain("you +30%");
   });
@@ -52,22 +54,25 @@ describe("What the Price Needs", () => {
     expect(container.textContent).toBe("");
   });
 
-  it("the ruler shows three lines and folds the rest, and an off-scale print sits at the edge", () => {
+  it("the table lists every line, prints and trend as numbers, and names the one line that carries the price", () => {
     const many: any = { ...x, ruler: [
       { ...x.ruler[0], scale: { min: -0.1, max: 0.6 }, print_off_scale: true },
       { driver_id: "b", label: "B", unit: "pct", last_print: { value: 0.1 }, trend: 0.1, street: null, price_needs: null, alone_unreachable: true, unpriceable: false, scale: { min: -0.1, max: 0.3 } },
-      { driver_id: "c", label: "C", unit: "pct", last_print: { value: 0.1 }, trend: 0.1, street: null, price_needs: null, alone_unreachable: true, unpriceable: false, scale: { min: -0.1, max: 0.3 } },
-      { driver_id: "d", label: "D", unit: "pct", last_print: { value: 0.1 }, trend: 0.1, street: null, price_needs: null, alone_unreachable: true, unpriceable: false, scale: { min: -0.1, max: 0.3 } },
-      { driver_id: "e", label: "E", unit: "pct", last_print: { value: 0.1 }, trend: 0.1, street: null, price_needs: null, alone_unreachable: true, unpriceable: false, scale: { min: -0.1, max: 0.3 } },
+      { driver_id: "c", label: "C", unit: "pct", last_print: { value: 0.1 }, trend: 0.1, street: 0.12, price_needs: null, alone_unreachable: true, unpriceable: false, scale: { min: -0.1, max: 0.3 } },
+      { driver_id: "d", label: "D", unit: "pct", last_print: { value: 0.1 }, trend: 0.1, street: null, price_needs: null, alone_unreachable: true, unpriceable: true, scale: { min: -0.1, max: 0.3 } },
     ] };
     render(<Ruler x={many} />);
     const ruler = screen.getByTestId("ruler");
-    expect(ruler.querySelectorAll(".rulerRow").length).toBe(5);                    // three shown, two under the fold (still in the DOM)
-    expect(screen.getByTestId("ruler-more").textContent).toContain("2 more lines, none can reach the price alone");
-    expect(ruler.querySelector("[data-tick='print-off']")!.textContent).toContain("print +117% →");
-    expect(ruler.querySelectorAll(".rulerRow")[0].querySelector("[data-tick='print']")).toBeNull();   // not also drawn inside the track
+    const rows = ruler.querySelectorAll(".rulerRow");
+    expect(rows.length).toBe(4);
+    expect(rows[0].getAttribute("data-carries")).toBe("1");
+    expect(rows[0].querySelector("[data-tick='print']")!.textContent).toContain("+117%");
+    expect(rows[0].querySelector("[data-tick='print']")!.textContent).toContain("Jul 2026");
+    expect(rows[1].querySelector("[data-tick='needs-none']")!.textContent).toBe("—");
+    expect(rows[2].querySelector("[data-tick='street']")!.textContent).toBe("+12%");   // the street column appears only when a line has one
+    expect(rows[3].querySelector("[data-tick='needs-none']")!.textContent).toBe("unobserved");
+    expect(screen.getByTestId("ruler-note").textContent).toContain("the other 3 lines are held at trend");
   });
-
   it("the frontier with one axis draws one row and says why", () => {
     const levels = [0.10, 0.15, 0.20, 0.225, 0.25, 0.30, 0.35];
     const f: any = { ok: true, spot: 218, one_row: true, why_one_row: "the next line, Gaming revenue, moves the price by less than a fifth as much as Data Center Revenue, so one row is the honest grid",

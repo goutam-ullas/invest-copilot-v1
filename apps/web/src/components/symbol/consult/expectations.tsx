@@ -61,99 +61,94 @@ function Stat({ k, v, tone }: { k: string; v: string; tone?: string }) {
 }
 
 // ── The ruler ───────────────────────────────────────────────────────────────
-export function Ruler({ x, userValues, onUserValue, onEnter, limit = 3 }: {
+export function Ruler({ x, userValues, onUserValue, onEnter }: {
   x: Expectations | null | undefined;
   userValues?: Record<string, number>;
   onUserValue?: (id: string, v: number | null) => void;
   onEnter?: () => void;
-  /** Rows shown before the fold; the rest sit under "N more lines". */
-  limit?: number;
 }) {
-  const all = x?.ruler || [];
-  if (!all.length) return null;
-  const rows = all.slice(0, limit);
-  const rest = all.slice(limit);
-  const renderRow = (r: NonNullable<Expectations["ruler"]>[number]) => {
-        const you = userValues?.[r.driver_id];
-        const lo = r.scale.min, hi = r.scale.max;
-        const marks = [you].filter((v): v is number => v != null);
-        const span = Math.max(hi, ...marks) - Math.min(lo, ...marks);
-        const min = Math.min(lo, ...marks);
-        const pos = (v: number) => `${Math.max(0, Math.min(100, ((v - min) / span) * 100))}%`;
-        const editable = !!onUserValue && !r.unpriceable && r.unit !== "ratio";
-        const lp = r.last_print?.value;
-        const printOff = lp != null && (lp > min + span || lp < min);
-        return (
-          <div key={r.driver_id} className="rulerRow" style={{ display: "grid", gridTemplateColumns: "minmax(120px, 170px) minmax(0, 1fr) auto", gap: 12, alignItems: "center" }}>
-            <div style={{ fontSize: "var(--fs-app-body, 0.95rem)", color: "var(--text)", lineHeight: 1.3 }}>
-              {r.label}
-              <span style={{ ...muted, display: "block", fontSize: "var(--fs-app-tick, 0.75rem)" }}>
-                {r.unit === "ratio" ? "ratio" : "year one"}{r.last_print?.n ? ` · ${r.last_print.n} prints` : ""}
-              </span>
-            </div>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ position: "relative", height: 34, borderRadius: 4, background: "var(--card2, var(--border-soft))", border: "1px solid var(--border-soft)" }}>
-                {lp != null && !printOff && <Tick at={pos(lp)} kind="print" text={`print ${fmt(lp, r.unit)}`} />}
-                {r.trend != null && <Tick at={pos(r.trend)} kind="trend" text={`trend ${fmt(r.trend, r.unit)}`} />}
-                {r.street != null && <Tick at={pos(r.street)} kind="street" text={`street ${fmt(r.street, r.unit)}`} title={r.street_basis || undefined} />}
-                {r.price_needs != null && <Tick at={pos(r.price_needs)} kind="needs" text={`price needs ${fmt(r.price_needs, r.unit)}`} top />}
-                {you != null && <Tick at={pos(you)} kind="you" text={`you ${fmt(you, r.unit)}`} top />}
-                {lp != null && printOff && (
-                  <span data-tick="print-off" className="rd-num" style={{ position: "absolute", top: "50%", transform: "translateY(-50%)", [lp > min + span ? "right" : "left"]: 6, fontSize: "var(--fs-app-tick, 0.75rem)", color: "var(--text-2)", fontWeight: 600, whiteSpace: "nowrap" } as React.CSSProperties}>
-                    {lp > min + span ? `print ${fmt(lp, r.unit)} →` : `← print ${fmt(lp, r.unit)}`}
-                  </span>
-                )}
-              </div>
-              {/* The axis row carries the "cannot reach it alone" note between the
-                  bounds, so it never sits on top of a marker's label. */}
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, ...muted, fontSize: "0.66rem", marginTop: 2 }}>
-                <span aria-hidden>{fmt(min, r.unit)}</span>
-                {r.price_needs == null && <span style={{ color: "var(--muted)", fontStyle: "italic" }}>{r.unpriceable ? "unpriceable until observed" : "alone, cannot reach the price"}</span>}
-                <span aria-hidden>{fmt(min + span, r.unit)}</span>
-              </div>
-            </div>
-            <div style={{ width: 84 }}>
-              {editable
-                ? <YouInput id={r.driver_id} label={r.label} unit={r.unit} t0={r.trend} value={you} onValue={onUserValue!} onEnter={onEnter} />
-                : <span style={{ ...muted, fontSize: "var(--fs-app-tick, 0.75rem)" }}>{r.unit === "ratio" ? "holds" : ""}</span>}
-            </div>
-          </div>
-        );
-  };
-  const unreachable = rest.filter((r) => r.price_needs == null).length;
+  // Redesigned 2026-09-12 (after the user's read of the rulers): the rulers drew
+  // every line on its own scale, so the only comparable thing across rows was
+  // the tick labels, and six of seven rows said the same sentence. A table says
+  // the same in numbers a reader can scan down: last print, trend, the bar, you.
+  // The one spatial element kept is the sensitivity bar, which is the one thing
+  // the rows differ on that a number does not show at a glance.
+  const rows = x?.ruler || [];
+  if (!rows.length) return null;
+  const maxSpan = Math.max(0.0001, ...rows.map((r) => r.span_pct ?? 0));
+  const hasStreet = rows.some((r) => r.street != null);
+  const reachable = rows.filter((r) => r.price_needs != null && r.unit !== "ratio");
+  const th: React.CSSProperties = { padding: "6px 8px", fontWeight: 600, fontSize: "var(--fs-app-tick, 0.75rem)", letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--muted)", textAlign: "right", whiteSpace: "nowrap" };
+  const td: React.CSSProperties = { padding: "9px 8px", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", verticalAlign: "middle" };
   return (
-    <div data-testid="ruler" style={{ display: "grid", gap: 12 }}>
-      {rows.map(renderRow)}
-      {rest.length > 0 && (
-        <details data-testid="ruler-more" style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 6 }}>
-          <summary style={{ cursor: "pointer", listStyle: "none", fontSize: "var(--fs-app-small, 0.85rem)", color: "var(--accent-text, var(--accent))", fontWeight: 600 }}>
-            ▸ {rest.length} more {rest.length === 1 ? "line" : "lines"}{unreachable === rest.length ? ", none can reach the price alone" : unreachable ? `, ${unreachable} cannot reach the price alone` : ""}
-          </summary>
-          <div style={{ display: "grid", gap: 12, marginTop: 10 }}>{rest.map(renderRow)}</div>
-        </details>
-      )}
-      <div style={{ ...muted, fontSize: "var(--fs-app-tick, 0.75rem)", display: "flex", gap: 12, flexWrap: "wrap" }} aria-label="legend">
-        <span><i style={{ display: "inline-block", width: 10, height: 3, background: "var(--muted)", marginRight: 5, verticalAlign: "middle" }} />last print</span>
-        <span><i style={{ display: "inline-block", width: 10, height: 3, background: "var(--text-2)", marginRight: 5, verticalAlign: "middle" }} />trend</span>
-        <span><i style={{ display: "inline-block", width: 10, height: 3, background: "var(--tone-warn)", marginRight: 5, verticalAlign: "middle" }} />street (a forecast)</span>
-        <span><i style={{ display: "inline-block", width: 10, height: 3, background: "var(--accent)", marginRight: 5, verticalAlign: "middle" }} />price needs</span>
-        <span><i style={{ display: "inline-block", width: 10, height: 3, background: "var(--tone-info, #a78bfa)", marginRight: 5, verticalAlign: "middle" }} />you</span>
+    <div data-testid="ruler" style={{ display: "grid", gap: 8 }}>
+      <div style={{ overflowX: "auto" }}>
+        <table className="barTable" style={{ width: "100%", borderCollapse: "collapse", fontSize: "var(--fs-app-body, 0.95rem)" }}>
+          <thead>
+            <tr>
+              <th className="barSens" style={{ ...th, width: 56, textAlign: "left" }} title="how much the price moves for a one-standard-deviation shock on this line">Moves price</th>
+              <th style={{ ...th, textAlign: "left" }}>Line</th>
+              <th style={th}>Last print</th>
+              <th style={th}>Trend</th>
+              {hasStreet && <th style={{ ...th, color: "var(--tone-warn)" }}>Street</th>}
+              <th style={{ ...th, color: "var(--accent-text, var(--accent))" }}>Price needs</th>
+              <th className="barYou" style={{ ...th, color: "var(--tone-info, #a78bfa)", textAlign: "left" }}>You</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const you = userValues?.[r.driver_id];
+              const editable = !!onUserValue && !r.unpriceable && r.unit !== "ratio";
+              const lp = r.last_print?.value;
+              const carries = r.price_needs != null && r.unit !== "ratio";
+              return (
+                <tr key={r.driver_id} className="rulerRow" data-carries={carries ? "1" : "0"} style={{ borderTop: "1px solid var(--border-soft)" }}>
+                  <td className="barSens" style={{ ...td, textAlign: "left" }} title={r.span_pct != null ? `price moves ${fmt(r.span_pct, "pct")} for a one-standard-deviation shock` : undefined}>
+                    <span aria-hidden style={{ display: "inline-block", height: 6, borderRadius: 2, width: Math.max(3, Math.round(48 * (r.span_pct ?? 0) / maxSpan)),
+                                               background: carries ? "var(--accent)" : "var(--border-strong, var(--muted))", verticalAlign: "middle" }} />
+                  </td>
+                  <td style={{ ...td, textAlign: "left", whiteSpace: "normal", color: "var(--text)", fontWeight: carries ? 600 : 400, minWidth: 160 }}>
+                    {r.label}
+                    <span style={{ ...muted, display: "block", fontSize: "var(--fs-app-tick, 0.75rem)", fontWeight: 400 }}>
+                      {r.unit === "ratio" ? "ratio" : "year one"}{r.last_print?.n ? ` · ${r.last_print.n} prints` : ""}
+                    </span>
+                  </td>
+                  <td style={{ ...td, color: "var(--text-2)" }} data-tick="print">
+                    {lp != null ? fmt(lp, r.unit) : "—"}
+                    {lp != null && r.last_print?.period_end && <span style={{ ...muted, display: "block", fontSize: "var(--fs-app-tick, 0.75rem)" }}>{monthYear(r.last_print.period_end)}</span>}
+                  </td>
+                  <td style={{ ...td, color: "var(--text-2)" }} data-tick="trend">{r.trend != null ? fmt(r.trend, r.unit) : "—"}</td>
+                  {hasStreet && <td style={{ ...td, color: "var(--tone-warn)" }} data-tick="street" title={r.street_basis || undefined}>{r.street != null ? fmt(r.street, r.unit) : "—"}</td>}
+                  <td style={{ ...td, color: carries ? "var(--accent-text, var(--accent))" : "var(--muted)", fontWeight: carries ? 700 : 400 }} data-tick={carries ? "needs" : "needs-none"}
+                      title={r.unpriceable ? "unpriceable until observed" : carries ? undefined : r.unit === "ratio" ? "held at trend" : "alone, this line cannot reach today's price"}>
+                    {carries ? fmt(r.price_needs as number, r.unit) : r.unit === "ratio" ? "holds" : r.unpriceable ? <span style={{ fontStyle: "italic" }}>unobserved</span> : "—"}
+                  </td>
+                  <td className="barYou" style={{ ...td, textAlign: "left", padding: "4px 8px" }}>
+                    {editable
+                      ? <YouInput id={r.driver_id} label={r.label} unit={r.unit} t0={r.trend} value={you} onValue={onUserValue!} onEnter={onEnter} />
+                      : <span style={{ ...muted, fontSize: "var(--fs-app-tick, 0.75rem)" }}>{r.unit === "ratio" ? "holds" : "—"}</span>}
+                    {you != null && !editable && <span data-tick="you" style={{ marginLeft: 6, color: "var(--tone-info, #a78bfa)" }}>you {fmt(you, r.unit)}</span>}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
+      <p data-testid="ruler-note" style={{ ...muted, fontSize: "var(--fs-app-small, 0.85rem)", margin: 0 }}>
+        {reachable.length === 0
+          ? "No single line can reach today's price on its own; every line is held at its trend."
+          : reachable.length === 1
+            ? <>Only <b style={{ color: "var(--text-2)" }}>{reachable[0].label}</b> can reach today&apos;s price on its own; the other {rows.length - 1 === 1 ? "line is" : `${rows.length - 1} lines are`} held at trend. The bar is a first-year rate on a path easing toward the model&apos;s long run.</>
+            : <>{reachable.length} of {rows.length} lines can reach today&apos;s price on their own ({reachable.map((r) => r.label).join(", ")}); each bar is read with every other line at trend.</>}
+      </p>
     </div>
   );
 }
 
-function Tick({ at, kind, text, top, title }: { at: string; kind: "print" | "trend" | "street" | "needs" | "you"; text: string; top?: boolean; title?: string }) {
-  const color = kind === "print" ? "var(--muted)" : kind === "trend" ? "var(--text-2)" : kind === "street" ? "var(--tone-warn)" : kind === "needs" ? "var(--accent)" : "var(--tone-info, #a78bfa)";
-  const strong = kind === "needs" || kind === "you";
-  return (
-    <span data-tick={kind} title={title} style={{ position: "absolute", left: at, top: 0, bottom: 0, width: strong ? 3 : 2, background: color, transform: "translateX(-1px)" }}>
-      <i className="rd-num" style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", [top ? "top" : "bottom"]: -1, fontStyle: "normal", fontSize: "var(--fs-app-tick, 0.75rem)", whiteSpace: "nowrap",
-                                     padding: "0 4px", borderRadius: 3, color, fontWeight: strong ? 600 : 400,
-                                     background: strong ? (kind === "needs" ? "var(--accent-bg, var(--card))" : "var(--tone-info-bg, var(--card))") : "var(--card)",
-                                     border: "1px solid var(--border-soft)" } as React.CSSProperties}>{text}</i>
-    </span>
-  );
+function monthYear(iso: string): string {
+  const d = new Date(iso + (iso.length === 10 ? "T00:00:00" : ""));
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-US", { month: "short", year: "numeric" });
 }
 
 // ── The path ────────────────────────────────────────────────────────────────
@@ -462,7 +457,7 @@ export function ExpectationsBlocks({ c, userValues, onUserValue, onEnter, editab
     <>
       <ExpectationsSentence x={x} userValue={topId ? userValues?.[topId] : null} />
       <div style={{ marginTop: 14 }}>
-        <div style={{ ...label, marginBottom: 8 }}>Where the bar sits · each line on its own scale</div>
+        <div style={{ ...label, marginBottom: 8 }}>Where the bar sits · line by line</div>
         <Ruler x={x} userValues={userValues} onUserValue={editable ? onUserValue : undefined} onEnter={onEnter} />
       </div>
       <div style={{ marginTop: 14 }}>

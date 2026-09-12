@@ -11710,3 +11710,14 @@ button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:fo
 }
 summary { cursor: pointer; }
 summary:hover { color: var(--text); }
+
+/* Where the bar sits, on a phone: the sensitivity column goes, the cells
+   tighten, the You field narrows, so the bar column stays on screen. */
+@media (max-width: 640px) {
+  .barTable .barSens { display: none; }
+  .barTable th, .barTable td { padding-left: 4px !important; padding-right: 4px !important; }
+  .barTable td:nth-child(2) { min-width: 0 !important; }
+  /* The You field lives in the driver table below on a phone; here it would
+     push the bar column off the screen. */
+  .barTable .barYou { display: none; }
+}
