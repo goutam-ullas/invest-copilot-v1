@@ -19,13 +19,12 @@ import { getDriverClaims, overrideDriverTag, reviewDriverStructure, getWatchSeri
 import type { HoldingSnapshot } from "@/lib/signals";
 
 // ── formatting ──────────────────────────────────────────────────────────────
-export const fmtPct = (v: number | null | undefined, digits = 1): string =>
-  v == null || Number.isNaN(v) ? "—" : `${v > 0 ? "+" : ""}${(v * 100).toFixed(digits)}%`;
-export const fmtLevel = (v: number | null | undefined, unit: string): string =>
-  v == null || Number.isNaN(v) ? "—" : unit === "ratio" ? `${(v * 100).toFixed(1)}%` : fmtPct(v);
-export const fmtUsd = (v: number | null | undefined): string =>
-  v == null || Number.isNaN(v) ? "—" : `$${v.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
-const humanize = (id: string) => id.replace(/_/g, " ");
+// The formatters and the You input live in their own modules so the public
+// read page (a server component) can render the expectations blocks without
+// pulling the API client in.
+import { fmtPct, fmtLevel, fmtUsd, humanize } from "./format";
+import { YouInput } from "./YouInput";
+export { fmtPct, fmtLevel, fmtUsd, YouInput };
 
 const card: React.CSSProperties = {
   padding: "14px 16px", borderRadius: 10,
@@ -133,42 +132,6 @@ function orderedRows(drivers: Record<string, DriverRow>, sens: DriverSensitivity
  *  and emptied the box. The text you type is kept as a draft; the number is
  *  parsed from it as you go and the draft is normalised only when you leave
  *  the box. */
-function YouInput({ id, label, unit, t0, value, onValue, onEnter }: {
-  id: string; label: string; unit?: string | null; t0: number | null | undefined; value: number | undefined;
-  onValue: (id: string, v: number | null) => void; onEnter?: () => void;
-}) {
-  const u = unit || "pct";
-  const shown = value != null ? fmtLevel(value, u) : "";                 // "+12.0%" / "75.0%", like the placeholder
-  const bare = value != null ? (value * 100).toFixed(1) : "";            // what you edit
-  const [draft, setDraft] = useState<string>(shown);
-  const [editing, setEditing] = useState(false);
-  useEffect(() => { if (!editing) setDraft(shown); }, [shown, editing]);
-  return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
-      <input
-        aria-label={`your ${label}`}
-        inputMode="decimal"
-        placeholder={t0 != null ? fmtLevel(t0, u) : "—"}
-        value={draft}
-        onFocus={(e) => { setEditing(true); setDraft(bare); requestAnimationFrame(() => { try { e.target.select(); } catch { /* jsdom */ } }); }}
-        onChange={(e) => {
-          const text = e.target.value;
-          setDraft(text);
-          const raw = text.replace("%", "").replace(/^\+/, "").trim();
-          const n = raw === "" || raw === "-" || raw === "." || raw === "-." ? NaN : Number(raw);
-          onValue(id, Number.isNaN(n) ? null : n / 100);
-        }}
-        onBlur={() => { setEditing(false); setDraft(value != null ? fmtLevel(value, u) : ""); }}
-        onKeyDown={(e) => { if (e.key === "Enter") { e.currentTarget.blur(); onEnter?.(); } }}
-        style={{ width: 76, padding: "3px 6px", borderRadius: 6, fontSize: "0.82rem",
-                 background: value != null ? "var(--accent-bg, var(--card2))" : "var(--input-bg, var(--card2))", color: "var(--text)",
-                 border: `1px solid ${value != null ? "var(--accent-border, var(--accent))" : "var(--border, rgba(255,255,255,0.12))"}` }}
-      />
-      {editing && <span style={{ ...muted, fontSize: "0.78rem" }}>%</span>}
-    </span>
-  );
-}
-
 export function DriverTable({ c, userValues, onUserValue, editable, reprice, repricing, onReprice, onReset }: {
   c: DriverConsultation; userValues: Record<string, number>; onUserValue: (id: string, v: number | null) => void; editable: boolean;
   /** Optional: the reprice action lives under the table too, where the values are typed. */
@@ -419,11 +382,16 @@ export function FragileAssumptions({ c }: { c: DriverConsultation }) {
 export function YourViewEditor({ c, holding, userValues, reprice, repricing, onReprice, onCapture, capturing, captured }: {
   c: DriverConsultation; holding?: HoldingSnapshot | null; userValues: Record<string, number>;
   reprice: DriverReprice | null; repricing: boolean; onReprice: () => void;
-  onCapture: (p: { stance: string; reason: string; revisit_driver_id: string | null; comparator: string; threshold: number | null }) => void;
+  onCapture: (p: { stance: string; reason: string; revisit_driver_id: string | null; comparator: string; threshold: number | null; relative_to_bar: boolean }) => void;
   capturing: boolean; captured: boolean;
 }) {
   const [reason, setReason] = useState("");
   const [override, setOverride] = useState<string | null>(null);
+  // What the Price Needs: the default revisit is the next print on the driver
+  // the price rests on, measured against the bar on the day it prints. A
+  // fixed number is the other mode; it is the old behaviour, kept.
+  const barDriver = c.expectations?.sentence?.parts?.driver_id || "";
+  const [mode, setMode] = useState<"bar" | "fixed" | "none">(barDriver ? "bar" : "none");
   const [revisitDriver, setRevisitDriver] = useState<string>("");
   const [comparator, setComparator] = useState<string>("<");
   const [threshold, setThreshold] = useState<string>("");
@@ -469,7 +437,24 @@ export function YourViewEditor({ c, holding, userValues, reprice, repricing, onR
                     style={{ display: "block", width: "100%", marginTop: 4, padding: "6px 8px", borderRadius: 7, fontSize: "0.85rem",
                              background: "var(--input-bg, var(--card2))", color: "var(--text)", border: "1px solid var(--border)" }} />
         </label>
-        <div style={{ ...muted, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+        {barDriver && (
+          <div style={{ ...muted, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }} role="radiogroup" aria-label="revisit kind">
+            Revisit
+            <label style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
+              <input type="radio" name="revisit-kind" checked={mode === "bar"} onChange={() => setMode("bar")} />
+              the next {c.drivers?.[barDriver]?.label || humanize(barDriver)} print, against what the price needs that day
+            </label>
+            <label style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
+              <input type="radio" name="revisit-kind" checked={mode === "fixed"} onChange={() => setMode("fixed")} />
+              a fixed number
+            </label>
+            <label style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
+              <input type="radio" name="revisit-kind" checked={mode === "none"} onChange={() => setMode("none")} />
+              none
+            </label>
+          </div>
+        )}
+        <div style={{ ...muted, display: mode === "fixed" || !barDriver ? "flex" : "none", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
           Revisit when
           <select value={revisitDriver} onChange={(e) => setRevisitDriver(e.target.value)} aria-label="revisit driver"
                   style={{ padding: "3px 6px", borderRadius: 6, background: "var(--input-bg, var(--card2))", color: "var(--text)", border: "1px solid var(--border)" }}>
@@ -489,8 +474,12 @@ export function YourViewEditor({ c, holding, userValues, reprice, repricing, onR
         )}
         <div>
           <button type="button" disabled={capturing || !stance || reason.trim().length < 3}
-                  onClick={() => onCapture({ stance: stance!, reason: reason.trim(), revisit_driver_id: revisitDriver || null,
-                                             comparator, threshold: threshold.trim() === "" ? null : Number(threshold) / 100 })}
+                  onClick={() => onCapture(mode === "bar" && barDriver
+                    ? { stance: stance!, reason: reason.trim(), revisit_driver_id: barDriver, comparator: "<", threshold: 0, relative_to_bar: true }
+                    : mode === "none" && barDriver
+                      ? { stance: stance!, reason: reason.trim(), revisit_driver_id: null, comparator, threshold: null, relative_to_bar: false }
+                      : { stance: stance!, reason: reason.trim(), revisit_driver_id: revisitDriver || null,
+                          comparator, threshold: threshold.trim() === "" ? null : Number(threshold) / 100, relative_to_bar: false })}
                   style={{ padding: "7px 14px", borderRadius: 7, border: "none", background: "var(--accent, #1A8FD4)", color: "#fff",
                            fontSize: "0.85rem", fontWeight: 700, opacity: (capturing || !stance || reason.trim().length < 3) ? 0.5 : 1 }}>
             {capturing ? "Keeping…" : captured ? "Kept ✓" : "Keep this view"}
@@ -511,7 +500,7 @@ export function WatchPanel({ c, capture }: { c: DriverConsultation; capture?: Ex
         {printed.length ? <>The next print updates {printed.slice(0, 4).join(", ")}{printed.length > 4 ? ` and ${printed.length - 4} more` : ""}.</> : <>No driver on this name has printed yet.</>}
         {" "}
         {capture?.revisit_driver_id
-          ? <>Your condition watches <b>{humanize(capture.revisit_driver_id)}</b>{capture.revisit_comparator && capture.revisit_threshold != null ? ` ${capture.revisit_comparator} ${fmtPct(capture.revisit_threshold)}` : ""}. When it prints, this appears on Today. Nothing else happens.</>
+          ? <>Your condition watches <b>{humanize(capture.revisit_driver_id)}</b>{capture.revisit_relative_to_bar ? " against what the price needs on the day it prints" : capture.revisit_comparator && capture.revisit_threshold != null ? ` ${capture.revisit_comparator} ${fmtPct(capture.revisit_threshold)}` : ""}. When it prints, this appears on Today. Nothing else happens.</>
           : <>You have no revisit condition on this name. Set one above and it appears on Today when it prints.</>}
       </p>
       {(c.watches || []).map((w) => (

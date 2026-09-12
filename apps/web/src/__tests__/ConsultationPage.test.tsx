@@ -12,7 +12,7 @@ vi.mock("@/lib/client", () => ({
   recordWatchPrint: vi.fn(),
   recordVendorClaim: vi.fn(),
 }));
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 // The auth provider builds a Supabase client on import; the page only reads
 // the demo flag from it.
 let authDemo = false;
@@ -299,5 +299,29 @@ describe("arriving from the landing page's hero table", () => {
       expect(strip.textContent).toContain("largest position, 29% of it");
       expect(strip.querySelector("a")?.getAttribute("href")).toBe("/#portfolio");
     } finally { authDemo = false; }
+  });
+
+  it("with expectations, the sentence is the front door and the driver table folds under 'the numbers'; the default revisit is relative to the bar", async () => {
+    const client = await import("@/lib/client");
+    (client.recordExaminedConviction as any).mockResolvedValue({ ok: true });
+    const withX: any = { ...base, expectations: {
+      sentence: { text: "For today's price to be right, Revenue growth has to grow about +12% next year, easing toward the long run after that, with every other line on its own trend.",
+                  parts: { driver_id: "revenue_growth", label: "Revenue growth", unit: "pct", bar: 0.12, trend: 0.10, last_print: 0.12 } },
+      ruler: [{ driver_id: "revenue_growth", label: "Revenue growth", unit: "pct", last_print: { value: 0.12, period_end: "2026-03-31", n: 8 }, trend: 0.10, street: null, price_needs: 0.12, alone_unreachable: false, unpriceable: false, scale: { min: -0.2, max: 0.6 } }],
+      path: { driver_id: "revenue_growth", label: "Revenue growth", unit: "pct", years: [1, 2], price_needs: [0.12, 0.1], trend: [0.1, 0.09], last_print: { value: 0.12, period_end: "2026-03-31" } },
+      against: { driver_id: "revenue_growth", label: "Revenue growth", bar: 0.12, unit: "pct", lines: [{ yardstick: "The last print", state: "at", detail: "x", source: "filing" }] } } };
+    render(<ConsultationPage symbol="ACME" initial={withX} />);
+    expect(screen.getByTestId("expectations-sentence").textContent).toContain("has to grow about +12% next year");
+    expect(screen.getByTestId("the-numbers")).toBeTruthy();                            // the table is still there, folded
+    expect(screen.getByText("Show the numbers · the driver table")).toBeTruthy();
+    expect((screen.getByRole("radio", { name: /against what the price needs that day/ }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.change(screen.getByLabelText("stance"), { target: { value: "hold" } });
+    fireEvent.change(screen.getByLabelText("because"), { target: { value: "the bar is below the print" } });
+    fireEvent.click(screen.getByText("Keep this view"));
+    await waitFor(() => expect(client.recordExaminedConviction).toHaveBeenCalled());
+    const body = (client.recordExaminedConviction as any).mock.calls[0][0];
+    expect(body.revisit_driver_id).toBe("revenue_growth");
+    expect(body.revisit_relative_to_bar).toBe(true);
+    expect(body.revisit_condition).toContain("against what the price needs that day");
   });
 });

@@ -100,6 +100,26 @@ def _from_policy(user_id: str, region: str = "us") -> tuple[list[dict], list[dic
         return [], [{"name": "policy", "ran": False, "reason": str(e)}]
 
 
+def _bar_on(conn, symbol: str, region: str, driver_id: str, day: str) -> dict | None:
+    """What the price needed on `day` (the latest read-ledger row at or before
+    it; else the earliest after it, which is the first day a bar existed)."""
+    from sqlalchemy import text as _t
+    try:
+        row = conn.execute(_t("""SELECT read_at, price_needs FROM driver_read_ledger
+                                 WHERE symbol = :s AND region = :r AND driver_id = :d AND read_at <= :day
+                                 ORDER BY read_at DESC LIMIT 1"""),
+                           {"s": symbol, "r": region, "d": driver_id, "day": day}).fetchone()
+        if not row:
+            row = conn.execute(_t("""SELECT read_at, price_needs FROM driver_read_ledger
+                                     WHERE symbol = :s AND region = :r AND driver_id = :d
+                                     ORDER BY read_at ASC LIMIT 1"""),
+                               {"s": symbol, "r": region, "d": driver_id}).fetchone()
+        return {"read_at": str(row[0])[:10], "price_needs": float(row[1])} if row else None
+    except Exception as e:
+        log.warning("triage: bar lookup failed for %s/%s: %s", symbol, driver_id, e)
+        return None
+
+
 def driver_prints(conn, user_id: str, *, symbol: str | None = None, resolve: bool = True) -> tuple[list[dict], dict]:
     """Holding-altitude cards from the driver model (Phase 4): an open
     conviction whose revisit watches a driver ('driver:<id>') fires when an
@@ -110,15 +130,19 @@ def driver_prints(conn, user_id: str, *, symbol: str | None = None, resolve: boo
     from datetime import datetime, timezone
     cards: list[dict] = []
     try:
-        sql = ("SELECT id, symbol, region, revisit_metric, revisit_comparator, revisit_threshold, created_at, stance_action "
+        # A revisit is either a fixed threshold or relative to the bar: the
+        # latter compares the print to what the price needed on the day of the
+        # print (the read ledger), so it needs no threshold of its own.
+        sql = ("SELECT id, symbol, region, revisit_metric, revisit_comparator, revisit_threshold, created_at, stance_action, "
+               "COALESCE(revisit_relative_to_bar, 0) "
                "FROM examined_conviction WHERE user_id = :u AND resolved_outcome IS NULL "
-               "AND revisit_metric LIKE 'driver:%' AND revisit_threshold IS NOT NULL")
+               "AND revisit_metric LIKE 'driver:%' AND (revisit_threshold IS NOT NULL OR COALESCE(revisit_relative_to_bar, 0) IN (1, TRUE))")
         params: dict = {"u": user_id}
         if symbol:
             sql += " AND symbol = :s"; params["s"] = symbol.upper()
         rows = conn.execute(_t(sql), params).fetchall()
         checked = 0
-        for cid, sym, region, metric, comp, thr, created, action in rows:
+        for cid, sym, region, metric, comp, thr, created, action, relative in rows:
             did = str(metric)[len("driver:"):]
             since = str(created)[:10] if created else "1900-01-01"
             obs = conn.execute(_t("""SELECT period_end, value, source, quote FROM driver_kpi_observations
@@ -129,15 +153,26 @@ def driver_prints(conn, user_id: str, *, symbol: str | None = None, resolve: boo
             if not obs:
                 continue
             pe, val, src, quote = str(obs[0])[:10], float(obs[1]), obs[2], obs[3]
-            thr = float(thr)
+            bar_day = None
+            if relative in (1, True, "1", "true"):
+                bar = _bar_on(conn, sym, region or "us", did, pe)
+                if bar is None:
+                    continue                      # no bar recorded for that day: nothing to measure against
+                thr, bar_day = float(bar["price_needs"]), bar["read_at"]
+                comp = comp or "<"
+            else:
+                thr = float(thr)
             fired = {"<": val < thr, "<=": val <= thr, ">": val > thr, ">=": val >= thr}.get(str(comp), False)
             if not fired:
                 continue
+            against = (f"the bar of {thr:+.1%} the price needed on {bar_day}" if bar_day
+                       else f"your {comp} {thr:+.1%}")
             cards.append({
                 "id": f"driver_print:{cid}", "conviction_id": cid, "altitude": "holding", "symbol": sym,
                 "kind": "driver_print", "materiality": 1.5, "exposure_pct": None,
-                "headline": f"{did.replace('_', ' ')} printed {val:+.1%} against your {comp} {thr:+.1%} at {pe}",
+                "headline": f"{did.replace('_', ' ')} printed {val:+.1%} against {against} at {pe}",
                 "detail": {"driver_id": did, "printed": val, "period_end": pe, "comparator": comp, "threshold": thr,
+                           "relative_to_bar": bool(bar_day), "bar_day": bar_day,
                            "source": src, "quote": quote, "your_call": action},
             })
             if resolve:

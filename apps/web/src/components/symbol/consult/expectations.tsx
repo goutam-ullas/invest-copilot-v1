@@ -1,0 +1,229 @@
+"use client";
+
+/**
+ * What the Price Needs, release 1 (2026-09-12): the expectations shape as the
+ * front door of the read. Four blocks over `c.expectations`, which the API
+ * computes deterministically from the same read the driver table shows:
+ *
+ *   ExpectationsSentence  the one sentence, with the stat row under it
+ *   Ruler                 one scale per driver, every yardstick a marker; the
+ *                         You marker appears the moment a rate is typed
+ *   PathChart             the bar year by year beside the trend (the honest
+ *                         form of "22% a year")
+ *   AgainstTheBar         each yardstick in the six-word vocabulary
+ *
+ * Every number is the read's; the components never compute a price. The
+ * public read page renders the same blocks without inputs.
+ */
+import React from "react";
+import type { DriverConsultation, Expectations } from "@/lib/types";
+import { YouInput } from "./YouInput";
+
+const muted: React.CSSProperties = { fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.5 };
+const label: React.CSSProperties = { fontSize: "0.62rem", letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 700 };
+
+/** Whole percentage points by default: the blocks are read, the table keeps the decimals. */
+function fmt(v: number | null | undefined, unit: string, d = 0): string {
+  if (v == null || Number.isNaN(v)) return "—";
+  if (unit === "ratio") return `${(v * 100).toFixed(Math.max(d, 1))}%`;
+  return `${v > 0 ? "+" : ""}${(v * 100).toFixed(d)}%`;
+}
+
+// ── The sentence ────────────────────────────────────────────────────────────
+export function ExpectationsSentence({ x, userValue }: { x: Expectations | null | undefined; userValue?: number | null }) {
+  const s = x?.sentence;
+  if (!s?.text) return null;
+  const p = s.parts || {};
+  const unit = p.unit || "pct";
+  return (
+    <div data-testid="expectations-sentence" style={{ display: "grid", gap: 10 }}>
+      <p style={{ margin: 0, fontSize: "1.08rem", lineHeight: 1.5, color: "var(--text)" }}>{s.text}</p>
+      {s.sub && <p style={{ ...muted, margin: 0 }}>{s.sub}</p>}
+      {p.driver_id && (
+        <div style={{ display: "flex", gap: 22, flexWrap: "wrap" }}>
+          <Stat k="Last printed" v={fmt(p.last_print, unit)} />
+          <Stat k="Trend, year one" v={fmt(p.trend, unit)} />
+          <Stat k="Price needs, year one" v={fmt(p.bar, unit)} tone="var(--accent-text, var(--accent))" />
+          <Stat k="You" v={userValue != null ? fmt(userValue, unit) : "—"} tone="var(--tone-info, #a78bfa)" />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Stat({ k, v, tone }: { k: string; v: string; tone?: string }) {
+  return (
+    <div style={{ display: "grid", gap: 1 }}>
+      <span style={label}>{k}</span>
+      <span className="rd-num" style={{ fontSize: "1.05rem", fontWeight: 700, color: tone || "var(--text)", fontVariantNumeric: "tabular-nums" }}>{v}</span>
+    </div>
+  );
+}
+
+// ── The ruler ───────────────────────────────────────────────────────────────
+export function Ruler({ x, userValues, onUserValue, onEnter, limit = 6 }: {
+  x: Expectations | null | undefined;
+  userValues?: Record<string, number>;
+  onUserValue?: (id: string, v: number | null) => void;
+  onEnter?: () => void;
+  limit?: number;
+}) {
+  const rows = (x?.ruler || []).slice(0, limit);
+  if (!rows.length) return null;
+  return (
+    <div data-testid="ruler" style={{ display: "grid", gap: 12 }}>
+      {rows.map((r) => {
+        const you = userValues?.[r.driver_id];
+        const lo = r.scale.min, hi = r.scale.max;
+        const marks = [you].filter((v): v is number => v != null);
+        const span = Math.max(hi, ...marks) - Math.min(lo, ...marks);
+        const min = Math.min(lo, ...marks);
+        const pos = (v: number) => `${Math.max(0, Math.min(100, ((v - min) / span) * 100))}%`;
+        const editable = !!onUserValue && !r.unpriceable && r.unit !== "ratio";
+        return (
+          <div key={r.driver_id} className="rulerRow" style={{ display: "grid", gridTemplateColumns: "minmax(120px, 160px) minmax(0, 1fr) auto", gap: 12, alignItems: "center" }}>
+            <div style={{ fontSize: "0.82rem", color: "var(--text-2, var(--text))", lineHeight: 1.3 }}>
+              {r.label}
+              <span style={{ ...muted, display: "block", fontSize: "0.68rem" }}>
+                {r.unit === "ratio" ? "ratio" : "year one"}{r.last_print?.n ? ` · ${r.last_print.n} prints` : ""}
+              </span>
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ position: "relative", height: 30, borderRadius: 4, background: "var(--card2, var(--border-soft))", border: "1px solid var(--border-soft)" }}>
+                {r.last_print?.value != null && <Tick at={pos(r.last_print.value)} kind="print" text={`print ${fmt(r.last_print.value, r.unit)}`} top />}
+                {r.trend != null && <Tick at={pos(r.trend)} kind="trend" text={`trend ${fmt(r.trend, r.unit)}`} />}
+                {r.street != null && <Tick at={pos(r.street)} kind="street" text={`street ${fmt(r.street, r.unit)}`} title={r.street_basis || undefined} />}
+                {r.price_needs != null
+                  ? <Tick at={pos(r.price_needs)} kind="needs" text={`price needs ${fmt(r.price_needs, r.unit)}`} top />
+                  : <span style={{ position: "absolute", right: 6, top: 6, ...muted, fontSize: "0.7rem" }}>{r.unpriceable ? "unpriceable until observed" : "alone, cannot reach the price"}</span>}
+                {you != null && <Tick at={pos(you)} kind="you" text={`you ${fmt(you, r.unit)}`} />}
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", ...muted, fontSize: "0.66rem", marginTop: 2 }} aria-hidden>
+                <span>{fmt(min, r.unit)}</span><span>{fmt(min + span, r.unit)}</span>
+              </div>
+            </div>
+            <div style={{ width: 84 }}>
+              {editable
+                ? <YouInput id={r.driver_id} label={r.label} unit={r.unit} t0={r.trend} value={you} onValue={onUserValue!} onEnter={onEnter} />
+                : <span style={{ ...muted, fontSize: "0.7rem" }}>{r.unit === "ratio" ? "holds" : ""}</span>}
+            </div>
+          </div>
+        );
+      })}
+      <div style={{ ...muted, fontSize: "0.7rem", display: "flex", gap: 12, flexWrap: "wrap" }} aria-label="legend">
+        <span><i style={{ display: "inline-block", width: 10, height: 3, background: "var(--muted)", marginRight: 5, verticalAlign: "middle" }} />last print</span>
+        <span><i style={{ display: "inline-block", width: 10, height: 3, background: "var(--text-2)", marginRight: 5, verticalAlign: "middle" }} />trend</span>
+        <span><i style={{ display: "inline-block", width: 10, height: 3, background: "var(--tone-warn)", marginRight: 5, verticalAlign: "middle" }} />street (a forecast)</span>
+        <span><i style={{ display: "inline-block", width: 10, height: 3, background: "var(--accent)", marginRight: 5, verticalAlign: "middle" }} />price needs</span>
+        <span><i style={{ display: "inline-block", width: 10, height: 3, background: "var(--tone-info, #a78bfa)", marginRight: 5, verticalAlign: "middle" }} />you</span>
+      </div>
+    </div>
+  );
+}
+
+function Tick({ at, kind, text, top, title }: { at: string; kind: "print" | "trend" | "street" | "needs" | "you"; text: string; top?: boolean; title?: string }) {
+  const color = kind === "print" ? "var(--muted)" : kind === "trend" ? "var(--text-2)" : kind === "street" ? "var(--tone-warn)" : kind === "needs" ? "var(--accent)" : "var(--tone-info, #a78bfa)";
+  const strong = kind === "needs" || kind === "you";
+  return (
+    <span data-tick={kind} title={title} style={{ position: "absolute", left: at, top: 0, bottom: 0, width: strong ? 3 : 2, background: color, transform: "translateX(-1px)" }}>
+      <i className="rd-num" style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", [top ? "top" : "bottom"]: -1, fontStyle: "normal", fontSize: "0.62rem", whiteSpace: "nowrap",
+                                     padding: "0 4px", borderRadius: 3, color, fontWeight: strong ? 600 : 400,
+                                     background: strong ? (kind === "needs" ? "var(--accent-bg, var(--card))" : "var(--tone-info-bg, var(--card))") : "var(--card)",
+                                     border: "1px solid var(--border-soft)" } as React.CSSProperties}>{text}</i>
+    </span>
+  );
+}
+
+// ── The path ────────────────────────────────────────────────────────────────
+export function PathChart({ x }: { x: Expectations | null | undefined }) {
+  const p = x?.path;
+  if (!p || !p.price_needs?.length) return null;
+  const W = 560, H = 190, L = 48, R = 72, T = 16, B = 30;
+  const n = p.price_needs.length;
+  const series: Array<{ key: string; vals: Array<number | null>; color: string; width: number; dash?: string; name: string }> = [
+    { key: "trend", vals: p.trend || [], color: "var(--text-2)", width: 2, name: "trend" },
+    ...(p.street ? [{ key: "street", vals: p.street, color: "var(--tone-warn)", width: 2, dash: "5 4", name: "street" }] : []),
+    { key: "needs", vals: p.price_needs, color: "var(--accent)", width: 3, name: "price needs" },
+  ];
+  const all = [...series.flatMap((s) => s.vals.filter((v): v is number => v != null)), p.last_print?.value ?? 0, 0];
+  let lo = Math.min(...all), hi = Math.max(...all);
+  if (hi === lo) hi = lo + 0.1;
+  const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const xAt = (i: number) => L + ((i + 1) / n) * (W - L - R);
+  const yAt = (v: number) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const pts = (vals: Array<number | null>) => vals.map((v, i) => (v == null ? null : `${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`)).filter(Boolean).join(" ");
+  const ticks = [lo + pad, (lo + hi) / 2, hi - pad];
+  const unit = p.unit || "pct";
+  return (
+    <div data-testid="path-chart" style={{ display: "grid", gap: 6 }}>
+      <div style={{ overflowX: "auto" }}>
+        <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ maxWidth: W, display: "block", minWidth: 320 }} role="img"
+             aria-label={`${p.label}: what the price needs year by year (${p.price_needs.map((v) => fmt(v, unit)).join(", ")}) beside the trend (${(p.trend || []).map((v) => fmt(v, unit)).join(", ")})`}>
+          <g stroke="var(--border-soft)" strokeWidth="1">
+            <line x1={L} y1={T} x2={L} y2={H - B} /><line x1={L} y1={H - B} x2={W - R} y2={H - B} />
+            {ticks.map((t) => <line key={t} x1={L} y1={yAt(t)} x2={W - R} y2={yAt(t)} strokeDasharray="2 4" />)}
+          </g>
+          {ticks.map((t) => <text key={`t${t}`} x={L - 6} y={yAt(t) + 3} textAnchor="end" fontSize="9" fill="var(--muted)">{fmt(t, unit)}</text>)}
+          {p.years.map((y, i) => <text key={y} x={xAt(i)} y={H - B + 14} textAnchor="middle" fontSize="9" fill="var(--muted)">year {y}</text>)}
+          {p.last_print?.value != null && <text x={L} y={H - B + 14} textAnchor="middle" fontSize="9" fill="var(--muted)">last print</text>}
+          {series.map((s) => <polyline key={s.key} fill="none" stroke={s.color} strokeWidth={s.width} strokeDasharray={s.dash} points={pts(s.vals)} />)}
+          {p.last_print?.value != null && (
+            <>
+              <circle cx={L} cy={yAt(Math.min(p.last_print.value, hi - pad))} r="4" fill="var(--muted)" />
+              <text x={L + 8} y={yAt(Math.min(p.last_print.value, hi - pad)) + 3} fontSize="9" fill="var(--muted)">{fmt(p.last_print.value, unit)}{p.last_print.value > hi - pad ? " ↑" : ""}</text>
+            </>
+          )}
+          {series.map((s) => {
+            const last = [...s.vals].reverse().find((v) => v != null);
+            return last == null ? null : <text key={`l${s.key}`} x={W - R + 6} y={yAt(last) + 3} fontSize="9" fill={s.color} fontWeight={s.key === "needs" ? 600 : 400}>{s.name}</text>;
+          })}
+        </svg>
+      </div>
+      <p style={{ ...muted, margin: 0, fontSize: "0.74rem" }}>{p.basis}</p>
+    </div>
+  );
+}
+
+// ── Against the bar ─────────────────────────────────────────────────────────
+export function AgainstTheBar({ x }: { x: Expectations | null | undefined }) {
+  const a = x?.against;
+  if (!a?.lines?.length) return null;
+  const tone = (st: string) => st === "cleared" || st === "above" || st === "lean higher" ? "var(--tone-good)" : st === "below" || st === "lean lower" ? "var(--tone-bad)" : "var(--muted)";
+  return (
+    <div data-testid="against-the-bar" style={{ display: "grid", gap: 8 }}>
+      <p style={{ ...muted, margin: 0 }}>Each yardstick against the bar on <b style={{ color: "var(--text)" }}>{a.label}</b> ({fmt(a.bar, a.unit)} next year). Six words, no magnitudes.</p>
+      {a.lines.map((l) => (
+        <div key={l.yardstick} style={{ display: "grid", gridTemplateColumns: "minmax(120px, 170px) minmax(0, 1fr)", gap: 12, fontSize: "0.84rem", alignItems: "baseline" }}>
+          <span style={{ color: "var(--muted)" }}>{l.yardstick}</span>
+          <span><b style={{ color: tone(l.state) }}>{l.state}</b> · {l.detail}{l.source ? <span style={{ ...muted, marginLeft: 6, fontSize: "0.7rem" }}>{l.source}</span> : null}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The four blocks together, in reading order, for any surface. */
+export function ExpectationsBlocks({ c, userValues, onUserValue, onEnter, editable }: {
+  c: DriverConsultation; userValues?: Record<string, number>; onUserValue?: (id: string, v: number | null) => void; onEnter?: () => void; editable?: boolean;
+}) {
+  const x = c.expectations;
+  if (!x?.sentence?.text) return null;
+  const topId = x.sentence.parts?.driver_id;
+  return (
+    <>
+      <ExpectationsSentence x={x} userValue={topId ? userValues?.[topId] : null} />
+      <div style={{ marginTop: 14 }}>
+        <div style={{ ...label, marginBottom: 8 }}>Where the bar sits · each line on its own scale</div>
+        <Ruler x={x} userValues={userValues} onUserValue={editable ? onUserValue : undefined} onEnter={onEnter} />
+      </div>
+      <div style={{ marginTop: 14 }}>
+        <div style={{ ...label, marginBottom: 8 }}>The path · year by year</div>
+        <PathChart x={x} />
+      </div>
+      <div style={{ marginTop: 14 }}>
+        <div style={{ ...label, marginBottom: 8 }}>Against the bar</div>
+        <AgainstTheBar x={x} />
+      </div>
+    </>
+  );
+}

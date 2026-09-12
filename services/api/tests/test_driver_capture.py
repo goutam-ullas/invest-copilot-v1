@@ -115,3 +115,50 @@ def test_the_read_carries_the_users_position(db_engine):
         p = _position(c, "u1", "ACME")
         assert p["qty"] == 10 and p["weight_pct"] == pytest.approx(25.0) and p["unrealized_pnl_pct"] == pytest.approx(11.11, abs=0.01)
         assert _position(c, "u1", "NOPE") is None
+
+
+def test_a_revisit_relative_to_the_bar_fires_against_what_the_price_needed_that_day(db_engine):
+    """Register item 58: the print is measured against the bar recorded on the
+    day it printed, not against a number typed weeks earlier."""
+    from app.engines.examined_conviction import record_examined_conviction, list_examined_convictions
+    from app.engines.triage import driver_prints
+    r = record_examined_conviction("u1", "ACME", stance_action="hold", reason="r", revisit_driver_id="revenue_growth",
+                                   revisit_metric="driver:revenue_growth", revisit_comparator="<", revisit_threshold=0.0,
+                                   revisit_relative_to_bar=True)
+    assert r["ok"]
+    with db_engine.connect() as c:
+        c.execute(text("UPDATE examined_conviction SET created_at = '2026-01-01'"))
+        # The ledger: the bar stood at 8% in February and 6% in April.
+        for day, bar in (("2026-02-10", 0.08), ("2026-04-10", 0.06)):
+            c.execute(text("INSERT INTO driver_read_ledger (symbol, region, read_at, driver_id, price_needs, digest, outcome) "
+                           "VALUES ('ACME', 'us', :d, 'revenue_growth', :p, :dg, 'pending')"), {"d": day, "p": bar, "dg": f"d{day}"})
+        c.commit()
+        cards, check = driver_prints(c, "u1")
+        assert cards == [] and "1 watched" in check["detail"]                    # nothing printed since the capture
+        # A print of 7% for the quarter to March: below the 8% bar that stood on that day (the April bar does not apply).
+        c.execute(text("INSERT INTO driver_kpi_observations (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote) "
+                       "VALUES ('ACME', 'us', 'revenue_growth', '2026-03-31', 'quarterly', 0.07, 'pct', 'press_release', 'acc', 'grew 7%')"))
+        c.commit()
+        cards, _ = driver_prints(c, "u1")
+        assert len(cards) == 1
+        assert cards[0]["headline"] == "revenue growth printed +7.0% against the bar of +8.0% the price needed on 2026-02-10 at 2026-03-31"
+        assert cards[0]["detail"]["relative_to_bar"] is True and cards[0]["detail"]["threshold"] == pytest.approx(0.08)
+    row = list_examined_convictions("u1", "ACME")["convictions"][0]
+    assert row["resolved_outcome"] == "condition_fired"
+
+
+def test_a_relative_revisit_does_not_fire_when_the_print_clears_the_bar_of_its_day(db_engine):
+    from app.engines.examined_conviction import record_examined_conviction
+    from app.engines.triage import driver_prints
+    record_examined_conviction("u1", "ACME", stance_action="hold", reason="r", revisit_driver_id="revenue_growth",
+                               revisit_metric="driver:revenue_growth", revisit_comparator="<", revisit_threshold=0.0,
+                               revisit_relative_to_bar=True)
+    with db_engine.connect() as c:
+        c.execute(text("UPDATE examined_conviction SET created_at = '2026-01-01'"))
+        c.execute(text("INSERT INTO driver_read_ledger (symbol, region, read_at, driver_id, price_needs, digest, outcome) "
+                       "VALUES ('ACME', 'us', '2026-02-10', 'revenue_growth', 0.06, 'dx', 'pending')"))
+        c.execute(text("INSERT INTO driver_kpi_observations (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote) "
+                       "VALUES ('ACME', 'us', 'revenue_growth', '2026-03-31', 'quarterly', 0.07, 'pct', 'press_release', 'acc', 'grew 7%')"))
+        c.commit()
+        cards, _ = driver_prints(c, "u1")
+        assert cards == []                                                         # 7% clears a 6% bar; a fixed 0.0 would never have fired either

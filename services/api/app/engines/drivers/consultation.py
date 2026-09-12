@@ -305,8 +305,16 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
                 "fragile": _fragile(table["drivers"], sens, variant), "price": {"spot": ctx.get("spot"), "at_trend": table.get("trend_price"),
                                                                                 "needs_common_growth_delta": table.get("common_growth_delta")}}
         case = _case_v2(read, region, conn) or _case(sym, region, conn)
+        # What the Price Needs (release 1): the sentence, the ruler, the path
+        # and the yardsticks against the bar -- deterministic views of this
+        # same read, attached so every surface (app, public page, connector)
+        # says the same thing.
+        from . import expectations as X
+        read_for_x = {**read, "watches": _watches(sym, region, conn, structure)}
+        expectations = X.build(read_for_x, ctx)
         return {"ok": True, "symbol": sym,
                 "case": case,
+                "expectations": expectations,
                 "fragile": _fragile(table["drivers"], sens, variant),
                 **user_ctx,
                 "structure": {"archetype": structure.get("archetype"), "status": row["status"], "version": row["version"],

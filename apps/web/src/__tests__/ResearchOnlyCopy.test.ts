@@ -14,6 +14,7 @@ const FILES = [
   "components/artifacts/PortfolioReviewCard.tsx",
   "app/components/UpgradeGate.tsx",
   "components/screens/PortfolioScreen.tsx",
+  "components/symbol/consult/expectations.tsx",
 ];
 const BANNED = [/fix(ing|ed)? it\b/i, /tax-minimi[sz]ing/i, /we recommend/i, /best move/i, /suggested (actions|next steps)/i, /if you act/i, /what to do about it/i, /AI-powered recommendations/i, /\bBuying \$/];
 

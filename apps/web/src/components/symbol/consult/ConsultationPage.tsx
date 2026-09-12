@@ -32,7 +32,8 @@ function takeHeroValues(symbol: string): Record<string, number> | null {
     return null;
   }
 }
-import { OccasionLede, FilingsBlock, DriverTable, FragileAssumptions, YourViewEditor, WatchPanel, RecordOnThisName, ModelCard } from "./blocks";
+import { OccasionLede, FilingsBlock, DriverTable, FragileAssumptions, YourViewEditor, WatchPanel, RecordOnThisName, ModelCard, Block } from "./blocks";
+import { ExpectationsBlocks } from "./expectations";
 
 export function ConsultationPage({ symbol, holding, region = "us", initial, children }: {
   symbol: string; holding?: HoldingSnapshot | null; region?: string;
@@ -95,7 +96,7 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
     onReprice();
   }, [seeded, c, onReprice]);
 
-  const onCapture = useCallback(async (p: { stance: string; reason: string; revisit_driver_id: string | null; comparator: string; threshold: number | null }) => {
+  const onCapture = useCallback(async (p: { stance: string; reason: string; revisit_driver_id: string | null; comparator: string; threshold: number | null; relative_to_bar?: boolean }) => {
     setCapturing(true);
     try {
       const res = await recordExaminedConviction({
@@ -104,8 +105,11 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
         user_driver_values: userValues, repriced_value: reprice?.price ?? null,
         revisit_driver_id: p.revisit_driver_id, revisit_comparator: (p.revisit_driver_id ? p.comparator : null) as any,
         revisit_threshold: p.revisit_driver_id ? p.threshold : null,
-        revisit_condition: p.revisit_driver_id && p.threshold != null
-          ? `${p.revisit_driver_id.replace(/_/g, " ")} ${p.comparator} ${(p.threshold * 100).toFixed(1)}% at next print` : undefined,
+        revisit_relative_to_bar: !!(p.revisit_driver_id && p.relative_to_bar),
+        revisit_condition: p.revisit_driver_id && p.relative_to_bar
+          ? `${p.revisit_driver_id.replace(/_/g, " ")}: the next print, against what the price needs that day`
+          : p.revisit_driver_id && p.threshold != null
+            ? `${p.revisit_driver_id.replace(/_/g, " ")} ${p.comparator} ${(p.threshold * 100).toFixed(1)}% at next print` : undefined,
       });
       if (res?.ok) {
         setCaptured(true);
@@ -145,9 +149,28 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
         </p>
       )}
       <OccasionLede occasion={c.occasion ?? null} holding={held} capture={c.capture ?? null} />
-      <FilingsBlock c={c} />
-      <DriverTable c={c} userValues={userValues} onUserValue={onUserValue} editable
-                   reprice={reprice} repricing={repricing} onReprice={onReprice} onReset={onReset} />
+      {/* What the Price Needs (release 1): the sentence, the ruler, the path and
+          the yardsticks are the front door; the driver table folds beneath as
+          "the numbers". Both read the same values. */}
+      {c.expectations?.sentence?.text ? (
+        <>
+          <Block id="needs" eyebrowText="What the price needs" title="What does today's price need to be true?">
+            <ExpectationsBlocks c={c} userValues={userValues} onUserValue={onUserValue} onEnter={onReprice} editable />
+          </Block>
+          <FilingsBlock c={c} />
+          <details data-testid="the-numbers" style={{ display: "grid", gap: 12 }}>
+            <summary style={{ cursor: "pointer", fontSize: "0.82rem", color: "var(--accent-text, var(--accent))", fontWeight: 600, listStyle: "none" }}>Show the numbers · the driver table</summary>
+            <DriverTable c={c} userValues={userValues} onUserValue={onUserValue} editable
+                         reprice={reprice} repricing={repricing} onReprice={onReprice} onReset={onReset} />
+          </details>
+        </>
+      ) : (
+        <>
+          <FilingsBlock c={c} />
+          <DriverTable c={c} userValues={userValues} onUserValue={onUserValue} editable
+                       reprice={reprice} repricing={repricing} onReprice={onReprice} onReset={onReset} />
+        </>
+      )}
       <FragileAssumptions c={c} />
       <YourViewEditor c={c} holding={held} userValues={userValues} reprice={reprice} repricing={repricing}
                       onReprice={onReprice} onCapture={onCapture} capturing={capturing} captured={captured} />

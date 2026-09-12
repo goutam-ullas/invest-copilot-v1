@@ -94,10 +94,13 @@ def _store_context(conn, base_params: dict, context: dict | None) -> None:
         log.debug("conviction context not stored: %s", e)
 
 
-def _store_driver_capture(conn, base_params: dict, user_driver_values, repriced_value, revisit_driver_id) -> None:
+def _store_driver_capture(conn, base_params: dict, user_driver_values, repriced_value, revisit_driver_id,
+                          revisit_relative_to_bar: bool = False) -> None:
     """The user's column of the driver table (driver-model plan, Phase 4):
     the values they authored, the price they reprice to, the driver their
-    revisit watches. Savepoint-wrapped like the context, for the same reason."""
+    revisit watches, and whether that revisit is measured against the bar on
+    the day of the print (What the Price Needs, release 1) rather than a fixed
+    number. Savepoint-wrapped like the context, for the same reason."""
     if not user_driver_values and repriced_value is None and not revisit_driver_id:
         return
     import json as _json
@@ -105,11 +108,13 @@ def _store_driver_capture(conn, base_params: dict, user_driver_values, repriced_
         with conn.begin_nested():
             conn.execute(text("""
                 UPDATE examined_conviction
-                   SET user_driver_values_json = :dv, repriced_value = :rv, revisit_driver_id = :rd
+                   SET user_driver_values_json = :dv, repriced_value = :rv, revisit_driver_id = :rd,
+                       revisit_relative_to_bar = :rel
                  WHERE id = (SELECT MAX(id) FROM examined_conviction WHERE user_id = :u AND symbol = :s)
             """), {"dv": _json.dumps(user_driver_values or {}, default=str),
                    "rv": float(repriced_value) if repriced_value is not None else None,
-                   "rd": revisit_driver_id, "u": base_params["u"], "s": base_params["s"]})
+                   "rd": revisit_driver_id, "rel": bool(revisit_relative_to_bar),
+                   "u": base_params["u"], "s": base_params["s"]})
     except Exception as e:
         log.debug("driver capture not stored: %s", e)
 
@@ -123,7 +128,7 @@ def record_examined_conviction(user_id, symbol, *, stance_action, reason,
                                revisit_comparator=None, revisit_threshold=None,
                                revisit_unit=None, revisit_source_run_ts=None,
                                context=None, user_driver_values=None, repriced_value=None,
-                               revisit_driver_id=None) -> dict:
+                               revisit_driver_id=None, revisit_relative_to_bar=False) -> dict:
     """Append a user-authored conviction artifact. Validates non-empty reason +
     enum fields at the engine boundary. Returns {ok}. Never raises.
 
@@ -183,7 +188,8 @@ def record_examined_conviction(user_id, symbol, *, stance_action, reason,
                                 :rk,:rm,:rcp,:rt,:ru,:rsr)
                     """), {**base_params, **struct_params})
                 _store_context(conn, base_params, context)
-                _store_driver_capture(conn, base_params, user_driver_values, repriced_value, revisit_driver_id)
+                _store_driver_capture(conn, base_params, user_driver_values, repriced_value, revisit_driver_id,
+                                      revisit_relative_to_bar=bool(revisit_relative_to_bar))
             except Exception as e:
                 # DB predates the structured-revisit columns → legacy INSERT.
                 log.debug("record_examined_conviction structured insert fell back: %s", e)

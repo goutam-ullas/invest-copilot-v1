@@ -2312,6 +2312,8 @@ export type ExaminedConviction = {
   revisit_metric?: string | null;
   revisit_comparator?: string | null;
   revisit_threshold?: number | null;
+  /** What the Price Needs: compare the next print to the bar on the day it prints, not to a fixed number. */
+  revisit_relative_to_bar?: boolean;
   revisit_unit?: string | null;
   revisit_source_run_ts?: string | null;
   /** What was on screen when this was written — the THEN the payback block
@@ -2352,6 +2354,7 @@ export type ExaminedConvictionRow = {
   revisit_driver_id?: string | null;
   revisit_comparator?: string | null;
   revisit_threshold?: number | null;
+  revisit_relative_to_bar?: boolean | null;
   stance?: "bullish" | "neutral" | "bearish" | null;
   stance_action: "hold" | "add" | "trim" | "exit" | "conviction_buy" | "watching" | "pass";
   conviction?: number | null;
@@ -2413,11 +2416,30 @@ export type DriverSensitivity = {
   price_up?: number | null; price_down?: number | null;
   up_pct?: number; down_pct?: number; span_pct?: number; unavailable?: string;
 };
+/** What the Price Needs (release 1): deterministic views of the read. */
+export type Expectations = {
+  sentence?: { text: string | null; sub?: string | null; basis?: string;
+               parts?: { driver_id?: string; label?: string; unit?: string; bar?: number; trend?: number | null; last_print?: number | null;
+                         last_print_period?: string | null; vs_trend?: string | null; vs_print?: string | null; spot?: number | null;
+                         others_that_reach?: string[]; common_delta?: number } } | null;
+  ruler?: Array<{ driver_id: string; label: string; unit: string;
+                  last_print: { value: number | null; period_end: string | null; n?: number | null };
+                  trend: number | null; street: number | null; price_needs: number | null;
+                  alone_unreachable: boolean; unpriceable: boolean; span_pct?: number | null;
+                  scale: { min: number; max: number }; street_basis?: string | null }>;
+  path?: { driver_id: string; label: string; unit: string; years: number[]; price_needs: number[]; trend: Array<number | null>;
+           street?: Array<number | null> | null; last_print?: { value: number | null; period_end: string | null } | null; basis?: string } | null;
+  against?: { driver_id: string; label: string; bar: number; unit: string; vocabulary?: string[];
+              lines: Array<{ yardstick: string; state: string; detail: string; source?: string | null; basis?: string }> } | null;
+  basis?: string;
+};
+
 export type DriverConsultation = {
   ok: boolean;
   symbol: string;
   reason?: string;
   error?: string;
+  expectations?: Expectations | null;
   structure?: {
     archetype: string; status: "fallback" | "draft" | "active" | string; version: number;
     authored_by?: string | null; reviewed_by?: string | null;

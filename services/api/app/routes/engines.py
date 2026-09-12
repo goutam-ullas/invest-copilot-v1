@@ -11465,6 +11465,9 @@ def record_examined_conviction_route(
         user_driver_values=body.get("user_driver_values") if isinstance(body.get("user_driver_values"), dict) else None,
         repriced_value=body.get("repriced_value"),
         revisit_driver_id=body.get("revisit_driver_id"),
+        # What the Price Needs: the revisit measured against the bar on the
+        # day of the print rather than a number that will have moved.
+        revisit_relative_to_bar=bool(body.get("revisit_relative_to_bar")),
         stance=body.get("stance"),
         conviction=body.get("conviction"),
         revisit_condition=body.get("revisit_condition"),

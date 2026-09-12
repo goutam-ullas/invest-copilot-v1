@@ -6,6 +6,7 @@
  * name, and the connector.
  */
 import type { DriverConsultation } from "@/lib/types";
+import { ExpectationsBlocks } from "@/components/symbol/consult/expectations";
 
 const fmt = (v: number | null | undefined, unit?: string | null, d = 1) =>
   v == null || Number.isNaN(v) ? "—" : unit === "ratio" ? `${(v * 100).toFixed(d)}%` : `${v >= 0 ? "+" : ""}${(v * 100).toFixed(d)}%`;
@@ -40,6 +41,13 @@ export function ReadArticle({ c, asOf }: { c: DriverConsultation; asOf?: string 
           {fragile ? <> The driver that carries it is <b>{fragile.label}</b>: the price needs {fmt(fragile.price_implied, "pct")} against a {fmt(fragile.trend, "pct")} trend.</> : null}
         </p>
       </header>
+
+      {c.expectations?.sentence?.text ? (
+        <section style={{ ...card, marginTop: 24 }} data-testid="public-expectations">
+          <div style={{ fontSize: "0.66rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 700, marginBottom: 8 }}>What the price needs</div>
+          <ExpectationsBlocks c={c} />
+        </section>
+      ) : null}
 
       <h2 style={h2}>Driver by driver</h2>
       <p style={p}>For each driver: the last figure the company printed, with its period; the driver&apos;s own trend; the rate today&apos;s price needs it to run at, with the others at trend; and where the evidence in filings and calls leans.</p>
