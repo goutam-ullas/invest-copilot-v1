@@ -665,4 +665,12 @@ def stop_embedded_worker(timeout_seconds: float = 2.0) -> None:
 
 
 if __name__ == "__main__":
+    # The daily driver refresh rides inside the worker process (register item 1,
+    # option A): its own timer, the rest of the scheduler still off. Off unless
+    # DRIVER_DAILY_REFRESH_ENABLED=1.
+    try:
+        from ..engines.drivers.daily import start_daily_thread
+        start_daily_thread()
+    except Exception as _e:
+        logging.getLogger(__name__).warning("daily driver refresh not started: %s", _e)
     run_loop()
