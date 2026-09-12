@@ -5,7 +5,8 @@ with the rest of the scheduler still off. Per name it runs the existing
 refresh (close, beta, statements, new prints, watch series, tags, ledger
 scoring) and then one consult with persistence on, which writes the day's
 values and the day's read-ledger row ("what the price needed"). Nothing else:
-no Lead Analyst, no Opus, no emails.
+no Lead Analyst, no Opus (a held name with no structure is skipped, not
+authored), no emails.
 
 Names: every active structure, plus every name a non-demo user holds. Time:
 22:30 UTC on weekdays, after the US close. Idempotent per name and day: a
@@ -103,7 +104,22 @@ def run_daily(region: str = "us", *, names: list[str] | None = None, force: bool
     try:
         with get_engine().connect() as conn:
             todo = [n.upper() for n in names] if names else names_to_refresh(conn, region)
+            from .store import latest_structure
             for sym in todo:
+                # The daily job never authors: a held name with no structure yet
+                # gets one when its holder first opens the read (on-demand, under
+                # the Opus cap), not from a timer.
+                try:
+                    has_structure = latest_structure(conn, sym, region) is not None
+                except Exception:
+                    has_structure = False
+                    try:
+                        conn.rollback()
+                    except Exception:
+                        pass
+                if not has_structure:
+                    per[sym] = {"skipped": "no structure yet; authored on first open in the app"}
+                    continue
                 if not force and _has_todays_row(conn, sym, region, day.isoformat()):
                     per[sym] = {"skipped": "already read today"}
                     continue
@@ -150,14 +166,25 @@ def seconds_until_next_run(now: datetime | None = None, at: str = RUN_AT_UTC) ->
     return max(1.0, (nxt - now).total_seconds())
 
 
+def _say(msg: str) -> None:
+    """The worker's logger may not be configured at INFO; Fly captures stdout, so say it there too."""
+    log.info(msg)
+    try:
+        print(f"[daily driver refresh] {msg}", flush=True)
+    except Exception:
+        pass
+
+
 def _loop(stop: threading.Event) -> None:
-    log.info("daily driver refresh: armed for %s UTC on weekdays", RUN_AT_UTC)
+    _say(f"armed for {RUN_AT_UTC} UTC on weekdays; next run in {seconds_until_next_run() / 3600:.1f} h")
     while not stop.is_set():
         wait = seconds_until_next_run()
         if stop.wait(timeout=wait):
             break
         try:
-            run_daily()
+            res = run_daily()
+            _say(f"ran: {res.get('names')} names, {res.get('read')} read, {res.get('seconds')}s" if res.get("ok") and not res.get("skipped")
+                 else f"skipped: {res.get('reason') or res.get('error')}")
         except Exception as e:                      # run_daily never raises; belt and braces
             log.warning("daily driver refresh: %s", e)
         stop.wait(timeout=120)                      # never fire twice inside one minute
@@ -167,7 +194,7 @@ def start_daily_thread() -> bool:
     """Start the timer thread once, if enabled. Returns whether it is running."""
     global _thread, _stop
     if not ENABLED:
-        log.info("daily driver refresh: disabled (DRIVER_DAILY_REFRESH_ENABLED unset)")
+        _say("disabled (DRIVER_DAILY_REFRESH_ENABLED unset)")
         return False
     if _thread is not None and _thread.is_alive():
         return True

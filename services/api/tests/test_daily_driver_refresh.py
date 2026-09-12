@@ -54,8 +54,9 @@ def test_names_are_active_structures_plus_real_holders_names(db_engine):
 def test_one_read_per_name_per_day_and_the_ledger_gains_the_days_row(db_engine, monkeypatch):
     calls = {"refresh": []}
     monkeypatch.setattr("app.engines.drivers.refresh.refresh_for_event", lambda sym, region="us": (calls["refresh"].append(sym), {"ok": True, "price": True, "beta": 1.1, "kpis": {"ok": True, "reads_scored": 0}})[1])
-    out = D.run_daily(names=["ACME"], force=True)
+    out = D.run_daily(names=["ACME", "HELD"], force=True)
     assert out["ok"] and out["read"] == 1 and calls["refresh"] == ["ACME"]
+    assert out["per_name"]["HELD"]["skipped"].startswith("no structure yet")      # the timer never authors on Opus
     assert out["per_name"]["ACME"]["read"]["ok"] and out["per_name"]["ACME"]["read"]["spot"] == 100.0
     with db_engine.connect() as c:
         n = c.execute(text("SELECT COUNT(*) FROM driver_read_ledger WHERE symbol = 'ACME'")).scalar()
