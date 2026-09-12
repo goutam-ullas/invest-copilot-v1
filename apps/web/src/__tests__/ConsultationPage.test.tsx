@@ -303,7 +303,7 @@ describe("arriving from the landing page's hero table", () => {
     } finally { authDemo = false; }
   });
 
-  it("with expectations, the sentence is the front door and the driver table folds under 'the numbers'; the default revisit is relative to the bar", async () => {
+  it("with expectations, the sentence is the front door and the driver table is its line-by-line numbers; the default revisit is relative to the bar", async () => {
     const client = await import("@/lib/client");
     (client.recordExaminedConviction as any).mockResolvedValue({ ok: true });
     const withX: any = { ...base, expectations: {
@@ -314,8 +314,9 @@ describe("arriving from the landing page's hero table", () => {
       against: { driver_id: "revenue_growth", label: "Revenue growth", bar: 0.12, unit: "pct", lines: [{ yardstick: "The last print", state: "at", detail: "x", source: "filing" }] } } };
     render(<ConsultationPage symbol="ACME" initial={withX} />);
     expect(screen.getByTestId("expectations-sentence").textContent).toContain("has to grow about +12% next year");
-    expect(screen.getByTestId("the-numbers")).toBeTruthy();                            // the table is still there, folded
-    expect(screen.getByText(/The numbers · the driver table/)).toBeTruthy();
+    expect(screen.getByTestId("driver-table-inline")).toBeTruthy();                    // one table: the driver table is the block's line-by-line numbers
+    expect(screen.queryByTestId("the-numbers")).toBeNull();                            // the folded copy is gone
+    expect(screen.queryByTestId("ruler")).toBeNull();                                  // and so is the ruler table it replaced
     expect((screen.getByRole("radio", { name: /against what the price needs that day/ }) as HTMLInputElement).checked).toBe(true);
     fireEvent.change(screen.getByLabelText("stance"), { target: { value: "hold" } });
     fireEvent.change(screen.getByLabelText("because"), { target: { value: "the bar is below the print" } });

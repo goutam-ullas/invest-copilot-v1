@@ -175,10 +175,15 @@ function orderedRows(drivers: Record<string, DriverRow>, sens: DriverSensitivity
  *  and emptied the box. The text you type is kept as a draft; the number is
  *  parsed from it as you go and the draft is normalised only when you leave
  *  the box. */
-export function DriverTable({ c, userValues, onUserValue, editable, reprice, repricing, onReprice, onReset }: {
+export function DriverTable({ c, userValues, onUserValue, editable, reprice, repricing, onReprice, onReset, bare }: {
   c: DriverConsultation; userValues: Record<string, number>; onUserValue: (id: string, v: number | null) => void; editable: boolean;
   /** Optional: the reprice action lives under the table too, where the values are typed. */
   reprice?: DriverReprice | null; repricing?: boolean; onReprice?: () => void; onReset?: () => void;
+  /** 2026-09-12: the table also sits inside the What-the-price-needs block, as its
+   *  line-by-line numbers, in place of the old ruler table. `bare` drops the
+   *  block wrapper, its title and the common-delta sentence (the block above
+   *  already says it) and keeps the table, the reprice row and the footnote. */
+  bare?: boolean;
 }) {
   const nSet = Object.keys(userValues).length;
   const rows = useMemo(() => orderedRows(c.drivers || {}, c.sensitivities || []), [c.drivers, c.sensitivities]);
@@ -189,9 +194,11 @@ export function DriverTable({ c, userValues, onUserValue, editable, reprice, rep
     ? "No authored structure yet: this is revenue growth × operating margin, today's model, per segment where the filings split it."
     : st?.status === "draft" ? "Unreviewed structure: authored by the model, admitted by the identity check, not yet reviewed by a person."
     : null;
-  return (
-    <Block id="needs" eyebrowText="Driver table · sorted by sensitivity" title="What does the price need to be true?">
-      {cg && (
+  // Not a wrapper component: a component type made inside render remounts the
+  // table (and the You field being typed in) on every keystroke.
+  const inner = (
+    <>
+      {!bare && cg && (
         <p style={{ ...body, marginBottom: 10 }}>
           {cg.value != null
             ? <>For today&apos;s price to be right, every priced growth driver has to run <b>{fmtPct(cg.value)}</b> a year against its own trend, all years.</>
@@ -204,7 +211,7 @@ export function DriverTable({ c, userValues, onUserValue, editable, reprice, rep
       )}
       {status && <p style={{ ...muted, marginBottom: 10 }}>{status}</p>}
       <div style={{ overflowX: "auto" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem", fontVariantNumeric: "tabular-nums" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: bare ? "var(--fs-app-small, 0.85rem)" : "0.82rem", fontVariantNumeric: "tabular-nums" }}>
           <thead>
             <tr style={{ color: "var(--muted)", textAlign: "left" }}>
               <th style={{ padding: "6px 6px" }} aria-label="sensitivity" />
@@ -235,6 +242,7 @@ export function DriverTable({ c, userValues, onUserValue, editable, reprice, rep
                   <td style={{ padding: "7px 6px", textAlign: "right" }} title={reportedTitle}>
                     {fmtLevel(row.reported?.value, row.unit)}
                     {row.reported?.n_observations ? <span style={{ ...muted, marginLeft: 4 }}>({row.reported.n_observations})</span> : null}
+                    {(() => { const pe = (row.reported as { period_end?: string } | undefined)?.period_end; return pe ? <span style={{ ...muted, display: "block", fontSize: "0.72rem" }}>{monthYear(pe)}</span> : null; })()}
                   </td>
                   <td style={{ padding: "7px 6px", textAlign: "right" }} title={row.trend?.basis || ""}>
                     {unpriceable ? <span style={muted}>unpriceable until observed</span> : fmtLevel(t0, row.unit)}
@@ -296,8 +304,16 @@ export function DriverTable({ c, userValues, onUserValue, editable, reprice, rep
         Price needs: each driver solved alone with the others at trend; a small line that cannot move the model to today&apos;s price on its own says so. Bars: how far the price moves for a shock of the driver&apos;s own history.
         {c.price?.terminal?.effective ? ` Terminal ${c.price.terminal.effective.toFixed(1)}× EBITDA (sector multiple × the committed scale).` : ""}
       </p>
-    </Block>
+    </>
   );
+  return bare
+    ? <div data-testid="driver-table-inline">{inner}</div>
+    : <Block id="needs" eyebrowText="Driver table · sorted by sensitivity" title="What does the price need to be true?">{inner}</Block>;
+}
+
+function monthYear(iso: string): string {
+  const d = new Date(iso + (iso.length === 10 ? "T00:00:00" : ""));
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-US", { month: "short", year: "numeric" });
 }
 
 function shortBasis(b?: string | null): string {

@@ -177,18 +177,17 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
       {c.expectations?.sentence?.text ? (
         <>
           <Block id="needs" eyebrowText="What the price needs" title="What does today's price need to be true?">
+            {/* 2026-09-12: one table, not two. The driver table (evidence lean, the
+                reprice row) is the block's line-by-line numbers; the folded copy
+                under "The numbers" is gone. */}
             <ExpectationsBlocks c={c} userValues={userValues} onUserValue={onUserValue} onEnter={onReprice} editable
-                                frontier={frontier?.frontier ?? null} scale={frontier?.scale ?? null} history={history} />
+                                frontier={frontier?.frontier ?? null} scale={frontier?.scale ?? null} history={history}
+                                numbers={c.drivers && Object.keys(c.drivers).some((k) => !k.startsWith("__"))
+                                  ? <DriverTable bare c={c} userValues={userValues} onUserValue={onUserValue} editable
+                                                 reprice={reprice} repricing={repricing} onReprice={onReprice} onReset={onReset} />
+                                  : undefined} />
           </Block>
           <FilingsBlock c={c} />
-          <details data-testid="the-numbers" style={{ display: "grid", gap: 12 }}>
-            <summary style={{ cursor: "pointer", listStyle: "none", display: "flex", alignItems: "baseline", gap: 10, padding: "10px 14px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--card)", fontSize: "var(--fs-app-body, 0.95rem)", color: "var(--text)", fontWeight: 600 }}>
-              <span aria-hidden style={{ color: "var(--text-2)", fontSize: "0.8rem" }}>▸</span>
-              The numbers · the driver table{c.drivers ? <span style={{ color: "var(--text-2)", fontWeight: 400 }}> · {Object.keys(c.drivers).filter((k) => !k.startsWith("__")).length} drivers</span> : null}
-            </summary>
-            <DriverTable c={c} userValues={userValues} onUserValue={onUserValue} editable
-                         reprice={reprice} repricing={repricing} onReprice={onReprice} onReset={onReset} />
-          </details>
         </>
       ) : (
         <>

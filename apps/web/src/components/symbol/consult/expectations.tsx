@@ -523,9 +523,12 @@ export function BarOverTime({ h }: { h: BarHistory | null | undefined }) {
 }
 
 /** The blocks together, in reading order, for any surface. */
-export function ExpectationsBlocks({ c, userValues, onUserValue, onEnter, editable, frontier, scale, history }: {
+export function ExpectationsBlocks({ c, userValues, onUserValue, onEnter, editable, frontier, scale, history, numbers }: {
   c: DriverConsultation; userValues?: Record<string, number>; onUserValue?: (id: string, v: number | null) => void; onEnter?: () => void; editable?: boolean;
   frontier?: Frontier | null; scale?: DollarScale | null; history?: BarHistory | null;
+  /** The line-by-line numbers. The app passes the driver table (evidence lean,
+   *  reprice); without it the read's own ruler rows render as a table (the public page). */
+  numbers?: React.ReactNode;
 }) {
   const x = c.expectations;
   if (!x?.sentence?.text) return null;
@@ -546,8 +549,8 @@ export function ExpectationsBlocks({ c, userValues, onUserValue, onEnter, editab
     <>
       <ExpectationsSentence x={x} userValue={topId ? userValues?.[topId] : null} />
       <div style={{ marginTop: 14 }}>
-        <div style={{ ...label, marginBottom: 8 }}>Where the bar sits · line by line</div>
-        <Ruler x={x} userValues={userValues} onUserValue={editable ? onUserValue : undefined} onEnter={onEnter} />
+        <div style={{ ...label, marginBottom: 8 }}>Line by line · what the price needs from each driver</div>
+        {numbers ?? <Ruler x={x} userValues={userValues} onUserValue={editable ? onUserValue : undefined} onEnter={onEnter} />}
       </div>
       <div style={{ marginTop: 14 }}>
         <div style={{ ...label, marginBottom: 8 }}>The path · year by year</div>
