@@ -93,13 +93,15 @@ export function Ruler({ x, userValues, onUserValue, onEnter, limit = 6 }: {
                 {r.last_print?.value != null && <Tick at={pos(r.last_print.value)} kind="print" text={`print ${fmt(r.last_print.value, r.unit)}`} top />}
                 {r.trend != null && <Tick at={pos(r.trend)} kind="trend" text={`trend ${fmt(r.trend, r.unit)}`} />}
                 {r.street != null && <Tick at={pos(r.street)} kind="street" text={`street ${fmt(r.street, r.unit)}`} title={r.street_basis || undefined} />}
-                {r.price_needs != null
-                  ? <Tick at={pos(r.price_needs)} kind="needs" text={`price needs ${fmt(r.price_needs, r.unit)}`} top />
-                  : <span style={{ position: "absolute", right: 6, top: 6, ...muted, fontSize: "0.7rem" }}>{r.unpriceable ? "unpriceable until observed" : "alone, cannot reach the price"}</span>}
+                {r.price_needs != null && <Tick at={pos(r.price_needs)} kind="needs" text={`price needs ${fmt(r.price_needs, r.unit)}`} top />}
                 {you != null && <Tick at={pos(you)} kind="you" text={`you ${fmt(you, r.unit)}`} />}
               </div>
-              <div style={{ display: "flex", justifyContent: "space-between", ...muted, fontSize: "0.66rem", marginTop: 2 }} aria-hidden>
-                <span>{fmt(min, r.unit)}</span><span>{fmt(min + span, r.unit)}</span>
+              {/* The axis row carries the "cannot reach it alone" note between the
+                  bounds, so it never sits on top of a marker's label. */}
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8, ...muted, fontSize: "0.66rem", marginTop: 2 }}>
+                <span aria-hidden>{fmt(min, r.unit)}</span>
+                {r.price_needs == null && <span style={{ color: "var(--muted)", fontStyle: "italic" }}>{r.unpriceable ? "unpriceable until observed" : "alone, cannot reach the price"}</span>}
+                <span aria-hidden>{fmt(min + span, r.unit)}</span>
               </div>
             </div>
             <div style={{ width: 84 }}>
@@ -145,7 +147,10 @@ export function PathChart({ x }: { x: Expectations | null | undefined }) {
     ...(p.street ? [{ key: "street", vals: p.street, color: "var(--tone-warn)", width: 2, dash: "5 4", name: "street" }] : []),
     { key: "needs", vals: p.price_needs, color: "var(--accent)", width: 3, name: "price needs" },
   ];
-  const all = [...series.flatMap((s) => s.vals.filter((v): v is number => v != null)), p.last_print?.value ?? 0, 0];
+  // The scale is the paths' own: a hyper-growth print (NVDA's +117%) would
+  // otherwise squash the lines into the bottom of the chart. The print is
+  // drawn at the edge with an arrow when it sits outside the scale.
+  const all = [...series.flatMap((s) => s.vals.filter((v): v is number => v != null)), 0];
   let lo = Math.min(...all), hi = Math.max(...all);
   if (hi === lo) hi = lo + 0.1;
   const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
@@ -167,12 +172,16 @@ export function PathChart({ x }: { x: Expectations | null | undefined }) {
           {p.years.map((y, i) => <text key={y} x={xAt(i)} y={H - B + 14} textAnchor="middle" fontSize="9" fill="var(--muted)">year {y}</text>)}
           {p.last_print?.value != null && <text x={L} y={H - B + 14} textAnchor="middle" fontSize="9" fill="var(--muted)">last print</text>}
           {series.map((s) => <polyline key={s.key} fill="none" stroke={s.color} strokeWidth={s.width} strokeDasharray={s.dash} points={pts(s.vals)} />)}
-          {p.last_print?.value != null && (
-            <>
-              <circle cx={L} cy={yAt(Math.min(p.last_print.value, hi - pad))} r="4" fill="var(--muted)" />
-              <text x={L + 8} y={yAt(Math.min(p.last_print.value, hi - pad)) + 3} fontSize="9" fill="var(--muted)">{fmt(p.last_print.value, unit)}{p.last_print.value > hi - pad ? " ↑" : ""}</text>
-            </>
-          )}
+          {p.last_print?.value != null && (() => {
+            const off = p.last_print!.value! > hi - pad || p.last_print!.value! < lo + pad;
+            const cy = yAt(Math.max(lo + pad, Math.min(p.last_print!.value!, hi - pad)));
+            return (
+              <>
+                <circle cx={L} cy={cy} r="4" fill="var(--muted)" />
+                <text x={L + 8} y={cy + 3} fontSize="9" fill="var(--muted)">{fmt(p.last_print!.value, unit)}{off ? (p.last_print!.value! > hi ? " ↑ off the scale" : " ↓ off the scale") : ""}</text>
+              </>
+            );
+          })()}
           {series.map((s) => {
             const last = [...s.vals].reverse().find((v) => v != null);
             return last == null ? null : <text key={`l${s.key}`} x={W - R + 6} y={yAt(last) + 3} fontSize="9" fill={s.color} fontWeight={s.key === "needs" ? 600 : 400}>{s.name}</text>;
