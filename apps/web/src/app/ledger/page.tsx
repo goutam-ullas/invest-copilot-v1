@@ -17,6 +17,19 @@ type Row = ReadLedger["rows"][number];
 const fmt = (v: number | null | undefined, unit: string | null | undefined) =>
   v == null ? "—" : unit === "ratio" ? `${(v * 100).toFixed(1)}%` : `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
 const day = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : "—");
+
+/** The last weekday strictly before `now`, ISO date. A ledger whose newest row
+ *  is older than that has missed a trading day: the daily refresh has stopped
+ *  (register item 67), and the page says so rather than showing a stale count. */
+export function lastWeekdayBefore(now: Date): string {
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  do { d.setUTCDate(d.getUTCDate() - 1); } while (d.getUTCDay() === 0 || d.getUTCDay() === 6);
+  return d.toISOString().slice(0, 10);
+}
+export function ledgerIsStale(lastRead: string | null | undefined, now: Date = new Date()): boolean {
+  if (!lastRead) return false;
+  return lastRead.slice(0, 10) < lastWeekdayBefore(now);
+}
 /** A label that is still the id reads as words. */
 const label = (r: { driver_label: string | null; driver_id: string }) =>
   r.driver_label && r.driver_label !== r.driver_id ? r.driver_label : r.driver_id.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
@@ -68,6 +81,11 @@ export default function LedgerPage() {
         {error && <p style={{ color: "var(--tone-bad)" }}>{error}</p>}
         {!data && !error && <p style={{ color: "var(--muted)" }}>Reading the ledger…</p>}
 
+        {data && c && ledgerIsStale(c.last_read) && (
+          <p data-testid="ledger-stale" role="status" style={{ margin: 0, padding: "10px 14px", borderRadius: 10, border: "1px solid var(--tone-warn-border)", background: "var(--tone-warn-bg)", color: "var(--text)", fontSize: "0.86rem", lineHeight: 1.5 }}>
+            No read has been recorded since {day(c.last_read)}. The ledger gains a row every trading day from the daily refresh; a gap means the refresh has stopped, not that the prices stood still.
+          </p>
+        )}
         {data && c && (
           <>
             <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }} aria-label="the count">

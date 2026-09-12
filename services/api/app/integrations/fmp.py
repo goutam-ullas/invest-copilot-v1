@@ -39,10 +39,30 @@ def _throttle() -> None:
     _LAST_CALL_TS = time.monotonic()
 
 
+# The two segmentation endpoints answer 402 "Premium Query Parameter" for
+# every symbol on the current (Starter) plan; the daily driver refresh was
+# calling both per name for nothing (register items 2 and 19). They are off
+# unless the plan is upgraded and the flag set. Other endpoints 402 per
+# SYMBOL (a non-US name, or a ticker that does not exist), so a 402 is
+# remembered per (path, symbol) for the life of the process and that pair is
+# not requested again; the same path still goes out for other symbols.
+FMP_PREMIUM_ENDPOINTS_ENABLED = os.getenv("FMP_PREMIUM_ENDPOINTS_ENABLED", "0").lower() in ("1", "true", "yes")
+PREMIUM_PATHS = frozenset({"revenue-product-segmentation", "revenue-geographic-segmentation"})
+_denied: set[tuple[str, str]] = set()
+
+
 def _get(path: str, params: dict[str, Any] | None = None) -> Any:
     """Make a GET request to FMP stable API. Returns parsed JSON or None."""
     key = _api_key()
     if not key:
+        return None
+    clean = path.strip("/")
+    sym = str((params or {}).get("symbol") or "").upper()
+    if clean in PREMIUM_PATHS and not FMP_PREMIUM_ENDPOINTS_ENABLED:
+        log.debug("fmp %s skipped: not on the current plan", clean)
+        return None
+    if (clean, sym) in _denied:
+        log.debug("fmp %s skipped for %s: answered 402 earlier this process", clean, sym)
         return None
     _throttle()
     url = f"{_BASE_URL}/{path.lstrip('/')}"
@@ -50,6 +70,10 @@ def _get(path: str, params: dict[str, Any] | None = None) -> Any:
     p["apikey"] = key
     try:
         resp = requests.get(url, params=p, timeout=_TIMEOUT)
+        if resp.status_code == 402:
+            _denied.add((clean, sym))
+            log.warning("fmp %s returned 402 for %s; not requesting that pair again this process: %s", path, sym or "-", resp.text[:120])
+            return None
         if resp.status_code != 200:
             log.warning("fmp %s returned %d: %s", path, resp.status_code, resp.text[:200])
             return None

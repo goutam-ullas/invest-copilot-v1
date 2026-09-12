@@ -5,7 +5,7 @@ import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 
 vi.mock("@/lib/client", () => ({ getReadLedger: vi.fn() }));
 vi.mock("@/components/landing/LandingNav", () => ({ LandingNav: () => <nav /> }));
-import LedgerPage from "@/app/ledger/page";
+import LedgerPage, { ledgerIsStale, lastWeekdayBefore } from "@/app/ledger/page";
 
 const data: any = {
   ok: true, region: "us", generated_at: "2026-09-11T10:00:00+00:00",
@@ -34,5 +34,18 @@ describe("LedgerPage", () => {
     expect(document.body.textContent).not.toMatch(/POSITIVE|NEGATIVE|hit rate|verdict to adopt/);
     fireEvent.click(screen.getByText("pending"));
     await waitFor(() => expect(screen.getByText(/Every claim · 1/)).toBeTruthy());
+  });
+
+  it("says so when the ledger has missed a trading day (register item 67)", async () => {
+    // Monday: the last weekday before it is Friday.
+    expect(lastWeekdayBefore(new Date("2026-09-14T09:00:00Z"))).toBe("2026-09-11");
+    expect(ledgerIsStale("2026-09-11", new Date("2026-09-14T09:00:00Z"))).toBe(false);   // Friday's row, seen on Monday: fine
+    expect(ledgerIsStale("2026-09-10", new Date("2026-09-14T09:00:00Z"))).toBe(true);    // Thursday's row: Friday was missed
+    expect(ledgerIsStale("2026-09-12", new Date("2026-09-13T09:00:00Z"))).toBe(false);   // a Saturday read, seen on Sunday
+    expect(ledgerIsStale(null)).toBe(false);
+    const client = await import("@/lib/client");
+    (client.getReadLedger as any).mockResolvedValue({ ...data, counts: { ...data.counts, last_read: "2000-01-03" } });
+    render(<LedgerPage />);
+    await waitFor(() => expect(screen.getByTestId("ledger-stale").textContent).toContain("No read has been recorded since 2000-01-03"));
   });
 });
