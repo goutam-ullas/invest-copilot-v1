@@ -152,58 +152,144 @@ function monthYear(iso: string): string {
 }
 
 // ── The path ────────────────────────────────────────────────────────────────
+/** The width of a block element, live, so an SVG can be drawn at the size it has rather than a fixed one. */
+function useMeasuredWidth<T extends HTMLElement>(fallback = 640): [React.RefObject<T | null>, number] {
+  const ref = React.useRef<T | null>(null);
+  const [w, setW] = React.useState(fallback);
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => { const cw = entries[0]?.contentRect.width; if (cw && Math.abs(cw - w) > 1) setW(cw); });
+    ro.observe(el);
+    setW(el.getBoundingClientRect().width || fallback);
+    return () => ro.disconnect();
+  }, [w, fallback]);
+  return [ref, w];
+}
+
+/** Round tick positions between lo and hi, about `count` of them. */
+function niceTicks(lo: number, hi: number, count = 5): number[] {
+  const span = hi - lo;
+  if (!(span > 0)) return [lo];
+  const raw = span / count;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((st) => span / st <= count + 1) || mag * 10;
+  const out: number[] = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(Number(v.toFixed(10)));
+  return out;
+}
+
 export function PathChart({ x }: { x: Expectations | null | undefined }) {
   const p = x?.path;
+  const [boxRef, boxW] = useMeasuredWidth<HTMLDivElement>(640);
+  const [hover, setHover] = React.useState<number | null>(null);
   if (!p || !p.price_needs?.length) return null;
-  const W = 560, H = 190, L = 48, R = 72, T = 16, B = 30;
+  // Redrawn 2026-09-12: the chart fills the width it is given (a ResizeObserver,
+  // not a 560 px viewBox), the axis has round ticks with gridlines, both paths
+  // carry their start and end values, and an off-scale print sits in its own
+  // band above the plot rather than on top of the first tick label.
+  const W = Math.max(320, boxW), H = Math.round(Math.min(320, Math.max(220, W * 0.4)));
+  const L = 56, R = Math.min(150, Math.max(96, Math.round(W * 0.18))), T = 30, B = 36;
   const n = p.price_needs.length;
+  const unit = p.unit || "pct";
   const series: Array<{ key: string; vals: Array<number | null>; color: string; width: number; dash?: string; name: string }> = [
     { key: "trend", vals: p.trend || [], color: "var(--text-2)", width: 2, name: "trend" },
-    ...(p.street ? [{ key: "street", vals: p.street, color: "var(--tone-warn)", width: 2, dash: "5 4", name: "street" }] : []),
+    ...(p.street ? [{ key: "street", vals: p.street, color: "var(--tone-warn)", width: 2, dash: "6 4", name: "street" }] : []),
     { key: "needs", vals: p.price_needs, color: "var(--accent)", width: 3, name: "price needs" },
   ];
   // The scale is the paths' own: a hyper-growth print (NVDA's +117%) would
-  // otherwise squash the lines into the bottom of the chart. The print is
-  // drawn at the edge with an arrow when it sits outside the scale.
+  // otherwise squash the lines into the bottom of the chart. Such a print is
+  // named in the band above the plot.
   const all = [...series.flatMap((s) => s.vals.filter((v): v is number => v != null)), 0];
   let lo = Math.min(...all), hi = Math.max(...all);
   if (hi === lo) hi = lo + 0.1;
-  const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const pad = (hi - lo) * 0.1; lo -= pad; hi += pad;
+  const ticks = niceTicks(lo, hi, 5);
   const xAt = (i: number) => L + ((i + 1) / n) * (W - L - R);
   const yAt = (v: number) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
   const pts = (vals: Array<number | null>) => vals.map((v, i) => (v == null ? null : `${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`)).filter(Boolean).join(" ");
-  const ticks = [lo + pad, (lo + hi) / 2, hi - pad];
-  const unit = p.unit || "pct";
+  const lp = p.last_print?.value;
+  const lpOff = lp != null && (lp > hi || lp < lo);
+  // End labels: name and last value, pushed apart when two would touch.
+  const ends = series.map((s) => { const last = [...s.vals].reverse().find((v) => v != null); return { s, last, y: last == null ? null : yAt(last) }; })
+    .filter((e): e is { s: typeof series[number]; last: number; y: number } => e.y != null).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 16) ends[i].y = ends[i - 1].y + 16;
+  const starts = series.map((s) => ({ s, v: s.vals[0] })).filter((e): e is { s: typeof series[number]; v: number } => e.v != null).map((e) => ({ ...e, y: yAt(e.v) })).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < starts.length; i++) if (starts[i].y - starts[i - 1].y < 16) starts[i].y = starts[i - 1].y + 16;
+  const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const px = ((e.clientX - r.left) / r.width) * W;
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < n; i++) { const d = Math.abs(xAt(i) - px); if (d < bd) { bd = d; best = i; } }
+    setHover(bd < (W - L - R) / n ? best : null);
+  };
+  const fs = 12;
+  // Narrow (a phone): bare year numbers on the axis, and the start values sit
+  // up and to the right of their points, clear of the tick labels.
+  const narrow = W < 560;
   return (
     <div data-testid="path-chart" style={{ display: "grid", gap: 6 }}>
-      <div style={{ overflowX: "auto" }}>
-        <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ maxWidth: W, display: "block", minWidth: 320 }} role="img"
+      <div ref={boxRef} style={{ width: "100%", minWidth: 0 }}>
+        <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} style={{ display: "block", width: "100%", height: "auto", overflow: "visible" }} role="img"
+             onMouseMove={onMove} onMouseLeave={() => setHover(null)}
              aria-label={`${p.label}: what the price needs year by year (${p.price_needs.map((v) => fmt(v, unit)).join(", ")}) beside the trend (${(p.trend || []).map((v) => fmt(v, unit)).join(", ")})`}>
+          {/* grid and axes */}
           <g stroke="var(--border-soft)" strokeWidth="1">
-            <line x1={L} y1={T} x2={L} y2={H - B} /><line x1={L} y1={H - B} x2={W - R} y2={H - B} />
-            {ticks.map((t) => <line key={t} x1={L} y1={yAt(t)} x2={W - R} y2={yAt(t)} strokeDasharray="2 4" />)}
+            {ticks.map((t) => <line key={t} x1={L} y1={yAt(t)} x2={W - R} y2={yAt(t)} strokeDasharray={t === 0 ? undefined : "2 4"} stroke={t === 0 ? "var(--border-strong, var(--border))" : undefined} />)}
+            <line x1={L} y1={T} x2={L} y2={H - B} />
           </g>
-          {ticks.map((t) => <text key={`t${t}`} x={L - 6} y={yAt(t) + 3} textAnchor="end" fontSize="9" fill="var(--muted)">{fmt(t, unit)}</text>)}
-          {p.years.map((y, i) => <text key={y} x={xAt(i)} y={H - B + 14} textAnchor="middle" fontSize="9" fill="var(--muted)">year {y}</text>)}
-          {p.last_print?.value != null && <text x={L} y={H - B + 14} textAnchor="middle" fontSize="9" fill="var(--muted)">last print</text>}
-          {series.map((s) => <polyline key={s.key} fill="none" stroke={s.color} strokeWidth={s.width} strokeDasharray={s.dash} points={pts(s.vals)} />)}
-          {p.last_print?.value != null && (() => {
-            const off = p.last_print!.value! > hi - pad || p.last_print!.value! < lo + pad;
-            const cy = yAt(Math.max(lo + pad, Math.min(p.last_print!.value!, hi - pad)));
-            return (
-              <>
-                <circle cx={L} cy={cy} r="4" fill="var(--muted)" />
-                <text x={L + 8} y={cy + 3} fontSize="9" fill="var(--muted)">{fmt(p.last_print!.value, unit)}{off ? (p.last_print!.value! > hi ? " ↑ off the scale" : " ↓ off the scale") : ""}</text>
-              </>
-            );
-          })()}
-          {series.map((s) => {
-            const last = [...s.vals].reverse().find((v) => v != null);
-            return last == null ? null : <text key={`l${s.key}`} x={W - R + 6} y={yAt(last) + 3} fontSize="9" fill={s.color} fontWeight={s.key === "needs" ? 600 : 400}>{s.name}</text>;
-          })}
+          {ticks.map((t) => <text key={`t${t}`} x={L - 8} y={yAt(t) + 4} textAnchor="end" fontSize={fs} fill="var(--muted)" className="rd-num">{fmt(t, unit)}</text>)}
+          {p.years.map((y, i) => <text key={y} x={xAt(i)} y={H - B + 18} textAnchor="middle" fontSize={fs} fill={hover === i ? "var(--text)" : "var(--muted)"} fontWeight={hover === i ? 600 : 400}>{narrow ? y : `year ${y}`}</text>)}
+          {narrow && <text x={L} y={H - B + 18} textAnchor="end" fontSize={fs} fill="var(--muted)">year</text>}
+          {/* the last print: on the scale as a dot at the axis; off it, named in the band above the plot */}
+          {lp != null && !lpOff && (
+            <>
+              <circle cx={L} cy={yAt(lp)} r="4.5" fill="var(--muted)" />
+              <text x={L + 9} y={yAt(lp) - 8} fontSize={fs} fill="var(--muted)" className="rd-num">last print {fmt(lp, unit)}</text>
+            </>
+          )}
+          {lp != null && lpOff && (
+            <g data-testid="print-band">
+              <line x1={L} y1={T - 6} x2={L} y2={T + 6} stroke="var(--muted)" strokeWidth="2" />
+              <text x={L + 8} y={T - 10} fontSize={fs} fill="var(--muted)" className="rd-num">
+                last print {fmt(lp, unit)}{lp > hi ? ", above the chart" : ", below the chart"}
+              </text>
+            </g>
+          )}
+          {/* the hover column */}
+          {hover != null && (
+            <g data-testid="path-hover">
+              <line x1={xAt(hover)} y1={T} x2={xAt(hover)} y2={H - B} stroke="var(--border-strong, var(--border))" strokeWidth="1" />
+              {series.map((s) => { const v = s.vals[hover]; return v == null ? null : (
+                <g key={`h${s.key}`}>
+                  <circle cx={xAt(hover)} cy={yAt(v)} r="5" fill="var(--card)" stroke={s.color} strokeWidth="2" />
+                  <text x={xAt(hover) + (hover >= n - 2 ? -10 : 10)} y={yAt(v) - 9} textAnchor={hover >= n - 2 ? "end" : "start"} fontSize={fs} fontWeight={600} fill={s.color} className="rd-num">{fmt(v, unit)}</text>
+                </g>
+              ); })}
+            </g>
+          )}
+          {/* the paths */}
+          {series.map((s) => <polyline key={s.key} fill="none" stroke={s.color} strokeWidth={s.width} strokeDasharray={s.dash} strokeLinejoin="round" strokeLinecap="round" points={pts(s.vals)} />)}
+          {/* start and end points with their values */}
+          {starts.map((e) => (
+            <g key={`s${e.s.key}`}>
+              <circle cx={xAt(0)} cy={yAt(e.v)} r={e.s.key === "needs" ? 4.5 : 3.5} fill={e.s.color} />
+              {hover !== 0 && (narrow
+                ? <text x={xAt(0) + 8} y={yAt(e.v) - 7} textAnchor="start" fontSize={fs} fontWeight={e.s.key === "needs" ? 700 : 500} fill={e.s.color} className="rd-num">{fmt(e.v, unit)}</text>
+                : <text x={xAt(0) - 9} y={e.y + 4} textAnchor="end" fontSize={fs} fontWeight={e.s.key === "needs" ? 700 : 500} fill={e.s.color} className="rd-num">{fmt(e.v, unit)}</text>)}
+            </g>
+          ))}
+          {ends.map((e) => (
+            <g key={`e${e.s.key}`}>
+              <circle cx={xAt(n - 1)} cy={yAt(e.last)} r={e.s.key === "needs" ? 4.5 : 3.5} fill={e.s.color} />
+              <text x={xAt(n - 1) + 10} y={e.y + 4} fontSize={fs} fontWeight={e.s.key === "needs" ? 700 : 500} fill={e.s.color} className="rd-num">
+                {e.s.name} {fmt(e.last, unit)}
+              </text>
+            </g>
+          ))}
         </svg>
       </div>
-      <p style={{ ...muted, margin: 0, fontSize: "0.74rem" }}>{p.basis}</p>
+      <p style={{ ...muted, margin: 0, fontSize: "var(--fs-app-small, 0.85rem)" }}>{p.basis}</p>
     </div>
   );
 }
