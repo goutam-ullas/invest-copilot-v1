@@ -186,9 +186,9 @@ export function OccasionCard({
               type="button"
               onClick={() => open("asked")}
               style={{
-                fontSize: 13.5, padding: "7px 13px", borderRadius: 7,
-                border: "1px solid var(--border)", background: "var(--card2)",
-                color: "var(--text-2)", cursor: "pointer", textAlign: "left",
+                fontSize: 13.5, padding: "7px 4px", borderRadius: 7,
+                border: "none", background: "transparent",
+                color: "var(--accent-text, var(--accent))", cursor: "pointer", textAlign: "left", textDecoration: "underline", textUnderlineOffset: 3,
               }}
             >
               Ask: {shownQuestion}
@@ -199,9 +199,9 @@ export function OccasionCard({
             type="button"
             onClick={dismiss}
             style={{
-              fontSize: 13.5, padding: "7px 13px", borderRadius: 7,
-              border: "1px solid var(--border)", background: "var(--card2)",
-              color: "var(--muted)", cursor: "pointer",
+              marginLeft: "auto", fontSize: 13, padding: "7px 6px", borderRadius: 7,
+              border: "none", background: "transparent",
+              color: "var(--text-2)", cursor: "pointer",
             }}
           >
             Nothing&apos;s changed for me

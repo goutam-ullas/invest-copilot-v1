@@ -69,8 +69,13 @@ export function ExportMemoButton({ symbol }: { symbol: string }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-      <span style={{ fontSize: "0.7rem", fontWeight: 600, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+    {/* Legibility pass 2 (S12): one "Export" control; the four formats open beneath it. */}
+    <details data-testid="export-menu" style={{ position: "relative" }}>
+      <summary style={{ cursor: "pointer", listStyle: "none", display: "inline-flex", alignItems: "center", gap: 6, background: "var(--card2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 8, padding: "7px 14px", fontSize: "0.82rem", fontWeight: 600 }}>
+        Export ▾
+      </summary>
+    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 8, padding: "8px 10px", borderRadius: 8, border: "1px solid var(--border-soft)", background: "var(--card)" }}>
+      <span style={{ fontSize: "0.7rem", fontWeight: 600, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
         Memo
       </span>
       <button type="button" onClick={() => run("md")} disabled={working} style={btnStyle(working)} title="The writeup as Markdown — edit in Word, Notion, Obsidian">
@@ -80,7 +85,7 @@ export function ExportMemoButton({ symbol }: { symbol: string }) {
         {working ? "…" : "PDF"}
       </button>
       <span style={{ width: 1, height: 16, background: "var(--border)", margin: "0 2px" }} aria-hidden />
-      <span style={{ fontSize: "0.7rem", fontWeight: 600, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+      <span style={{ fontSize: "0.7rem", fontWeight: 600, color: "var(--text-2)", textTransform: "uppercase", letterSpacing: "0.04em" }}>
         Model
       </span>
       <button type="button" onClick={() => runModel()} disabled={working} style={btnStyle(working)} title="The full valuation model (.xlsx) — year-by-year DCF, WACC build-up, terminal value, scenarios, sensitivity. Live Excel formulas: edit an assumption and it recomputes. Edit it live in Dawo instead via the valuation panel.">
@@ -112,6 +117,7 @@ export function ExportMemoButton({ symbol }: { symbol: string }) {
         </span>
       )}
     </div>
+    </details>
     {diff && <ModelDiffCard result={diff} />}
     </div>
   );

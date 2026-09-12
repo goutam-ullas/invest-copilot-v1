@@ -119,7 +119,7 @@ describe("ConsultationPage states", () => {
   it("case v1 is labelled as such and shows no v2 fields", () => {
     render(<ConsultationPage symbol="ACME" initial={{ ...base, case: { story: "v1 story", bear_mechanism: "old bear" } }} />);
     expect(screen.getByText(/Case v1/)).toBeTruthy();
-    expect(screen.getByText(/Bear case\./)).toBeTruthy();
+    expect(screen.getByText("Bear case")).toBeTruthy();
   });
   it("an extreme trend read hides the level and says why", () => {
     render(<ConsultationPage symbol="ACME" initial={{ ...base, price: { ...base.price!, at_trend: 4540, extreme: { ratio: 19.7, note: "the trend read is 19.7x today's price, outside the range the model can defend; read the common delta and the per-driver needs, not the level" } } }} />);
@@ -315,7 +315,7 @@ describe("arriving from the landing page's hero table", () => {
     render(<ConsultationPage symbol="ACME" initial={withX} />);
     expect(screen.getByTestId("expectations-sentence").textContent).toContain("has to grow about +12% next year");
     expect(screen.getByTestId("the-numbers")).toBeTruthy();                            // the table is still there, folded
-    expect(screen.getByText("Show the numbers · the driver table")).toBeTruthy();
+    expect(screen.getByText(/The numbers · the driver table/)).toBeTruthy();
     expect((screen.getByRole("radio", { name: /against what the price needs that day/ }) as HTMLInputElement).checked).toBe(true);
     fireEvent.change(screen.getByLabelText("stance"), { target: { value: "hold" } });
     fireEvent.change(screen.getByLabelText("because"), { target: { value: "the bar is below the print" } });

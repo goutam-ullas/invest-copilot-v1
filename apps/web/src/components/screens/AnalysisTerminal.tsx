@@ -128,6 +128,8 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
   const isMobile = useIsMobile();
 
   const [activeSection, setActiveSection] = useState<Section>("snapshot");
+  // Legibility pass 2 (P3): the three highest findings show; the rest fold.
+  const [findingsOpen, setFindingsOpen] = useState(false);
   const [reviewData, setReviewData] = useState<any>(null);
   const [xray, setXray] = useState<any>(null);
   const [risk, setRisk] = useState<any>(null);
@@ -1338,6 +1340,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
 
   const renderFindings = () => {
     const highCount = findings.filter((f) => f.severity === "high").length;
+    const distinct = new Set(findings.map((f) => `${f.type}-${f.symbol ?? ""}`)).size;
     const medCount = findings.filter((f) => f.severity === "medium").length;
     const infoCount = findings.filter((f) => f.severity === "info").length;
     return (
@@ -1351,14 +1354,26 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
         )}
         {findings.length > 0 && (
           <p className="rptNarrative">
-            {findings.length} finding{findings.length === 1 ? "" : "s"} surfaced from your portfolio diagnostic
+            {distinct} finding{distinct === 1 ? "" : "s"} surfaced from your portfolio diagnostic
             {highCount > 0 ? ` — ${highCount} high-priority` : ""}
             {medCount > 0 ? `${highCount > 0 ? "," : " —"} ${medCount} worth reviewing` : ""}
             {infoCount > 0 ? `${highCount > 0 || medCount > 0 ? "," : " —"} ${infoCount} for awareness` : ""}.
           </p>
         )}
         <div className="anAttentionGrid">
-          {findings.map((f, i) => (
+          {(() => {
+            // Legibility pass 2 (P3): one finding per subject (type + name), the
+            // highest severity kept; the three highest show, the rest fold.
+            const rank = { high: 0, medium: 1, info: 2 } as Record<string, number>;
+            const seen = new Map<string, any>();
+            for (const f of findings) {
+              const k = `${f.type}-${f.symbol ?? ""}`;
+              const prev = seen.get(k);
+              if (!prev || (rank[f.severity] ?? 3) < (rank[prev.severity] ?? 3)) seen.set(k, f);
+            }
+            const deduped = [...seen.values()].sort((a, b) => (rank[a.severity] ?? 3) - (rank[b.severity] ?? 3));
+            return deduped.slice(0, findingsOpen ? deduped.length : 3);
+          })().map((f, i) => (
             <FindingCard
               key={`${f.type}-${f.symbol ?? i}-${i}`}
               finding={f}
@@ -1368,6 +1383,12 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
             />
           ))}
         </div>
+        {distinct > 3 && (
+          <button type="button" onClick={() => setFindingsOpen((v) => !v)} data-testid="findings-toggle"
+                  style={{ appearance: "none", background: "transparent", border: "1px solid var(--border)", color: "var(--accent-text, var(--accent))", borderRadius: 8, padding: "6px 12px", fontSize: "var(--fs-app-small, 0.85rem)", fontWeight: 600, cursor: "pointer", marginTop: 10 }}>
+            {findingsOpen ? "Show the three that matter most" : `Show all ${distinct} findings`}
+          </button>
+        )}
       </section>
     );
   };

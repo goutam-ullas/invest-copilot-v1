@@ -38,7 +38,8 @@ export function ReadArticle({ c, asOf, frontier, history }: { c: DriverConsultat
           {spot != null && common != null
             ? <>At {money(spot)}, the price is right if every growth driver {c.symbol} reports runs {fmt(common, "pct")} a year against its own trend. At trend the model prices the name at {money(atTrend)}.</>
             : <>The read for {c.symbol}, from the drivers the company reports.</>}
-          {fragile ? <> The driver that carries it is <b>{fragile.label}</b>: the price needs {fmt(fragile.price_implied, "pct")} against a {fmt(fragile.trend, "pct")} trend.</> : null}
+          {/* The sentence block below carries the driver; the lede repeats it only when there is no sentence. */}
+          {fragile && !c.expectations?.sentence?.text ? <> The driver that carries it is <b>{fragile.label}</b>: the price needs {fmt(fragile.price_implied, "pct")} against a {fmt(fragile.trend, "pct")} trend.</> : null}
         </p>
       </header>
 
@@ -49,7 +50,8 @@ export function ReadArticle({ c, asOf, frontier, history }: { c: DriverConsultat
         </section>
       ) : null}
 
-      <h2 style={h2}>Driver by driver</h2>
+      <details data-testid="public-numbers" open={!c.expectations?.sentence?.text} style={{ marginTop: 28 }}>
+        <summary style={{ cursor: "pointer", listStyle: "none" }}><h2 style={{ ...h2, margin: 0, display: "inline" }}>▸ Driver by driver · the numbers</h2></summary>
       <p style={p}>For each driver: the last figure the company printed, with its period; the driver&apos;s own trend; the rate today&apos;s price needs it to run at, with the others at trend; and where the evidence in filings and calls leans.</p>
       <div style={{ overflowX: "auto" }}>
         <table style={{ borderCollapse: "collapse", width: "100%" }} aria-label="driver table">
@@ -72,6 +74,7 @@ export function ReadArticle({ c, asOf, frontier, history }: { c: DriverConsultat
         </table>
       </div>
       {priced.length === 0 && <p style={p}>No single driver can reach today&apos;s price on its own; the common delta above is the read.</p>}
+      </details>
 
       {c.evidence && Object.keys(c.evidence).length > 0 && (
         <>

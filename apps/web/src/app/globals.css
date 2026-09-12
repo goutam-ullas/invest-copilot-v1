@@ -6548,6 +6548,7 @@ html { scroll-behavior: smooth; }
   border-radius: 8px; width: 36px; height: 36px; cursor: pointer; font-size: 16px; line-height: 1;
 }
 .copilotCollapsedRail button:hover { color: var(--text); border-color: var(--border-strong, var(--border)); }
+@media (min-width: 760px) { .caseColumns { grid-template-columns: 1fr 1fr; } }
 .copilotCollapsedRail .copilotCollapsedLabel {
   writing-mode: vertical-rl; transform: rotate(180deg); font-size: var(--fs-app-eyebrow); letter-spacing: 0.08em;
   text-transform: uppercase; color: var(--text-2); font-weight: 600;
@@ -8531,6 +8532,11 @@ html { scroll-behavior: smooth; }
   grid-template-columns: repeat(3, 1fr);
   gap: 12px;
 }
+/* Legibility pass 2 (P3): six figures in one row at width, each tile a
+   figure and a one-word state; the explanation folds under "why". */
+@media (min-width: 1100px) { .healthScorecard { grid-template-columns: repeat(6, 1fr); gap: 8px; } }
+.metricTile details > summary { cursor: pointer; list-style: none; font-size: var(--fs-app-tick, 0.75rem); color: var(--accent-text, var(--accent)); font-weight: 600; margin-top: 4px; }
+.metricTile details > summary::-webkit-details-marker { display: none; }
 
 /* ── Allocation Charts ───────────────────────────────────── */
 .allocationSection { }

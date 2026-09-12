@@ -332,6 +332,8 @@ export function SymbolHero({
   onAdjustYourView,
   slot = "full",
 }: SymbolHeroProps) {
+  // Legibility pass 2 (S13): the price chart opens as a strip and unfolds on demand.
+  const [chartOpen, setChartOpen] = useState(false);
   const research = data?.research || {};
   const ck = research?.checklist_json || data?.checklist_json || {};
 
@@ -978,8 +980,31 @@ export function SymbolHero({
   // AreaNav, shared across areas) while `slot="full"` (flag-off) keeps it in
   // its ORIGINAL body position — byte-identical, even when the stale/rebased
   // banners or PositionStrip render above it.
-  const chartAndMoves = (
+  // Legibility pass 2 (S13): the read is the front door, so the chart opens
+  // as a strip (a sparkline and one control) and unfolds on demand. The strip
+  // remembers nothing: a chart is something a person opens when they want it.
+  const spark = (() => {
+    const rows = (priceSeries || []).slice(-130);
+    const vals = rows.map((r) => Number(r.close)).filter((v) => Number.isFinite(v));
+    if (vals.length < 2) return null;
+    const W = 140, H = 28, lo = Math.min(...vals), hi = Math.max(...vals);
+    const y = (v: number) => hi === lo ? H / 2 : H - 2 - ((v - lo) / (hi - lo)) * (H - 4);
+    const pts = vals.map((v, i) => `${((i / (vals.length - 1)) * W).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+    const up = vals[vals.length - 1] >= vals[0];
+    return (
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden style={{ display: "block" }}>
+        <polyline fill="none" stroke={up ? "var(--tone-good)" : "var(--tone-bad)"} strokeWidth="1.5" points={pts} />
+      </svg>
+    );
+  })();
+  const chartAndMoves = chartOpen ? (
     <>
+      <div style={{ display: "flex", justifyContent: "flex-end", padding: "4px 0 0" }}>
+        <button type="button" onClick={() => setChartOpen(false)} data-testid="chart-hide"
+                style={{ appearance: "none", background: "transparent", border: "1px solid var(--border)", color: "var(--text-2)", borderRadius: 6, fontSize: "var(--fs-app-small, 0.85rem)", padding: "3px 10px", cursor: "pointer" }}>
+          hide the chart ▴
+        </button>
+      </div>
       {/* Row 3 — price chart (full-width on desktop, full-width on mobile
           after the two-card hierarchy redesign). */}
       <HeroPriceChart
@@ -1002,6 +1027,15 @@ export function SymbolHero({
           nothing when there's no attribution data. */}
       <ChartMovesPanel narrative={chartNarrative} />
     </>
+  ) : (
+    <div data-testid="chart-strip" style={{ display: "flex", alignItems: "center", gap: 14, padding: "8px 12px", margin: "6px 0 10px", borderRadius: 10, border: "1px solid var(--border-soft)", background: "var(--card)" }}>
+      {spark}
+      <span style={{ fontSize: "var(--fs-app-small, 0.85rem)", color: "var(--text-2)" }}>{spark ? "the last six months" : "no price history on file"}</span>
+      <button type="button" onClick={() => setChartOpen(true)} data-testid="chart-show"
+              style={{ marginLeft: "auto", appearance: "none", background: "transparent", border: "1px solid var(--border)", color: "var(--accent-text, var(--accent))", borderRadius: 6, fontSize: "var(--fs-app-small, 0.85rem)", fontWeight: 600, padding: "4px 10px", cursor: "pointer" }}>
+        the price chart and what moved it ▾
+      </button>
+    </div>
   );
 
   const headerNode = (

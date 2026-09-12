@@ -51,7 +51,12 @@ export function MetricTile({ label, value, status, statusLabel, explanation, ben
       <div className="metricTileValue rd-num">{value}</div>
       <div className="metricTileStatus">{statusLabel}</div>
       {benchmark && <div className="metricTileBenchmark">vs. {benchmark}</div>}
-      <p className="metricTileExplain">{explanation}</p>
+      {/* Legibility pass 2 (P3): the figure and its one-word state read at a
+          glance; the paragraph opens on request. */}
+      <details>
+        <summary>why</summary>
+        <p className="metricTileExplain">{explanation}</p>
+      </details>
     </div>
   );
 }

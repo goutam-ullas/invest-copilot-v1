@@ -398,9 +398,9 @@ export function FragileAssumptions({ c }: { c: DriverConsultation }) {
         )
       ) : (
         (cs?.bear_mechanism || cs?.bull_mechanism) && (
-          <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 8, marginTop: 8 }}>
-            {cs.bear_mechanism && <p style={body}><b>Bear case.</b> {cs.bear_mechanism}</p>}
-            {cs.bull_mechanism && <p style={body}><b>Bull case.</b> {cs.bull_mechanism}</p>}
+          <div className="caseColumns" style={{ display: "grid", gap: 16, marginTop: 10 }}>
+            {cs.bear_mechanism && <CaseColumn head="Bear case" text={cs.bear_mechanism} tone="var(--tone-bad)" />}
+            {cs.bull_mechanism && <CaseColumn head="Bull case" text={cs.bull_mechanism} tone="var(--tone-good)" />}
           </div>
         )
       )}
@@ -413,6 +413,19 @@ export function FragileAssumptions({ c }: { c: DriverConsultation }) {
         </p>
       )}
     </Block>
+  );
+}
+
+/** One side of the case: a lead sentence in the primary ink, the rest in body. */
+function CaseColumn({ head, text, tone }: { head: string; text: string; tone: string }) {
+  const m = /^(.+?[.!?])(\s+[\s\S]*)?$/.exec(text.trim());
+  const lead = m ? m[1] : text, rest = m && m[2] ? m[2].trim() : "";
+  return (
+    <div style={{ borderTop: `2px solid ${tone}`, paddingTop: 8 }}>
+      <div style={{ ...eyebrow, color: tone }}>{head}</div>
+      <p style={{ ...body, fontWeight: 600, margin: "0 0 6px" }}>{lead}</p>
+      {rest && <p style={{ ...body, margin: 0 }}>{rest}</p>}
+    </div>
   );
 }
 

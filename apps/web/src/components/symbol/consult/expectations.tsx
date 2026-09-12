@@ -343,19 +343,27 @@ export function DollarsBlock({ s, userPath }: { s: DollarScale | null | undefine
   );
 }
 
-function StatedFigures({ figs }: { figs: NonNullable<DollarScale["stated_figures"]> }) {
+function StatedFigures({ figs, shown = 4 }: { figs: NonNullable<DollarScale["stated_figures"]>; shown?: number }) {
+  const row = (f: NonNullable<DollarScale["stated_figures"]>[number], i: number) => (
+    <div key={`${f.counterparty}-${i}`} style={{ display: "grid", gridTemplateColumns: "minmax(80px, 110px) minmax(0, 1fr)", gap: 12, alignItems: "baseline" }}>
+      <span style={{ color: "var(--text)", fontWeight: 600, fontSize: "var(--fs-app-body, 0.95rem)" }}>{f.counterparty}{f.relation ? <span style={{ ...muted, display: "block", fontSize: "var(--fs-app-tick, 0.75rem)" }}>{f.relation}</span> : null}</span>
+      <span>
+        <span style={{ color: "var(--text)", fontSize: "var(--fs-app-body, 0.95rem)", lineHeight: 1.5 }}>{f.description || f.title}</span>
+        <span style={{ ...muted, display: "block", fontSize: "var(--fs-app-tick, 0.75rem)", marginTop: 2 }}>{f.is_guidance ? "guidance · " : ""}{f.source}{f.filed ? ` · ${String(f.filed).slice(0, 10)}` : ""}{f.url ? <> · <a href={f.url} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent-text, var(--accent))" }}>source ↗</a></> : null}</span>
+      </span>
+    </div>
+  );
+  const head = figs.slice(0, shown), rest = figs.slice(shown);
   return (
-    <div style={{ display: "grid", gap: 6 }}>
+    <div style={{ display: "grid", gap: 10 }}>
       <div style={{ ...label }}>What its counterparties have stated, with a figure</div>
-      {figs.map((f, i) => (
-        <div key={`${f.counterparty}-${i}`} style={{ display: "grid", gridTemplateColumns: "minmax(80px, 120px) minmax(0, 1fr)", gap: 10, fontSize: "0.82rem", alignItems: "baseline" }}>
-          <span style={{ color: "var(--text)", fontWeight: 600 }}>{f.counterparty}{f.relation ? <span style={{ ...muted, display: "block", fontSize: "0.66rem" }}>{f.relation}</span> : null}</span>
-          <span style={{ color: "var(--text-2, var(--text))" }}>
-            {f.description || f.title}
-            <span style={{ ...muted, marginLeft: 6, fontSize: "0.7rem" }}>{f.is_guidance ? "guidance · " : ""}{f.source}{f.filed ? ` · ${String(f.filed).slice(0, 10)}` : ""}{f.url ? <> · <a href={f.url} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent-text, var(--accent))" }}>source ↗</a></> : null}</span>
-          </span>
-        </div>
-      ))}
+      {head.map(row)}
+      {rest.length > 0 && (
+        <details data-testid="figures-more">
+          <summary style={{ cursor: "pointer", listStyle: "none", fontSize: "var(--fs-app-small, 0.85rem)", color: "var(--accent-text, var(--accent))", fontWeight: 600 }}>▸ {rest.length} more</summary>
+          <div style={{ display: "grid", gap: 10, marginTop: 10 }}>{rest.map((f, i) => row(f, i + shown))}</div>
+        </details>
+      )}
     </div>
   );
 }
