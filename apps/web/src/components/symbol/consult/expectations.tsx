@@ -61,18 +61,19 @@ function Stat({ k, v, tone }: { k: string; v: string; tone?: string }) {
 }
 
 // ── The ruler ───────────────────────────────────────────────────────────────
-export function Ruler({ x, userValues, onUserValue, onEnter, limit = 6 }: {
+export function Ruler({ x, userValues, onUserValue, onEnter, limit = 3 }: {
   x: Expectations | null | undefined;
   userValues?: Record<string, number>;
   onUserValue?: (id: string, v: number | null) => void;
   onEnter?: () => void;
+  /** Rows shown before the fold; the rest sit under "N more lines". */
   limit?: number;
 }) {
-  const rows = (x?.ruler || []).slice(0, limit);
-  if (!rows.length) return null;
-  return (
-    <div data-testid="ruler" style={{ display: "grid", gap: 12 }}>
-      {rows.map((r) => {
+  const all = x?.ruler || [];
+  if (!all.length) return null;
+  const rows = all.slice(0, limit);
+  const rest = all.slice(limit);
+  const renderRow = (r: NonNullable<Expectations["ruler"]>[number]) => {
         const you = userValues?.[r.driver_id];
         const lo = r.scale.min, hi = r.scale.max;
         const marks = [you].filter((v): v is number => v != null);
@@ -80,21 +81,28 @@ export function Ruler({ x, userValues, onUserValue, onEnter, limit = 6 }: {
         const min = Math.min(lo, ...marks);
         const pos = (v: number) => `${Math.max(0, Math.min(100, ((v - min) / span) * 100))}%`;
         const editable = !!onUserValue && !r.unpriceable && r.unit !== "ratio";
+        const lp = r.last_print?.value;
+        const printOff = lp != null && (lp > min + span || lp < min);
         return (
-          <div key={r.driver_id} className="rulerRow" style={{ display: "grid", gridTemplateColumns: "minmax(120px, 160px) minmax(0, 1fr) auto", gap: 12, alignItems: "center" }}>
-            <div style={{ fontSize: "0.82rem", color: "var(--text-2, var(--text))", lineHeight: 1.3 }}>
+          <div key={r.driver_id} className="rulerRow" style={{ display: "grid", gridTemplateColumns: "minmax(120px, 170px) minmax(0, 1fr) auto", gap: 12, alignItems: "center" }}>
+            <div style={{ fontSize: "var(--fs-app-body, 0.95rem)", color: "var(--text)", lineHeight: 1.3 }}>
               {r.label}
-              <span style={{ ...muted, display: "block", fontSize: "0.68rem" }}>
+              <span style={{ ...muted, display: "block", fontSize: "var(--fs-app-tick, 0.75rem)" }}>
                 {r.unit === "ratio" ? "ratio" : "year one"}{r.last_print?.n ? ` · ${r.last_print.n} prints` : ""}
               </span>
             </div>
             <div style={{ minWidth: 0 }}>
-              <div style={{ position: "relative", height: 30, borderRadius: 4, background: "var(--card2, var(--border-soft))", border: "1px solid var(--border-soft)" }}>
-                {r.last_print?.value != null && <Tick at={pos(r.last_print.value)} kind="print" text={`print ${fmt(r.last_print.value, r.unit)}`} top />}
+              <div style={{ position: "relative", height: 34, borderRadius: 4, background: "var(--card2, var(--border-soft))", border: "1px solid var(--border-soft)" }}>
+                {lp != null && !printOff && <Tick at={pos(lp)} kind="print" text={`print ${fmt(lp, r.unit)}`} />}
                 {r.trend != null && <Tick at={pos(r.trend)} kind="trend" text={`trend ${fmt(r.trend, r.unit)}`} />}
                 {r.street != null && <Tick at={pos(r.street)} kind="street" text={`street ${fmt(r.street, r.unit)}`} title={r.street_basis || undefined} />}
                 {r.price_needs != null && <Tick at={pos(r.price_needs)} kind="needs" text={`price needs ${fmt(r.price_needs, r.unit)}`} top />}
-                {you != null && <Tick at={pos(you)} kind="you" text={`you ${fmt(you, r.unit)}`} />}
+                {you != null && <Tick at={pos(you)} kind="you" text={`you ${fmt(you, r.unit)}`} top />}
+                {lp != null && printOff && (
+                  <span data-tick="print-off" className="rd-num" style={{ position: "absolute", top: "50%", transform: "translateY(-50%)", [lp > min + span ? "right" : "left"]: 6, fontSize: "var(--fs-app-tick, 0.75rem)", color: "var(--text-2)", fontWeight: 600, whiteSpace: "nowrap" } as React.CSSProperties}>
+                    {lp > min + span ? `print ${fmt(lp, r.unit)} →` : `← print ${fmt(lp, r.unit)}`}
+                  </span>
+                )}
               </div>
               {/* The axis row carries the "cannot reach it alone" note between the
                   bounds, so it never sits on top of a marker's label. */}
@@ -107,12 +115,24 @@ export function Ruler({ x, userValues, onUserValue, onEnter, limit = 6 }: {
             <div style={{ width: 84 }}>
               {editable
                 ? <YouInput id={r.driver_id} label={r.label} unit={r.unit} t0={r.trend} value={you} onValue={onUserValue!} onEnter={onEnter} />
-                : <span style={{ ...muted, fontSize: "0.7rem" }}>{r.unit === "ratio" ? "holds" : ""}</span>}
+                : <span style={{ ...muted, fontSize: "var(--fs-app-tick, 0.75rem)" }}>{r.unit === "ratio" ? "holds" : ""}</span>}
             </div>
           </div>
         );
-      })}
-      <div style={{ ...muted, fontSize: "0.7rem", display: "flex", gap: 12, flexWrap: "wrap" }} aria-label="legend">
+  };
+  const unreachable = rest.filter((r) => r.price_needs == null).length;
+  return (
+    <div data-testid="ruler" style={{ display: "grid", gap: 12 }}>
+      {rows.map(renderRow)}
+      {rest.length > 0 && (
+        <details data-testid="ruler-more" style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 6 }}>
+          <summary style={{ cursor: "pointer", listStyle: "none", fontSize: "var(--fs-app-small, 0.85rem)", color: "var(--accent-text, var(--accent))", fontWeight: 600 }}>
+            ▸ {rest.length} more {rest.length === 1 ? "line" : "lines"}{unreachable === rest.length ? ", none can reach the price alone" : unreachable ? `, ${unreachable} cannot reach the price alone` : ""}
+          </summary>
+          <div style={{ display: "grid", gap: 12, marginTop: 10 }}>{rest.map(renderRow)}</div>
+        </details>
+      )}
+      <div style={{ ...muted, fontSize: "var(--fs-app-tick, 0.75rem)", display: "flex", gap: 12, flexWrap: "wrap" }} aria-label="legend">
         <span><i style={{ display: "inline-block", width: 10, height: 3, background: "var(--muted)", marginRight: 5, verticalAlign: "middle" }} />last print</span>
         <span><i style={{ display: "inline-block", width: 10, height: 3, background: "var(--text-2)", marginRight: 5, verticalAlign: "middle" }} />trend</span>
         <span><i style={{ display: "inline-block", width: 10, height: 3, background: "var(--tone-warn)", marginRight: 5, verticalAlign: "middle" }} />street (a forecast)</span>
@@ -128,7 +148,7 @@ function Tick({ at, kind, text, top, title }: { at: string; kind: "print" | "tre
   const strong = kind === "needs" || kind === "you";
   return (
     <span data-tick={kind} title={title} style={{ position: "absolute", left: at, top: 0, bottom: 0, width: strong ? 3 : 2, background: color, transform: "translateX(-1px)" }}>
-      <i className="rd-num" style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", [top ? "top" : "bottom"]: -1, fontStyle: "normal", fontSize: "0.62rem", whiteSpace: "nowrap",
+      <i className="rd-num" style={{ position: "absolute", left: "50%", transform: "translateX(-50%)", [top ? "top" : "bottom"]: -1, fontStyle: "normal", fontSize: "var(--fs-app-tick, 0.75rem)", whiteSpace: "nowrap",
                                      padding: "0 4px", borderRadius: 3, color, fontWeight: strong ? 600 : 400,
                                      background: strong ? (kind === "needs" ? "var(--accent-bg, var(--card))" : "var(--tone-info-bg, var(--card))") : "var(--card)",
                                      border: "1px solid var(--border-soft)" } as React.CSSProperties}>{text}</i>
@@ -227,39 +247,45 @@ const nearest = (levels: number[], v: number | null | undefined) => {
 
 export function FrontierGrid({ f, userValues }: { f: Frontier | null | undefined; userValues?: Record<string, number> }) {
   if (!f?.ok || !f.axes || !f.cells || !f.states) return null;
-  const { a, b } = f.axes;
-  const ia = nearest(a.levels, a.last_print), ib = nearest(b.levels, b.last_print);
-  const ta = nearest(a.levels, a.trend), tb = nearest(b.levels, b.trend);
-  const ya = nearest(a.levels, userValues?.[a.driver_id]), yb = nearest(b.levels, userValues?.[b.driver_id]);
-  const tone = (st: string | null) => st === "on" ? { background: "var(--accent-bg)", color: "var(--accent-text, var(--accent))", border: "1px solid var(--accent-border, var(--accent))", fontWeight: 600 }
+  const a = f.axes.a;
+  const b = f.axes.b ?? null;
+  const ia = nearest(a.levels, a.last_print), ib = b ? nearest(b.levels, b.last_print) : -1;
+  const ta = nearest(a.levels, a.trend), tb = b ? nearest(b.levels, b.trend) : -1;
+  const ya = nearest(a.levels, userValues?.[a.driver_id]), yb = b ? nearest(b.levels, userValues?.[b.driver_id]) : -1;
+  // The line is filled, not outlined: a reader finds it in one look.
+  const tone = (st: string | null) => st === "on" ? { background: "color-mix(in srgb, var(--accent) 22%, transparent)", color: "var(--accent-text, var(--accent))", border: "1px solid var(--accent)", fontWeight: 700 }
     : st === "above" ? { background: "var(--tone-good-bg)", color: "var(--tone-good)", border: "1px solid transparent" }
     : st === "below" ? { background: "var(--tone-bad-bg)", color: "var(--tone-bad)", border: "1px solid transparent" }
     : { background: "transparent", color: "var(--muted)", border: "1px solid transparent" };
-  const cell: React.CSSProperties = { padding: "5px 2px", textAlign: "center", borderRadius: 3, fontSize: "0.7rem", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
+  const cell: React.CSSProperties = { padding: "6px 2px", textAlign: "center", borderRadius: 3, fontSize: "var(--fs-app-small, 0.85rem)", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
+  const head: React.CSSProperties = { ...cell, color: "var(--text-2)", fontSize: "var(--fs-app-tick, 0.75rem)" };
+  const rowsB = b ? b.levels : [null];
   return (
-    <div data-testid="frontier" style={{ display: "grid", gap: 8 }}>
+    <div data-testid="frontier" data-one-row={b ? "0" : "1"} style={{ display: "grid", gap: 8 }}>
       <p style={{ ...muted, margin: 0 }}>
-        Every cell is the model&apos;s price with <b style={{ color: "var(--text)" }}>{a.label}</b> (across) and <b style={{ color: "var(--text)" }}>{b.label}</b> (down) at those levels, the rest at trend.
-        The highlighted cells are where today&apos;s price ({usd(f.spot)}) sits: <span style={{ color: "var(--tone-good)" }}>above</span> and <span style={{ color: "var(--tone-bad)" }}>below</span> are positions on the grid, not judgements.
+        {b
+          ? <>Every cell is the model&apos;s price with <b style={{ color: "var(--text)" }}>{a.label}</b> (across) and <b style={{ color: "var(--text)" }}>{b.label}</b> (down) at those levels, the rest at trend.</>
+          : <>Every cell is the model&apos;s price with <b style={{ color: "var(--text)" }}>{a.label}</b> at that level, the rest at trend.{f.why_one_row ? <> One row, because {f.why_one_row}.</> : null}</>}
+        {" "}The filled cells are where today&apos;s price ({usd(f.spot)}) sits: <span style={{ color: "var(--tone-good)" }}>above</span> and <span style={{ color: "var(--tone-bad)" }}>below</span> are positions on the grid, not judgements.
       </p>
       <div style={{ overflowX: "auto" }}>
-        <div style={{ display: "grid", gridTemplateColumns: `minmax(96px, auto) repeat(${a.levels.length}, minmax(52px, 1fr))`, gap: 3, minWidth: 460 }} role="table" aria-label={`${a.label} across, ${b.label} down; model prices`}>
-          <div style={{ ...cell, textAlign: "right", color: "var(--muted)", fontSize: "0.62rem" }} aria-hidden>{b.label} ↓ · {a.label} →</div>
+        <div style={{ display: "grid", gridTemplateColumns: `minmax(${b ? 96 : 24}px, auto) repeat(${a.levels.length}, minmax(56px, 1fr))`, gap: 3, minWidth: 460 }} role="table" aria-label={b ? `${a.label} across, ${b.label} down; model prices` : `${a.label} across; model prices`}>
+          <div style={{ ...head, textAlign: "right" }} aria-hidden>{b ? `${b.label} ↓ · ${a.label} →` : `${a.label} →`}</div>
           {a.levels.map((l, j) => (
-            <div key={`h${j}`} style={{ ...cell, color: "var(--muted)", fontSize: "0.64rem", fontWeight: j === ia || j === ta ? 700 : 400 }} role="columnheader">
+            <div key={`h${j}`} style={{ ...head, fontWeight: j === ia || j === ta ? 700 : 400 }} role="columnheader">
               {fmt(l, a.unit)}{j === ia ? <span title="last print"> ●</span> : j === ta ? <span title="trend"> ○</span> : null}{j === ya ? <span style={{ color: "var(--tone-info, #a78bfa)" }} title="you"> ◆</span> : null}
             </div>
           ))}
-          {b.levels.map((lb, i) => (
+          {rowsB.map((lb, i) => (
             <React.Fragment key={`r${i}`}>
-              <div style={{ ...cell, textAlign: "right", color: "var(--muted)", fontSize: "0.66rem", fontWeight: i === ib || i === tb ? 700 : 400 }} role="rowheader">
-                {fmt(lb, b.unit)}{i === ib ? <span title="last print"> ●</span> : i === tb ? <span title="trend"> ○</span> : null}{i === yb ? <span style={{ color: "var(--tone-info, #a78bfa)" }} title="you"> ◆</span> : null}
+              <div style={{ ...head, textAlign: "right", fontWeight: i === ib || i === tb ? 700 : 400 }} role="rowheader">
+                {b && lb != null ? <>{fmt(lb, b.unit)}{i === ib ? <span title="last print"> ●</span> : i === tb ? <span title="trend"> ○</span> : null}{i === yb ? <span style={{ color: "var(--tone-info, #a78bfa)" }} title="you"> ◆</span> : null}</> : ""}
               </div>
               {a.levels.map((la, j) => {
                 const st = f.states![i][j]; const v = f.cells![i][j];
-                const anchor = (i === ib && j === ia) || (i === tb && j === ta);
+                const anchor = b ? ((i === ib && j === ia) || (i === tb && j === ta)) : (j === ia || j === ta);
                 return (
-                  <div key={`c${i}-${j}`} role="cell" data-state={st ?? "none"} title={`${a.label} ${fmt(la, a.unit)}, ${b.label} ${fmt(lb, b.unit)} → ${usd(v)}`}
+                  <div key={`c${i}-${j}`} role="cell" data-state={st ?? "none"} title={b && lb != null ? `${a.label} ${fmt(la, a.unit)}, ${b.label} ${fmt(lb, b.unit)} → ${usd(v)}` : `${a.label} ${fmt(la, a.unit)} → ${usd(v)}`}
                        style={{ ...cell, ...tone(st), outline: anchor ? "2px solid var(--text-2)" : undefined, outlineOffset: -2 }}>
                     {usd(v)}
                   </div>
@@ -269,7 +295,7 @@ export function FrontierGrid({ f, userValues }: { f: Frontier | null | undefined
           ))}
         </div>
       </div>
-      <p style={{ ...muted, margin: 0, fontSize: "0.7rem" }}>● the last print · ○ the trend · ◆ you. {f.basis}</p>
+      <p style={{ ...muted, margin: 0, fontSize: "var(--fs-app-tick, 0.75rem)" }}>● the last print · ○ the trend · ◆ you. {f.basis}</p>
     </div>
   );
 }

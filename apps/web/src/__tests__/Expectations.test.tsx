@@ -52,6 +52,35 @@ describe("What the Price Needs", () => {
     expect(container.textContent).toBe("");
   });
 
+  it("the ruler shows three lines and folds the rest, and an off-scale print sits at the edge", () => {
+    const many: any = { ...x, ruler: [
+      { ...x.ruler[0], scale: { min: -0.1, max: 0.6 }, print_off_scale: true },
+      { driver_id: "b", label: "B", unit: "pct", last_print: { value: 0.1 }, trend: 0.1, street: null, price_needs: null, alone_unreachable: true, unpriceable: false, scale: { min: -0.1, max: 0.3 } },
+      { driver_id: "c", label: "C", unit: "pct", last_print: { value: 0.1 }, trend: 0.1, street: null, price_needs: null, alone_unreachable: true, unpriceable: false, scale: { min: -0.1, max: 0.3 } },
+      { driver_id: "d", label: "D", unit: "pct", last_print: { value: 0.1 }, trend: 0.1, street: null, price_needs: null, alone_unreachable: true, unpriceable: false, scale: { min: -0.1, max: 0.3 } },
+      { driver_id: "e", label: "E", unit: "pct", last_print: { value: 0.1 }, trend: 0.1, street: null, price_needs: null, alone_unreachable: true, unpriceable: false, scale: { min: -0.1, max: 0.3 } },
+    ] };
+    render(<Ruler x={many} />);
+    const ruler = screen.getByTestId("ruler");
+    expect(ruler.querySelectorAll(".rulerRow").length).toBe(5);                    // three shown, two under the fold (still in the DOM)
+    expect(screen.getByTestId("ruler-more").textContent).toContain("2 more lines, none can reach the price alone");
+    expect(ruler.querySelector("[data-tick='print-off']")!.textContent).toContain("print +117% →");
+    expect(ruler.querySelectorAll(".rulerRow")[0].querySelector("[data-tick='print']")).toBeNull();   // not also drawn inside the track
+  });
+
+  it("the frontier with one axis draws one row and says why", () => {
+    const levels = [0.10, 0.15, 0.20, 0.225, 0.25, 0.30, 0.35];
+    const f: any = { ok: true, spot: 218, one_row: true, why_one_row: "the next line, Gaming revenue, moves the price by less than a fifth as much as Data Center Revenue, so one row is the honest grid",
+      axes: { a: { driver_id: "data_center_revenue_growth", label: "Data Center Revenue", unit: "pct", levels, center: 0.225, step: 0.05, trend: 0.40, bar: 0.225, last_print: 1.17, last_print_period: "2026-07-26" }, b: null },
+      cells: [levels.map((_, j) => 150 + j * 25)], states: [levels.map((_, j) => { const v = 150 + j * 25; return Math.abs(v / 218 - 1) <= 0.02 ? "on" : v > 218 ? "above" : "below"; })],
+      anchors: { at_trend: 361, at_bar: 218, read_at_trend: 361, spot: 218 }, basis: "each cell" };
+    render(<FrontierGrid f={f} />);
+    const grid = screen.getByTestId("frontier");
+    expect(grid.getAttribute("data-one-row")).toBe("1");
+    expect(grid.querySelectorAll("[role=cell]").length).toBe(7);
+    expect(grid.textContent).toContain("One row, because the next line, Gaming revenue");
+  });
+
   it("the frontier grid marks the line, the last print and the trend, and a typed rate", () => {
     const levels = [0.10, 0.15, 0.20, 0.225, 0.25, 0.30, 0.35];
     const f: any = { ok: true, spot: 218, axes: {

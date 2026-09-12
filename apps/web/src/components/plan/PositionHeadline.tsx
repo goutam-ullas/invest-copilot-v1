@@ -94,20 +94,23 @@ export function PositionHeadline({ onAct, onSetLimit }: { onAct?: (step: NextSte
               );
             })()}
 
-            <div style={{ ...TYPE.caption, fontSize: "0.72rem", lineHeight: 1.5 }}>
-              {conc.basis}
-              {!conc.lookthrough_available && (
-                <> Fund holdings could not be read for this portfolio, so nothing is
-                   counted for them — that is unknown, not zero.</>
-              )}
+            {/* One line in secondary ink; how it is counted folds beneath (legibility pass 1). */}
+            <div style={{ ...TYPE.caption, lineHeight: 1.5 }}>
+              {!conc.lookthrough_available
+                ? <>Fund holdings could not be read for this portfolio, so nothing is counted for them: unknown, not zero.</>
+                : <>Broker value, plus unvested grants you entered, plus what your funds hold of the same company.</>}
             </div>
-            {/* The read and the decision, kept apart on the surface the way they
-                are in the product: these are the figures; what to make of them
-                is written by the person, at the policy stage. */}
-            <div data-testid="read-vs-decision" style={{ ...TYPE.caption, fontSize: "0.72rem", lineHeight: 1.5, borderTop: "1px solid var(--border-soft)", paddingTop: SPACE.sm, color: "var(--muted)" }}>
-              <b style={{ color: "var(--text)" }}>The read:</b> what the position is and what it is made of.{" "}
-              <b style={{ color: "var(--text)" }}>Your decision:</b> whether that should change, and to what — written by you at the policy stage, with the cost below in front of you.
-            </div>
+            <details style={{ ...TYPE.caption, lineHeight: 1.5 }}>
+              <summary style={{ cursor: "pointer", listStyle: "none", color: "var(--accent-text, var(--accent))", fontWeight: 600 }}>▸ how this is counted</summary>
+              <div style={{ marginTop: 6 }}>{conc.basis}</div>
+              {/* The read and the decision, kept apart on the surface the way they
+                  are in the product: these are the figures; what to make of them
+                  is written by the person, at the policy stage. */}
+              <div data-testid="read-vs-decision" style={{ marginTop: 6, borderTop: "1px solid var(--border-soft)", paddingTop: SPACE.sm }}>
+                <b style={{ color: "var(--text)" }}>The read:</b> what the position is and what it is made of.{" "}
+                <b style={{ color: "var(--text)" }}>Your decision:</b> whether that should change, and to what — written by you at the policy stage, with the cost below in front of you.
+              </div>
+            </details>
           </div>
         </Card>
       )}

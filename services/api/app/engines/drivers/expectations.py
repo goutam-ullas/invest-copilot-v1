@@ -171,13 +171,21 @@ def ruler(read: dict, limit: int = 8) -> list[dict[str, Any]]:
         pi = (row.get("price_implied") or {}).get("value")
         t0 = trend_path[0] if trend_path and trend_path[0] is not None else None
         street = cons[0] if cons and cons[0] is not None else None
-        marks = [v for v in (rep.get("value"), t0, street, pi) if v is not None]
+        # The scale is set by the comparison that matters (the bar, the trend,
+        # the street), padded; a hyper-growth print (NVDA's +117%) sits off the
+        # scale and the page draws it at the edge with an arrow. Before, the
+        # print set the scale and the bar and trend shared 20 px.
+        marks = [v for v in (t0, street, pi) if v is not None]
+        if not marks and rep.get("value") is not None:
+            marks = [rep["value"]]
         if unit == "ratio":
-            lo, hi = 0.0, 1.0
-            if marks:
-                lo = max(0.0, min(marks) - 0.10); hi = min(1.0, max(marks) + 0.10)
+            span = max(0.10, (max(marks) - min(marks)) if marks else 0.10)
+            lo = max(0.0, (min(marks) if marks else 0.5) - span * 0.6); hi = min(1.0, (max(marks) if marks else 0.5) + span * 0.6)
         else:
-            lo, hi = (-0.2, 0.6) if not marks else (min(-0.2, min(marks) - 0.1), max(0.6, max(marks) + 0.1))
+            span = max(0.20, (max(marks) - min(marks)) if marks else 0.20)
+            lo = (min(marks) if marks else 0.0) - span * 0.75; hi = (max(marks) if marks else 0.2) + span * 0.75
+            lo = min(lo, 0.0) if (min(marks) if marks else 0.0) < 0.15 else lo
+        print_off = rep.get("value") is not None and not (lo <= float(rep["value"]) <= hi)
         out.append({
             "driver_id": did, "label": row.get("label") or did.replace("_", " "), "unit": unit,
             "last_print": {"value": rep.get("value"), "period_end": str(rep.get("period_end"))[:10] if rep.get("period_end") else None,
@@ -186,7 +194,8 @@ def ruler(read: dict, limit: int = 8) -> list[dict[str, Any]]:
             "alone_unreachable": pi is None and not bool((row.get("trend") or {}).get("unpriceable")),
             "unpriceable": bool((row.get("trend") or {}).get("unpriceable")),
             "span_pct": spans.get(did),
-            "scale": {"min": lo, "max": hi},
+            "scale": {"min": round(lo, 6), "max": round(hi, 6)},
+            "print_off_scale": bool(print_off),
             "street_basis": "a third party's forecast (the street's revenue estimates chained from the last print)" if street is not None else None,
         })
     return out

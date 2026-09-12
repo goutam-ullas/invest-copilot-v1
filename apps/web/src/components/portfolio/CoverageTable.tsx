@@ -47,48 +47,49 @@ export function CoverageTable({ onOpen, initial }: { onOpen?: (symbol: string) =
         <table className="landingStressTable" style={{ width: "100%", fontSize: "0.84rem" }} aria-label="holdings and recorded views">
           <thead>
             <tr>
-              <th>Holding</th><th style={{ textAlign: "right" }}>Weight</th><th style={{ textAlign: "right" }}>P&amp;L</th>
-              <th>Rests on</th><th style={{ textAlign: "right" }}>Price needs</th><th style={{ textAlign: "right" }}>Trend</th><th style={{ textAlign: "right" }}>Last print</th><th>Against the bar</th><th style={{ textAlign: "right" }}>Your bar</th><th>Your view</th><th>Revisit</th>
+              <th>Holding</th><th>Rests on · what the price needs</th><th>Against the bar</th><th style={{ textAlign: "right" }}>Your bar</th><th>Your view</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((h) => {
               const needs = h.read?.common_growth_delta;
               const v = h.view;
+              const r = h.rests_on;
+              const tone = (st?: string | null) => st === "cleared" || st === "above" ? "var(--tone-good)" : st === "below" ? "var(--tone-bad)" : "var(--muted)";
+              const level = (x: number | null | undefined) => (x == null ? "—" : `${x > 0 ? "+" : ""}${(x * 100).toFixed(0)}%`);
+              const line2: React.CSSProperties = { ...muted, display: "block", marginTop: 3, fontSize: "var(--fs-app-small, 0.85rem)" };
               return (
-                <tr key={h.symbol} onClick={() => onOpen?.(h.symbol)} style={{ cursor: onOpen ? "pointer" : undefined }}
+                <tr key={h.symbol} onClick={() => onOpen?.(h.symbol)} style={{ cursor: onOpen ? "pointer" : undefined, verticalAlign: "top" }}
                     title={onOpen ? `Open the read on ${h.symbol}` : undefined}>
-                  <td style={{ fontWeight: 600 }}>{h.symbol}
+                  <td style={{ fontWeight: 600, whiteSpace: "nowrap" }}>
+                    {h.symbol}
                     {h.structure ? null : <span style={{ ...muted, fontWeight: 400 }}> · no read yet</span>}
+                    <span className="rd-num" style={{ ...line2, fontWeight: 400 }}>
+                      {fmtW(h.weight_pct)}
+                      {h.unrealized_pnl_pct != null ? <> · <span style={{ color: h.unrealized_pnl_pct >= 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>{fmtPnl(h.unrealized_pnl_pct)}</span></> : null}
+                    </span>
                   </td>
-                  <td className="rd-num" style={{ textAlign: "right" }}>{fmtW(h.weight_pct)}</td>
-                  <td className="rd-num" style={{ textAlign: "right", color: h.unrealized_pnl_pct == null ? undefined : h.unrealized_pnl_pct >= 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>{fmtPnl(h.unrealized_pnl_pct)}</td>
-                  {(() => {
-                    const r = h.rests_on;
-                    const tone = (st?: string | null) => st === "cleared" || st === "above" ? "var(--tone-good)" : st === "below" ? "var(--tone-bad)" : "var(--muted)";
-                    const level = (v: number | null | undefined) => (v == null ? "—" : `${v > 0 ? "+" : ""}${(v * 100).toFixed(0)}%`);
-                    return (
+                  <td style={{ minWidth: 220 }} title={needs != null ? `every priced growth line ${fmtPct(needs)} a year vs its trend for today's price to hold; at trend ${h.read?.trend_price?.toFixed(0) ?? "—"} vs spot ${h.read?.spot?.toFixed(0) ?? "—"}` : undefined}>
+                    {r ? (
                       <>
-                        <td style={{ maxWidth: 180 }} title={needs != null ? `every priced growth line ${fmtPct(needs)} a year vs its trend for today's price to hold; at trend ${h.read?.trend_price?.toFixed(0) ?? "—"} vs spot ${h.read?.spot?.toFixed(0) ?? "—"}` : undefined}>
-                          {r ? r.label : <span style={muted}>—</span>}
-                        </td>
-                        <td className="rd-num" style={{ textAlign: "right", color: "var(--accent-text, var(--accent))", fontWeight: 600 }}>
-                          {r ? (r.bar != null ? level(r.bar) : <span style={{ ...muted, fontWeight: 400 }}>can&apos;t reach it alone</span>) : <span style={muted}>—</span>}
-                        </td>
-                        <td className="rd-num" style={{ textAlign: "right" }}>{r ? level(r.trend) : <span style={muted}>—</span>}</td>
-                        <td className="rd-num" style={{ textAlign: "right" }} title={h.last_print ? `period to ${fmtDate(h.last_print)}` : undefined}>{r ? level(r.last_print) : <span style={muted}>—</span>}</td>
-                        <td>{r && r.bar != null ? <b style={{ color: tone(r.state) }}>{r.state}</b> : <span style={muted}>—</span>}</td>
-                        <td className="rd-num" style={{ textAlign: "right", color: "var(--tone-info, #a78bfa)" }}>
-                          {r?.your_bar != null ? <>{level(r.your_bar)}{r.your_state ? <span style={{ ...muted, marginLeft: 4 }}>{r.your_state}</span> : null}</> : <span style={muted}>—</span>}
-                        </td>
+                        <span style={{ color: "var(--text)" }}>{r.label}</span>
+                        <span className="rd-num" style={line2}>
+                          {r.bar != null
+                            ? <><b style={{ color: "var(--accent-text, var(--accent))" }}>needs {level(r.bar)}</b> · trend {level(r.trend)} · print {level(r.last_print)}</>
+                            : <>can&apos;t reach it alone · trend {level(r.trend)} · print {level(r.last_print)}</>}
+                        </span>
                       </>
-                    );
-                  })()}
-                  <td>
-                    {v?.stance ? <><b style={{ textTransform: "uppercase" }}>{v.stance}</b> <span style={muted}>{fmtDate(v.created_at)}</span></>
-                               : <span style={{ ...muted, color: "var(--accent)" }}>no view recorded →</span>}
+                    ) : <span style={muted}>—</span>}
                   </td>
-                  <td style={muted}>{v?.revisit || "—"}</td>
+                  <td>{r && r.bar != null ? <b style={{ color: tone(r.state) }}>{r.state}</b> : <span style={muted}>—</span>}</td>
+                  <td className="rd-num" style={{ textAlign: "right", color: "var(--tone-info, #a78bfa)", whiteSpace: "nowrap" }}>
+                    {r?.your_bar != null ? <>{level(r.your_bar)}{r.your_state ? <span style={{ ...muted, marginLeft: 4 }}>{r.your_state}</span> : null}</> : <span style={muted}>—</span>}
+                  </td>
+                  <td>
+                    {v?.stance
+                      ? <><b style={{ textTransform: "uppercase" }}>{v.stance}</b> <span style={muted}>{fmtDate(v.created_at)}</span>{v.revisit ? <span style={line2}>revisit: {v.revisit}</span> : null}</>
+                      : <span style={{ ...muted, color: "var(--accent-text, var(--accent))" }}>no view recorded →</span>}
+                  </td>
                 </tr>
               );
             })}

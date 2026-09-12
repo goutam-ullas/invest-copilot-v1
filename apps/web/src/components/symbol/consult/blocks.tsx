@@ -35,13 +35,51 @@ const eyebrow: React.CSSProperties = {
   fontSize: "0.7rem", letterSpacing: "0.06em", textTransform: "uppercase",
   color: "var(--text-2, var(--muted))", fontWeight: 600, marginBottom: 6,
 };
-const question: React.CSSProperties = { fontSize: "1.05rem", fontWeight: 700, color: "var(--text)", margin: "0 0 8px" };
+const question: React.CSSProperties = { fontSize: "var(--fs-app-body, 0.95rem)", fontWeight: 700, color: "var(--text)", margin: "0 0 8px" };
 const muted: React.CSSProperties = { fontSize: "0.85rem", color: "var(--text-2, var(--muted))", lineHeight: 1.5 };
 const body: React.CSSProperties = { fontSize: "0.95rem", color: "var(--text)", lineHeight: 1.55 };
 
-export function Block({ id, eyebrowText, title, children }: { id: string; eyebrowText: string; title: string; children: React.ReactNode }) {
+/** Three tiers (legibility pass 1): the front door is not a card but a lead
+ *  block with an accent rule; evidence is a plain section under a hairline;
+ *  utilities fold under a disclosure row. Cards are for separate objects. */
+const TIERS: Record<string, "door" | "evidence" | "action" | "utility"> = {
+  overview: "action", needs: "door", filings: "evidence", breaks: "evidence", view: "action", watch: "evidence", record: "utility", work: "utility",
+};
+export function Block({ id, eyebrowText, title, children, tier }: { id: string; eyebrowText: string; title: string; children: React.ReactNode; tier?: "door" | "evidence" | "action" | "utility" }) {
+  const t = tier || TIERS[id] || "action";
+  if (t === "door") {
+    return (
+      <section data-rail-section={id} data-section-label={title} data-tier="door"
+               style={{ scrollMarginTop: 96, padding: "4px 0 6px 18px", borderLeft: "3px solid var(--accent)" }}>
+        <h3 style={{ ...question, fontSize: "var(--fs-app-lead, 1.15rem)", margin: "0 0 10px" }}>{title}</h3>
+        {children}
+      </section>
+    );
+  }
+  if (t === "evidence") {
+    return (
+      <section data-rail-section={id} data-section-label={title} data-tier="evidence"
+               style={{ scrollMarginTop: 96, padding: "14px 0 4px", borderTop: "1px solid var(--border-soft)" }}>
+        <div style={eyebrow}>{eyebrowText}</div>
+        <h3 style={question}>{title}</h3>
+        {children}
+      </section>
+    );
+  }
+  if (t === "utility") {
+    return (
+      <details data-rail-section={id} data-section-label={title} data-tier="utility" style={{ ...card, scrollMarginTop: 96, padding: 0 }}>
+        <summary style={{ cursor: "pointer", listStyle: "none", padding: "12px 16px", display: "flex", alignItems: "baseline", gap: 10 }}>
+          <span aria-hidden style={{ color: "var(--text-2)", fontSize: "0.8rem" }}>▸</span>
+          <span style={{ ...question, margin: 0, fontSize: "var(--fs-app-body, 0.95rem)" }}>{title}</span>
+          <span style={{ ...eyebrow, marginBottom: 0, marginLeft: "auto" }}>{eyebrowText}</span>
+        </summary>
+        <div style={{ padding: "0 16px 14px" }}>{children}</div>
+      </details>
+    );
+  }
   return (
-    <section data-rail-section={id} data-section-label={title} style={{ ...card, scrollMarginTop: 96 }}>
+    <section data-rail-section={id} data-section-label={title} data-tier="action" style={{ ...card, scrollMarginTop: 96 }}>
       <div style={eyebrow}>{eyebrowText}</div>
       <h3 style={question}>{title}</h3>
       {children}

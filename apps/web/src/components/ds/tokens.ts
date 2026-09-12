@@ -29,7 +29,7 @@ import type React from "react";
 export const TYPE = {
   /** Section heading inside a tab (e.g. "Scenarios in depth"). */
   sectionTitle: {
-    fontSize: "0.95rem",
+    fontSize: "var(--fs-app-lead, 1.15rem)",
     fontWeight: 600,
     color: "var(--text)",
     lineHeight: 1.3,
@@ -37,7 +37,7 @@ export const TYPE = {
 
   /** Title inside a card / panel (one notch below a section). */
   cardTitle: {
-    fontSize: "0.84rem",
+    fontSize: "var(--fs-app-body, 0.95rem)",
     fontWeight: 600,
     color: "var(--text)",
     lineHeight: 1.35,
@@ -45,7 +45,7 @@ export const TYPE = {
 
   /** Default flowing body copy. */
   body: {
-    fontSize: "0.84rem",
+    fontSize: "var(--fs-app-body, 0.95rem)",
     fontWeight: 400,
     color: "var(--text)",
     lineHeight: 1.55,
@@ -53,7 +53,7 @@ export const TYPE = {
 
   /** Emphasized inline body (a strong clause, not a heading). */
   bodyStrong: {
-    fontSize: "0.84rem",
+    fontSize: "var(--fs-app-body, 0.95rem)",
     fontWeight: 600,
     color: "var(--text)",
     lineHeight: 1.55,
@@ -63,7 +63,7 @@ export const TYPE = {
   caption: {
     // Legibility pass 0: small text is secondary ink, never muted; 0.8rem is
     // the floor for anything read.
-    fontSize: "0.8rem",
+    fontSize: "var(--fs-app-small, 0.85rem)",
     fontWeight: 400,
     color: "var(--text-2, var(--muted))",
     lineHeight: 1.5,
@@ -71,7 +71,7 @@ export const TYPE = {
 
   /** Tiny uppercase label above a value or group (the only "micro" size). */
   microLabel: {
-    fontSize: "0.68rem",
+    fontSize: "var(--fs-app-eyebrow, 0.7rem)",
     fontWeight: 700,
     color: "var(--text-2, var(--muted))",
     textTransform: "uppercase",

@@ -124,3 +124,18 @@ def test_stated_figures_prefer_spend_kinds_and_spread_counterparties(monkeypatch
     monkeypatch.setattr("app.engines.drivers.cross_entity.claims_of", claims)
     got = F._stated_figures("ACME", None, limit=6)
     assert [(g["counterparty"], g["kind"]) for g in got] == [("B", "capex"), ("A", "capex"), ("A", "capacity"), ("B", "commitment")]
+
+
+def test_a_second_axis_that_barely_moves_the_price_yields_one_row(db_engine):
+    with db_engine.connect() as c:
+        ctx, table, sens = _built(c)
+    # Make the margin's span a twentieth of the growth line's.
+    a = next(x for x in sens if x["driver_id"] == "revenue_growth")
+    for x in sens:
+        if x["driver_id"] == "operating_margin":
+            x["span_pct"] = 0.05 * float(a["span_pct"])
+    fr = F.frontier_from(ctx, table, sens)
+    assert fr["ok"] and fr["one_row"] is True and fr["axes"]["b"] is None
+    assert len(fr["cells"]) == 1 and len(fr["cells"][0]) == 7
+    assert "operating_margin" in fr["why_one_row"] or "Operating margin" in fr["why_one_row"] or "moves the price by less than a fifth" in fr["why_one_row"]
+    assert fr["anchors"]["at_trend"] == pytest.approx(table["trend_price"], abs=0.005)

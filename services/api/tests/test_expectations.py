@@ -75,7 +75,10 @@ def test_the_ruler_orders_by_sensitivity_and_flags_the_lines_that_cannot_reach_a
     assert top["last_print"] == {"value": 1.17, "period_end": "2026-07-26", "n": 8}
     assert "forecast" in top["street_basis"]
     assert rows[1]["alone_unreachable"] and rows[1]["price_needs"] is None and rows[1]["unit"] == "ratio"
-    assert rows[1]["scale"] == {"min": pytest.approx(0.65), "max": pytest.approx(0.85)}
+    assert rows[1]["scale"]["min"] < 0.75 < rows[1]["scale"]["max"] and rows[1]["print_off_scale"] is False
+    # The scale is set by the bar, trend and street; NVDA's +117% print sits off it, marked.
+    assert top["scale"]["max"] < 1.17 and top["print_off_scale"] is True
+    assert top["scale"]["min"] <= 0.2246 and top["scale"]["max"] >= 0.40
 
 
 def test_the_path_fades_the_bar_like_the_trend_and_carries_the_last_print():

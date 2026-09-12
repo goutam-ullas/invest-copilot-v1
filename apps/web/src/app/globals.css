@@ -110,6 +110,15 @@
   --fs-label: 1rem;
   --fs-small: 0.94rem;
   --fs-caption: 0.82rem;
+  /* The app's reading scale (legibility pass 1, 2026-09-12): three sizes for
+     everything read, one for ticks, one for eyebrows. Nothing read goes under
+     --fs-app-small; nothing under 14px is muted. */
+  --fs-app-display: 1.5rem;
+  --fs-app-lead: 1.15rem;
+  --fs-app-body: 0.95rem;
+  --fs-app-small: 0.85rem;
+  --fs-app-tick: 0.75rem;
+  --fs-app-eyebrow: 0.7rem;
   /* Weight + tracking scale (2026-06-09) — hierarchy via size+weight, not color.
      Shared by both themes; the light-mode layer leans on the heavier end. */
   --fw-body: 400;
@@ -6525,6 +6534,23 @@ html { scroll-behavior: smooth; }
   flex-shrink: 0;
   min-width: 300px;
   overflow: hidden;
+}
+/* On the symbol page the copilot opens collapsed to a rail (legibility pass 1):
+   the read is the product there and takes the width; the panel is one click
+   away and stays open once the person opens it. */
+.desktopCopilotCol.copilotCollapsed { min-width: 56px; width: 56px !important; }
+.copilotCollapsedRail {
+  display: flex; flex-direction: column; align-items: center; gap: 10px; height: 100%;
+  padding: 14px 0; border-right: 1px solid var(--border-soft); background: var(--card);
+}
+.copilotCollapsedRail button {
+  appearance: none; border: 1px solid var(--border); background: var(--card2); color: var(--text-2);
+  border-radius: 8px; width: 36px; height: 36px; cursor: pointer; font-size: 16px; line-height: 1;
+}
+.copilotCollapsedRail button:hover { color: var(--text); border-color: var(--border-strong, var(--border)); }
+.copilotCollapsedRail .copilotCollapsedLabel {
+  writing-mode: vertical-rl; transform: rotate(180deg); font-size: var(--fs-app-eyebrow); letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--text-2); font-weight: 600;
 }
 .desktopViewCol {
   display: flex;

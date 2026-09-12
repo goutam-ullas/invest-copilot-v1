@@ -2426,7 +2426,7 @@ export type Expectations = {
                   last_print: { value: number | null; period_end: string | null; n?: number | null };
                   trend: number | null; street: number | null; price_needs: number | null;
                   alone_unreachable: boolean; unpriceable: boolean; span_pct?: number | null;
-                  scale: { min: number; max: number }; street_basis?: string | null }>;
+                  scale: { min: number; max: number }; print_off_scale?: boolean; street_basis?: string | null }>;
   path?: { driver_id: string; label: string; unit: string; years: number[]; price_needs: number[]; trend: Array<number | null>;
            street?: Array<number | null> | null; last_print?: { value: number | null; period_end: string | null } | null; basis?: string } | null;
   against?: { driver_id: string; label: string; bar: number; unit: string; vocabulary?: string[];
@@ -2437,7 +2437,7 @@ export type Expectations = {
 /** What the Price Needs (release 2): the frontier and the bar in dollars, from /engines/drivers/{symbol}/frontier. */
 export type FrontierAxis = { driver_id: string; label: string; unit: string; levels: number[]; center: number; step: number;
                              trend: number; bar: number | null; last_print: number | null; last_print_period: string | null };
-export type Frontier = { ok: boolean; reason?: string; spot?: number; axes?: { a: FrontierAxis; b: FrontierAxis };
+export type Frontier = { ok: boolean; reason?: string; spot?: number; axes?: { a: FrontierAxis; b: FrontierAxis | null }; one_row?: boolean; why_one_row?: string | null;
                          cells?: Array<Array<number | null>>; states?: Array<Array<"on" | "above" | "below" | null>>;
                          anchors?: { at_trend: number | null; at_bar: number | null; read_at_trend: number | null; spot: number | null };
                          on_line_band?: number; basis?: string };

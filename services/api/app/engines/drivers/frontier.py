@@ -32,6 +32,7 @@ GRID = 7                       # levels per axis, centred
 ON_LINE = 0.02                 # a cell within ±2% of spot is "on" the line
 YEARS = 5                      # the dollar path's horizon
 _RATIO_STEP = 0.025            # a margin axis moves 2.5 points per cell
+SECOND_AXIS_MIN_SHARE = 0.2    # the second axis must move the price at least a fifth as much as the first
 
 
 def _levels(center: float, step: float, unit: str) -> list[float]:
@@ -40,6 +41,16 @@ def _levels(center: float, step: float, unit: str) -> list[float]:
     if unit == "ratio":
         out = [min(1.0, max(0.0, v)) for v in out]
     return [round(v, 6) for v in out]
+
+
+def _top_two_all(table: dict, sens: list[dict]) -> list[tuple[str, dict, dict]]:
+    """The top two without the second-axis rule (to name the line that was dropped)."""
+    spans = {s.get("driver_id"): s for s in sens if s.get("driver_id") and s.get("span_pct") is not None}
+    rows = [(did, row, spans[did]) for did, row in (table.get("drivers") or {}).items()
+            if not str(did).startswith("__") and not (row.get("trend") or {}).get("unpriceable")
+            and ((row.get("trend") or {}).get("path") or [None])[0] is not None and did in spans]
+    rows.sort(key=lambda t: (0 if (t[1].get("price_implied") or {}).get("value") is not None else 1, -float(t[2]["span_pct"])))
+    return rows[:2]
 
 
 def _top_two(table: dict, sens: list[dict]) -> list[tuple[str, dict, dict]]:
@@ -58,6 +69,10 @@ def _top_two(table: dict, sens: list[dict]) -> list[tuple[str, dict, dict]]:
             continue
         rows.append((did, row, s))
     rows.sort(key=lambda t: (0 if (t[1].get("price_implied") or {}).get("value") is not None else 1, -float(t[2]["span_pct"])))
+    if len(rows) >= 2 and float(rows[1][2]["span_pct"]) < SECOND_AXIS_MIN_SHARE * float(rows[0][2]["span_pct"] or 0.0):
+        # A second axis that moves the price by less than a fifth of the first's
+        # draws seven near-identical rows: the honest grid is one row.
+        return rows[:1]
     return rows[:2]
 
 
@@ -66,8 +81,8 @@ def frontier_from(ctx: dict, table: dict, sens: list[dict]) -> dict[str, Any]:
     from .values import fade_path, price_drivers
     spot = ctx.get("spot")
     top = _top_two(table, sens)
-    if len(top) < 2 or spot is None:
-        return {"ok": False, "reason": "fewer than two drivers with a path and a sensitivity"}
+    if len(top) < 1 or spot is None:
+        return {"ok": False, "reason": "no driver with a path and a sensitivity"}
     eff = table.get("effective_structure") or {}
     trend = table.get("trend_paths") or {}
     axes = []
@@ -83,17 +98,20 @@ def frontier_from(ctx: dict, table: dict, sens: list[dict]) -> dict[str, Any]:
         axes.append({"driver_id": did, "label": row.get("label") or did, "unit": unit, "levels": _levels(center, step, unit),
                      "center": center, "step": step, "trend": t0, "bar": None if bar is None else float(bar),
                      "last_print": rep.get("value"), "last_print_period": str(rep.get("period_end"))[:10] if rep.get("period_end") else None})
-    a, b = axes
+    a = axes[0]
+    b = axes[1] if len(axes) > 1 else None
+    one_row = b is None
 
-    def price(la: float, lb: float) -> float | None:
+    def price(la: float, lb: float | None) -> float | None:
         paths = dict(trend)
         paths[a["driver_id"]] = fade_path(la, ctx, a["unit"])
-        paths[b["driver_id"]] = fade_path(lb, ctx, b["unit"])
+        if b is not None and lb is not None:
+            paths[b["driver_id"]] = fade_path(lb, ctx, b["unit"])
         return price_drivers(ctx, eff, paths)
 
     cells: list[list[float | None]] = []
     states: list[list[str | None]] = []
-    for lb in b["levels"]:
+    for lb in (b["levels"] if b else [None]):
         prow, srow = [], []
         for la in a["levels"]:
             p = price(la, lb)
@@ -104,13 +122,19 @@ def frontier_from(ctx: dict, table: dict, sens: list[dict]) -> dict[str, Any]:
                 gap = float(p) / float(spot) - 1.0
                 srow.append("on" if abs(gap) <= ON_LINE else "above" if gap > 0 else "below")
         cells.append(prow); states.append(srow)
-    anchors = {"at_trend": price(a["trend"], b["trend"]),
-               "at_bar": price(a["bar"], b["trend"]) if a["bar"] is not None else None,
+    anchors = {"at_trend": price(a["trend"], b["trend"] if b else None),
+               "at_bar": price(a["bar"], b["trend"] if b else None) if a["bar"] is not None else None,
                "read_at_trend": table.get("trend_price"), "spot": spot}
-    return {"ok": True, "spot": spot, "axes": {"a": a, "b": b}, "cells": cells, "states": states, "anchors": anchors,
-            "on_line_band": ON_LINE,
-            "basis": (f"each cell is the model price with {a['label']} and {b['label']} at those levels and every other driver at trend; "
-                      "a growth level is the first-year rate fading like trend, a ratio holds; cells within ±2% of today's price are the line")}
+    second = _top_two_all(table, sens)
+    why_one = None
+    if one_row:
+        why_one = (f"the next line, {second[1][1].get('label') or second[1][0]}, moves the price by less than a fifth as much as {a['label']}, so one row is the honest grid"
+                   if len(second) > 1 else "no second line has a measured sensitivity")
+    return {"ok": True, "spot": spot, "axes": {"a": a, "b": b}, "one_row": one_row, "why_one_row": why_one,
+            "cells": cells, "states": states, "anchors": anchors, "on_line_band": ON_LINE,
+            "basis": ((f"each cell is the model price with {a['label']} and {b['label']} at those levels and every other driver at trend; " if b
+                       else f"each cell is the model price with {a['label']} at that level and every other driver at trend; ")
+                      + "a growth level is the first-year rate fading like trend, a ratio holds; cells within ±2% of today's price are the line")}
 
 
 def _segment_revenue(symbol: str, conn, structure: dict, driver_row: dict, driver_id: str) -> dict | None:

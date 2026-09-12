@@ -44,7 +44,7 @@ describe("the coverage table", () => {
     render(<CoverageTable initial={book} />);
     const table = screen.getByRole("table", { name: /holdings and recorded views/ });
     expect(table.textContent).toContain("Data Center Revenue");
-    expect(table.textContent).toContain("+22%");
+    expect(table.textContent).toContain("needs +22%");
     expect(table.textContent).toContain("cleared");
     expect(table.textContent).toContain("+30%");
     expect(table.textContent).toContain("above");
