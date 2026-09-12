@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
+  Area,
+  ComposedChart,
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from "recharts";
 import { portfolioPerformance } from "@/lib/client";
@@ -278,7 +280,24 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
           )}
         </div>
 
+        {/* Pass 3 (P5): thirteen controls in one line was no hierarchy. Two rows:
+            the period on top (what most people change), the measure and the
+            overlay below it. */}
         <div className="perfChartControls">
+          <div className="perfChartControlRow perfChartControlRow--period">
+          <div className="perfChartWindows">
+            {WINDOWS.map((w) => (
+              <button
+                key={w.key}
+                className={`perfChartWindowBtn ${window === w.key ? "perfChartWindowActive" : ""}`}
+                onClick={() => setWindow(w.key)}
+              >
+                {w.label}
+              </button>
+            ))}
+          </div>
+          </div>
+          <div className="perfChartControlRow perfChartControlRow--overlay">
           <div className="chartModeToggle">
             <button
               className={`chartModeBtn ${chartMode === "value" ? "chartModeBtnActive" : ""}`}
@@ -305,17 +324,6 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
             >MWR</button>
             <Jargon term="mwr" iconOnly />
           </div>
-          <div className="perfChartWindows">
-            {WINDOWS.map((w) => (
-              <button
-                key={w.key}
-                className={`perfChartWindowBtn ${window === w.key ? "perfChartWindowActive" : ""}`}
-                onClick={() => setWindow(w.key)}
-              >
-                {w.label}
-              </button>
-            ))}
-          </div>
           {/* 2026-05-19 — Benchmark pills moved up here from their own
               row below the chart header. One single controls row now
               flows left→right: $/%/TWR/MWR · window pills · benchmark
@@ -331,6 +339,7 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
                 {b.sym}
               </button>
             ))}
+          </div>
           </div>
         </div>
       </div>
@@ -388,7 +397,13 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
           <div className="perfChartEmpty">{isDemoSession ? "This chart tracks portfolio value over time. Sign up and import your holdings to see live performance." : "Not enough price history for this window"}</div>
         ) : (
           <ResponsiveContainer width="100%" height={220}>
-            <LineChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
+            <ComposedChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
+              <defs>
+                <linearGradient id="perfChartFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={portfolioStroke} stopOpacity={0.22} />
+                  <stop offset="100%" stopColor={portfolioStroke} stopOpacity={0.02} />
+                </linearGradient>
+              </defs>
               <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} />
               <XAxis
                 dataKey="date"
@@ -427,6 +442,18 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
                   return [formatted, label];
                 }}
               />
+              {/* Pass 3 (P5): an area fill under the portfolio line so the
+                  chart reads as a shape, not a hairline on an empty grid.
+                  The fill carries no legend or tooltip entry of its own. */}
+              <Area
+                type="monotone"
+                dataKey="portfolio"
+                stroke="none"
+                fill="url(#perfChartFill)"
+                legendType="none"
+                tooltipType="none"
+                isAnimationActive={false}
+              />
               <Line
                 type="monotone"
                 dataKey="portfolio"
@@ -457,7 +484,7 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
                 }
                 wrapperStyle={{ fontSize: 11, color: axisFill }}
               />
-            </LineChart>
+            </ComposedChart>
           </ResponsiveContainer>
         )}
       </div>

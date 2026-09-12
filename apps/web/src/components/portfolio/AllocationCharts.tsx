@@ -423,7 +423,7 @@ export function FactorRadar({
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: "0.85rem" }}>
           {data.map((d) => (
-            <div key={d.factor} style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+            <div key={d.factor} style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
               <span className={`factorLegendDot ${d.raw > 0 ? "factorPos" : d.raw < 0 ? "factorNeg" : ""}`} />
               <span style={{ color: "var(--text)", fontWeight: 600, minWidth: 80 }}>{d.factor}</span>
               <span className={`rd-num ${d.raw > 0 ? "positive" : d.raw < 0 ? "negative" : ""}`} style={{ fontVariantNumeric: "tabular-nums", minWidth: 52 }}>
@@ -451,7 +451,7 @@ export function FactorRadar({
               <PolarGrid stroke={polarGridStroke} />
               <PolarAngleAxis
                 dataKey="factor"
-                tick={{ fontSize: 10, fill: polarTickFillTile }}
+                tick={{ fontSize: 11, fill: polarTickFillTile }}
               />
               <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
               <Radar

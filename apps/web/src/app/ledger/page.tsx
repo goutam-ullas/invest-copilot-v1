@@ -146,7 +146,9 @@ export default function LedgerPage() {
                         <td style={{ ...num, color: "var(--accent-text)", fontWeight: 600 }}>{fmt(r.price_needs, r.unit)}</td>
                         <td style={num}>{r.spot != null ? `$${r.spot.toFixed(2)}` : "—"}</td>
                         <td style={td}><Outcome r={r} /></td>
-                        <td style={{ ...td, fontFamily: "ui-monospace, monospace", fontSize: "0.72rem", color: "var(--text-2)" }}>{r.digest}</td>
+                        <td style={{ ...td, fontFamily: "ui-monospace, monospace", fontSize: "0.69rem", color: "var(--muted)", whiteSpace: "nowrap" }} title={r.digest || ""}>
+                          <span data-testid="seal-short">{(r.digest || "").slice(0, 8)}</span>
+                        </td>
                       </tr>
                     ))}
                     {rows.length === 0 && <tr><td style={td} colSpan={9}>Nothing under this filter.</td></tr>}

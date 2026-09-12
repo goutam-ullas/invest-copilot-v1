@@ -668,7 +668,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
               })()}
               <circle cx="100" cy="100" r="45" fill="var(--bg)" />
               <text x="100" y="96" textAnchor="middle" fill="var(--fg)" fontSize="16" fontWeight="700">{sectorCount}</text>
-              <text x="100" y="112" textAnchor="middle" fill="var(--muted)" fontSize="9">sectors</text>
+              <text x="100" y="112" textAnchor="middle" fill="var(--muted)" fontSize="11">sectors</text>
             </svg>
             {hoveredSector && (
               <div className="rptDonutTooltip" style={{ left: hoveredSector.x, top: hoveredSector.y - 10 }}>
@@ -903,7 +903,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
                   })()}
                   <circle cx="100" cy="100" r="45" fill="var(--bg)" />
                   <text x="100" y="96" textAnchor="middle" fill="var(--fg)" fontSize="16" fontWeight="700">{sectorWeights.length}</text>
-                  <text x="100" y="112" textAnchor="middle" fill="var(--muted)" fontSize="9">sectors</text>
+                  <text x="100" y="112" textAnchor="middle" fill="var(--muted)" fontSize="11">sectors</text>
                 </svg>
                 {hoveredSector && (
                   <div className="rptDonutTooltip" style={{ left: hoveredSector.x, top: hoveredSector.y - 10 }}>
@@ -992,7 +992,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
                   })()}
                   <circle cx="100" cy="100" r="45" fill="var(--bg)" />
                   <text x="100" y="96" textAnchor="middle" fill="var(--fg)" fontSize="16" fontWeight="700">{intlPct.toFixed(0)}%</text>
-                  <text x="100" y="113" textAnchor="middle" fill="var(--muted)" fontSize="10">int&apos;l</text>
+                  <text x="100" y="113" textAnchor="middle" fill="var(--muted)" fontSize="11">int&apos;l</text>
                 </svg>
                 {hoveredGeo && (
                   <div className="rptDonutTooltip" style={{ left: hoveredGeo.x, top: hoveredGeo.y - 10 }}>
@@ -1721,8 +1721,8 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
             <ResponsiveContainer width="100%" height={280}>
               <AreaChart data={drawdownData} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={getChartColors().grid} />
-                <XAxis dataKey="label" tick={{ fill: chAxis, fontSize: 10 }} tickLine={false} interval="preserveStartEnd" minTickGap={60} />
-                <YAxis tick={{ fill: chAxis, fontSize: 10 }} tickLine={false} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
+                <XAxis dataKey="label" tick={{ fill: chAxis, fontSize: 11 }} tickLine={false} interval="preserveStartEnd" minTickGap={60} />
+                <YAxis tick={{ fill: chAxis, fontSize: 11 }} tickLine={false} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
                 <ReferenceLine y={0} stroke={chZeroRef} />
                 <Tooltip {...getTooltipStyle()} />
                 <Legend wrapperStyle={{ fontSize: 11 }} formatter={(v: string) => v === "portfolio" ? "Portfolio" : "S&P 500"} />

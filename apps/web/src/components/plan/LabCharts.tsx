@@ -28,6 +28,7 @@ import {
   ComposedChart,
   Line,
   ReferenceArea,
+  ReferenceDot,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -69,6 +70,16 @@ export function GrowthCurve({
 
   if (data.length < 2) return null;
   const shadeEnd = drawdown.recovery_month ?? data[data.length - 1].month;
+  // Pass 3 (L3): the fall is labelled once, at its trough, with its depth and
+  // how long the descent took. Months from two "YYYY-MM" strings.
+  const trough = drawdown.trough_month ? data.find((d) => d.month === drawdown.trough_month) : undefined;
+  const monthsDown = (() => {
+    const a = drawdown.peak_month, b = drawdown.trough_month;
+    if (!a || !b || a.length < 7 || b.length < 7) return null;
+    const n = (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + (Number(b.slice(5, 7)) - Number(a.slice(5, 7)));
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  })();
+  const troughLabel = `${(drawdown.max_drawdown * 100).toFixed(0).replace("-", "−")}%${monthsDown != null ? `, ${monthsDown} month${monthsDown === 1 ? "" : "s"}` : ""}`;
 
   return (
     <Card padding="16px">
@@ -117,9 +128,18 @@ export function GrowthCurve({
                   x1={drawdown.peak_month}
                   x2={shadeEnd}
                   fill={LOSS}
-                  fillOpacity={0.10}
-                  stroke={LOSS}
-                  strokeOpacity={0.25}
+                  fillOpacity={0.12}
+                  stroke="none"
+                />
+              )}
+              {trough && (
+                <ReferenceDot
+                  x={trough.month}
+                  y={trough.wealth}
+                  r={3}
+                  fill={LOSS}
+                  stroke="none"
+                  label={{ value: troughLabel, position: "bottom", fill: (axis as any).fill, fontSize: 11 } as any}
                 />
               )}
               <ReferenceLine y={1} stroke={grid.referenceLine} strokeDasharray="3 3" />

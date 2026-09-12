@@ -144,7 +144,7 @@ function FrontierPanel({
                   x={x + 9}
                   y={y - 7}
                   fill="var(--muted)"
-                  fontSize={10}
+                  fontSize={11}
                   style={{ fontVariantNumeric: "tabular-nums" }}
                 >
                   {data[index]?.point}

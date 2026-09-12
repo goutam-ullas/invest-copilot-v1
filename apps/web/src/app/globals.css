@@ -5017,7 +5017,7 @@ html { scroll-behavior: smooth; }
 .navRailBtn:hover { background: var(--accent-bg); color: var(--text); }
 .navRailBtnActive { color: var(--accent); background: var(--accent-bg); }
 .navRailLabel {
-  font-size: 0.52rem;
+  font-size: 0.6rem;
   font-weight: 600;
   letter-spacing: 0.02em;
   line-height: 1;
@@ -7715,7 +7715,8 @@ html { scroll-behavior: smooth; }
   font-size: 0.82rem; font-weight: 600; text-transform: uppercase;
   letter-spacing: 0.05em; color: var(--muted); margin: 0;
 }
-.perfChartControls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.perfChartControls { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.perfChartControlRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .perfChartWindows { display: flex; gap: 4px; }
 .chartModeToggle { display: flex; gap: 2px; background: var(--card); border-radius: 6px; padding: 2px; }
 .chartModeBtn {
@@ -7881,7 +7882,7 @@ html { scroll-behavior: smooth; }
   color: var(--text); font-weight: 600; border-bottom-color: var(--accent);
 }
 .sectionNavNum {
-  font-size: 0.62rem; font-variant-numeric: tabular-nums;
+  font-size: 0.68rem; font-variant-numeric: tabular-nums;
   color: var(--muted); opacity: 0.75;
 }
 .sectionNavItemActive .sectionNavNum { color: var(--accent); opacity: 1; }
@@ -9658,7 +9659,7 @@ html { scroll-behavior: smooth; }
 
 .stressSummary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 12px; }
 .stressSummaryItem { display: flex; flex-direction: column; gap: 1px; padding: 8px; background: rgba(var(--overlay-rgb),0.02); border-radius: 6px; }
-.stressSummaryLabel { font-size: 0.66rem; color: var(--muted); }
+.stressSummaryLabel { font-size: 0.72rem; color: var(--muted); }
 .stressSummaryValue { font-size: 0.94rem; font-weight: 700; }
 
 .stressSubtitle { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); margin: 0 0 8px; }
@@ -11699,3 +11700,13 @@ body {
   [data-rd="1"] .ideaBuildPlan { margin-left: 0; width: 100%; }
   [data-rd="1"] .ideaSlider { max-width: 60vw; }
 }
+
+/* Legibility pass 3: keyboard focus is visible on every control, on every
+   surface. :focus-visible so a mouse click draws nothing; fields keep their
+   own border treatment on :focus and gain the ring only from the keyboard. */
+button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:focus-visible,
+[role="tab"]:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+summary { cursor: pointer; }
+summary:hover { color: var(--text); }

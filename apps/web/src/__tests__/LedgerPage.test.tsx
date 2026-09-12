@@ -31,7 +31,10 @@ describe("LedgerPage", () => {
     expect(screen.getByText("+24.0%")).toBeTruthy();                             // what the price needed
     expect(screen.getByText("pending the next print")).toBeTruthy();
     expect(screen.getByText(/above · printed 74.0% for 2026-10-25/)).toBeTruthy();
-    expect(screen.getByText("abc123def456abc1")).toBeTruthy();
+    // Pass 3 (U3): the seal shows its first eight characters; the full digest is the cell's title.
+    const seal = screen.getAllByTestId("seal-short")[0];
+    expect(seal.textContent).toBe("abc123de");
+    expect(seal.closest("td")?.getAttribute("title")).toBe("abc123def456abc1");
     expect(document.body.textContent).not.toMatch(/POSITIVE|NEGATIVE|hit rate|verdict to adopt/);
     fireEvent.click(screen.getByText("pending"));
     await waitFor(() => expect(screen.getByText(/Every claim · 1/)).toBeTruthy());

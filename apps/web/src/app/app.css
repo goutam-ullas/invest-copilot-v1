@@ -6004,7 +6004,7 @@ select.input,
 }
 .anPerfMetricLabel { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; margin-bottom: 4px; }
 .anPerfMetricValue { font-size: 1rem; font-weight: 700; }
-.anPerfMetricInterp { font-size: 0.66rem; color: var(--muted); margin-top: 2px; line-height: 1.3; }
+.anPerfMetricInterp { font-size: 0.72rem; color: var(--muted); margin-top: 2px; line-height: 1.3; }
 
 /* ── Risk tab ──────────────────────────────────── */
 .anRiskLayout { display: flex; flex-direction: column; gap: 20px; }
@@ -6154,7 +6154,7 @@ select.input,
   font-weight: 500; font-variant-numeric: tabular-nums;
 }
 .anHeatYearCell { min-width: 48px; max-width: 48px; font-weight: 600; color: var(--muted); font-size: 0.72rem; }
-.anHeatMonthLabel { font-weight: 600; color: var(--muted); font-size: 0.65rem; text-transform: uppercase; }
+.anHeatMonthLabel { font-weight: 600; color: var(--muted); font-size: 0.7rem; text-transform: uppercase; }
 .anHeatEmpty { background: rgba(var(--overlay-rgb),0.02); }
 
 /* ── Risk grid ─────────────────────────────────── */
