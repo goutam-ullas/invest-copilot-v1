@@ -351,7 +351,10 @@ export function FrontierGrid({ f, userValues }: { f: Frontier | null | undefined
       </p>
       <div style={{ overflowX: "auto" }}>
         <div style={{ display: "grid", gridTemplateColumns: `minmax(${b ? 96 : 24}px, auto) repeat(${a.levels.length}, minmax(56px, 1fr))`, gap: 3, minWidth: 460 }} role="table" aria-label={b ? `${a.label} across, ${b.label} down; model prices` : `${a.label} across; model prices`}>
-          <div style={{ ...head, textAlign: "right" }} aria-hidden>{b ? `${b.label} ↓ · ${a.label} →` : `${a.label} →`}</div>
+          {/* One row: the axis name gets its own line above the grid, so it never
+              runs into the first level's header on a narrow screen. */}
+          {!b && <div style={{ ...head, gridColumn: "1 / -1", textAlign: "left" }} aria-hidden>{a.label} →</div>}
+          <div style={{ ...head, textAlign: "right" }} aria-hidden>{b ? `${b.label} ↓ · ${a.label} →` : ""}</div>
           {a.levels.map((l, j) => (
             <div key={`h${j}`} style={{ ...head, fontWeight: j === ia || j === ta ? 700 : 400 }} role="columnheader">
               {fmt(l, a.unit)}{j === ia ? <span title="last print"> ●</span> : j === ta ? <span title="trend"> ○</span> : null}{j === ya ? <span style={{ color: "var(--tone-info, #a78bfa)" }} title="you"> ◆</span> : null}
