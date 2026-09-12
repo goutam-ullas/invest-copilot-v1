@@ -35,9 +35,10 @@ SERIES: list[dict] = [
     {"series_id": "us_data_center_construction_spending", "label": "Construction spending: data centers (Census VIP)", "tier": 2,
      "source_name": "US Census Bureau, Value of Construction Put in Place", "source_url": "https://www.census.gov/construction/c30/c30index.html", "unit": "USD millions, SAAR", "cadence": "monthly",
      "fetch": "manual", "fetch_ref": None},
-    {"series_id": "gpu_rental_h100_hourly", "label": "GPU rental rate, H100-class, per hour", "tier": 3,
-     "source_name": "compute marketplace index (source to be chosen)", "source_url": None, "unit": "USD per GPU-hour", "cadence": "weekly",
-     "fetch": "manual", "fetch_ref": None},
+    {"series_id": "gpu_rental_h100_hourly", "label": "GPU rental rate, H100 SXM, per hour", "tier": 3,
+     "source_name": "Ornn Compute Price Index (H100 SXM daily settle, executed compute trades)", "source_url": "https://data.ornn.com/preview",
+     "unit": "USD per GPU-hour", "cadence": "daily settle, stored as the month's mean",
+     "fetch": "ornn", "fetch_ref": "H100 SXM"},
     {"series_id": "dram_contract_price", "label": "DRAM contract price (DDR5 8Gb)", "tier": 3,
      "source_name": "memory price index (source to be chosen)", "source_url": None, "unit": "USD", "cadence": "monthly",
      "fetch": "manual", "fetch_ref": None},
@@ -141,9 +142,62 @@ def refresh_fred(conn, series_id: str, *, months: int = 36, get=None) -> dict[st
         return {"ok": False, "series_id": series_id, "error": str(e)[:120]}
 
 
-def refresh_all(conn, *, get=None) -> dict[str, Any]:
+ORNN_BASE = "https://api.ornnai.com"
+
+
+def refresh_ornn(conn, series_id: str, *, months: int = 3, get=None) -> dict[str, Any]:
+    """Pull an Ornn-backed series: the daily settles for the trailing window,
+    stored as one print per month (the mean of that month's settles, so the
+    current month moves until it closes). The public tier serves H100 SXM
+    for three months without a key; ORNN_API_KEY, when set, extends the
+    window. `get(url, params, headers)` is injectable. Register item 46."""
+    s = next((x for x in SERIES if x["series_id"] == series_id), None)
+    if not s or s.get("fetch") != "ornn":
+        return {"ok": False, "reason": "not an Ornn series"}
+    try:
+        from ...core.config import settings
+        key = (getattr(settings, "ORNN_API_KEY", "") or "").strip()
+        headers = {"Accept": "application/json"}
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
+        start = (date.today() - timedelta(days=31 * months)).isoformat()
+        url = f"{ORNN_BASE}/api/gpu/{s['fetch_ref']}/index-history"
+        params = {"startDate": start}
+        if get:
+            data = get(url, params, headers)
+        else:
+            import requests
+            r = requests.get(url, params=params, headers=headers, timeout=30)
+            if r.status_code != 200:
+                return {"ok": False, "series_id": series_id, "error": f"HTTP {r.status_code}"}
+            data = r.json()
+        rows = data.get("data") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            return {"ok": False, "series_id": series_id, "error": "no data rows"}
+        by_month: dict[str, list[float]] = {}
+        for o in rows:
+            ts = str(o.get("timestamp") or o.get("date") or "")[:7]
+            try:
+                v = float(o.get("index_value") if o.get("index_value") is not None else o.get("value"))
+            except (TypeError, ValueError):
+                continue
+            if len(ts) == 7 and v > 0:
+                by_month.setdefault(ts, []).append(v)
+        n = 0
+        for period, vals in sorted(by_month.items()):
+            mean = sum(vals) / len(vals)
+            if record_print(conn, series_id, period, round(mean, 4), source_ref=f"ornn:{s['fetch_ref']}:{len(vals)} settles", recorded_by="ornn"):
+                n += 1
+        return {"ok": True, "series_id": series_id, "prints": n, "months": sorted(by_month), "access": data.get("access") if isinstance(data, dict) else None}
+    except Exception as e:
+        return {"ok": False, "series_id": series_id, "error": str(e)[:120]}
+
+
+def refresh_all(conn, *, get=None, get_ornn=None) -> dict[str, Any]:
     seed(conn)
-    return {s["series_id"]: refresh_fred(conn, s["series_id"], get=get) for s in SERIES if s.get("fetch") == "fred"}
+    out = {s["series_id"]: refresh_fred(conn, s["series_id"], get=get) for s in SERIES if s.get("fetch") == "fred"}
+    out.update({s["series_id"]: refresh_ornn(conn, s["series_id"], get=get_ornn) for s in SERIES if s.get("fetch") == "ornn"})
+    return out
 
 
 def prints(conn, series_id: str, *, limit: int = 40) -> list[dict]:

@@ -27,6 +27,9 @@ class Settings:
     FMP_API_KEY: str = os.getenv("FMP_API_KEY", "")
     # Top-down Phase 1 — macro outlook engine (FRED + FOMC SEP + GDPNow + SPF + CBO).
     FRED_API_KEY: str = os.getenv("FRED_API_KEY", "")
+    # Ornn Compute Price Index (watch series gpu_rental_h100_hourly). Optional:
+    # the public tier serves H100 SXM for the trailing three months without a key.
+    ORNN_API_KEY: str = os.getenv("ORNN_API_KEY", "")
     # B3.b — energy macro panel (Baker Hughes / EIA / OPEC). EIA needs a free
     # key (https://www.eia.gov/opendata/register.php, 5000 req/hr); without
     # one the engine still surfaces Baker Hughes + OPEC.
