@@ -103,10 +103,15 @@ export function OccasionLede({ occasion, holding, capture }: {
     const pnl = holding.unrealized_pnl_pct != null ? `${fmtPct(holding.unrealized_pnl_pct / 100, 0)} on cost` : null;
     parts.push(["Position:", [w, pnl].filter(Boolean).join(", ")].join(" ") + ".");
   }
+  // 2026-09-12: the occasion is context, not the read. It used to open the
+  // page as its own card titled "Why now?", above the sentence the design
+  // made the front door; now it is one quiet line above that block.
   return (
-    <Block id="overview" eyebrowText="Occasion" title="Why now?">
-      <p style={body}>{parts.join(" ")}</p>
-    </Block>
+    <p data-testid="occasion-strip" data-rail-section="overview" data-section-label="Overview"
+       style={{ margin: 0, fontSize: "var(--fs-app-small, 0.85rem)", color: "var(--text-2)", lineHeight: 1.5 }}>
+      <span style={{ ...muted, textTransform: "uppercase", letterSpacing: "0.05em", fontSize: "var(--fs-app-eyebrow, 0.7rem)", fontWeight: 700, marginRight: 8 }}>Occasion</span>
+      {parts.join(" ")}
+    </p>
   );
 }
 

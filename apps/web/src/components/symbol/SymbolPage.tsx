@@ -465,7 +465,7 @@ export function SymbolPage({
               the hero BODY (verdict-era ledes and cards) is gone from this page.
               Depth the old sections carried -- the valuation methods, the
               catalysts, the demand composition -- lives under "Show your work". */}
-          <div data-rail-section="overview" data-section-label="Why now" style={{ scrollMarginTop: 96, paddingTop: 8 }} />
+          <div data-rail-section="overview" data-section-label="Overview" style={{ scrollMarginTop: 96, paddingTop: 8 }} />
           <div ref={tabContentRef} style={{ paddingTop: 4 }}>
             <ConsultationPage symbol={symbol} holding={holding}>
               {actionCluster}

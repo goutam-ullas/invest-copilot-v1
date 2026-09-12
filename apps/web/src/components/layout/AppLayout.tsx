@@ -190,15 +190,9 @@ export function AppLayout() {
   const isAdvisor = planTier === "advisor";
   const [userAccounts, setUserAccounts] = useState<string[]>([]);
   const [copilotOpen, setCopilotOpen] = useState(true);
-  // Legibility pass 1: on the symbol page the copilot opens collapsed to a
-  // rail unless the person has opened it there before (remembered).
-  const [copilotPinned, setCopilotPinned] = useState<boolean>(() => {
-    try { return localStorage.getItem("dawo_copilot_pinned") === "1"; } catch { return false; }
-  });
-  const pinCopilot = useCallback((pinned: boolean) => {
-    setCopilotPinned(pinned);
-    try { localStorage.setItem("dawo_copilot_pinned", pinned ? "1" : "0"); } catch { /* private mode */ }
-  }, []);
+  // 2026-09-12: the copilot is always visible on the symbol page too. The
+  // pass-1 "collapsed rail unless pinned" state is gone; the divider is the
+  // one control, and it is the user's.
   // Phase D1 iteration 6 (2026-05-15) — demo tour modal state lifted
   // to AppLayout so both the one-shot DemoWelcomeBanner and the
   // persistent "?" button in TopNav can open the same modal.
@@ -1127,49 +1121,32 @@ export function AppLayout() {
         </div>
 
         {/* Terminal (left) — CopilotPanel, adjustable width. Hidden on mobile via CSS. */}
-        {(() => { const collapsed = rightView === "board" && !copilotPinned; return (
-        <div className={`desktopCopilotCol${collapsed ? " copilotCollapsed" : ""}`} style={{ width: collapsed ? 56 : copilotWidth }} data-testid="copilot-col" data-collapsed={collapsed ? "1" : "0"}>
-          {collapsed ? (
-            <div className="copilotCollapsedRail">
-              <button type="button" aria-label="Open Ask Dawo" title="Ask Dawo" onClick={() => pinCopilot(true)}>💬</button>
-              <span className="copilotCollapsedLabel">Ask Dawo</span>
-            </div>
-          ) : (
+        <div className="desktopCopilotCol" style={{ width: copilotWidth }} data-testid="copilot-col">
           <div style={{ flex: 1, overflow: "hidden" }}>
-            {rightView === "board" && (
-              <div style={{ display: "flex", justifyContent: "flex-end", padding: "6px 8px 0" }}>
-                <button type="button" onClick={() => pinCopilot(false)} aria-label="Collapse Ask Dawo"
-                        style={{ appearance: "none", background: "transparent", border: "1px solid var(--border)", color: "var(--text-2)", borderRadius: 6, fontSize: "0.75rem", padding: "2px 8px", cursor: "pointer" }}>
-                  collapse ⟨
-                </button>
-              </div>
-            )}
             <CopilotPanel
-              screen={screen}
-              activeSymbol={boardSymbol ?? selectedSymbol?.symbol ?? null}
-              onOpenResearch={openBoard}
-              onNavigate={navigate}
-              onClose={() => {}}
-              initialShowSessions={false}
-              showSessions={leftRail ? showSessions : undefined}
-              onSetShowSessions={leftRail ? setShowSessions : undefined}
-              metrics={leftRail ? headerMetrics : null}
-              expanded={false}
-              onToggleExpand={() => {}}
-              onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
-              onImportCsv={() => setShowCsvModal(true)}
-              rightView={rightView}
-              onChangeView={changeView}
-              boardSymbol={boardSymbol}
-              onCloseBoard={() => { setBoardSymbol(null); setBoardContext(null); setRightView(prevView); setSelectedSymbol(null); }}
-            />
+            screen={screen}
+            activeSymbol={boardSymbol ?? selectedSymbol?.symbol ?? null}
+            onOpenResearch={openBoard}
+            onNavigate={navigate}
+            onClose={() => {}}
+            initialShowSessions={false}
+            showSessions={leftRail ? showSessions : undefined}
+            onSetShowSessions={leftRail ? setShowSessions : undefined}
+            metrics={leftRail ? headerMetrics : null}
+            expanded={false}
+            onToggleExpand={() => {}}
+            onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
+            onImportCsv={() => setShowCsvModal(true)}
+            rightView={rightView}
+            onChangeView={changeView}
+            boardSymbol={boardSymbol}
+            onCloseBoard={() => { setBoardSymbol(null); setBoardContext(null); setRightView(prevView); setSelectedSymbol(null); }}
+          />
           </div>
-          )}
         </div>
-        ); })()}
 
         {/* Resize handle — desktop only */}
-        {!(rightView === "board" && !copilotPinned) && <div className="resizeHandle" onMouseDown={handleResizeStart} />}
+        <div className="resizeHandle" onMouseDown={handleResizeStart} />
 
         {/* View Panel (right half) — like Claude Code's right panel */}
         <div className="desktopViewCol">

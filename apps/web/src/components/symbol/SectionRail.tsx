@@ -21,7 +21,7 @@ export type RailSection = { id: string; label: string };
 // plan, Phase 4). The labels ARE the questions; each id is a block on the
 // consultation surface.
 export const RAIL_SECTIONS: RailSection[] = [
-  { id: "overview", label: "Why now?" },
+  { id: "overview", label: "Overview" },
   { id: "needs", label: "What the price needs" },
   { id: "breaks", label: "Where it breaks" },
   { id: "view", label: "What you believe" },
