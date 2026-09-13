@@ -184,6 +184,50 @@ def d_and_a_series(symbol: str, conn) -> dict[str, dict[str, dict]]:
     return out
 
 
+ADDBACK_KEYS = ("d_and_a", "amortization", "sbc", "restructuring")
+
+
+def reconciliation_ratios(symbol: str, conn, period_end: str | None = None, cache: dict | None = None) -> dict[str, Any]:
+    """The reconciliation items as ratios of revenue for one period: each item
+    from that quarter when the filer tags it three-monthly, else from the last
+    fiscal year ending at or before the period (stock compensation is a
+    year-to-date cash-flow line for most filers, so its quarter is rarely
+    stated). period_end None = the newest quarter with revenue. The same
+    ratios build a stated margin from its GAAP base and bridge it back, so the
+    two cancel exactly (register 76)."""
+    cache = cache if cache is not None else {}
+    def series(key: str) -> dict:
+        if key not in cache:
+            cache[key] = d_and_a_series(symbol, conn) if key == "d_and_a" else xbrl_series(symbol, conn, key)
+        return cache[key]
+    rev = series("revenue")
+    out: dict[str, Any] = {k: 0.0 for k in ADDBACK_KEYS}
+    out.update({"period_end": None, "source": {}})
+    if period_end is None:
+        qs = [pe for pe in rev["quarterly"] if rev["quarterly"][pe]["value"]]
+        period_end = max(qs) if qs else (max(rev["annual"]) if rev["annual"] else None)
+    if not period_end:
+        return out
+    out["period_end"] = period_end
+    fys = sorted(pe for pe in rev["annual"] if pe <= period_end and rev["annual"][pe]["value"])
+    fy = fys[-1] if fys else (max(rev["annual"]) if rev["annual"] else None)
+    rq = (rev["quarterly"].get(period_end) or {}).get("value")
+    for k in ADDBACK_KEYS:
+        sq = series(k)["quarterly"].get(period_end)
+        if sq and rq:
+            out[k] = round(abs(float(sq["value"])) / float(rq), 5)
+            out["source"][k] = f"{sq['concept']} for the quarter"
+            continue
+        sa = series(k)["annual"].get(fy) if fy else None
+        ra = (rev["annual"].get(fy) or {}).get("value") if fy else None
+        if sa and ra:
+            out[k] = round(abs(float(sa["value"])) / float(ra), 5)
+            out["source"][k] = f"{sa['concept']} at FY{str(fy)[:4]}"
+        else:
+            out["source"][k] = "not tagged; zero"
+    return out
+
+
 def _composite_series(symbol: str, conn, keys: tuple, cache: dict) -> dict[str, dict[str, dict]]:
     """Sum of concept groups per period: the first key is required, the rest
     add where the filer reports them (a company with no restructuring line
@@ -237,6 +281,23 @@ def xbrl_observations(symbol: str, conn, driver_ids: set[str]) -> list[dict]:
                                      f"{this['concept']} {this['value']:,.0f} vs {prior['value']:,.0f} a year earlier"
                                      + (" (derived: FY minus Q1..Q3)" if this.get("derived") else ""),
                                      this.get("filed"), cadence))
+            elif isinstance(num_key, tuple) and cadence == "quarterly":
+                # a stated margin for the quarter: the GAAP base for the quarter plus
+                # the add-backs as ratios (the quarter's where tagged, else the last FY's)
+                base = series(num_key[0])[cadence]
+                den = series(den_key)[cadence]
+                for pe, f in base.items():
+                    d = den.get(pe)
+                    if not (d and d["value"]):
+                        continue
+                    rr = reconciliation_ratios(symbol, conn, pe, cache)
+                    adds = [k for k in num_key[1:] if k in ADDBACK_KEYS]
+                    val = f["value"] / d["value"] + sum(float(rr.get(k) or 0.0) for k in adds)
+                    parts = "; ".join(f"{k.replace('_', ' ')} {float(rr.get(k) or 0.0):.1%} of revenue ({rr['source'].get(k)})" for k in adds)
+                    rows.append(_obs(symbol, did, pe, val, "ratio", "xbrl", f"{f['concept']}/{d['concept']}:{f.get('accn') or f.get('form')}",
+                                     f"{f['concept']} {f['value']:,.0f} / {d['concept']} {d['value']:,.0f} + {parts}"
+                                     + (" (derived: FY minus Q1..Q3)" if f.get("derived") or d.get("derived") else ""),
+                                     f.get("filed"), cadence))
             else:
                 den = series(den_key)[cadence]
                 for pe, f in num.items():

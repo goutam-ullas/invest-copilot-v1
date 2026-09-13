@@ -51,7 +51,7 @@ def test_the_stated_margins_are_derived_from_the_filed_reconciliation_items(db_e
         assert "ShareBasedCompensation 5" in got["non_gaap_operating_margin"]["quote"] and "AmortizationOfIntangibleAssets 4" in got["non_gaap_operating_margin"]["quote"]
         ratios = MB.bridge_ratios("ACME", c)
     assert ratios["d_and_a"] == pytest.approx(0.10) and ratios["sbc"] == pytest.approx(0.05) and ratios["amortization"] == pytest.approx(0.04)
-    assert ratios["source"]["d_and_a"] == "Depreciation+AmortizationOfIntangibleAssets"
+    assert ratios["source"]["d_and_a"] == "Depreciation+AmortizationOfIntangibleAssets at FY2025"
 
 
 def test_the_kernel_prices_the_bridged_margin(monkeypatch):
@@ -108,3 +108,35 @@ def test_a_decomposed_margin_keeps_its_gaap_lines(db_engine):
         out = MB.apply_basis("ACME", c)
         assert out["ok"] and out.get("unchanged") and out["basis"] == "operating_margin" and "decomposed margin kept" in out["why"]
         assert latest_structure(c, "ACME", "us")["version"] == v1
+
+
+def test_a_quarterly_stated_margin_uses_the_years_ratios_where_the_quarter_is_not_tagged_and_bridges_back_exactly(db_engine):
+    """UBER: stock compensation is a year-to-date cash-flow line, no quarterly value; the quarter's
+    adjusted EBITDA margin takes the FY ratio, and the bridge subtracts the same ratio."""
+    with db_engine.begin() as c:
+        # Q1 2026: revenue 30, OI 12, depreciation 1.8 (quarterly frame); no quarterly SBC or amortization
+        for concept, v in (("Revenues", 30.0), ("OperatingIncomeLoss", 12.0), ("Depreciation", 1.8)):
+            c.execute(text("INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form, frame, accn, filed) "
+                           "VALUES ('ACME', :c, 'USD', :v, '2026-03-31', 2026, 'Q1', '10-Q', 'CY2026Q1', 'a2', '2026-05-01')"), {"c": concept, "v": v})
+    with db_engine.connect() as c:
+        rows = O.xbrl_observations("ACME", c, {"adjusted_ebitda_margin", "operating_margin"})
+        q = {r["driver_id"]: r for r in rows if r["cadence"] == "quarterly" and r["period_end"] == "2026-03-31"}
+        assert q["operating_margin"]["value"] == pytest.approx(0.40)
+        # 0.40 + D&A 1.8/30 (the quarter's, depreciation only: no quarterly amortization tagged) + SBC 5% (FY) + restructuring 1% (FY)
+        assert q["adjusted_ebitda_margin"]["value"] == pytest.approx(0.40 + 0.06 + 0.05 + 0.01)
+        assert "ShareBasedCompensation at FY2025" in q["adjusted_ebitda_margin"]["quote"] and "for the quarter" in q["adjusted_ebitda_margin"]["quote"]
+        ratios = MB.bridge_ratios("ACME", c)
+    assert ratios["period_end"] == "2026-03-31" and ratios["sbc"] == pytest.approx(0.05) and ratios["d_and_a"] == pytest.approx(0.06)
+    assert MB.to_kernel(q["adjusted_ebitda_margin"]["value"], "adjusted_ebitda_margin", ratios) == pytest.approx(0.40 + 0.06)
+    assert MB.to_kernel(q["operating_margin"]["value"], "operating_margin", ratios) == pytest.approx(0.40 + 0.06)   # the same cash margin from either basis
+
+
+def test_apply_basis_does_not_version_a_structure_already_on_gaap(db_engine):
+    st = {"archetype": "general_total", "segments": [{"id": "total", "weight": 1.0, "drivers": [{"id": "revenue_growth", "unit": "pct", "kind": "growth"}], "growth_expr": "revenue_growth"}],
+          "margin_drivers": [{"id": "gross_margin", "unit": "ratio", "kind": "rate"}, {"id": "opex_ratio", "unit": "ratio", "kind": "cost"}],
+          "margin_expr": "gross_margin - opex_ratio", "constants": {}}
+    with db_engine.connect() as c:
+        v1 = store_structure(c, "ACME", "us", st, status="active", identity={}, authored_by="test")
+        out = MB.apply_basis("ACME", c)                                     # no release cached -> GAAP -> already there
+        assert out["ok"] and out.get("unchanged") and out["version"] == v1
+        assert latest_structure(c, "ACME", "us")["structure"]["margin_expr"] == "gross_margin - opex_ratio"

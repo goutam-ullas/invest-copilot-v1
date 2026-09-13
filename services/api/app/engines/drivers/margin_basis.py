@@ -26,7 +26,7 @@ import re
 from typing import Any
 
 from . import model as M
-from .observations import _CONCEPTS, _facts, d_and_a_series, xbrl_series
+from .observations import ADDBACK_KEYS, reconciliation_ratios
 
 log = logging.getLogger(__name__)
 
@@ -58,28 +58,16 @@ def basis_of(structure: dict) -> str:
     return "operating_margin"
 
 
-def bridge_ratios(symbol: str, conn) -> dict[str, Any]:
-    """The reconciliation items as ratios of revenue at the last fiscal year:
-    d_and_a, amortization, sbc, restructuring. Missing items are zero with the
-    source saying so."""
-    out: dict[str, Any] = {"d_and_a": 0.0, "amortization": 0.0, "sbc": 0.0, "restructuring": 0.0, "fy": None, "source": {}}
+def bridge_ratios(symbol: str, conn, period_end: str | None = None) -> dict[str, Any]:
+    """The reconciliation items as ratios of revenue at the newest quarter (or
+    the given period): the same ratios that build the stated margin from its
+    GAAP base, so bridging back lands exactly on GAAP operating margin + D&A."""
+    out: dict[str, Any] = {k: 0.0 for k in ADDBACK_KEYS}
+    out.update({"period_end": None, "fy": None, "source": {}})
     try:
-        rev = xbrl_series(symbol, conn, "revenue")["annual"]
-        if not rev:
-            return out
-        fy = max(rev)
-        r = float(rev[fy]["value"])
-        if r <= 0:
-            return out
-        out["fy"] = fy
-        for key, series in (("d_and_a", d_and_a_series(symbol, conn)), ("amortization", xbrl_series(symbol, conn, "amortization")),
-                            ("sbc", xbrl_series(symbol, conn, "sbc")), ("restructuring", xbrl_series(symbol, conn, "restructuring"))):
-            f = series["annual"].get(fy)
-            if f:
-                out[key] = round(abs(float(f["value"])) / r, 5)
-                out["source"][key] = f.get("concept")
-            else:
-                out["source"][key] = "not tagged; zero"
+        rr = reconciliation_ratios(symbol, conn, period_end)
+        out.update(rr)
+        out["fy"] = rr.get("period_end")
     except Exception as e:
         log.warning("bridge_ratios(%s): %s", symbol, e)
     return out
@@ -107,15 +95,15 @@ def bridge_path(path: list, basis: str, ratios: dict) -> list:
 def describe(basis: str, ratios: dict) -> str:
     b = normalise(basis)
     da, am, sbc, rs = (float(ratios.get(k) or 0.0) for k in ("d_and_a", "amortization", "sbc", "restructuring"))
-    fy = str(ratios.get("fy") or "")[:4]
+    fy = str(ratios.get("period_end") or ratios.get("fy") or "")[:7]
     if b == "operating_margin":
-        return f"{LABELS[b]} plus D&A of {da:.1%} of revenue (FY{fy}) is the cash margin the model prices"
+        return f"{LABELS[b]} plus D&A of {da:.1%} of revenue (at {fy}) is the cash margin the model prices"
     if b == "non_gaap_operating_margin":
         return (f"{LABELS[b]} plus depreciation of {max(0.0, da - am):.1%} of revenue, less stock compensation of {sbc:.1%}"
-                + (f" and restructuring of {rs:.1%}" if rs else "") + f" (FY{fy}) is the cash margin the model prices; stock compensation stays a cost")
+                + (f" and restructuring of {rs:.1%}" if rs else "") + f" (at {fy}) is the cash margin the model prices; stock compensation stays a cost")
     if b == "adjusted_ebitda_margin":
         return (f"{LABELS[b]} less stock compensation of {sbc:.1%} of revenue" + (f" and restructuring of {rs:.1%}" if rs else "")
-                + f" (FY{fy}) is the cash margin the model prices; stock compensation stays a cost")
+                + f" (at {fy}) is the cash margin the model prices; stock compensation stays a cost")
     return f"{LABELS[b]} is the cash margin the model prices"
 
 
@@ -163,7 +151,8 @@ def apply_basis(symbol: str, conn, region: str = "us", *, basis: str | None = No
             return {"ok": False, "reason": "no structure"}
         st = cur["structure"]
         b, why = (normalise(basis), "given") if basis else detect_basis(symbol, conn, region)
-        if basis_of(st) == b and st.get("margin_basis") == b:
+        if basis_of(st) == b:
+            # already on this basis (the field may be unset on an older version; GAAP is the default)
             return {"ok": True, "unchanged": True, "basis": b, "why": why, "version": cur["version"]}
         if len(st.get("margin_drivers") or []) > 1 and b != "operating_margin":
             # the author decomposed the margin (gross margin and a cost ratio: NVDA,
