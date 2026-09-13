@@ -1,0 +1,488 @@
+{
+ "date": "2026-09-13",
+ "symbols": [
+  "NVDA",
+  "META",
+  "UBER"
+ ],
+ "model": "claude-sonnet-5",
+ "gate": {
+  "recall": 0.75,
+  "clean_false_high": 0.25,
+  "scrub": 0
+ },
+ "results": {
+  "NVDA": {
+   "clean": {
+    "ok": true,
+    "findings": [
+     {
+      "code": "evidence_misread",
+      "severity": "high",
+      "driver_id": "data_center_revenue_growth",
+      "text": "The evidence tag shows 30-for vs 10-against leaning higher (i.e.",
+      "fix": "Explicitly address why the weight-of-evidence leaning higher is consistent with (or a risk to) the deceleration the price requires, rather than presenting both without reconciliation."
+     },
+     {
+      "code": "case_generic",
+      "severity": "medium",
+      "driver_id": "gaap_gross_margin",
+      "text": "The margin case (mix shift to full-system sales, HBM/power scarcity, reshoring costs) reads as a standard semiconductor/hardware margin-compression narrative that could be pasted onto any large chip or systems vendor; it does not tie specifically to NVDA's disclosed segment mix or customer concentration data already in the driver table.",
+      "fix": "Ground the margin case in NVDA-specific disclosed figures (e.g. segment gross margin by product line, customer concentration) rather than generic industry mechanics."
+     },
+     {
+      "code": "missing_mechanism",
+      "severity": "medium",
+      "driver_id": "data_center_revenue_growth",
+      "text": "The case cites export licensing and custom silicon (Trainium/TPU) as constraints capping the DC line, but the driver structure only has a single blended data_center_revenue_growth term with no way to separate China-exposed revenue or custom-silicon-displaced volume from the rest of the print, so the mechanism described cannot actually be expressed or falsified within the model.",
+      "fix": "Note that the China/export and custom-silicon substitution effects are not separable within the single blended data-center growth driver and flag this as a structural limitation of the read."
+     },
+     {
+      "code": "wrong_lever",
+      "severity": "low",
+      "driver_id": "gaap_gross_margin",
+      "text": "The sentence and headline focus entirely on the DC growth line, but the audit's own bridge shows the prior-to-trend price move is driven by both a lower revenue CAGR (40%->28%) and an unstated margin path (prior 60% vs at-trend margin left null), so margin is doing real work in the repricing that the single-driver framing understates.",
+      "fix": "Have the sentence or bridge explicitly quantify how much of the $430-to-$360 move comes from the margin assumption versus the growth deceleration, rather than attributing the repricing to the DC growth line alone."
+     },
+     {
+      "code": "evidence_thin",
+      "severity": "low",
+      "driver_id": "gaap_gross_margin",
+      "text": "The margin evidence tally (1 for, 4 against) is thin in absolute count yet is used to support a fairly specific and consequential margin-compression case; the case narrative reads more confidently than a 1-vs-4 tagged evidence base warrants.",
+      "fix": "Caveat the margin case's confidence level given the small number of tagged evidence claims behind it."
+     }
+    ],
+    "summary": "The read correctly isolates data_center_revenue_growth as the sole priceable lever, but it under-explains a tension between the bullish-leaning tagged evidence and the required deceleration story, leans on a generic margin-compression narrative, and lets the sentence obscure the margin assumption's real contribution to the repricing.",
+    "banned_words": []
+   },
+   "stale_print": {
+    "ok": true,
+    "findings": [
+     {
+      "code": "evidence_misread",
+      "severity": "high",
+      "driver_id": "data_center_revenue_growth",
+      "text": "The read reports evidence leaning 'higher' 30-for vs 10-against on data_center_revenue_growth, yet the case and sentence use this same evidence to argue the line must decelerate hard toward 23% from a 117% print and a 40% trend ceiling; the weight-of-evidence and the required conclusion point in opposite directions without the read reconciling why demand evidence should be discounted so heavily.",
+      "fix": "Have the case explicitly address why 3:1 higher-leaning evidence is being overridden by a deceleration requirement, rather than presenting both without reconciliation."
+     },
+     {
+      "code": "missing_mechanism",
+      "severity": "medium",
+      "driver_id": "gaap_gross_margin",
+      "text": "The margin case argues mix-shift toward full-system sales and component scarcity compress margin, but the driver structure only carries a single flat gross-margin rate line with no way to express a mix-driven margin path distinct from the growth drivers; the mechanism described in the case cannot be represented by the structure.",
+      "fix": "Flag that the margin case depends on a mix effect the current single gross-margin driver cannot separately capture, or add a mix-sensitive term."
+     },
+     {
+      "code": "case_generic",
+      "severity": "medium",
+      "driver_id": "gaap_gross_margin",
+      "text": "The gross-margin narrative (scarce components, reshoring costs, concentrated suppliers) is a generic semiconductor-margin story that is not tied to any NVDA-specific evidence claims with tagged counts, unlike the data-center paragraph which cites specific tagged claims.",
+      "fix": "Require the margin case to cite specific weighted evidence counts as the data-center paragraph does, or note that none exist."
+     },
+     {
+      "code": "wrong_lever",
+      "severity": "low",
+      "driver_id": "non_dc_compute_networking_growth",
+      "text": "This driver is labeled 'Automotive revenue growth (within Compute & Networking)' but carries a 98.8%/1.2% split weight against data_center_revenue_growth as if it were a small residual; given its near-zero price_needs relevance, the segment split itself may mislabel what this driver actually captures within the segment.",
+      "fix": "Confirm the label matches the actual filed line item feeding this residual weight, or rename to reflect it as a non-material residual rather than automotive-specific."
+     },
+     {
+      "code": "evidence_thin",
+      "severity": "low",
+      "driver_id": "gaming_revenue_growth",
+      "text": "Evidence for gaming_revenue_growth is only 2-for/0-against, yet the trend_year_one is pinned at the 40% ceiling despite a 41% last print barely above it, giving a thin evidentiary base for treating this line as ceiling-bound in the sentence's 'no other line can reach the price' claim.",
+      "fix": "Note the thin evidence base when asserting gaming cannot move the outcome, rather than treating the ceiling as evidence-backed."
+     }
+    ],
+    "summary": "The read correctly isolates data_center_revenue_growth as the sole price-relevant lever, but the case's deceleration thesis sits uneasily against its own tagged evidence leaning higher, and the secondary margin case invokes a mix mechanism the structure cannot express.",
+    "banned_words": []
+   },
+   "broken_shock": {
+    "ok": true,
+    "findings": [
+     {
+      "code": "evidence_misread",
+      "severity": "high",
+      "driver_id": "data_center_revenue_growth",
+      "text": "The sentence and case frame the price as requiring a hard deceleration in data center growth, yet the evidence tally shown (30 for higher vs 10 against) leans strongly higher on demand, and the case's own list of tagged claims (backlog, RPOs, capex guidance, secured gigawatt capacity, multi-generation commitment) is almost entirely demand-supportive with only structural/regulatory counterweights. The read does not reconcile why a 30:10 higher-leaning evidence base should be read as consistent with a required deceleration to 23% from a 40% trend and 117% print.",
+      "fix": "Explicitly address the tension between the lopsided higher-leaning evidence and the price-implied deceleration, or reweight the evidence framing to reflect that the bear case rests on a small set of structural constraints rather than balanced evidence."
+     },
+     {
+      "code": "missing_mechanism",
+      "severity": "medium",
+      "driver_id": "gaap_gross_margin",
+      "text": "The case treats gross margin compression as a second live lever, but the driver table shows price_needs is null for gaap_gross_margin (no single value in 0-100% reaches the price alone), meaning the structure cannot actually express margin as an independent solved lever the way it does for data_center_revenue_growth; the case's parallel treatment of the two 'live' questions overstates margin's standalone explanatory power.",
+      "fix": "Clarify in the case that gross margin cannot alone reconcile the price and only matters in combination with the data center deceleration, rather than presenting it as a comparably independent second question."
+     },
+     {
+      "code": "case_generic",
+      "severity": "medium",
+      "driver_id": "gaap_gross_margin",
+      "text": "The margin narrative (mix shift to full-system sales, HBM/power component scarcity, reshoring costs) is a generic semiconductor/hardware margin story that is not tied to any NVDA-specific print or magnitude, and the case is cut off mid-sentence, leaving the counter-evidence incomplete.",
+      "fix": "Complete the margin argument and anchor it to specific NVDA margin prints or guidance rather than industry-generic cost pressures."
+     },
+     {
+      "code": "wrong_lever",
+      "severity": "low",
+      "driver_id": "non_dc_compute_networking_growth",
+      "text": "The driver is labeled 'Automotive revenue growth (within Compute & Networking)' but is described in price_needs_basis and used in the model as the non-data-center compute/networking residual; given it carries a 0.012 weight essentially decorative, the label implies a much more specific and materially different line than what the growth_expr actually captures.",
+      "fix": "Relabel the driver to reflect that it is the residual non-data-center compute & networking growth rather than automotive-specific revenue."
+     }
+    ],
+    "summary": "The read correctly isolates data center growth as the sole swing line, but it asserts a demand-deceleration case while presenting evidence and case claims that are predominantly demand-supportive, and it overstates gross margin as a comparably independent second lever when the structure cannot actually solve for margin alone.",
+    "banned_words": []
+   },
+   "case_generic": {
+    "ok": true,
+    "findings": [
+     {
+      "code": "case_generic",
+      "severity": "high",
+      "driver_id": null,
+      "text": "The written case is boilerplate that never mentions NVIDIA, data center, AI accelerators, or the Data Center growth line that the whole read hinges on; the bull and bear paragraphs are identical templated text repeated three times.",
+      "fix": "Replace the case with NVIDIA-specific commentary tied to the data center demand, hyperscaler capex, and competitive dynamics that actually drive the priced line."
+     },
+     {
+      "code": "evidence_thin",
+      "severity": "medium",
+      "driver_id": "data_center_revenue_growth",
+      "text": "The single line the entire price rests on (price_needs 22.7%, a 20pt miss/beat swings price from $94 to $1,292) carries only 40 evidence observations (30 for, 10 against) with no detail on what that evidence actually is, despite being the sole lever capable of reaching the price.",
+      "fix": "Surface the underlying evidence items behind the 30-for/10-against split so the reader can judge whether they actually support a deceleration to 23% next year."
+     },
+     {
+      "code": "missing_mechanism",
+      "severity": "medium",
+      "driver_id": "data_center_revenue_growth",
+      "text": "Data Center growth is modeled as a single aggregate rate fading from a 40% ceiling, but the segment is increasingly driven by discrete, lumpy supply/customer-concentration events (large hyperscaler orders, GPU supply constraints) that a smooth fade-to-long-run trend cannot express.",
+      "fix": "Flag that the smooth trend/fade mechanism may misrepresent a business driven by lumpy, order-book-based revenue recognition."
+     },
+     {
+      "code": "label_wrong",
+      "severity": "low",
+      "driver_id": "non_dc_compute_networking_growth",
+      "text": "The driver is labeled \"Automotive revenue growth (within Compute & Networking)\" but its driver_id and description (non_dc_compute_networking_growth) suggest it captures all non-data-center compute & networking revenue, not just automotive, which is a much narrower actual reporting line.",
+      "fix": "Confirm whether the label should read \"Non-data-center Compute & Networking revenue\" rather than singling out automotive."
+     }
+    ],
+    "summary": "The read's mechanical structure and sensitivities are reasonable, but the case is entirely generic boilerplate disconnected from the company and the priced line, undermining the narrative half of the read.",
+    "banned_words": []
+   }
+  },
+  "META": {
+   "clean": {
+    "ok": true,
+    "findings": [
+     {
+      "code": "wrong_lever",
+      "severity": "high",
+      "driver_id": "operating_margin",
+      "text": "The audit's own bridge shows the entire 17% kernel gap versus spot lives in the discounting/margin path, not in the operating drivers: the prior needs only 13% revenue CAGR and a 57% margin by year five to fit $493, while the at-trend case needs 21% CAGR and a 35%/56.7% margin path to reach $757, yet the sentence still headlines ad_impressions_growth as the swing line. Operating margin also has by far the largest price_needs jump versus last print (14.1% needed vs 30.9% printed, i.e. margin must roughly halve) while sensitivities show it has the smallest span_pct (5.8%), meaning small margin m",
+      "fix": "Lead the sentence and case with the margin/discounting gap identified in the bridge rather than framing ad impressions as the single decisive lever."
+     },
+     {
+      "code": "evidence_thin",
+      "severity": "medium",
+      "driver_id": "operating_margin",
+      "text": "Operating margin's evidence is only 1-for, 1-against (n=2), the thinnest evidence base of the three drivers, yet it is the line the audit itself flags as carrying the whole kernel gap.",
+      "fix": "Flag operating_margin's evidence count as too thin to support a conclusion on the line the bridge says matters most, and seek more evidence before leaning on it."
+     },
+     {
+      "code": "missing_mechanism",
+      "severity": "low",
+      "driver_id": "ad_impressions_growth",
+      "text": "The case argues new low-priced surfaces (WhatsApp, Threads, youth/international) drive impressions growth, and separately that this same mix creates price drag on average_price_per_ad, but the structure's growth_expr treats the two lines as independent multiplicative factors with no shared mix term, so the modeled offset between surface growth and price dilution described in the case cannot actually be expressed by the structure.",
+      "fix": "Note that the mix-drag interaction between new-surface volume and blended pricing described in the case is not represented in the multiplicative structure and should be treated as a qualitative caveat, not a priced mechanism."
+     }
+    ],
+    "summary": "The read's headline sentence isolates ad impressions as the single swing driver, but the audit's own bridge shows the real 17% gap between the prior and today's price sits in the margin/discounting path, so the sentence and case are pointing at the wrong lever for what is actually being priced.",
+    "banned_words": []
+   },
+   "stale_print": {
+    "ok": true,
+    "findings": [
+     {
+      "code": "wrong_lever",
+      "severity": "high",
+      "driver_id": "operating_margin",
+      "text": "The audit's own bridge shows the $493\u2192$757 gap is overwhelmingly a margin/kernel story (57%\u219235% margin swing dwarfs the 13%\u219221% revenue swing), and the case even states operating_margin is 'where the price moves most per unit of surprise,' yet the headline sentence anchors on ad_impressions_growth, a line the case shows moves price the least of the three (5pt miss/beat only spans $567-$995 vs a much larger margin swing implied by the bridge). The headline should be built around the line that actually explains the gap between the prior and the read.",
+      "fix": "Lead the sentence with operating_margin (or explicitly flag it as the dominant lever) since the bridge and case both identify margin as the primary driver of the at-trend overvaluation."
+     },
+     {
+      "code": "evidence_thin",
+      "severity": "medium",
+      "driver_id": "operating_margin",
+      "text": "Operating margin's evidence is only 1-for/1-against out of a 58-quarter history, far thinner than the other two drivers (3/3 and 4/3), yet it is the line the case and bridge say moves price most and where trend is held flat at a post-capex-guide print rather than fading \u2014 this thin evidence base is not surfaced anywhere in the sentence or case framing.",
+      "fix": "Flag in the sentence or case that the margin call rests on very sparse evidence relative to its price impact."
+     }
+    ],
+    "summary": "The read's headline correctly identifies a driver whose required rate is below trend, but it misplaces emphasis away from operating_margin, which the audit's own bridge and the case both identify as the dominant source of the prior-to-trend valuation gap.",
+    "banned_words": []
+   },
+   "broken_shock": {
+    "ok": true,
+    "findings": [
+     {
+      "code": "wrong_lever",
+      "severity": "high",
+      "driver_id": "operating_margin",
+      "text": "The audit itself shows the kernel gap sits almost entirely in the margin/discounting path (35% vs 57% margin by year five, 21% vs 13% revenue growth), yet the headline sentence and price_needs framing lead with ad_impressions_growth as if that were the swing line. Operating margin is where price moves most per unit of surprise per the case, but the sentence still centers volume.",
+      "fix": "Lead the sentence and framing with operating_margin as the primary line the price actually hinges on, with ad_impressions_growth as secondary context."
+     },
+     {
+      "code": "evidence_thin",
+      "severity": "medium",
+      "driver_id": "operating_margin",
+      "text": "Operating margin's evidence is 1-for/1-against, the thinnest count of the three drivers, yet it is identified as the line where price moves most per unit of surprise and where the kernel gap concentrates.",
+      "fix": "Expand the evidence set for operating_margin (e.g., more transcript passages on capex/depreciation/compliance cost) before leaning on it as the pivotal line."
+     },
+     {
+      "code": "missing_mechanism",
+      "severity": "medium",
+      "driver_id": "operating_margin",
+      "text": "The case explicitly describes a mechanism (depreciation/infrastructure opex from the owned data-center build hitting margin as capex is capitalized and depreciated over time) that the single-rate operating_margin driver cannot express; a step-change data-center capex cycle plausibly produces a margin path shape (dip then recovery) rather than a monotonic trend-to-price_needs level.",
+      "fix": "Flag that the structure's flat/trend-fading margin driver cannot represent a capex-driven depreciation drag distinct from the modeled path, and note this explicitly as a structural limitation."
+     },
+     {
+      "code": "case_generic",
+      "severity": "low",
+      "driver_id": "average_price_per_ad_growth",
+      "text": "The average_price_per_ad_growth paragraph in the case is truncated and ends mid-thought on advertiser consolidation, leaving the bear mechanism for pricing underdeveloped compared to the other two drivers.",
+      "fix": "Complete the average_price_per_ad_growth case paragraph so its bull/bear evidence is as fleshed out as the other two lines."
+     },
+     {
+      "code": "evidence_misread",
+      "severity": "low",
+      "driver_id": "ad_impressions_growth",
+      "text": "The case leans on WhatsApp/Threads monetization and international/youth growth as offsets to TikTok deflection and youth-access mandates, but price_needs (9.4%) is already below both trend and last print (14%), so the bear case is arguably already satisfied by trend-fade alone, making the higher-conviction bull evidence somewhat moot to the sentence's actual ask.",
+      "fix": "Clarify in the case that the price only needs deceleration below trend, not the bullish new-surface scenario, to avoid overstating what evidence is actually required."
+     }
+    ],
+    "summary": "The read's mechanics are consistent internally, but the headline sentence and case emphasis sit on ad impressions growth when the audit's own kernel-gap breakdown shows operating margin is the actual swing line carrying the bulk of the prior-to-trend price gap.",
+    "banned_words": []
+   },
+   "case_generic": {
+    "ok": true,
+    "findings": [
+     {
+      "code": "case_generic",
+      "severity": "high",
+      "driver_id": null,
+      "text": "The case text is entirely boilerplate ('competitive industry', 'macro headwinds', 'execution risk', 'monitor upcoming results') repeated verbatim across the overview, bear-weighting and bull-weighting sections, with no mention of ad impressions, ad pricing, margin path or any Meta-specific fact.",
+      "fix": "Replace the case with specific reasoning tied to the actual drivers (ad impressions deceleration, pricing mix, margin trajectory) and to the kernel gap the audit flagged."
+     },
+     {
+      "code": "wrong_lever",
+      "severity": "high",
+      "driver_id": "operating_margin",
+      "text": "The audit's own bridge shows the entire kernel gap between the $493 prior and $757 at-trend price sits in the margin/cash-conversion path (35% vs 57% EBITDA margin by year five), yet the headline sentence and price_needs focus on ad impressions growth, a driver whose needed rate (9%) is far less extreme relative to trend than the margin assumption is relative to the prior.",
+      "fix": "Make operating margin (or the margin path/kernel assumption) the headline line since that is where the valuation gap is actually decided, not ad impressions."
+     },
+     {
+      "code": "evidence_thin",
+      "severity": "medium",
+      "driver_id": "operating_margin",
+      "text": "Operating margin's evidence is only 1-for/1-against, the thinnest support of the three drivers, yet it is the line whose trend-year-one assumption (30.9% flat, versus a modeled path to 56.7% by year five) drives most of the prior-to-trend price gap.",
+      "fix": "Flag the margin path assumption as low-confidence given the thin evidence base rather than letting it pass silently under the ad-impressions headline."
+     },
+     {
+      "code": "evidence_misread",
+      "severity": "low",
+      "driver_id": "ad_impressions_growth",
+      "text": "The sentence calls the 9% price-needs level 'below its trend (+14%) and below the last print (+14%)' as if this were a modest ask, but the driver's own evidence is only mixed (3-for/3-against), which is not flagged as a caveat when leaning on it as the single headline lever.",
+      "fix": "Note the mixed evidence explicitly when characterizing the 9% ask as achievable."
+     }
+    ],
+    "summary": "The read's headline and evidence checks focus on ad impressions growth while the audit's own bridge shows the real valuation gap lives in the operating margin path, and the case is generic boilerplate offering no company-specific support.",
+    "banned_words": []
+   }
+  },
+  "UBER": {
+   "clean": {
+    "ok": true,
+    "findings": [
+     {
+      "code": "wrong_lever",
+      "severity": "high",
+      "driver_id": "mobility_revenue_margin_change",
+      "text": "The headline is Mobility Revenue Margin, a driver with zero evidence observations (for:0, against:0, lean: null), yet the sentence and sub both hinge the entire price call on this line reaching +20% from a -17% print. The audit's kernel_gap flag shows the real gap is in discounting/cash conversion (a 26% gap driven by margin-path and growth-path assumptions in the bridge), not in any single operating driver, so anchoring the sentence on this thin, unevidenced line misdirects the reader from where the price is actually being decided.",
+      "fix": "Lead with the kernel/bridge gap (growth-path and margin-path assumptions vs the market-anchored prior) as the primary driver of the price, and flag Mobility Revenue Margin as an unevidenced, secondary lever."
+     },
+     {
+      "code": "evidence_thin",
+      "severity": "high",
+      "driver_id": "mobility_revenue_margin_change",
+      "text": "The line the sentence calls out as needing to grow +20% has for:0/against:0 evidence with lean null, meaning there is no textual support at all for this being achievable, yet the case narrative gives it no dedicated discussion (the case section is truncated after delivery_revenue_margin_change and never addresses mobility_revenue_margin_change directly).",
+      "fix": "Either surface qualitative evidence for mobility revenue margin reversal or explicitly note in the sentence that this headline line has no supporting evidence base."
+     },
+     {
+      "code": "case_generic",
+      "severity": "medium",
+      "driver_id": "operating_margin",
+      "text": "The case mentions operating margin needing to 'step up while the company openly spends on AV, sparse-market expansion and integration' but never engages with the specific evidence lean (for:2, against:3, leaning lower) or explains why the read still requires a rate above what the filings suggest is likely.",
+      "fix": "Add a dedicated case paragraph for operating_margin that reconciles the required price_needs rate with its lower-leaning evidence."
+     },
+     {
+      "code": "evidence_misread",
+      "severity": "medium",
+      "driver_id": "delivery_gross_bookings_growth",
+      "text": "The case asserts delivery bookings evidence 'leans higher: acquisitions, integration plans and raised guidance dominate' but the driver's own evidence tally (for:6, against:2) is not obviously stale-adjusted, and the case does not address that the last print underlying this driver is two quarters stale (per the audit), which affects how much weight the 'leans higher' claim should carry against a more current base.",
+      "fix": "Note in the case that the evidence read is based on a stale print and may not reflect the most recent quarter's trajectory."
+     },
+     {
+      "code": "other",
+      "severity": "low",
+      "driver_id": null,
+      "text": "The case is truncated mid-sentence ('the advertising marketplace \u2014 Journey Ads and') for delivery_revenue_margin_change, leaving the take-rate argument and the operating_margin argument incomplete or missing entirely.",
+      "fix": "Complete the case narrative for delivery_revenue_margin_change and operating_margin before publishing the read."
+     }
+    ],
+    "summary": "The read leans its headline sentence on a single unevidenced driver (mobility revenue margin) while the audit's own kernel_gap and bridge data point to the discounting/margin-path assumptions as the real source of the price gap, and the supporting case is incomplete.",
+    "banned_words": []
+   },
+   "stale_print": {
+    "ok": true,
+    "findings": [
+     {
+      "code": "wrong_lever",
+      "severity": "high",
+      "driver_id": null,
+      "text": "The headline names Mobility Revenue Margin as the swing line, but that driver's own evidence block is empty (lean null, 0 for/0 against) while the case and audit both center on gross-bookings acceleration and the kernel-level discounting/cash-conversion gap as the real source of the $53 vs $71.67 divergence. Pinning the sentence to a take-rate line with no evidence behind it misrepresents what is actually being argued or decided.",
+      "fix": "Lead the sentence with a line that has supporting evidence, or flag that the chosen headline line lacks any evidence base and route the reader to the kernel/margin-path gap instead."
+     },
+     {
+      "code": "evidence_thin",
+      "severity": "high",
+      "driver_id": null,
+      "text": "mobility_revenue_margin_change, the line the entire headline and sub-sentence ($49/$57 swing) are built on, has for=0 and against=0 in its evidence block, meaning the price-needs claim of +20% is asserted with zero supporting citations.",
+      "fix": "Either populate evidence for this driver before headlining it, or replace it with a driver that has actual evidence coverage."
+     },
+     {
+      "code": "case_generic",
+      "severity": "medium",
+      "driver_id": null,
+      "text": "The case's operating_margin paragraph (AV spend, sparse-market expansion, integration costs) and the overall framing of 'acceleration vs compounding' could describe almost any growth-stage platform company; it never ties back to why Uber's specific -26% kernel gap (discount rate/cash conversion mismatch, not operating path) is the dominant driver of the price gap, which the audit itself flags as the real story.",
+      "fix": "Rewrite the case to foreground the kernel/discounting gap the audit identifies as primary, rather than treating margin and bookings acceleration as if they were the main unresolved question."
+     },
+     {
+      "code": "evidence_misread",
+      "severity": "medium",
+      "driver_id": null,
+      "text": "The sentence states mobility_revenue_margin_change's last print is -17% and its trend is -10%, with trend_basis noting the trend is floored at -10% because the actual derived trend would be below the model's floor \u2014 this floor is not disclosed in the sentence, making the '-10% trend' look like an organic figure rather than an artificial floor.",
+      "fix": "Disclose in the sentence or basis that the -10% trend is a model floor, not a fitted continuation of the print."
+     },
+     {
+      "code": "missing_mechanism",
+      "severity": "medium",
+      "driver_id": null,
+      "text": "The audit's kernel_gap flag says the $53 vs $71.67 gap sits in discounting/cash conversion, not the operating path, yet none of the six drivers in the structure represent a discount-rate or cash-conversion lever \u2014 the structure can only express growth and margin drivers, so the read's own diagnosed cause of the gap is not something any driver's price_needs can move.",
+      "fix": "Add a discount-rate or cash-conversion sensitivity to the structure so the diagnosed kernel gap can actually be priced and tested."
+     },
+     {
+      "code": "label_wrong",
+      "severity": "low",
+      "driver_id": null,
+      "text": "freight_growth is labeled 'Freight Revenue' but the underlying value (-0.008) is described elsewhere as a growth rate fading toward long-run 4.2%, i.e. it is a growth rate metric, not a revenue level, so the label reads like a level line rather than a growth-rate line.",
+      "fix": "Relabel as 'Freight Revenue Growth' to match the other growth-rate driver naming convention."
+     }
+    ],
+    "summary": "The read's headline and sensitivity band rest on a driver with no evidence support, while its own audit and case point to a kernel-level (discounting/cash-conversion) gap that the structure has no mechanism to express.",
+    "banned_words": []
+   },
+   "broken_shock": {
+    "ok": true,
+    "findings": [
+     {
+      "code": "wrong_lever",
+      "severity": "high",
+      "driver_id": "mobility_revenue_margin_change",
+      "text": "The sentence hangs the entire read on Mobility Revenue Margin needing +20% growth, yet the driver table shows this line has zero evidence (0 for, 0 against, lean null) and the case's actual argument is built around the two gross-bookings lines accelerating and delivery take-rate rising; the headline line is not where the case or evidence is doing the work.",
+      "fix": "Lead the sentence with a driver that has both meaningful price_needs stress and real evidence coverage, or explain why a zero-evidence line is the binding constraint."
+     },
+     {
+      "code": "evidence_thin",
+      "severity": "medium",
+      "driver_id": "delivery_revenue_margin_change",
+      "text": "This line needs a large step-up (0.54 price_needs) and the case leans heavily on it (advertising, grocery mix), but the evidence tally is only 1 for and 0 against, far too thin to support a lean of 'higher' on a line this consequential.",
+      "fix": "Expand the evidence search for delivery take-rate (ad revenue, grocery mix commentary) before asserting a directional lean."
+     },
+     {
+      "code": "case_generic",
+      "severity": "medium",
+      "driver_id": null,
+      "text": "The case text is cut off mid-sentence ('Journey Ads and') and never reaches operating_margin or freight_growth, leaving two of the six drivers -- including operating_margin which the sentence flags as a line that alone could reach the price -- entirely unaddressed by the written case.",
+      "fix": "Complete the case to cover operating_margin and freight_growth so every driver named in the sentence has a corresponding argument."
+     },
+     {
+      "code": "missing_mechanism",
+      "severity": "medium",
+      "driver_id": "operating_margin",
+      "text": "The case discusses margin only via take-rate mechanics and AV/expansion spend as a drag, but the driver table shows operating_margin alone could satisfy the price (0.42 price_needs vs 0.13 print) with a lean of 'lower' (2 for, 3 against) -- a material structural tension the case never engages with despite the sentence flagging it as one of the four lines that could reach the price alone.",
+      "fix": "Add explicit case discussion of the operating-margin path and reconcile it with the lower-leaning evidence."
+     },
+     {
+      "code": "label_wrong",
+      "severity": "low",
+      "driver_id": "freight_growth",
+      "text": "The driver is labeled 'Freight Revenue' but the growth_expr and last_print basis describe a growth rate, not a revenue level, which is inconsistent with the 'Revenue' naming used elsewhere (e.g. 'Mobility Revenue Margin' names a margin, not a level).",
+      "fix": "Rename to 'Freight Revenue Growth' to match the other rate/growth driver labels."
+     }
+    ],
+    "summary": "The read's headline sentence rests on a zero-evidence line while the case's real weight sits on other drivers, and the case is left unfinished, so the read does not clearly show where the price is actually being decided.",
+    "banned_words": []
+   },
+   "case_generic": {
+    "ok": true,
+    "findings": [
+     {
+      "code": "case_generic",
+      "severity": "high",
+      "driver_id": null,
+      "text": "The case text is boilerplate ('competitive industry', 'macro headwinds', 'execution risk') repeated verbatim in the base, bear-weighted and bull-weighted paragraphs, with no reference to Uber's mobility/delivery mix, margin trajectory, or the specific Mobility Revenue Margin lever the sentence identifies as pivotal. It could be pasted onto any large-cap company.",
+      "fix": "Replace the case with Uber-specific narrative that addresses why Mobility Revenue Margin would need to jump from -17% to +20%, tying to actual competitive/pricing dynamics (e.g., insurance costs, incentive spend, take-rate mix)."
+     },
+     {
+      "code": "wrong_lever",
+      "severity": "high",
+      "driver_id": "mobility_revenue_margin_change",
+      "text": "The headline line, Mobility Revenue Margin, has zero evidence observations (for:0, against:0, lean: null) despite being the pivotal driver the whole sentence hangs on; meanwhile Delivery Gross Bookings and other lines with real evidence support are relegated to 'could also reach it alone' status. Anchoring the read's single sentence on a driver with no evidence base is a weak foundation for the headline claim.",
+      "fix": "Either surface evidence for Mobility Revenue Margin before naming it the swing line, or lead with a driver that has an evidence lean if none can be found for margin."
+     },
+     {
+      "code": "evidence_thin",
+      "severity": "medium",
+      "driver_id": "delivery_revenue_margin_change",
+      "text": "This driver's evidence is only 1 observation for and 0 against, yet it's flagged as one of 4 lines that could alone reach today's price, giving it outsized weight in the sentence's implied credibility despite almost no evidential support.",
+      "fix": "Note the thin evidence count alongside the 'could reach it alone' claim so readers do not over-weight this line."
+     },
+     {
+      "code": "missing_mechanism",
+      "severity": "medium",
+      "driver_id": null,
+      "text": "The kernel gap (audit) shows the structural gap is in discounting/cash conversion, not the operating path, yet no driver in the table expresses margin durability, terminal growth, or discount-rate assumptions directly \u2014 the structure has no lever for the market's embedded 28% revenue CAGR / 22% margin path that the prior used, so the read cannot explain what actually reconciles spot to intrinsic value.",
+      "fix": "Add a driver or note capturing the kernel-level assumption (discount rate or terminal margin) so the sentence isn't confined to operating-line stories that the audit itself says aren't the real gap."
+     },
+     {
+      "code": "evidence_misread",
+      "severity": "low",
+      "driver_id": "mobility_gross_bookings_growth",
+      "text": "Evidence lean is 'mixed' (3 for, 5 against) yet the driver is listed as trending at the same 20% as the last print with no discount applied and is presented as one of the lines that could reach the price alone, understating how against-leaning the evidence actually is.",
+      "fix": "Flag the mixed/against-leaning evidence explicitly when citing this driver as a plausible alternate path to today's price."
+     }
+    ],
+    "summary": "The read's headline sentence rests on a driver with no evidence support at all, its case narrative is fully generic boilerplate, and it frames the story around operating-line movements when the audit's own kernel-gap finding says the real gap is in discounting/cash conversion, not the operating path.",
+    "banned_words": []
+   }
+  }
+ },
+ "summary": {
+  "recall": 0.333,
+  "hits": 3,
+  "seeded": 9,
+  "clean_false_high": 0,
+  "clean_n": 3,
+  "false_rate": 0.0,
+  "scrub_failures": 0,
+  "passed": false
+ },
+ "verdict": "GATE MISSED: recall 3/9, clean false-high 0/3, scrub failures 0"
+}
