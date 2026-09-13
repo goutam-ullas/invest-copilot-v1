@@ -770,6 +770,35 @@ function reviewRequested(): boolean {
   } catch { return false; }
 }
 
+/** The read audit's flags, in the read's own words: what this read is weak on
+ *  (2026-09-13). Deterministic checks, run on every consult; the reader sees
+ *  them before the arithmetic, the seat sees them as work. */
+export function ReadWeaknesses({ audit }: { audit?: DriverConsultation["audit"] }) {
+  if (!audit) return null;
+  const flags = audit.flags || [];
+  const tone = (s: string) => s === "high" ? "var(--tone-bad)" : s === "medium" ? "var(--tone-warn)" : "var(--muted)";
+  return (
+    <div data-testid="read-weaknesses" style={{ marginTop: 10, padding: "10px 12px", borderRadius: 8, border: "1px solid var(--border-soft)", background: "var(--card2, transparent)" }}>
+      <div style={{ ...eyebrow, marginBottom: 6 }}>
+        What this read is weak on{flags.length ? <span style={{ color: "var(--text-2)", fontWeight: 400, textTransform: "none", letterSpacing: 0 }}> · {flags.length} {flags.length === 1 ? "finding" : "findings"}{audit.n_high ? `, ${audit.n_high} serious` : ""}</span> : null}
+      </div>
+      {flags.length === 0 ? (
+        <p style={{ ...muted, margin: 0 }}>Nothing the checks can see: the prints are current, the path sits near the street, the shocks are drawn from a steady history.</p>
+      ) : (
+        <ul style={{ margin: 0, paddingLeft: 0, listStyle: "none", display: "grid", gap: 5 }}>
+          {flags.map((f, i) => (
+            <li key={`${f.code}-${i}`} data-code={f.code} style={{ ...body, fontSize: "var(--fs-app-small, 0.85rem)", display: "flex", gap: 8, alignItems: "baseline" }}>
+              <span aria-label={f.severity} style={{ display: "inline-block", width: 7, height: 7, borderRadius: 999, background: tone(f.severity), flex: "0 0 auto", position: "relative", top: -1 }} />
+              <span>{f.text}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p style={{ ...muted, margin: "6px 0 0", fontSize: "var(--fs-app-tick, 0.75rem)" }}>Deterministic checks over this read, run each time it is built; a serious finding is a fix queued, not a judgement on the company.</p>
+    </div>
+  );
+}
+
 export function ModelCard({ c, children }: { c: DriverConsultation; children?: React.ReactNode }) {
   const st = c.structure;
   const [open, setOpen] = useState(false);
@@ -798,6 +827,7 @@ export function ModelCard({ c, children }: { c: DriverConsultation; children?: R
               Observations: {c.coverage.n_meeting}/{c.coverage.n_drivers} drivers have four or more quarterly prints with provenance.
             </p>
           ) : null}
+          <ReadWeaknesses audit={c.audit} />
           {review && <ReviewSeat c={c} />}
         </>
       ) : <p style={muted}>No structure could be built for this name.</p>}

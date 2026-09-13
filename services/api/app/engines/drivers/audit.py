@@ -1,0 +1,263 @@
+"""The read audit: deterministic checks over a consultation read, run on every
+consult, stored per structure version, shown on the model card as the read's
+known weaknesses (2026-09-13, after the UBER assessment).
+
+Every check here is one a program can run from what the read already holds.
+None calls a model. The findings are honest to the reader ("the largest line's
+trend starts two quarters behind the filings on file") and route to a fix:
+a stale source refreshes, a shock window narrows, a kernel gap is bridged, a
+draft goes to the seat. A model-read critic pass, when it exists, reads this
+first and argues only about what these checks cannot see.
+
+Codes (closed vocabulary, so patterns across names can be counted):
+  stale_print      a priced growth line's trend starts >= 2 quarters behind the newest reported period
+  street_gap       the at-trend revenue path differs from consensus by more than the band
+  broken_shock     a sensitivity shock drawn from a history that spans a regime break
+  kernel_gap       the price sits far from the read while the operating path is near the street
+  unreviewed       the structure serving the read is a draft no person has reviewed
+  collapsed        a decomposition the author wrote was removed for lack of a print
+  unpriceable      a driver the read cannot price
+  thin_prints      fewer than half the drivers have four quarterly prints with provenance
+  churn            more than three structure versions stored inside a week
+"""
+from __future__ import annotations
+
+import json
+import logging
+import statistics as st
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
+
+from sqlalchemy import text
+
+log = logging.getLogger(__name__)
+
+STREET_BAND = 0.10                 # at-trend revenue vs consensus, either of the next two fiscal years
+KERNEL_GAP = 0.15                  # at-trend price vs spot
+STALE_QUARTERS = 2
+SHOCK_RECENT_N = 12                # quarters in the "recent" window for the shock check
+CHURN_VERSIONS_PER_WEEK = 3
+
+
+def _q(conn, sql: str, **p) -> list:
+    try:
+        return conn.execute(text(sql), p).fetchall()
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        log.debug("audit query: %s", e)
+        return []
+
+
+def _newest_reported_period(conn, symbol: str) -> str | None:
+    rows = _q(conn, "SELECT MAX(period_end) FROM company_facts WHERE symbol = :s AND concept IN ('Revenues', 'RevenueFromContractWithCustomerExcludingAssessedTax', 'SalesRevenueNet')", s=symbol)
+    v = rows[0][0] if rows and rows[0] else None
+    return str(v)[:10] if v else None
+
+
+def _quarters_between(a: str, b: str) -> int | None:
+    try:
+        da, db = date.fromisoformat(a[:10]), date.fromisoformat(b[:10])
+    except Exception:
+        return None
+    return int(round((db - da).days / 91.0))
+
+
+def _consensus_by_fy(conn, symbol: str, region: str) -> dict[str, dict]:
+    """{period_end: {"revenue": ..., "eps": ..., "n": ...}} newest fetch per fiscal year (portable, no DISTINCT ON)."""
+    rows = _q(conn, """SELECT period_end, rev_est_mean, eps_est_mean, num_analysts, fetched_at FROM consensus_estimates
+                       WHERE symbol = :s AND region = :r AND (period_type IS NULL OR period_type = 'annual') ORDER BY period_end, fetched_at""",
+              s=symbol, r=region)
+    out: dict[str, dict] = {}
+    for pe, rev, eps, n, _ts in rows:
+        if pe:
+            out[str(pe)[:10]] = {"revenue": rev, "eps": eps, "n": n}
+    return out
+
+
+def _at_trend_revenue_path(read: dict, years: int = 2) -> list[float] | None:
+    """Revenue for the next `years` fiscal years with every driver on its trend:
+    the segment weights times each segment's growth expression over the drivers'
+    trend paths, compounded from the newest reported revenue."""
+    from .model import evaluate
+    hist = ((read.get("price") or {}).get("stamp") or {}).get("hist") or {}
+    base = hist.get("latest_revenue")
+    segs = (read.get("structure") or {}).get("segments") or []
+    drivers = read.get("drivers") or {}
+    if not base or not segs:
+        return None
+    out, rev = [], float(base)
+    for t in range(years):
+        g_total, w_total = 0.0, 0.0
+        for seg in segs:
+            w = float(seg.get("weight") or 0.0)
+            env = {}
+            for d in seg.get("drivers") or []:
+                path = ((drivers.get(d["id"]) or {}).get("trend") or {}).get("path") or []
+                if len(path) > t and path[t] is not None:
+                    env[d["id"]] = float(path[t])
+            try:
+                g = evaluate(seg.get("growth_expr") or "", env)
+            except Exception:
+                g = None
+            if g is None:
+                return None
+            g_total += w * g
+            w_total += w
+        if w_total <= 0:
+            return None
+        rev *= 1.0 + g_total / w_total if w_total < 0.99 else 1.0 + g_total
+        out.append(rev)
+    return out
+
+
+def _recent_sd(obs: list[dict], n: int = SHOCK_RECENT_N) -> float | None:
+    vals = [float(o["value"]) for o in obs if o.get("value") is not None]
+    vals = vals[-n:]
+    return st.pstdev(vals) if len(vals) >= 4 else None
+
+
+def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[dict]] | None = None) -> dict[str, Any]:
+    """The checks. Returns {"flags": [...], "n_high": int, "n_medium": int, "checks": {...}}. Never raises."""
+    flags: list[dict] = []
+    checks: dict[str, Any] = {}
+    sym = str(read.get("symbol") or "").upper()
+    drivers = read.get("drivers") or {}
+    structure = read.get("structure") or {}
+    price = read.get("price") or {}
+    try:
+        # 1. freshness -------------------------------------------------------
+        newest = _newest_reported_period(conn, sym)
+        checks["newest_reported_period"] = newest
+        if newest:
+            for did, d in drivers.items():
+                if (d.get("unit") or "pct") != "pct":
+                    continue
+                pe = (d.get("reported") or {}).get("period_end")
+                if not pe:
+                    continue
+                q = _quarters_between(str(pe), newest)
+                if q is not None and q >= STALE_QUARTERS:
+                    flags.append({"code": "stale_print", "severity": "high", "driver_id": did,
+                                  "text": f"{d.get('label') or did}: the trend starts from a print for {str(pe)[:10]}, {q} quarters behind the newest reported period ({newest})."})
+        # 2. the street --------------------------------------------------------
+        cons = _consensus_by_fy(conn, sym, region)
+        path = _at_trend_revenue_path(read, years=2)
+        hist = (price.get("stamp") or {}).get("hist") or {}
+        checks["at_trend_revenue"] = path
+        if path and cons and hist.get("latest_revenue"):
+            # the fiscal years after the newest reported year, in order
+            fys = sorted(k for k in cons if cons[k].get("revenue"))
+            latest_fy_end = None
+            rows = _q(conn, "SELECT MAX(period_end) FROM company_facts WHERE symbol = :s AND fp = 'FY' AND concept IN ('Revenues', 'RevenueFromContractWithCustomerExcludingAssessedTax')", s=sym)
+            latest_fy_end = str(rows[0][0])[:10] if rows and rows[0] and rows[0][0] else None
+            future = [k for k in fys if not latest_fy_end or k > latest_fy_end][:2]
+            comp = []
+            for i, k in enumerate(future):
+                if i < len(path) and cons[k]["revenue"]:
+                    diff = path[i] / float(cons[k]["revenue"]) - 1.0
+                    comp.append({"fy": k, "at_trend": round(path[i]), "street": cons[k]["revenue"], "diff": round(diff, 4), "n": cons[k].get("n")})
+            checks["street"] = comp
+            worst = max(comp, key=lambda x: abs(x["diff"])) if comp else None
+            if worst and abs(worst["diff"]) > STREET_BAND:
+                flags.append({"code": "street_gap", "severity": "medium",
+                              "text": f"At trend the model's revenue for {worst['fy'][:4]} is {worst['diff']:+.0%} against the street's {worst['street'] / 1e9:.1f}bn ({worst['n']} analysts)."})
+        # 3. the shock -----------------------------------------------------------
+        obs = observations or {}
+        for s in read.get("sensitivities") or []:
+            did = s.get("driver_id")
+            d = drivers.get(did) or {}
+            size = s.get("shock_size")
+            if size is None or "sd of" not in str(s.get("shock_basis") or ""):
+                continue
+            recent = _recent_sd(obs.get(did) or [])
+            broken = (recent is not None and recent > 0 and float(size) > 2.5 * recent) or ((d.get("unit") == "ratio") and float(size) > 0.15)
+            if broken:
+                flags.append({"code": "broken_shock", "severity": "medium", "driver_id": did,
+                              "text": f"{d.get('label') or did}: the shock is {float(size) * 100:.0f} points from the whole history"
+                                      + (f", against {recent * 100:.0f} over the last {SHOCK_RECENT_N} prints" if recent is not None else "")
+                                      + "; the history spans a regime break."})
+        # 4. the kernel ----------------------------------------------------------
+        spot, at_trend = price.get("spot"), price.get("at_trend")
+        if spot and at_trend:
+            gap = at_trend / spot - 1.0
+            checks["kernel_gap"] = round(gap, 4)
+            street_ok = bool(checks.get("street")) and all(abs(x["diff"]) <= STREET_BAND for x in checks["street"])
+            if abs(gap) > KERNEL_GAP and street_ok:
+                flags.append({"code": "kernel_gap", "severity": "high",
+                              "text": f"At trend the model prices {gap:+.0%} against today's price while its revenue path sits within {STREET_BAND:.0%} of the street; the gap is in the kernel's discounting or cash conversion, not the operating path."})
+            elif abs(gap) > KERNEL_GAP and not checks.get("street"):
+                flags.append({"code": "kernel_gap", "severity": "medium",
+                              "text": f"At trend the model prices {gap:+.0%} against today's price; no street path is on file to say whether the gap is operating or kernel."})
+        # 5. the structure -------------------------------------------------------
+        if structure.get("status") == "draft" and not structure.get("reviewed_by"):
+            flags.append({"code": "unreviewed", "severity": "low", "text": f"Structure v{structure.get('version')} is a draft no person has reviewed."})
+        for seg in structure.get("collapsed") or []:
+            flags.append({"code": "collapsed", "severity": "medium", "driver_id": f"{seg}_growth",
+                          "text": f"{seg}: the author's decomposition was removed for lack of a print; the segment is carried by its revenue growth alone."})
+        for did, d in drivers.items():
+            if (d.get("trend") or {}).get("unpriceable"):
+                flags.append({"code": "unpriceable", "severity": "low", "driver_id": did, "text": f"{d.get('label') or did} is unpriceable until observed."})
+        cov = read.get("coverage") or {}
+        if cov.get("n_drivers") and cov.get("n_meeting") is not None and cov["n_meeting"] * 2 < cov["n_drivers"]:
+            flags.append({"code": "thin_prints", "severity": "medium",
+                          "text": f"Only {cov['n_meeting']} of {cov['n_drivers']} drivers have four quarterly prints with provenance."})
+        week_ago = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+        rows = _q(conn, "SELECT COUNT(*) FROM company_driver_models WHERE symbol = :s AND region = :r AND created_at >= :w", s=sym, r=region, w=week_ago)
+        n_week = int(rows[0][0]) if rows and rows[0] else 0
+        checks["versions_this_week"] = n_week
+        if n_week > CHURN_VERSIONS_PER_WEEK:
+            flags.append({"code": "churn", "severity": "low", "text": f"{n_week} structure versions stored this week."})
+    except Exception as e:
+        log.warning("audit(%s): %s", sym, e)
+        checks["error"] = str(e)[:120]
+    order = {"high": 0, "medium": 1, "low": 2}
+    flags.sort(key=lambda f: (order.get(f["severity"], 3), f["code"]))
+    return {"flags": flags, "n_high": sum(1 for f in flags if f["severity"] == "high"),
+            "n_medium": sum(1 for f in flags if f["severity"] == "medium"), "checks": checks,
+            "audited_at": datetime.now(timezone.utc).isoformat()}
+
+
+def persist(conn, symbol: str, region: str, structure_version: int, result: dict) -> bool:
+    """One row per (symbol, region, version, day); the newest audit for a version replaces the day's."""
+    try:
+        day = result.get("audited_at", "")[:10] or date.today().isoformat()
+        p = {"s": symbol.upper(), "r": region, "v": int(structure_version), "d": day, "nh": result.get("n_high", 0), "nm": result.get("n_medium", 0),
+             "f": json.dumps(result.get("flags") or [], default=str), "c": json.dumps(result.get("checks") or {}, default=str), "at": result.get("audited_at")}
+        with conn.begin_nested():
+            if conn.engine.dialect.name == "sqlite":
+                conn.execute(text("""INSERT OR REPLACE INTO driver_read_audits (symbol, region, structure_version, audit_day, n_high, n_medium, flags_json, checks_json, audited_at)
+                                     VALUES (:s, :r, :v, :d, :nh, :nm, :f, :c, :at)"""), p)
+            else:
+                conn.execute(text("""INSERT INTO driver_read_audits (symbol, region, structure_version, audit_day, n_high, n_medium, flags_json, checks_json, audited_at)
+                                     VALUES (:s, :r, :v, :d, :nh, :nm, :f, :c, :at)
+                                     ON CONFLICT (symbol, region, structure_version, audit_day) DO UPDATE SET
+                                       n_high = EXCLUDED.n_high, n_medium = EXCLUDED.n_medium, flags_json = EXCLUDED.flags_json,
+                                       checks_json = EXCLUDED.checks_json, audited_at = EXCLUDED.audited_at"""), p)
+        conn.commit()
+        return True
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        log.warning("audit persist %s: %s", symbol, e)
+        return False
+
+
+def patterns(conn, region: str = "us", *, days: int = 7, min_names: int = 3) -> list[dict]:
+    """Codes that appear on `min_names` or more names in the window: the
+    register's automatic engineering items."""
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    rows = _q(conn, "SELECT symbol, flags_json FROM driver_read_audits WHERE region = :r AND audited_at >= :w", r=region, w=since)
+    by_code: dict[str, set] = {}
+    for sym, fj in rows:
+        try:
+            flags = json.loads(fj) if isinstance(fj, str) else (fj or [])
+        except Exception:
+            continue
+        for f in flags:
+            by_code.setdefault(f.get("code"), set()).add(sym)
+    return sorted([{"code": c, "names": sorted(s), "n": len(s)} for c, s in by_code.items() if len(s) >= min_names], key=lambda x: -x["n"])

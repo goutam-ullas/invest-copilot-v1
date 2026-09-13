@@ -2461,7 +2461,12 @@ export type RestsOn = { driver_id: string; label: string; bar: number | null; tr
 export type FrontierResponse = { ok: boolean; symbol: string; reason?: string; structure?: { version: number; status: string };
                                  frontier?: Frontier; scale?: DollarScale; note?: string };
 
+/** The read audit (2026-09-13): deterministic checks over a read, its known weaknesses. */
+export type ReadAuditFlag = { code: string; severity: "high" | "medium" | "low"; text: string; driver_id?: string };
+export type ReadAudit = { flags: ReadAuditFlag[]; n_high: number; n_medium: number; checks?: Record<string, unknown>; audited_at?: string };
+
 export type DriverConsultation = {
+  audit?: ReadAudit;
   ok: boolean;
   symbol: string;
   reason?: string;

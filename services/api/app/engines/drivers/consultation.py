@@ -312,7 +312,7 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
         from . import expectations as X
         read_for_x = {**read, "watches": _watches(sym, region, conn, structure)}
         expectations = X.build(read_for_x, ctx)
-        return {"ok": True, "symbol": sym,
+        out = {"ok": True, "symbol": sym,
                 "case": case,
                 "expectations": expectations,
                 "fragile": _fragile(table["drivers"], sens, variant),
@@ -335,6 +335,18 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
                 "sensitivities": sens,
                 "variant_perception": variant,
                 "coverage": coverage(sym, conn, region)}
+        # The read audit (2026-09-13): deterministic checks over this read,
+        # the read's known weaknesses, stored per version and shown on the
+        # model card. Never a model call; never blocks the read.
+        try:
+            from . import audit as A
+            out["audit"] = A.audit(out, conn, region, observations=obs)
+            if persist:
+                A.persist(conn, sym, region, row["version"], out["audit"])
+        except Exception as e:
+            log.warning("consult(%s): audit failed: %s", sym, e)
+            out["audit"] = {"flags": [], "n_high": 0, "n_medium": 0, "checks": {"error": str(e)[:120]}}
+        return out
     except Exception as e:
         log.exception("consult(%s): %s", sym, e)
         return {"ok": False, "symbol": sym, "error": str(e)[:200]}

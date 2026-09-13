@@ -1,0 +1,81 @@
+"""The read audit (2026-09-13): deterministic checks over a consult read."""
+from __future__ import annotations
+
+import json
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.engines.drivers import audit as A
+
+
+@pytest.fixture
+def db_engine(tmp_path):
+    from app.migrations.runner import run_migrations
+    eng = create_engine(f"sqlite:///{tmp_path / 't.db'}")
+    run_migrations(engine=eng)
+    with eng.begin() as c:
+        # company_facts is a Postgres-only migration; the audit reads three of its columns
+        c.execute(text("CREATE TABLE IF NOT EXISTS company_facts (symbol TEXT, concept TEXT, unit TEXT, value REAL, period_end TEXT, fy INTEGER, fp TEXT, form TEXT)"))
+        for pe, fp, v in (("2025-12-31", "FY", 52.0e9), ("2026-03-31", "Q1", 13.0e9), ("2026-06-30", "Q2", 14.0e9)):
+            c.execute(text("INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form) VALUES ('UBER', 'Revenues', 'USD', :v, :pe, 2026, :fp, '10-Q')"),
+                      {"v": v, "pe": pe, "fp": fp})
+        for pe, rev, eps in (("2026-12-31", 57.8e9, 3.37), ("2027-12-31", 66.8e9, 4.45)):
+            c.execute(text("INSERT INTO consensus_estimates (symbol, region, period_type, period_end, rev_est_mean, eps_est_mean, num_analysts) VALUES ('UBER', 'us', 'annual', :pe, :rev, :eps, 30)"),
+                      {"pe": pe, "rev": rev, "eps": eps})
+        for v in range(1, 6):
+            c.execute(text("INSERT INTO company_driver_models (symbol, region, version, status, archetype, structure_json, created_at) VALUES ('UBER', 'us', :v, 'draft', 'marketplace', '{}', :ts)"),
+                      {"v": v, "ts": "2026-09-13T10:00:00+00:00"})
+    return eng
+
+
+def _read(at_trend=56.16, spot=71.67, mobility_growth=0.183):
+    fade = lambda g: [g * (0.8 ** t) for t in range(10)]
+    return {"ok": True, "symbol": "UBER",
+            "structure": {"version": 5, "status": "draft", "reviewed_by": None, "collapsed": ["mobility", "delivery"],
+                          "segments": [{"id": "mobility", "weight": 0.57, "growth_expr": "mobility_growth", "drivers": [{"id": "mobility_growth"}]},
+                                       {"id": "delivery", "weight": 0.33, "growth_expr": "delivery_growth", "drivers": [{"id": "delivery_growth"}]},
+                                       {"id": "freight", "weight": 0.10, "growth_expr": "freight_growth", "drivers": [{"id": "freight_growth"}]}]},
+            "price": {"spot": spot, "at_trend": at_trend, "model_baseline": 68.7, "stamp": {"hist": {"latest_revenue": 52.0e9}}},
+            "drivers": {"mobility_growth": {"label": "Mobility revenue", "unit": "pct", "reported": {"period_end": "2025-12-31", "value": mobility_growth}, "trend": {"path": fade(mobility_growth)}},
+                        "delivery_growth": {"label": "Delivery revenue", "unit": "pct", "reported": {"period_end": "2025-12-31", "value": 0.254}, "trend": {"path": fade(0.254)}},
+                        "freight_growth": {"label": "Freight", "unit": "pct", "reported": {"period_end": "2025-12-31", "value": -0.008}, "trend": {"path": fade(-0.008), "unpriceable": False}},
+                        "operating_margin": {"label": "GAAP operating margin", "unit": "ratio", "reported": {"period_end": "2026-06-30", "value": 0.133}, "trend": {"path": [0.133] * 10}}},
+            "sensitivities": [{"driver_id": "operating_margin", "shock_size": 0.3545, "shock_basis": "1 sd of 34 observations"},
+                              {"driver_id": "mobility_growth", "shock_size": 0.05, "shock_basis": "archetype default (+5% absolute)"}],
+            "coverage": {"n_drivers": 4, "n_meeting": 1}}
+
+
+def test_the_audit_names_the_uber_defects(db_engine):
+    obs = {"operating_margin": [{"value": v} for v in [-0.5, -0.4, -0.3, -0.2, -0.1, 0.0, 0.05, 0.08, 0.10, 0.11, 0.12, 0.12, 0.13, 0.13, 0.13, 0.13]]}
+    with db_engine.connect() as c:
+        r = A.audit(_read(), c, "us", observations=obs)
+    codes = {f["code"] for f in r["flags"]}
+    assert {"stale_print", "broken_shock", "kernel_gap", "unreviewed", "collapsed", "thin_prints", "churn"} <= codes
+    stale = [f for f in r["flags"] if f["code"] == "stale_print"]
+    assert any(f["driver_id"] == "mobility_growth" and "2 quarters behind" in f["text"] for f in stale)
+    assert r["checks"]["newest_reported_period"] == "2026-06-30"
+    # FY2025 growth carried forward sits within 10% of the street for both years (+7%, +6%), so the
+    # 22% gap to the price is laid at the kernel's door, not the operating path
+    assert r["checks"]["street"][0]["fy"] == "2026-12-31" and 0 < r["checks"]["street"][0]["diff"] < 0.10
+    assert "street_gap" not in codes and any("discounting or cash conversion" in f["text"] for f in r["flags"])
+    assert r["flags"][0]["severity"] == "high" and r["n_high"] >= 2
+
+
+def test_a_path_far_above_the_street_is_the_operating_gap_not_the_kernel(db_engine):
+    read = _read(mobility_growth=0.40)                     # carried forward, this runs far above consensus
+    with db_engine.connect() as c:
+        r = A.audit(read, c, "us", observations={})
+    codes = {f["code"] for f in r["flags"]}
+    assert "street_gap" in codes and "kernel_gap" not in codes
+    assert any("against the street" in f["text"] for f in r["flags"])
+
+
+def test_audits_persist_once_per_version_and_day_and_patterns_count_names(db_engine):
+    with db_engine.connect() as c:
+        r = A.audit(_read(), c, "us", observations={})
+        assert A.persist(c, "UBER", "us", 5, r) and A.persist(c, "UBER", "us", 5, r)
+        assert c.execute(text("SELECT COUNT(*) FROM driver_read_audits")).scalar() == 1
+        for s in ("AAPL", "MSFT"):
+            A.persist(c, s, "us", 1, {"flags": [{"code": "stale_print", "severity": "high", "text": "x"}], "n_high": 1, "n_medium": 0, "checks": {}, "audited_at": r["audited_at"]})
+        pats = A.patterns(c, "us", days=7, min_names=3)
+        assert pats and pats[0]["code"] == "stale_print" and pats[0]["n"] == 3
