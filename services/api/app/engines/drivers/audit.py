@@ -19,6 +19,7 @@ Codes (closed vocabulary, so patterns across names can be counted):
   unpriceable      a driver the read cannot price
   thin_prints      fewer than half the drivers have four quarterly prints with provenance
   churn            more than three structure versions stored inside a week
+  kernel_inputs    a kernel input the filings contradict: the cash tax rate, the share count's drift
 """
 from __future__ import annotations
 
@@ -139,6 +140,48 @@ def _bridge(read: dict) -> dict | None:
     return out
 
 
+def _kernel_inputs(conn, read: dict) -> dict | None:
+    """Two kernel inputs the filings can check (register 73): the cash tax rate
+    the company actually paid over its last three fiscal years against the rate
+    the kernel applies, and the share count's annual change against the
+    kernel's dilution. Descriptive; the kernel is not changed here."""
+    sym = str(read.get("symbol") or "").upper()
+    base = ((read.get("price") or {}).get("stamp") or {}).get("baseline") or {}
+    out: dict[str, Any] = {}
+    rows = _q(conn, """SELECT concept, period_end, MAX(value) FROM company_facts WHERE symbol = :s AND fp = 'FY'
+                       AND concept IN ('IncomeTaxesPaidNet', 'IncomeTaxesPaid', 'IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest',
+                                       'CommonStockSharesOutstanding', 'WeightedAverageNumberOfDilutedSharesOutstanding')
+                       GROUP BY concept, period_end ORDER BY period_end DESC""", s=sym)
+    paid: dict[str, float] = {}; pretax: dict[str, float] = {}; shares: dict[str, float] = {}
+    for concept, pe, v in rows:
+        pe = str(pe)[:10]
+        if v is None:
+            continue
+        if concept in ("IncomeTaxesPaidNet", "IncomeTaxesPaid"):
+            paid.setdefault(pe, float(v))
+        elif concept.startswith("IncomeLossFromContinuingOperationsBeforeIncomeTaxes"):
+            pretax[pe] = float(v)
+        elif concept == "CommonStockSharesOutstanding":
+            shares[pe] = float(v)
+        elif concept == "WeightedAverageNumberOfDilutedSharesOutstanding":
+            shares.setdefault(pe, float(v))
+    years = sorted(set(paid) & set(pretax), reverse=True)[:3]
+    rates = [paid[y] / pretax[y] for y in years if pretax[y] > 0]
+    if rates:
+        out["cash_tax_rate"] = round(st.median(rates), 4)
+        out["cash_tax_years"] = years
+        out["kernel_tax_rate"] = base.get("effective_tax_rate")
+    sy = sorted(shares, reverse=True)
+    if len(sy) >= 2:
+        newest, oldest = sy[0], sy[min(3, len(sy) - 1)]
+        span = max(1.0, (date.fromisoformat(newest) - date.fromisoformat(oldest)).days / 365.25)
+        if shares[oldest] > 0:
+            out["share_count_annual_change"] = round((shares[newest] / shares[oldest]) ** (1 / span) - 1.0, 4)
+            out["share_count_years"] = [oldest, newest]
+            out["kernel_dilution_annual"] = base.get("share_dilution_annual")
+    return out or None
+
+
 def _recent_sd(obs: list[dict], n: int = SHOCK_RECENT_N) -> float | None:
     vals = [float(o["value"]) for o in obs if o.get("value") is not None]
     vals = vals[-n:]
@@ -220,6 +263,18 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
             elif abs(gap) > KERNEL_GAP and not checks.get("street"):
                 flags.append({"code": "kernel_gap", "severity": "medium",
                               "text": f"At trend the model prices {gap:+.0%} against today's price; no street path is on file to say whether the gap is operating or kernel."})
+        # 4b. kernel inputs the filings can check (register 73) ---------------------
+        ki = _kernel_inputs(conn, sym and read) if sym else None
+        if ki:
+            checks["kernel_inputs"] = ki
+            ct, kt = ki.get("cash_tax_rate"), ki.get("kernel_tax_rate")
+            if ct is not None and kt is not None and abs(float(ct) - float(kt)) > 0.08:
+                flags.append({"code": "kernel_inputs", "severity": "medium",
+                              "text": f"The kernel taxes cash flows at {float(kt):.0%}; over its last {len(ki.get('cash_tax_years') or [])} fiscal years the company paid {float(ct):.0%} of pre-tax income in cash tax."})
+            sc, kd = ki.get("share_count_annual_change"), ki.get("kernel_dilution_annual")
+            if sc is not None and kd is not None and abs(float(sc) - float(kd)) > 0.02:
+                flags.append({"code": "kernel_inputs", "severity": "low",
+                              "text": f"The kernel's share count moves {float(kd):+.1%} a year; the filed share count moved {float(sc):+.1%} a year over {ki.get('share_count_years', ['', ''])[0][:4]} to {ki.get('share_count_years', ['', ''])[1][:4]}."})
         # 5. the structure -------------------------------------------------------
         if structure.get("status") == "draft" and not structure.get("reviewed_by"):
             flags.append({"code": "unreviewed", "severity": "low", "text": f"Structure v{structure.get('version')} is a draft no person has reviewed."})

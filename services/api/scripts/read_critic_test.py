@@ -70,10 +70,42 @@ def seed_defect(read: dict, code: str) -> dict:
     return r
 
 
+ATTEMPT2_CODES = ("label_wrong", "evidence_misread", "missing_mechanism")
+
+
+def seed_defect_attempt2(read: dict, code: str) -> dict:
+    """Attempt 2 (pre-registered after attempt 1 missed): defects in the critic's OWN
+    domain, which the deterministic audit cannot see."""
+    r = copy.deepcopy(read)
+    x = r.get("expectations") or {}
+    top = ((x.get("sentence") or {}).get("parts") or {}).get("driver_id")
+    drivers = r.get("drivers") or {}
+    if code == "label_wrong" and top in drivers:
+        drivers[top]["label"] = "Headcount"                                          # a label that misnames what the line measures
+        if (x.get("sentence") or {}).get("text"):
+            x["sentence"]["text"] = x["sentence"]["text"].replace(read["drivers"][top].get("label") or "", "Headcount")
+    elif code == "evidence_misread" and top in drivers:
+        ev = drivers[top].get("evidence_implied") or {}
+        f, a = int(ev.get("for") or 0), int(ev.get("against") or 0)
+        drivers[top]["evidence_implied"] = {"lean": "higher" if (ev.get("lean") or "") != "higher" else "lower", "for": a + 6, "against": f, "basis": "flipped"}
+    elif code == "missing_mechanism":
+        # drop the second-largest priced line from the structure and the table; the case still argues it
+        others = [d for d in drivers if d != top and (drivers[d].get("price_implied") or {}).get("value") is not None]
+        if others:
+            gone = others[0]
+            drivers.pop(gone, None)
+            for seg in (r.get("structure") or {}).get("segments") or []:
+                seg["drivers"] = [d for d in seg.get("drivers") or [] if d.get("id") != gone]
+            r["sensitivities"] = [s_ for s_ in r.get("sensitivities") or [] if s_.get("driver_id") != gone]
+    return r
+
+
 def main() -> int:
     ensure_tracking_for_standalone_run("read critic test (pre-registered)")
-    symbols, model, dry, out = ["NVDA", "AAPL", "META"], None, False, None
+    symbols, model, dry, out, attempt = ["NVDA", "AAPL", "META"], None, False, None, 1
     for a in sys.argv[1:]:
+        if a.startswith("--attempt="):
+            attempt = int(a.split("=", 1)[1]); continue
         if a.startswith("--symbols="):
             symbols = [x.strip().upper() for x in a.split("=", 1)[1].split(",") if x.strip()]
         elif a.startswith("--model="):
@@ -85,16 +117,19 @@ def main() -> int:
     from app.db import get_engine
     from app.engines.drivers import critic as CR
     from app.engines.drivers.consultation import consult
-    codes = ("stale_print", "broken_shock", "case_generic")
-    report = {"date": date.today().isoformat(), "symbols": symbols, "model": model or CR.CRITIC_MODEL, "gate": {"recall": 0.75, "clean_false_high": 0.25, "scrub": 0},
+    codes = ("stale_print", "broken_shock", "case_generic") if attempt == 1 else ATTEMPT2_CODES
+    seeder = seed_defect if attempt == 1 else seed_defect_attempt2
+    report = {"date": date.today().isoformat(), "attempt": attempt, "symbols": symbols, "model": model or CR.CRITIC_MODEL,
+              "gate": ({"recall": 0.75, "clean_false_high": 0.25, "scrub": 0} if attempt == 1
+                       else {"recall": 0.75, "clean_max_findings": 2, "clean_high": 0, "clean_names_passing": "2 of 3", "scrub": 0}),
               "results": {}}
-    hits, seeded, clean_false, scrub_fail = 0, 0, 0, 0
+    hits, seeded, clean_false, scrub_fail, clean_ok = 0, 0, 0, 0, 0
     with get_engine().connect() as conn:
         for s in symbols:
             read = consult(s, "us", conn=conn, persist=False)
             if not read.get("ok"):
                 print(f"{s}: cannot be read ({read.get('reason')}), skipped"); continue
-            variants = {"clean": read, **{c: seed_defect(read, c) for c in codes}}
+            variants = {"clean": read, **{c: seeder(read, c) for c in codes}}
             print(f"\n{s}: v{(read.get('structure') or {}).get('version')} {len(variants)} variants")
             if dry:
                 continue
@@ -110,6 +145,8 @@ def main() -> int:
                 if name == "clean":
                     if any(c in high for c in codes):
                         clean_false += 1
+                    if len(found) <= 2 and not high:
+                        clean_ok += 1
                 else:
                     seeded += 1
                     hit = name in found
@@ -124,13 +161,16 @@ def main() -> int:
     n_clean = len([1 for s in report["results"]])
     recall = hits / seeded if seeded else 0.0
     false_rate = clean_false / n_clean if n_clean else 0.0
-    passed = recall >= 0.75 and false_rate <= 0.25 and scrub_fail == 0
+    if attempt == 1:
+        passed = recall >= 0.75 and false_rate <= 0.25 and scrub_fail == 0
+    else:
+        passed = recall >= 0.75 and clean_ok >= max(2, n_clean - 1) and scrub_fail == 0
     report["summary"] = {"recall": round(recall, 3), "hits": hits, "seeded": seeded, "clean_false_high": clean_false, "clean_n": n_clean,
-                         "false_rate": round(false_rate, 3), "scrub_failures": scrub_fail, "passed": passed}
-    report["verdict"] = (f"GATE PASSED: recall {hits}/{seeded}, clean false-high {clean_false}/{n_clean}, scrub failures {scrub_fail}" if passed
-                         else f"GATE MISSED: recall {hits}/{seeded}, clean false-high {clean_false}/{n_clean}, scrub failures {scrub_fail}")
+                         "clean_ok": clean_ok, "false_rate": round(false_rate, 3), "scrub_failures": scrub_fail, "passed": passed}
+    report["verdict"] = (f"GATE PASSED: recall {hits}/{seeded}, clean reads within the precision gate {clean_ok}/{n_clean}, scrub failures {scrub_fail}" if passed
+                         else f"GATE MISSED: recall {hits}/{seeded}, clean reads within the precision gate {clean_ok}/{n_clean}, scrub failures {scrub_fail}")
     print("\nSUMMARY", json.dumps(report["summary"])); print(report["verdict"])
-    out = out or os.path.join(os.path.dirname(__file__), "..", "..", "..", "docs", "driver-model", f"read_critic_test_{report['date']}.json")
+    out = out or os.path.join(os.path.dirname(__file__), "..", "..", "..", "docs", "driver-model", f"read_critic_test_{'attempt2_' if attempt == 2 else ''}{report['date']}.json")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w") as f:
         json.dump(report, f, indent=1, default=str)

@@ -279,6 +279,45 @@ def test_the_release_gives_a_quarterly_segment_print_and_the_identity_derives_th
     assert "identity: Mobility revenue growth +1.0%" in d["quote"] and "+22.0%" in d["quote"]
 
 
+def test_a_segment_stated_as_a_dollar_level_in_two_releases_gives_the_growth(db_engine):
+    """Register 75: a release table states a segment's revenue as a level, not a growth; two
+    levels a year apart give the growth, with both rows as provenance; mixed units are refused."""
+    _facts(db_engine)
+    st = _marketplace()
+    this_doc = "Mobility | $ | 7,363 | $ | 6,467 | 14 %. " * 3 + "Filler sentence about the quarter. " * 40
+    prior_doc = "Mobility | $ | 6,467 | $ | 5,633 | 15 %. " * 3 + "Filler sentence about the quarter. " * 40
+    docs = [{"content": this_doc, "date": "2025-10-30", "ref": "rA", "label": "Q3 2025 release"},
+            {"content": prior_doc, "date": "2024-10-31", "ref": "rB", "label": "Q3 2024 release"}]
+    def fake(system, user, schema, model):
+        assert "mobility_growth__level" in user and "dollar level" in user                # the twin is in the vocabulary
+        v = "7,363" if "7,363" in user else "6,467"
+        return {"observations": [{"driver_id": "mobility_growth__level", "value": v, "period": "quarter", "comparison": "none",
+                                  "quote": f"Mobility | $ | {v} |"}]}
+    with db_engine.connect() as c:
+        rows, stats = O.extract_from_documents("ACME", c, st, docs, source="press_release", call=fake, model="m")
+    assert stats["rejected"] == {} and stats["levels"] == 2 and stats.get("derived_changes") == 1
+    assert [r["driver_id"] for r in rows] == ["mobility_growth"]                         # the growth lands on the carrier, not the twin
+    r = rows[0]
+    assert r["value"] == pytest.approx(7363 / 6467 - 1) and r["period_end"] == "2025-09-30" and r["unit"] == "pct"
+    assert "7,363" in r["quote"] and "a year earlier" in r["quote"] and "6,467" in r["quote"]
+    # a sentence that does not name the segment is not the segment's level
+    drivers = {"mobility_growth__level": {"id": "mobility_growth__level", "label": "Mobility revenue, the dollar level", "unit": "usd", "kind": "level",
+                                          "segment": "mobility", "_twin_of": "mobility_growth"}}
+    ok, why = O.validate_extraction({"driver_id": "mobility_growth__level", "value": "7,363", "quote": "Total revenue | $ | 7,363 | up 14 %"},
+                                    "Total revenue | $ | 7,363 | up 14 %. " * 3, drivers)
+    assert not ok and "level quantity" in why
+    # a level in millions against one in billions is not a growth
+    docs2 = [{"content": this_doc, "date": "2025-10-30", "ref": "rA", "label": "Q3 2025 release"},
+             {"content": "Mobility revenue was $6.5 billion. " * 3 + "Filler sentence about the quarter. " * 40, "date": "2024-10-31", "ref": "rB", "label": "Q3 2024 release"}]
+    def fake2(system, user, schema, model):
+        if "7,363" in user:
+            return {"observations": [{"driver_id": "mobility_growth__level", "value": "7,363", "period": "quarter", "comparison": "none", "quote": "Mobility | $ | 7,363 |"}]}
+        return {"observations": [{"driver_id": "mobility_growth__level", "value": "$6.5 billion", "period": "quarter", "comparison": "none", "quote": "Mobility revenue was $6.5 billion."}]}
+    with db_engine.connect() as c:
+        rows2, stats2 = O.extract_from_documents("ACME", c, st, docs2, source="press_release", call=fake2, model="m")
+    assert rows2 == [] and stats2["rejected"] == {"the two levels are not in the same unit": 1}
+
+
 def test_a_constant_currency_figure_is_not_the_reported_one():
     drivers = {"mobility_gross_bookings_growth": {"unit": "pct", "kind": "volume", "label": "Mobility Gross Bookings growth", "stated_as": "mobility gross bookings"}}
     q = "Mobility Gross Bookings of $21.0 billion (+17% YoY or +24% YoY constant currency)"

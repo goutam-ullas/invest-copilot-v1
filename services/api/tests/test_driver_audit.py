@@ -79,3 +79,25 @@ def test_audits_persist_once_per_version_and_day_and_patterns_count_names(db_eng
             A.persist(c, s, "us", 1, {"flags": [{"code": "stale_print", "severity": "high", "text": "x"}], "n_high": 1, "n_medium": 0, "checks": {}, "audited_at": r["audited_at"]})
         pats = A.patterns(c, "us", days=7, min_names=3)
         assert pats and pats[0]["code"] == "stale_print" and pats[0]["n"] == 3
+
+
+def test_kernel_inputs_the_filings_contradict_are_flagged(db_engine):
+    """Register 73: the cash tax rate the company paid and the share count's drift are
+    checked against the kernel's inputs; the kernel itself is not changed."""
+    with db_engine.begin() as c:
+        for fy, pe, paid, pretax, sh in (("2023", "2023-12-31", 0.30e9, 5.0e9, 2.00e9), ("2024", "2024-12-31", 0.40e9, 6.0e9, 2.07e9), ("2025", "2025-12-31", 0.35e9, 7.0e9, 2.10e9)):
+            for concept, v in (("IncomeTaxesPaidNet", paid), ("IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest", pretax),
+                               ("WeightedAverageNumberOfDilutedSharesOutstanding", sh)):
+                c.execute(text("INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form) VALUES ('UBER', :c, 'USD', :v, :pe, :fy, 'FY', '10-K')"),
+                          {"c": concept, "v": v, "pe": pe, "fy": int(fy)})
+    read = _read()
+    read["price"]["stamp"]["baseline"] = {"effective_tax_rate": 0.21, "share_dilution_annual": -0.01}
+    with db_engine.connect() as c:
+        out = A.audit(read, c)
+    ki = out["checks"]["kernel_inputs"]
+    assert ki["cash_tax_rate"] == pytest.approx(0.06, abs=0.01) and ki["kernel_tax_rate"] == 0.21           # median of 6.0%, 6.7%, 5.0%
+    assert ki["share_count_annual_change"] == pytest.approx((2.10 / 2.00) ** 0.5 - 1, abs=0.002)
+    codes = [f["code"] for f in out["flags"] if f["code"] == "kernel_inputs"]
+    assert len(codes) == 2                                                                                   # the tax rate (15 points apart) and the share drift (sign differs)
+    texts = " ".join(f["text"] for f in out["flags"] if f["code"] == "kernel_inputs")
+    assert "21%" in texts and "6%" in texts and "+2.5%" in texts and "-1.0%" in texts

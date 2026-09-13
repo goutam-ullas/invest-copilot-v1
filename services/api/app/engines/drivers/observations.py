@@ -225,7 +225,8 @@ drivers. You are a copyist, not an analyst.
 For every figure you report:
 - driver_id: one id from the list. If a driver is not stated with a number, do not report it.
 - value: the number as management stated it, in the driver's unit. A growth rate of 22% is 0.22.
-  A margin of 74.6% is 0.746. A count is the count. Never compute, average or infer.
+  A margin of 74.6% is 0.746. A count is the count. A dollar level is the number as printed, in the
+  document's own unit (a table in millions stays in millions). Never compute, average or infer.
 - period: which period the figure describes -- "quarter" (the quarter just reported),
   "year" (the FULL fiscal year just reported; "from a year ago" is a comparison, not a year period),
   "guidance" (a forward figure) or "other".
@@ -345,6 +346,12 @@ def _states_the_quantity(driver: dict, quote_norm: str) -> bool:
             return True
         if len(toks) >= 2 and all(w in quote_norm for w in toks):
             return True
+    if kind == "level" and driver.get("_twin_of"):
+        # a segment's dollar level: the row or sentence must name the segment (register 75)
+        seg = str(driver.get("label") or "").replace(" revenue, the dollar level", "")
+        seg_norm = _norm(seg)
+        toks = [w for w in seg_norm.split() if len(w) > 2 and w not in _GENERIC]
+        return bool(seg_norm) and (seg_norm in quote_norm or (bool(toks) and all(w in quote_norm for w in toks)))
     if kind in KIND_TOKENS:
         return any(t in quote_norm for t in KIND_TOKENS[kind])
     # growth / rate / cost drivers: a content word from the label must appear
@@ -376,7 +383,7 @@ def validate_extraction(item: dict, transcript: str, drivers: dict[str, dict]) -
         return False, "quote is not verbatim in the transcript"
     unit = drivers[did].get("unit") or "pct"
     q = _norm(quote)
-    if not any(re.search(r"(?<![\d.])" + re.escape(t) + r"(?![\d])", q) for t in _number_tokens(value, unit)):
+    if not any(re.search(r"(?<![\d.])" + re.escape(_norm(t) or t) + r"(?![\d])", q) for t in _number_tokens(value, unit)):
         return False, "the quoted sentence does not contain the reported number"
     # (a2) a sentence that states the figure twice, reported and constant currency,
     # gives the reported one: the first percentage. "+16% YoY or +17% YoY constant
@@ -497,6 +504,15 @@ def extract_from_documents(symbol: str, conn, structure: dict, docs: list[dict],
         if seg.get("id") and cid not in drivers:                  # a decomposed segment's own revenue growth, for the identity
             drivers[cid] = {"id": cid, "label": f"{seg.get('label') or seg['id']} revenue growth", "unit": "pct", "kind": "growth",
                             "history_source": "company_segments", "segment": seg["id"], "_segment_labels": seg_labels}
+    # Register 75: a release that states segment revenue as a dollar LEVEL in a
+    # table (AAPL, AMZN, AVGO, GOOGL, NVDA) states no growth for the copyist to
+    # quote. Each carrier gets a level twin in the vocabulary; two admitted
+    # levels a year apart give the growth, with both sentences as provenance.
+    for cid, d in list(drivers.items()):
+        if d.get("kind") == "growth" and d.get("segment") and cid == f"{d['segment']}_growth":
+            seg_label = str(d.get("label") or cid).replace(" revenue growth", "").replace(" growth", "")
+            drivers[cid + "__level"] = {"id": cid + "__level", "label": f"{seg_label} revenue, the dollar level", "unit": "usd", "kind": "level",
+                                        "history_source": "press_release", "segment": d["segment"], "_segment_labels": seg_labels, "_twin_of": cid}
     stats = {"calls": 0, "reported": 0, "admitted": 0, "rejected": {}, "documents": []}
     if not drivers or not docs:
         return [], stats
@@ -548,6 +564,13 @@ def extract_from_documents(symbol: str, conn, structure: dict, docs: list[dict],
                 continue
             did = item["driver_id"]
             cadence = "annual" if period == "year" else "quarterly"
+            twin = drivers[did].get("_twin_of")
+            if twin:
+                levels.setdefault(twin, {}).setdefault(cadence, {})[period_end] = {
+                    "value": float(item["value"]), "ref": str(doc.get("ref")), "quote": str(item["quote"]).strip()[:280],
+                    "dated_at": doc_date.isoformat() if doc_date else None}
+                stats["levels"] = stats.get("levels", 0) + 1
+                continue
             if _is_change_of_a_level(drivers[did]) and str(item.get("comparison") or "").lower() == "none":
                 # A stated LEVEL (a take rate of 31.2%) for a driver that is the CHANGE in
                 # that level: keep the level, derive the year-on-year change below.
@@ -566,6 +589,11 @@ def extract_from_documents(symbol: str, conn, structure: dict, docs: list[dict],
     for did, by_cadence in levels.items():
         for cadence, series in by_cadence.items():
             for pe, (g, this, prior) in _yoy(series, 12 if cadence == "annual" else 3).items():
+                # two levels quoted in different units (a table in millions, a sentence in billions) are not a growth
+                ratio = this["value"] / prior["value"] if prior["value"] else None
+                if ratio is None or ratio > 4.0 or ratio < 0.1:
+                    stats["rejected"]["the two levels are not in the same unit"] = stats["rejected"].get("the two levels are not in the same unit", 0) + 1
+                    continue
                 rows.append(_obs(symbol, did, pe, g, "pct", source, this["ref"],
                                  f"{this['quote']} | a year earlier: {prior['quote']}"[:600], this["dated_at"], cadence, mdl))
                 stats["admitted"] += 1
