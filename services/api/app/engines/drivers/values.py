@@ -361,8 +361,13 @@ def build_table(symbol: str, conn, structure: dict, ctx: dict, region: str = "us
         # A driver whose history is the financial statements takes only statement
         # observations: a release sentence about a SEGMENT's gross margin (Apple's
         # Services at 75%) must not stand in for the consolidated line.
+        # A segment's own growth line is the exception (register 75): a release
+        # quarterly print naming that segment is the segment's growth, three
+        # quarters newer than the 10-K's annual figure, and the copyist's
+        # segment guard already keeps company-wide sentences off it.
         d_obs = obs.get(did, [])
-        if (d.get("unit") or "pct") == "ratio" or d.get("history_source") in ("xbrl", "company_segments"):
+        seg_growth_line = bool(seg) and (d.get("unit") or "pct") == "pct" and d.get("history_source") == "company_segments"
+        if (d.get("unit") or "pct") == "ratio" or (d.get("history_source") in ("xbrl", "company_segments") and not seg_growth_line):
             stmt = [o for o in d_obs if o.get("source") in ("xbrl", "company_segments")]
             d_obs = stmt or d_obs
         rep_v, rep_b = reported_value(d_obs)

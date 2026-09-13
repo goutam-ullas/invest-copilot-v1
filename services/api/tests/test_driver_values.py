@@ -68,7 +68,7 @@ def test_sensitivity_is_monotone_and_says_its_basis():
                                                                  (0.05, 0.07, 0.09, 0.11, 0.06, 0.08, 0.10, 0.12)]})
     by = {r["driver_id"]: r for r in rows}
     assert by["revenue_growth"]["price_up"] > table["trend_price"] > by["revenue_growth"]["price_down"]
-    assert by["revenue_growth"]["shock_basis"].startswith("1 sd of 8 observations")
+    assert by["revenue_growth"]["shock_basis"].startswith("1 sd of the newest 8 quarterly prints")
     assert by["operating_margin"]["shock_basis"].startswith("archetype default")
     assert by["operating_margin"]["price_up"] > by["operating_margin"]["price_down"]
 

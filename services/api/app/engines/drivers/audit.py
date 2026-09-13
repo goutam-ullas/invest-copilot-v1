@@ -150,6 +150,7 @@ def _kernel_inputs(conn, read: dict) -> dict | None:
     out: dict[str, Any] = {}
     rows = _q(conn, """SELECT concept, period_end, MAX(value) FROM company_facts WHERE symbol = :s AND fp = 'FY'
                        AND concept IN ('IncomeTaxesPaidNet', 'IncomeTaxesPaid', 'IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest',
+                                       'IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments',
                                        'CommonStockSharesOutstanding', 'WeightedAverageNumberOfDilutedSharesOutstanding')
                        GROUP BY concept, period_end ORDER BY period_end DESC""", s=sym)
     paid: dict[str, float] = {}; pretax: dict[str, float] = {}; shares: dict[str, float] = {}
@@ -171,13 +172,20 @@ def _kernel_inputs(conn, read: dict) -> dict | None:
         out["cash_tax_rate"] = round(st.median(rates), 4)
         out["cash_tax_years"] = years
         out["kernel_tax_rate"] = base.get("effective_tax_rate")
-    sy = sorted(shares, reverse=True)
+    sy = sorted(shares, reverse=True)[:4]
     if len(sy) >= 2:
-        newest, oldest = sy[0], sy[min(3, len(sy) - 1)]
-        span = max(1.0, (date.fromisoformat(newest) - date.fromisoformat(oldest)).days / 365.25)
-        if shares[oldest] > 0:
-            out["share_count_annual_change"] = round((shares[newest] / shares[oldest]) ** (1 / span) - 1.0, 4)
-            out["share_count_years"] = [oldest, newest]
+        # year-on-year changes; a step of more than 40% is a split the facts did not
+        # restate (NVDA and AVGO 10:1 in 2024) and is not dilution
+        steps = []
+        for newer, older in zip(sy, sy[1:]):
+            if shares[older] > 0:
+                span = max(0.5, (date.fromisoformat(newer) - date.fromisoformat(older)).days / 365.25)
+                chg = (shares[newer] / shares[older]) ** (1 / span) - 1.0
+                if abs(chg) <= 0.40:
+                    steps.append(chg)
+        if steps:
+            out["share_count_annual_change"] = round(st.median(steps), 4)
+            out["share_count_years"] = [sy[len(steps)] if len(steps) < len(sy) else sy[-1], sy[0]]
             out["kernel_dilution_annual"] = base.get("share_dilution_annual")
     return out or None
 
