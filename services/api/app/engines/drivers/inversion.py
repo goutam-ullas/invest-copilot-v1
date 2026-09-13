@@ -104,6 +104,44 @@ def solve_common_delta(ctx: dict, structure: dict, trend: dict[str, list[float |
     return {"value": mid, "price_at": price_at(mid), "drivers": ids, "basis": "bisection reached its iteration limit"}
 
 
+def solve_duration(ctx: dict, structure: dict, trend: dict[str, list[float | None]], driver: dict, spot: float,
+                   level: float | None) -> dict[str, Any]:
+    """The other dimension of what the price needs (register 74): with the line
+    HELD at `level` (its last print) for N years and then fading on the base
+    rate, the N that reaches today's price. Bisection on N in [0, 10]."""
+    from .values import hold_then_fade
+    did = driver["id"]
+    if level is None:
+        return {"years": None, "basis": "no last print to hold"}
+    def price_for(years: float) -> float | None:
+        paths = dict(trend)
+        paths[did] = hold_then_fade(level, years, ctx)
+        return price_drivers(ctx, structure, paths)
+    p0, p10 = price_for(0.0), price_for(10.0)
+    if p0 is None or p10 is None or p0 == p10:
+        return {"years": None, "basis": "the model does not respond to holding this line"}
+    increasing = p10 > p0
+    if (spot < min(p0, p10)) or (spot > max(p0, p10)):
+        if spot > max(p0, p10):
+            return {"years": None, "basis": f"even {level:+.0%} held for ten years prices the model at {max(p0, p10):.2f}, below today's {spot:.2f}"}
+        return {"years": 0.0, "price_at": p0, "basis": f"{level:+.0%} fading from now already prices the model at {p0:.2f}, above today's {spot:.2f}"}
+    a, b = 0.0, 10.0
+    for _ in range(MAX_ITER):
+        mid = (a + b) / 2.0
+        p = price_for(mid)
+        if p is None:
+            return {"years": None, "basis": "the model failed mid-solve"}
+        if abs(p - spot) / spot <= TOL:
+            return {"years": round(mid, 1), "price_at": p, "level": level,
+                    "basis": f"the last print held for {mid:.1f} years, then fading on the base rate; the model then prices at {p:.2f} vs {spot:.2f}"}
+        if (p < spot) == increasing:
+            a = mid
+        else:
+            b = mid
+    mid = (a + b) / 2.0
+    return {"years": round(mid, 1), "price_at": price_for(mid), "level": level, "basis": "bisection reached its iteration limit; value is approximate"}
+
+
 def solve_all(ctx: dict, structure: dict, table: dict) -> dict[str, dict]:
     """Fill table['drivers'][*]['price_implied'] and return the variant
     perception: per driver, price-implied minus trend start, ranked."""
@@ -126,6 +164,13 @@ def solve_all(ctx: dict, structure: dict, table: dict) -> dict[str, dict]:
         t0 = (trend.get(d["id"]) or [None])[0]
         if res.get("value") is not None and t0 is not None:
             variant[d["id"]] = {"price_implied": res["value"], "trend": t0, "delta": res["value"] - t0}
+        # The duration: the last print held for N years (growth lines only)
+        if (d.get("unit") or "pct") == "pct":
+            last = (row.get("reported") or {}).get("value")
+            try:
+                row["price_implied"]["duration"] = solve_duration(ctx, eff, trend, d, float(spot), (float(last) if last is not None else None))
+            except Exception as e:
+                row["price_implied"]["duration"] = {"years": None, "basis": f"not solved: {str(e)[:60]}"}
     growth_ids = [d["id"] for d in all_drivers(eff) if (d.get("unit") or "pct") == "pct" and d.get("segment")]
     table["common_growth_delta"] = solve_common_delta(ctx, eff, trend, float(spot), growth_ids)
     for seg_id, c in (table.get("carried") or {}).items():

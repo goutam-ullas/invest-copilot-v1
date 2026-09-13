@@ -249,20 +249,30 @@ def trend_path(driver: dict, obs: list[dict], ctx: dict, segment_hint: float | N
     if last is None:
         if segment_hint is not None:
             start, note = _bounded_start(float(segment_hint), ctx)
-            return [start * (0.5 ** (t / TREND_HALF_LIFE)) + long_run * (1 - 0.5 ** (t / TREND_HALF_LIFE))
+            h, hb = _half_life(start, ctx)
+            return [start * (0.5 ** (t / h)) + long_run * (1 - 0.5 ** (t / h))
                     for t in range(HORIZON)], {"basis": "no observations; carries the segment's own revenue growth "
-                                                       f"({segment_hint:+.1%}) fading to {long_run:.1%}" + (f"; {note}" if note else ""),
-                                               "carried": True, "start": start, **({"capped_from": segment_hint} if note else {})}
+                                                       f"({segment_hint:+.1%}) fading to {long_run:.1%} with {hb}" + (f"; {note}" if note else ""),
+                                               "carried": True, "start": start, "half_life": h, **({"capped_from": segment_hint} if note else {})}
         return [0.0] * HORIZON, {"basis": "no observations; held at zero change (unobserved decomposition)", "unobserved": True}
     # A neutral trend does not extrapolate a hyper-growth print: the start is
     # bounded by the kernel's own growth ceiling (NVIDIA's Data Center line
     # printed +68% and, fading over three years, priced the name at 20x spot).
     # The print stays in the reported column; the cap is said here.
     start, note = _bounded_start(float(last), ctx)
-    path = [start * (0.5 ** (t / TREND_HALF_LIFE)) + long_run * (1 - 0.5 ** (t / TREND_HALF_LIFE)) for t in range(HORIZON)]
-    return path, {"basis": f"{basis['basis']}, fading to the model's long-run {long_run:.1%} with a "
-                           f"{TREND_HALF_LIFE:.0f}-year half-life" + (f"; {note}" if note else ""),
-                  "start": start, "long_run": long_run, **({"capped_from": last} if note else {})}
+    h, hb = _half_life(start, ctx)
+    path = [start * (0.5 ** (t / h)) + long_run * (1 - 0.5 ** (t / h)) for t in range(HORIZON)]
+    return path, {"basis": f"{basis['basis']}, fading to the model's long-run {long_run:.1%} with {hb}" + (f"; {note}" if note else ""),
+                  "start": start, "long_run": long_run, "half_life": h, **({"capped_from": last} if note else {})}
+
+
+def _half_life(start: float | None, ctx: dict) -> tuple[float, str]:
+    """The fade's half-life for a path starting at `start`: the fitted base rate
+    for that starting bin when priors are on the context (register 74), else
+    the model's default. The bar and the trend share this rule, so a solved
+    level and a typed level still mean the same thing."""
+    from .fade import half_life_for
+    return half_life_for(start, ctx.get("fade_priors"))
 
 
 def fade_path(level: float, ctx: dict, unit: str = "pct") -> list[float]:
@@ -274,7 +284,23 @@ def fade_path(level: float, ctx: dict, unit: str = "pct") -> list[float]:
     if unit == "ratio":
         return [float(level)] * HORIZON
     long_run = float((ctx.get("baseline") or {}).get("terminal_growth") or DEFAULTS["pct"])
-    return [float(level) * (0.5 ** (t / TREND_HALF_LIFE)) + long_run * (1 - 0.5 ** (t / TREND_HALF_LIFE)) for t in range(HORIZON)]
+    h, _ = _half_life(float(level), ctx)
+    return [float(level) * (0.5 ** (t / h)) + long_run * (1 - 0.5 ** (t / h)) for t in range(HORIZON)]
+
+
+def hold_then_fade(level: float, years: float, ctx: dict) -> list[float]:
+    """The duration question's path: the level held for `years` (a fraction of a
+    year blends), then fading from it on the base rate (register 74)."""
+    long_run = float((ctx.get("baseline") or {}).get("terminal_growth") or DEFAULTS["pct"])
+    h, _ = _half_life(float(level), ctx)
+    out: list[float] = []
+    for t in range(HORIZON):
+        if t + 1 <= years:
+            out.append(float(level))
+        else:
+            elapsed = max(0.0, (t + 1) - years)      # years into the fade at year t+1 (may be fractional)
+            out.append(float(level) * (0.5 ** (elapsed / h)) + long_run * (1 - 0.5 ** (elapsed / h)))
+    return out
 
 
 def consensus_growth(symbol: str, conn, ctx: dict) -> tuple[list[float | None], dict]:

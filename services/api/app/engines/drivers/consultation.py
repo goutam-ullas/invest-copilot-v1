@@ -276,6 +276,11 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
             return {"ok": False, "symbol": sym, "reason": "no structure"}
         structure = row["structure"]
         ctx = V.pricing_context(sym, conn, region)
+        try:
+            from .fade import load_priors
+            ctx["fade_priors"] = load_priors(conn)          # the growth fade as a base rate (register 74)
+        except Exception as e:
+            log.debug("consult(%s): fade priors: %s", sym, e)
         if not ctx:
             return {"ok": False, "symbol": sym, "reason": "no DCF inputs for this name",
                     "structure": {"archetype": structure.get("archetype"), "status": row["status"], "version": row["version"]}}

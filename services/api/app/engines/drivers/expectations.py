@@ -139,6 +139,11 @@ def sentence(read: dict) -> dict[str, Any]:
         comps.append(f"{vs_print} the last print ({_pct(last, unit)}{', ' + _period_words(period) if _period_words(period) else ''})")
     if comps:
         text += " That is " + " and ".join(comps) + "."
+    # The other dimension (register 74): the last print held for N years. Said
+    # when the print is above the bar, which is when a reader asks "for how long".
+    dur = (row.get("price_implied") or {}).get("duration") or {}
+    if unit != "ratio" and dur.get("years") is not None and last is not None and float(last) > bar and dur["years"] > 0:
+        text += f" Or the last print of {_pct(last, unit)} held for {dur['years']:.1f} years before it fades."
     others = [d for d in priced_ids if d != did]
     if not others:
         text += " No other line can reach the price on its own."
@@ -153,7 +158,7 @@ def sentence(read: dict) -> dict[str, Any]:
         sub = (f"A {pts_s}-point miss on that line prices the model at ${float(s['price_down']):,.0f}; "
                f"a {pts_s}-point beat, ${float(s['price_up']):,.0f}.")
     return {"text": text, "sub": sub,
-            "parts": {"driver_id": did, "label": label, "unit": unit, "bar": bar, "trend": t0, "last_print": last,
+            "parts": {"driver_id": did, "label": label, "unit": unit, "bar": bar, "trend": t0, "last_print": last, "duration_years": dur.get("years"),
                       "last_print_period": str(period)[:10] if period else None, "vs_trend": vs_trend, "vs_print": vs_print,
                       "spot": spot, "others_that_reach": others},
             "basis": "the driver with the largest price move per shock that reaches the price alone, with the rest at trend"}
