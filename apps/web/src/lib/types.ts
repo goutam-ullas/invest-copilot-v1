@@ -2464,7 +2464,9 @@ export type FrontierResponse = { ok: boolean; symbol: string; reason?: string; s
 
 /** The read audit (2026-09-13): deterministic checks over a read, its known weaknesses. */
 export type ReadAuditFlag = { code: string; severity: "high" | "medium" | "low"; text: string; driver_id?: string };
-export type ReadAudit = { flags: ReadAuditFlag[]; n_high: number; n_medium: number; checks?: Record<string, unknown>; audited_at?: string };
+export type ReadCriticFinding = { code: string; severity: "high" | "medium" | "low"; driver_id?: string | null; text: string; fix?: string };
+export type ReadAudit = { flags: ReadAuditFlag[]; n_high: number; n_medium: number; checks?: Record<string, unknown>; audited_at?: string;
+                          critic?: { ok?: boolean; model?: string; findings?: ReadCriticFinding[]; read_summary?: string; critiqued_at?: string } | null };
 
 export type DriverConsultation = {
   audit?: ReadAudit;

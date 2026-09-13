@@ -31,4 +31,13 @@ describe("ReadWeaknesses", () => {
     const { container } = render(<ReadWeaknesses audit={undefined} />);
     expect(container.textContent).toBe("");
   });
+
+  it("shows the critic's findings with their fixes when a critique is stored", () => {
+    render(<ReadWeaknesses audit={{ n_high: 0, n_medium: 0, flags: [], critic: { ok: true, critiqued_at: "2026-09-13T10:00:00Z", read_summary: "The read leans on an annual print.",
+      findings: [{ code: "wrong_lever", severity: "high", driver_id: "operating_margin", text: "The headline is the margin; the business is being decided on the take rate.", fix: "Lead with the mobility take rate." }] } }} />);
+    const box = screen.getByTestId("critic-findings");
+    expect(box.textContent).toContain("being decided on the take rate");
+    expect(box.textContent).toContain("Fix: Lead with the mobility take rate.");
+    expect(box.querySelector("li")!.getAttribute("data-code")).toBe("wrong_lever");
+  });
 });

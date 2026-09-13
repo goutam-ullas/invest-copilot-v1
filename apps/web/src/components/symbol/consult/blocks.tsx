@@ -795,6 +795,20 @@ export function ReadWeaknesses({ audit }: { audit?: DriverConsultation["audit"] 
         </ul>
       )}
       <p style={{ ...muted, margin: "6px 0 0", fontSize: "var(--fs-app-tick, 0.75rem)" }}>Deterministic checks over this read, run each time it is built; a serious finding is a fix queued, not a judgement on the company.</p>
+      {audit.critic?.findings && audit.critic.findings.length > 0 && (
+        <div data-testid="critic-findings" style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--border-soft)" }}>
+          <div style={{ ...eyebrow, marginBottom: 6 }}>The critic&apos;s findings<span style={{ color: "var(--text-2)", fontWeight: 400, textTransform: "none", letterSpacing: 0 }}> · a model&apos;s read of this read{audit.critic.critiqued_at ? `, ${new Date(audit.critic.critiqued_at).toLocaleDateString()}` : ""}</span></div>
+          <ul style={{ margin: 0, paddingLeft: 0, listStyle: "none", display: "grid", gap: 6 }}>
+            {audit.critic.findings.map((f, i) => (
+              <li key={`${f.code}-${i}`} data-code={f.code} style={{ ...body, fontSize: "var(--fs-app-small, 0.85rem)", display: "flex", gap: 8, alignItems: "baseline" }}>
+                <span aria-label={f.severity} style={{ display: "inline-block", width: 7, height: 7, borderRadius: 999, background: tone(f.severity), flex: "0 0 auto", position: "relative", top: -1 }} />
+                <span>{f.text}{f.fix ? <span style={{ ...muted, fontSize: "inherit" }}> Fix: {f.fix}</span> : null}</span>
+              </li>
+            ))}
+          </ul>
+          {audit.critic.read_summary ? <p style={{ ...muted, margin: "6px 0 0" }}>{audit.critic.read_summary}</p> : null}
+        </div>
+      )}
     </div>
   );
 }

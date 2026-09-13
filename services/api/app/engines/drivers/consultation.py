@@ -345,6 +345,16 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
             out["audit"] = A.audit(out, conn, region, observations=obs)
             if persist:
                 A.persist(conn, sym, region, row["version"], out["audit"])
+            # The critic (a model, sparingly: once per version, again after thirty
+            # days, under a daily cap, only when enabled). Its stored findings ride
+            # on the read for the seat; it never runs on a read that is not persisted.
+            from . import critic as CR
+            if persist and CR.enabled():
+                try:
+                    CR.run(conn, out, region)
+                except Exception as e:
+                    log.warning("consult(%s): critic failed: %s", sym, e)
+            out["audit"]["critic"] = CR.latest(conn, sym, region, row["version"])
         except Exception as e:
             log.warning("consult(%s): audit failed: %s", sym, e)
             out["audit"] = {"flags": [], "n_high": 0, "n_medium": 0, "checks": {"error": str(e)[:120]}}
