@@ -350,14 +350,18 @@ def build_table(symbol: str, conn, structure: dict, ctx: dict, region: str = "us
                       "price_implied": {"value": None, "basis": "not solved"},
                       "evidence_implied": {"lean": None, "basis": "no tagged claims"},
                       "user": {"value": None, "basis": "authored at capture (Phase 4)"}}
+    # The street's total revenue growth is carried on every read (2026-09-13):
+    # a segment driver has no street path of its own, but the reader still
+    # wants the model's path beside the street's, named as the total.
+    cp, cb = consensus_growth(symbol, conn, ctx)
+    street_total = {"path": cp, **cb}
     if "revenue_growth" in table:
-        cp, cb = consensus_growth(symbol, conn, ctx)
         table["revenue_growth"]["consensus"] = {"path": cp, **cb}
     effective, carried = effective_structure(structure, table, trend, seg_growth, ctx)
     trend_price = price_drivers(ctx, effective, trend)
     return {"symbol": symbol.upper(), "drivers": table, "trend_paths": trend, "trend_price": trend_price,
             "effective_structure": effective, "carried": carried, "stamp": ctx.get("stamp"),
-            "spot": ctx.get("spot"), "baseline_price": ctx.get("baseline_price")}
+            "spot": ctx.get("spot"), "baseline_price": ctx.get("baseline_price"), "street_total": street_total}
 
 
 def effective_structure(structure: dict, table: dict, trend: dict[str, list[float | None]],

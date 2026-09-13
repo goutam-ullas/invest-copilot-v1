@@ -118,3 +118,17 @@ def test_the_shock_in_the_sub_line_never_shows_four_decimals():
     assert X.sentence(r)["sub"].startswith("A 20.3-point miss on that line")
     r["sensitivities"][0]["shock_size"] = 0.05
     assert X.sentence(r)["sub"].startswith("A 5-point miss on that line")
+
+
+def test_the_path_carries_the_streets_total_revenue_growth_for_a_segment_driver():
+    """2026-09-13: a segment line has no street path; the street's total growth rides beside it, named as the total."""
+    from app.engines.drivers import expectations as X
+    read = {"symbol": "UBER", "sensitivities": [{"driver_id": "mobility_growth", "price_up": 60, "price_down": 52}],
+            "price": {"spot": 71.67, "at_trend": 56.16, "street_total": {"path": [0.111, 0.155, 0.13] + [None] * 7, "basis": "street revenue estimates for 2026-12-31, 2027-12-31, 2028-12-31 chained from the latest reported revenue"}},
+            "drivers": {"mobility_growth": {"label": "Mobility revenue", "unit": "pct", "reported": {"value": 0.18, "period_end": "2025-12-31"},
+                                            "trend": {"path": [0.18, 0.15, 0.13, 0.11, 0.10, 0.09, 0.08, 0.07, 0.06, 0.06]},
+                                            "price_implied": {"value": 0.457}, "consensus": {"path": [None] * 10}}}}
+    p = X.path(read, None)
+    assert p and p["driver_id"] == "mobility_growth"
+    assert p["street_total"][:3] == [0.111, 0.155, 0.13] and p["street"] is None
+    assert "street revenue estimates" in p["street_total_basis"]

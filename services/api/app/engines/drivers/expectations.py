@@ -224,7 +224,11 @@ def path(read: dict, ctx: dict | None = None) -> dict[str, Any] | None:
             bar_path = [bar * (float(t) / t0) if t is not None and t0 else bar for t in trend_path]
     cons = list((row.get("consensus") or {}).get("path") or [])
     rep = row.get("reported") or {}
+    st_total = ((read.get("price") or {}).get("street_total") or {}) if isinstance(read, dict) else {}
+    st_path = list(st_total.get("path") or []) if unit == "pct" else []
     return {"driver_id": did, "label": row.get("label") or did, "unit": unit,
+            "street_total": [None if v is None else round(float(v), 6) for v in st_path] if any(v is not None for v in st_path) else None,
+            "street_total_basis": st_total.get("basis") if any(v is not None for v in st_path) else None,
             "years": list(range(1, len(bar_path) + 1)),
             "price_needs": [round(float(v), 6) for v in bar_path],
             "trend": [None if v is None else round(float(v), 6) for v in trend_path],

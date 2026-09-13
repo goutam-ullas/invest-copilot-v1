@@ -113,6 +113,32 @@ def _at_trend_revenue_path(read: dict, years: int = 2) -> list[float] | None:
     return out
 
 
+def _bridge(read: dict) -> dict | None:
+    """The prior against the read, in the two figures that carry a DCF: the
+    five-year revenue growth and the year-five margin. Descriptive; the kernel
+    itself is not re-run here."""
+    price = read.get("price") or {}
+    stamp = price.get("stamp") or {}
+    base = stamp.get("baseline") or {}
+    prior_price, at_trend, spot = price.get("model_baseline"), price.get("at_trend"), price.get("spot")
+    path5 = _at_trend_revenue_path(read, years=5)
+    hist = stamp.get("hist") or {}
+    rev0 = hist.get("latest_revenue")
+    cagr5 = (path5[-1] / float(rev0)) ** (1 / 5) - 1.0 if path5 and rev0 else None
+    om = ((read.get("drivers") or {}).get("operating_margin") or {}).get("trend") or {}
+    m5 = (om.get("path") or [None] * 5)[4] if om.get("path") else None
+    out = {"prior_price": prior_price, "at_trend_price": at_trend, "spot": spot,
+           "prior_revenue_cagr": base.get("revenue_cagr"), "at_trend_revenue_cagr_5y": round(cagr5, 4) if cagr5 is not None else None,
+           "prior_margin_y5": base.get("ebitda_margin_y5"), "at_trend_operating_margin_y5": round(float(m5), 4) if m5 is not None else None}
+    if prior_price and at_trend and base.get("revenue_cagr") is not None and cagr5 is not None:
+        out["text"] = (f"The market-anchored prior prices ${prior_price:,.0f} on a {base['revenue_cagr']:.0%} revenue growth rate"
+                       + (f" and a {base['ebitda_margin_y5']:.0%} EBITDA margin by year five" if base.get("ebitda_margin_y5") is not None else "")
+                       + f"; at trend the read runs {cagr5:.0%} a year over five years"
+                       + (f" with a {float(m5):.0%} operating margin by year five" if m5 is not None else "")
+                       + f" and prices ${at_trend:,.0f}.")
+    return out
+
+
 def _recent_sd(obs: list[dict], n: int = SHOCK_RECENT_N) -> float | None:
     vals = [float(o["value"]) for o in obs if o.get("value") is not None]
     vals = vals[-n:]
@@ -185,9 +211,12 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
             gap = at_trend / spot - 1.0
             checks["kernel_gap"] = round(gap, 4)
             street_ok = bool(checks.get("street")) and all(abs(x["diff"]) <= STREET_BAND for x in checks["street"])
+            bridge = _bridge(read)
+            checks["bridge"] = bridge
             if abs(gap) > KERNEL_GAP and street_ok:
                 flags.append({"code": "kernel_gap", "severity": "high",
-                              "text": f"At trend the model prices {gap:+.0%} against today's price while its revenue path sits within {STREET_BAND:.0%} of the street; the gap is in the kernel's discounting or cash conversion, not the operating path."})
+                              "text": f"At trend the model prices {gap:+.0%} against today's price while its revenue path sits within {STREET_BAND:.0%} of the street; the gap is in the kernel's discounting or cash conversion, not the operating path."
+                                      + (f" {bridge['text']}" if bridge and bridge.get("text") else "")})
             elif abs(gap) > KERNEL_GAP and not checks.get("street"):
                 flags.append({"code": "kernel_gap", "severity": "medium",
                               "text": f"At trend the model prices {gap:+.0%} against today's price; no street path is on file to say whether the gap is operating or kernel."})

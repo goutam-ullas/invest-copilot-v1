@@ -195,6 +195,10 @@ export function PathChart({ x }: { x: Expectations | null | undefined }) {
   const series: Array<{ key: string; vals: Array<number | null>; color: string; width: number; dash?: string; name: string }> = [
     { key: "trend", vals: p.trend || [], color: "var(--text-2)", width: 2, name: "trend" },
     ...(p.street ? [{ key: "street", vals: p.street, color: "var(--tone-warn)", width: 2, dash: "6 4", name: "street" }] : []),
+    // The street's total-revenue growth, where the driver is a segment line: not the
+    // same quantity as the driver, so it is named as the total (2026-09-13).
+    ...(!p.street && p.street_total && p.street_total.some((v) => v != null)
+      ? [{ key: "street_total", vals: p.street_total, color: "var(--tone-warn)", width: 2, dash: "6 4", name: "street · total revenue" }] : []),
     { key: "needs", vals: p.price_needs, color: "var(--accent)", width: 3, name: "price needs" },
   ];
   // The scale is the paths' own: a hyper-growth print (NVDA's +117%) would
