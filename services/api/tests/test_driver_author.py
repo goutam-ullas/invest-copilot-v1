@@ -90,7 +90,18 @@ def test_model_failure_leaves_the_fallback_with_the_reason(db_engine, monkeypatc
 
 def test_review_activates_one_version_and_serving_order_holds(db_engine, monkeypatch):
     _seed(db_engine)
-    monkeypatch.setattr("app.integrations.openai_llm._call_claude", _good_llm)
+    # The second authoring must land on a DIFFERENT shape: the same shape stores
+    # no new version (2026-09-13).
+    calls = []
+    def varied(*a, **k):
+        calls.append(1)
+        out = _good_llm()
+        if len(calls) > 1:
+            d = out["segments"][0]["drivers"][0]
+            d["id"] = d["id"] + "_v2"
+            out["segments"][0]["growth_expr"] = out["segments"][0]["growth_expr"].replace(d["id"][:-3], d["id"])
+        return out
+    monkeypatch.setattr("app.integrations.openai_llm._call_claude", varied)
     with db_engine.connect() as c:
         SA.author_structure("ACME", "us", conn=c)
         SA.author_structure("ACME", "us", conn=c, force=True)

@@ -494,6 +494,15 @@ def _line_is_the_segment(driver: dict, seg: dict) -> bool:
     return len(d) == 1 and len(acronym) >= 3 and next(iter(d)) == acronym
 
 
+def _same_shape(a: dict, b: dict) -> bool:
+    """Segments, their drivers and expressions, the margin drivers and expression."""
+    def shape(st: dict) -> tuple:
+        return (tuple((sg.get("id"), tuple(sorted(d.get("id") for d in sg.get("drivers") or [])), (sg.get("growth_expr") or "").replace(" ", ""))
+                      for sg in st.get("segments") or []),
+                tuple(sorted(d.get("id") for d in st.get("margin_drivers") or [])), (st.get("margin_expr") or "").replace(" ", ""))
+    return shape(a) == shape(b)
+
+
 def _is_product_form(expr: str, ids: list[str]) -> bool:
     """True when the expression is not homogeneous in its drivers: doubling
     every driver does not double the growth, which a product does and a
@@ -680,6 +689,13 @@ def author_structure(symbol: str, region: str = "us", *, conn=None, force: bool 
         if not problems and not identity.get("ok"):
             problems.append(str(identity.get("reason")))
         status = "rejected" if problems else "draft"
+        # A re-authoring that lands on the shape already stored is not a new
+        # version (UBER took nine in a day, 2026-09-13). Same archetype, same
+        # segments, drivers and expressions: keep the one that serves.
+        if existing and not problems and existing.get("structure") and _same_shape(existing["structure"], structure) \
+                and existing["structure"].get("archetype") == structure.get("archetype"):
+            return {"ok": True, "status": existing["status"], "version": existing["version"], "reasons": [], "unchanged": True,
+                    "identity": identity, "drivers": [d["id"] for d in all_drivers(structure)], "archetype": structure["archetype"]}
         version = store_structure(conn, sym, region, structure, status=status, identity=identity,
                                   authored_by=mdl, reason="; ".join(problems) if problems else None)
         return {"ok": not problems, "status": status, "version": version, "reasons": problems,

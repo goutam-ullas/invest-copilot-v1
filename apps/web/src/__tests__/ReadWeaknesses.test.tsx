@@ -1,6 +1,13 @@
 /** The read audit's flags on the model card (2026-09-13). */
 import React from "react";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+
+vi.mock("@/lib/client", () => ({
+  getDriverConsultation: vi.fn(), repriceDrivers: vi.fn(), recordExaminedConviction: vi.fn(),
+  getDriverFrontier: vi.fn().mockResolvedValue({ ok: false }), getDriverHistory: vi.fn().mockResolvedValue({ ok: false }),
+  getWatchSeries: vi.fn(), recordWatchPrint: vi.fn(), recordVendorClaim: vi.fn(),
+}));
+vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => ({ isDemoSession: false }) }));
 import { render, screen } from "@testing-library/react";
 import { ReadWeaknesses } from "@/components/symbol/consult/blocks";
 

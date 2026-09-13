@@ -253,3 +253,46 @@ def test_a_margin_driver_matches_the_margin_metric_not_the_revenue_line():
             "mobility gross bookings": {"name": "Mobility Gross Bookings", "unit": "usd"}}
     assert K.matches_stated({"id": "mobility_revenue_margin_change", "label": "Mobility revenue margin change", "unit": "pct", "kind": "price"}, kpis) == "mobility revenue margin"
     assert K.matches_stated({"id": "mobility_gross_bookings_growth", "label": "Mobility Gross Bookings growth", "unit": "pct", "kind": "volume"}, kpis) == "mobility gross bookings"
+
+
+def test_the_release_gives_a_quarterly_segment_print_and_the_identity_derives_the_take_rate(db_engine):
+    """Register 71: segment carriers are in the copyist's vocabulary; the take rate follows by identity."""
+    _facts(db_engine)
+    st = _marketplace()
+    st["segments"][0]["drivers"][1]["kind"] = "price"
+    doc = ("Revenue: Mobility grew 1% year-over-year to $7,363 million. " * 3 + "Mobility Gross Bookings grew 22% year-over-year to $28,988 million. " * 3
+           + "Filler sentence about the quarter. " * 40)
+    docs = [{"content": doc, "date": "2025-10-30", "ref": "rA", "label": "Q3 2025 release"}]
+    def fake(system, user, schema, model):
+        assert "mobility_growth" in user                                                # the carrier is in the vocabulary
+        return {"observations": [{"driver_id": "mobility_growth", "value": 0.01, "period": "quarter", "comparison": "year_over_year", "quote": "Revenue: Mobility grew 1% year-over-year to $7,363 million."},
+                                 {"driver_id": "mobility_gross_bookings_growth", "value": 0.22, "period": "quarter", "comparison": "year_over_year", "quote": "Mobility Gross Bookings grew 22% year-over-year to $28,988 million."}]}
+    with db_engine.connect() as c:
+        rows, stats = O.extract_from_documents("ACME", c, st, docs, source="press_release", call=fake, model="m")
+        assert stats["rejected"] == {} and {r["driver_id"] for r in rows} == {"mobility_growth", "mobility_gross_bookings_growth"}
+        O.persist(c, rows)
+        derived = O.derived_observations("ACME", c, st, "us")
+    assert len(derived) == 1
+    d = derived[0]
+    assert d["driver_id"] == "mobility_revenue_margin_change" and d["source"] == "derived" and d["period_end"] == "2025-09-30"
+    assert d["value"] == pytest.approx(1.01 / 1.22 - 1)
+    assert "identity: Mobility revenue growth +1.0%" in d["quote"] and "+22.0%" in d["quote"]
+
+
+def test_a_constant_currency_figure_is_not_the_reported_one():
+    drivers = {"mobility_gross_bookings_growth": {"unit": "pct", "kind": "volume", "label": "Mobility Gross Bookings growth", "stated_as": "mobility gross bookings"}}
+    q = "Mobility Gross Bookings of $21.0 billion (+17% YoY or +24% YoY constant currency)"
+    txt = q + " " + "filler " * 200
+    ok, why = O.validate_extraction({"driver_id": "mobility_gross_bookings_growth", "value": 0.24, "comparison": "year_over_year", "quote": q}, txt, drivers)
+    assert not ok and "constant-currency" in why
+    ok, why = O.validate_extraction({"driver_id": "mobility_gross_bookings_growth", "value": 0.17, "comparison": "year_over_year", "quote": q}, txt, drivers)
+    assert ok, why
+
+
+def test_the_shock_is_drawn_from_the_newest_twelve_quarterly_prints():
+    from app.engines.drivers import sensitivity as S
+    obs = [{"period_end": f"20{18 + i // 4}-{3 * (i % 4) + 3:02d}-28", "value": (-0.5 if i < 8 else 0.13 + 0.002 * (i % 3)), "cadence": "quarterly"} for i in range(24)]
+    size, basis = S.shock_for({"unit": "ratio"}, obs)
+    assert size < 0.01 and "newest 12 quarterly prints (of 24)" in basis                     # the loss years fall outside the window
+    size_all, basis_all = S.shock_for({"unit": "ratio"}, obs[:8])
+    assert size_all == S.DEFAULT_SHOCK["ratio"] and "archetype default" in basis_all          # eight identical prints: no spread, the default

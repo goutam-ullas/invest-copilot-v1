@@ -175,7 +175,7 @@ def observations(symbol: str, conn, region: str = "us") -> dict[str, list[dict]]
     return out
 
 
-_SOURCE_RANK = {"xbrl": 0, "company_segments": 1, "filing": 2, "press_release": 3, "transcript": 4}
+_SOURCE_RANK = {"xbrl": 0, "company_segments": 1, "filing": 2, "press_release": 3, "transcript": 4, "derived": 5}
 
 
 def reported_value(obs: list[dict]) -> tuple[float | None, dict]:

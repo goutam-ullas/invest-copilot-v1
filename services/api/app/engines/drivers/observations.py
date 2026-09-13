@@ -196,7 +196,10 @@ def segment_observations(symbol: str, conn, structure: dict) -> list[dict]:
     layer = M.segment_layer_from_data(symbol, conn)
     growth = M.reported_segment_growth(layer)
     sr = layer.get("segment_revenue_by_fy") or {}
-    ids = {d["id"] for d in M.all_drivers(structure)}
+    # Every segment's own revenue growth is kept, driver or not: a decomposed
+    # segment (volume x price) needs it for the identity that derives the
+    # factor nobody states (register 71).
+    ids = {d["id"] for d in M.all_drivers(structure)} | {f"{sg.get('id')}_growth" for sg in structure.get("segments") or [] if sg.get("id")}
     rows = []
     fys = sorted(sr)
     for did, series in growth.items():
@@ -372,6 +375,18 @@ def validate_extraction(item: dict, transcript: str, drivers: dict[str, dict]) -
     q = _norm(quote)
     if not any(re.search(r"(?<![\d.])" + re.escape(t) + r"(?![\d])", q) for t in _number_tokens(value, unit)):
         return False, "the quoted sentence does not contain the reported number"
+    # (a2) a sentence that states the figure twice, reported and constant currency,
+    # gives the reported one: the first percentage. "+16% YoY or +17% YoY constant
+    # currency" is 16%, not 17% (register 71).
+    if unit == "pct" and "constant currency" in q:
+        pcts = re.findall(r"([+-]?\d+(?:\.\d+)?)\s*%", quote)
+        if len(pcts) >= 2:
+            try:
+                first = float(pcts[0]) / 100.0
+            except ValueError:
+                first = None
+            if first is not None and abs(abs(value) - abs(first)) > 0.0005:
+                return False, "the constant-currency figure, not the reported one"
     # (b) a forward figure is not a print, whatever period the copyist labelled it
     if re.search(r"\b(expect|expects|expected|guidance|outlook|anticipate|anticipates|forecast|will be)\b", quote, re.I):
         return False, "guidance, not a reported figure"
@@ -467,8 +482,18 @@ def extract_from_documents(symbol: str, conn, structure: dict, docs: list[dict],
     or is counted with its reason. `call(system, user, schema, model)` is
     injectable for tests."""
     seg_labels = [s.get("label") or s.get("id") for s in structure.get("segments") or []] + ["services", "products"]
+    # The vocabulary: the model-read drivers, plus each segment's own revenue
+    # growth carrier. A release states segment revenue every quarter while the
+    # segment table (FMP) is annual; without this the largest line's trend
+    # started two quarters behind the filings on file (UBER, register 71).
     drivers = {d["id"]: dict(d, _segment_labels=seg_labels) for d in M.all_drivers(structure)
-               if d.get("history_source") in ("transcript", "press_release", "filing", "none", None)}
+               if d.get("history_source") in ("transcript", "press_release", "filing", "none", None)
+               or (d.get("history_source") == "company_segments" and d.get("segment") and d["id"] == f"{d['segment']}_growth")}
+    for seg in structure.get("segments") or []:
+        cid = f"{seg.get('id')}_growth"
+        if seg.get("id") and cid not in drivers:                  # a decomposed segment's own revenue growth, for the identity
+            drivers[cid] = {"id": cid, "label": f"{seg.get('label') or seg['id']} revenue growth", "unit": "pct", "kind": "growth",
+                            "history_source": "company_segments", "segment": seg["id"], "_segment_labels": seg_labels}
     stats = {"calls": 0, "reported": 0, "admitted": 0, "rejected": {}, "documents": []}
     if not drivers or not docs:
         return [], stats
@@ -691,6 +716,14 @@ def refresh_driver_kpis(symbol: str, region: str = "us", *, conn=None, transcrip
             _replace_source(conn, sym, region, "press_release")
             out["press_release"] = persist(conn, p, region)
             out["press_release_stats"] = pstats
+        # The identity-derived factor (register 71), after every stated source has
+        # been read: it depends on the segment and volume prints of this run.
+        try:
+            dv = derived_observations(sym, conn, doc_structure, region)
+            _replace_source(conn, sym, region, "derived")
+            out["derived"] = persist(conn, dv, region)
+        except Exception as e:
+            out["derived"] = {"error": str(e)[:120]}
         if events:
             # Material 8-Ks: no observations (nothing printed), but the claims the
             # filing makes, for Seam B and the occasion.
@@ -777,6 +810,54 @@ def authored_structure(conn, symbol: str, region: str = "us") -> dict | None:
     import json as _json
     v = row[0]
     return _json.loads(v) if isinstance(v, str) else v
+
+
+def derived_observations(symbol: str, conn, structure: dict, region: str = "us") -> list[dict]:
+    """The identity gives the factor nobody states (register 71, 2026-09-13).
+    For a segment written as a volume x price product whose price factor has no
+    print of its own, the price factor's change follows from the segment's
+    revenue growth and the volume's growth at the same period and cadence:
+        (1 + g_segment) / (1 + g_volume) - 1
+    Both prints are named as the provenance. Source "derived"; replaced whole
+    on every refresh so a withdrawn print withdraws what it derived."""
+    from .values import observations as _obs_by_driver
+    from .model import evaluate
+    obs = _obs_by_driver(symbol, conn, region)
+    rows: list[dict] = []
+    for seg in structure.get("segments") or []:
+        ds = seg.get("drivers") or []
+        if len(ds) != 2:
+            continue
+        kinds = {d.get("kind") for d in ds}
+        vol = next((d for d in ds if d.get("kind") in ("volume", "mix")), None)
+        prc = next((d for d in ds if d.get("kind") in ("price", "rate")), None)
+        if not vol or not prc or not (kinds & {"volume", "mix"}) or not (kinds & {"price", "rate"}):
+            continue
+        expr = seg.get("growth_expr") or ""
+        try:
+            g1 = evaluate(expr, {vol["id"]: 0.1, prc["id"]: 0.1}); g2 = evaluate(expr, {vol["id"]: 0.2, prc["id"]: 0.2})
+        except Exception:
+            continue
+        if g1 is None or g2 is None or abs(g2 - 2.0 * g1) < 1e-6:
+            continue                                            # not a product; the share rule owns it
+        direct = [o for o in obs.get(prc["id"], []) if o.get("source") != "derived"]
+        if direct:
+            continue                                            # the company states it; nothing to derive
+        seg_obs = {(o["period_end"], o.get("cadence")): o for o in obs.get(f"{seg['id']}_growth", []) if o.get("source") != "derived"}
+        for v in obs.get(vol["id"], []):
+            if v.get("source") == "derived":
+                continue
+            key = (v["period_end"], v.get("cadence"))
+            g = seg_obs.get(key)
+            if not g or (1.0 + float(v["value"])) == 0:
+                continue
+            change = (1.0 + float(g["value"])) / (1.0 + float(v["value"])) - 1.0
+            rows.append(_obs(symbol, prc["id"], v["period_end"], round(change, 6), "pct", "derived",
+                             f"identity:{seg['id']}:{v['period_end']}",
+                             f"identity: {seg.get('label') or seg['id']} revenue growth {float(g['value']):+.1%} ({g.get('source')}) "
+                             f"against {vol.get('label') or vol['id']} {float(v['value']):+.1%} ({v.get('source')})",
+                             None, v.get("cadence") or "quarterly", None))
+    return rows
 
 
 def _replace_source(conn, symbol: str, region: str, source: str) -> None:

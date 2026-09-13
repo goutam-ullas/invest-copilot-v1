@@ -606,3 +606,18 @@ def test_an_empty_stated_list_is_recomputed_once_releases_exist(db_engine):
         out = K.stated_kpis("ACME", c, "us", call=fake)
         assert list(out) == ["gross bookings"] and out["gross bookings"]["n_releases_stated"] == 1
         assert K.stated_kpis("ACME", c, "us") == out                                # served from the cache afterwards
+
+
+def test_reauthoring_the_same_shape_stores_no_new_version(db_engine, monkeypatch):
+    _seed(db_engine)
+    monkeypatch.setattr("app.engines.drivers.stated_kpis.stated_kpis", lambda s, c, region="us", **k: {})
+    monkeypatch.setattr("app.integrations.openai_llm._call_claude", lambda *a, **k: {
+        "archetype": "general_segments",
+        "segments": [{"id": "cloud", "drivers": [{"id": "cloud_growth", "label": "Cloud", "unit": "pct", "kind": "growth", "history_source": "company_segments"}], "growth_expr": "cloud_growth"},
+                     {"id": "devices", "drivers": [{"id": "devices_growth", "label": "Devices", "unit": "pct", "kind": "growth", "history_source": "company_segments"}], "growth_expr": "devices_growth"}],
+        "margin_drivers": [{"id": "operating_margin", "label": "Operating margin", "unit": "ratio", "kind": "rate", "history_source": "xbrl"}],
+        "margin_expr": "operating_margin", "rationale": "x"})
+    with db_engine.connect() as c:
+        a = SA.author_structure("ACME", "us", conn=c, force=True)
+        b = SA.author_structure("ACME", "us", conn=c, force=True)
+        assert a["ok"] and b["ok"] and b.get("unchanged") is True and b["version"] == a["version"]

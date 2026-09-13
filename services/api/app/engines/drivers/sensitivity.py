@@ -20,15 +20,23 @@ log = logging.getLogger(__name__)
 
 DEFAULT_SHOCK = {"pct": 0.05, "ratio": 0.02}     # absolute, in the driver's unit
 MIN_OBS_FOR_SD = 8
+SHOCK_WINDOW = 12                                 # the newest quarterly prints the shock is drawn from
 
 
 def shock_for(driver: dict, obs: list[dict]) -> tuple[float, str]:
+    """One standard deviation of the driver's own recent history. The window
+    is the newest SHOCK_WINDOW quarterly prints, not the whole history: a
+    history that spans a regime break (UBER's 2019 losses beside its 2026
+    margins) gave a 35-point margin shock and a sub-line that priced the model
+    between $36 and $86 (2026-09-13)."""
     unit = driver.get("unit") or "pct"
-    vals = [o["value"] for o in obs if o.get("cadence") == "quarterly"] or [o["value"] for o in obs]
+    q = sorted((o for o in obs if o.get("cadence") == "quarterly" and o.get("period_end")), key=lambda o: o["period_end"])
+    vals = [o["value"] for o in q] or [o["value"] for o in obs]
     if len(vals) >= MIN_OBS_FOR_SD:
-        sd = st.pstdev(vals)
+        window = vals[-SHOCK_WINDOW:]
+        sd = st.pstdev(window)
         if sd > 0:
-            return sd, f"1 sd of {len(vals)} observations"
+            return sd, f"1 sd of the newest {len(window)} quarterly prints" + (f" (of {len(vals)})" if len(vals) > len(window) else "")
     return DEFAULT_SHOCK.get(unit, 0.05), (f"archetype default ({DEFAULT_SHOCK.get(unit, 0.05):+.0%} absolute); "
                                            f"{len(vals)} observations, fewer than {MIN_OBS_FOR_SD}")
 
