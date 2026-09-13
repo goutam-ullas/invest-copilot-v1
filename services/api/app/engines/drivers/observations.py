@@ -249,7 +249,10 @@ def _norm(s: str) -> str:
     # period the model adds where the source has a comma or a closing quote
     # ("...quarter-over-quarter," said Hock Tan) must not fail the check.
     t = re.sub(r"(?<!\d)\.|\.(?!\d)", " ", t)
-    t = re.sub(r"[^a-z0-9%$.]+", " ", t)
+    # A dollar sign is a cell of its own in a release table ("Gross Bookings: |
+    # Delivery | $ | 21,734"); the copyist's row drops it. It is not evidence
+    # either way, so it does not survive (register 71, 2026-09-13).
+    t = re.sub(r"[^a-z0-9%.]+", " ", t)
     return re.sub(r"\s+", " ", t).strip()
 
 
