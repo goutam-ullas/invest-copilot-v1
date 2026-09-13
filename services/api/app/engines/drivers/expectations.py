@@ -142,8 +142,11 @@ def sentence(read: dict) -> dict[str, Any]:
     # The other dimension (register 74): the last print held for N years. Said
     # when the print is above the bar, which is when a reader asks "for how long".
     dur = (row.get("price_implied") or {}).get("duration") or {}
-    if unit != "ratio" and dur.get("years") is not None and last is not None and float(last) > bar and dur["years"] > 0:
-        text += f" Or the last print of {_pct(last, unit)} held for {dur['years']:.1f} years before it fades."
+    if unit != "ratio" and dur.get("years") is not None and last is not None and float(last) > bar:
+        if dur["years"] > 0:
+            text += f" Or the last print of {_pct(last, unit)} held for {dur['years']:.1f} years before it fades."
+        else:
+            text += f" Fading from now, the last print of {_pct(last, unit)} would already carry the model above today's price."
     others = [d for d in priced_ids if d != did]
     if not others:
         text += " No other line can reach the price on its own."

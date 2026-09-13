@@ -87,3 +87,6 @@ def test_the_sentence_says_how_long_the_print_must_hold():
     s = X.sentence(read)
     assert "Or the last print of +117% held for 2.3 years before it fades." in s["text"]
     assert s["parts"]["duration_years"] == 2.3
+    read["drivers"]["dc"]["price_implied"]["duration"] = {"years": 0.0, "basis": "already prices above"}
+    s0 = X.sentence(read)
+    assert "Fading from now, the last print of +117% would already carry the model above today's price." in s0["text"]
