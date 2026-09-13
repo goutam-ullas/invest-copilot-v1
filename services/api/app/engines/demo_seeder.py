@@ -27,6 +27,10 @@ TEMPLATES: dict[str, list[dict]] = {
         {"symbol": "AMZN",  "qty": 15, "avg_cost": 185.50},
         {"symbol": "TSM",   "qty": 40, "avg_cost": 165.00},
         {"symbol": "AVGO",  "qty": 10, "avg_cost": 175.00},
+        # 2026-09-13: a ninth name outside the AI-semis cluster, so the demo
+        # shows a driver read on a marketplace business (trips, bookings, take
+        # rate) beside the chip names.
+        {"symbol": "UBER",  "qty": 60, "avg_cost": 68.00},
     ],
     "diversified_bluechip": [
         {"symbol": "AAPL",  "qty": 25, "avg_cost": 178.25},
@@ -559,9 +563,9 @@ _DEMO_NOTE: dict = {
     ],
     "portfolio_read": (
         "This is effectively one high-conviction bet — large-cap AI and semis — spread "
-        "across eight quality names. The businesses are durable, but AAPL, MSFT, NVDA, "
-        "GOOGL, META, AMZN, TSM and AVGO are highly correlated and would likely fall "
-        "together in a tech drawdown. There's no defensive ballast here."
+        "across eight quality names, with UBER the one holding outside it. The businesses "
+        "are durable, but AAPL, MSFT, NVDA, GOOGL, META, AMZN, TSM and AVGO are highly "
+        "correlated and would likely fall together in a tech drawdown. There's no defensive ballast here."
     ),
     "stock_notes": [
         {"symbol": "NVDA",

@@ -28,20 +28,21 @@ def test_seed_creates_positions(db_engine, monkeypatch):
     monkeypatch.setattr("app.engines.demo_seeder.DEMO_MODE_ENABLED", True)
     result = seed_demo_portfolio("demo-test-user")
     assert result["ok"] is True
-    assert result["positions"] == 8
+    assert result["positions"] == 9
 
     with db_engine.connect() as conn:
         rows = conn.execute(
             text("SELECT symbol, qty, avg_cost FROM portfolio_positions WHERE user_id = :uid"),
             {"uid": "demo-test-user"},
         ).fetchall()
-    assert len(rows) == 8
+    assert len(rows) == 9
     symbols = {r[0] for r in rows}
     # Default template is "tech_heavy" — assert symbols that actually
     # belong to that template (see TEMPLATES in app/engines/demo_seeder.py).
     assert "AAPL" in symbols
     assert "NVDA" in symbols
     assert "TSM" in symbols
+    assert "UBER" in symbols                                   # 2026-09-13: the marketplace name beside the chip names
 
 
 def test_seed_creates_insight(db_engine, monkeypatch):
