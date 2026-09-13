@@ -48,7 +48,10 @@ def db_engine(tmp_path, monkeypatch):
 
 def test_names_are_active_structures_plus_real_holders_names(db_engine):
     with db_engine.connect() as c:
-        assert D.names_to_refresh(c) == ["ACME", "HELD"]           # DRFT is a draft; DEMOONLY is held by a demo session
+        names = D.names_to_refresh(c)
+        assert names[:2] == ["ACME", "HELD"]                        # DRFT is a draft; DEMOONLY is held by a demo session
+        assert "DRFT" not in names and "DEMOONLY" not in names
+        assert "NVDA" in names                                       # the demo template's names follow (2026-09-13)
 
 
 def test_one_read_per_name_per_day_and_the_ledger_gains_the_days_row(db_engine, monkeypatch):
@@ -87,3 +90,11 @@ def test_the_thread_does_not_start_when_disabled(monkeypatch):
     monkeypatch.setattr(D, "_loop", lambda stop: stop.wait(0.05))
     assert D.start_daily_thread() is True
     D.stop_daily_thread()
+
+
+def test_the_demo_template_names_are_refreshed_too(db_engine):
+    """2026-09-13: the See-it-live names stay fresh even though demo users are excluded."""
+    from app.engines.drivers import daily as D
+    with db_engine.connect() as c:
+        names = D.names_to_refresh(c, "us")
+    assert "UBER" in names and "NVDA" in names

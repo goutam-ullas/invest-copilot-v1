@@ -64,6 +64,14 @@ def names_to_refresh(conn, region: str = "us") -> list[str]:
             conn.rollback()
         except Exception:
             pass
+    # The demo's own names: what "See it live" shows must not drift while the
+    # rest of the book refreshes. Demo users are excluded above by design; the
+    # template's symbols are added here explicitly (2026-09-13).
+    try:
+        from ..demo_seeder import TEMPLATES
+        names += [str(h["symbol"]).upper() for h in TEMPLATES.get("tech_heavy", []) if h.get("symbol")]
+    except Exception as e:
+        log.warning("daily refresh: demo template unavailable: %s", e)
     out: list[str] = []
     for n in names:
         n = n.strip()
