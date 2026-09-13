@@ -207,3 +207,49 @@ def test_numbers_as_text_and_table_quotes_are_admitted():
     assert O.coerce_number("22%", "pct") == pytest.approx(0.22) and O.coerce_number("22", "pct") == pytest.approx(0.22)
     assert O.coerce_number("$15.2 billion", "usd") == pytest.approx(15.2e9) and O.coerce_number("1,234", "count") == 1234
     assert O.coerce_number("twenty", "pct") is None and O.coerce_number(True, "pct") is None
+
+
+def _marketplace():
+    return {"archetype": "marketplace",
+            "segments": [{"id": "mobility", "label": "Mobility", "weight": 1.0, "source": "company_segments",
+                          "drivers": [{"id": "mobility_gross_bookings_growth", "label": "Mobility Gross Bookings growth", "unit": "pct", "kind": "volume",
+                                       "history_source": "press_release", "stated_as": "mobility gross bookings"},
+                                      {"id": "mobility_revenue_margin_change", "label": "Mobility revenue margin change", "unit": "pct", "kind": "price",
+                                       "history_source": "press_release", "stated_as": "mobility revenue margin"}],
+                          "growth_expr": "(1 + mobility_gross_bookings_growth) * (1 + mobility_revenue_margin_change) - 1"}],
+            "margin_drivers": [{"id": "operating_margin", "label": "Operating margin", "unit": "ratio", "kind": "rate", "history_source": "xbrl"}],
+            "margin_expr": "operating_margin", "constants": {}}
+
+
+def test_a_take_rate_stated_as_a_level_becomes_a_year_on_year_change_and_gross_bookings_is_a_volume(db_engine):
+    """Register 69 (UBER): the marketplace pair is observable from the releases."""
+    _facts(db_engine)
+    doc_a = ("Mobility Gross Bookings grew 18% year-over-year to $46.8 billion. " * 3 + "Mobility revenue margin was 31.2% in the quarter. " * 3
+             + "Filler sentence about the quarter. " * 40)
+    doc_b = ("Mobility Gross Bookings grew 21% year-over-year to $39.7 billion. " * 3 + "Mobility revenue margin was 30.6% in the quarter. " * 3
+             + "Filler sentence about the quarter. " * 40)
+    docs = [{"content": doc_a, "date": "2025-10-30", "ref": "rA", "label": "Q3 2025 release"},
+            {"content": doc_b, "date": "2024-10-30", "ref": "rB", "label": "Q3 2024 release"}]
+    def fake(system, user, schema, model):
+        gb, rm = (0.18, 0.312) if "$46.8" in user else (0.21, 0.306)
+        gbq = "Mobility Gross Bookings grew 18% year-over-year to $46.8 billion." if gb == 0.18 else "Mobility Gross Bookings grew 21% year-over-year to $39.7 billion."
+        rmq = "Mobility revenue margin was 31.2% in the quarter." if rm == 0.312 else "Mobility revenue margin was 30.6% in the quarter."
+        return {"observations": [{"driver_id": "mobility_gross_bookings_growth", "value": gb, "period": "quarter", "comparison": "year_over_year", "quote": gbq},
+                                 {"driver_id": "mobility_revenue_margin_change", "value": rm, "period": "quarter", "comparison": "none", "quote": rmq}]}
+    with db_engine.connect() as c:
+        rows, stats = O.extract_from_documents("ACME", c, _marketplace(), docs, source="press_release", call=fake, model="m")
+    by = {(r["driver_id"], r["period_end"]): r for r in rows}
+    assert stats["rejected"] == {} and stats["levels"] == 2 and stats["derived_changes"] == 1
+    assert by[("mobility_gross_bookings_growth", "2025-09-30")]["value"] == pytest.approx(0.18)       # the stated name proves the volume
+    chg = by[("mobility_revenue_margin_change", "2025-09-30")]
+    assert chg["value"] == pytest.approx(0.312 / 0.306 - 1) and "a year earlier: Mobility revenue margin was 30.6%" in chg["quote"]
+    assert ("mobility_revenue_margin_change", "2024-09-30") not in by                                    # a level alone is not a change
+
+
+def test_a_margin_driver_matches_the_margin_metric_not_the_revenue_line():
+    from app.engines.drivers import stated_kpis as K
+    kpis = {"mobility revenue": {"name": "Mobility revenue", "unit": "usd"},
+            "mobility revenue margin": {"name": "Mobility revenue margin", "unit": "pct"},
+            "mobility gross bookings": {"name": "Mobility Gross Bookings", "unit": "usd"}}
+    assert K.matches_stated({"id": "mobility_revenue_margin_change", "label": "Mobility revenue margin change", "unit": "pct", "kind": "price"}, kpis) == "mobility revenue margin"
+    assert K.matches_stated({"id": "mobility_gross_bookings_growth", "label": "Mobility Gross Bookings growth", "unit": "pct", "kind": "volume"}, kpis) == "mobility gross bookings"

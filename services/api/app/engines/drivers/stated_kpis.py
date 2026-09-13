@@ -169,7 +169,7 @@ def matches_stated(driver: dict, kpis: dict[str, dict]) -> str | None:
     toks_l = set(lab.split()) - _STOP
     toks_i = set(did.split()) - _STOP
     unit = driver.get("unit") or "pct"
-    best, best_score, best_shared = None, 0.0, 0
+    best, best_score, best_shared, best_full = None, 0.0, 0, 0
     for k, e in kpis.items():
         if k in _GENERIC:
             continue
@@ -185,9 +185,12 @@ def matches_stated(driver: dict, kpis: dict[str, dict]) -> str | None:
         if shared < 2 and not (len(toks_k - _GENERIC_TOKENS) == 1 and shared == 1 and min((len(t) for t in shared_set), default=0) >= 3):
             continue
         score = shared / max(1, len(toks_k - _GENERIC_TOKENS))
-        # more words shared beats a higher ratio: "AI semiconductor revenue" over "semiconductor revenue"
-        if (shared, score) > (best_shared, best_score):
-            best, best_score, best_shared = k, score, shared
+        # more words shared beats a higher ratio: "AI semiconductor revenue" over "semiconductor revenue";
+        # on a tie, the key whose WHOLE name the driver carries wins: "mobility revenue margin" over
+        # "mobility revenue" for a revenue-margin driver (register 69, 2026-09-13)
+        full = len(max(toks_k & (toks_l | {"margin"} if "margin" in lab else toks_l), toks_k & toks_i, key=len))
+        if (shared, score, full) > (best_shared, best_score, best_full):
+            best, best_score, best_shared, best_full = k, score, shared, full
     return best if best_score >= 0.6 else None
 
 

@@ -326,6 +326,19 @@ _GENERIC = {"growth", "revenue", "revenues", "change", "rate", "ratio", "margin"
 
 def _states_the_quantity(driver: dict, quote_norm: str) -> bool:
     kind = str(driver.get("kind") or "").lower()
+    # The company's own name for the metric proves the quantity: "Mobility Gross
+    # Bookings grew 18%" is a volume sentence for a gross-bookings driver even
+    # though it names no units (register 69, 2026-09-13).
+    stated = str(driver.get("stated_as") or "").lower()
+    if stated:
+        phrase = re.sub(r"\s+", " ", re.sub(r"[^a-z0-9%$.]+", " ", stated)).strip()
+        toks = [w for w in phrase.split() if len(w) > 2 and w not in _GENERIC]
+        # the name as a phrase ("mobility revenue margin"), or, when two or more of
+        # its words are distinctive, those words in any order ("Gross Bookings: Mobility")
+        if phrase and phrase in quote_norm:
+            return True
+        if len(toks) >= 2 and all(w in quote_norm for w in toks):
+            return True
     if kind in KIND_TOKENS:
         return any(t in quote_norm for t in KIND_TOKENS[kind])
     # growth / rate / cost drivers: a content word from the label must appear
@@ -465,6 +478,7 @@ def extract_from_documents(symbol: str, conn, structure: dict, docs: list[dict],
     listing = "\n".join(f"- {d['id']}: {d.get('label') or d['id']} (unit {d.get('unit') or 'pct'}, {d.get('kind') or ''})"
                         for d in drivers.values())
     rows: list[dict] = []
+    levels: dict[str, dict[str, dict[str, dict]]] = {}
     for doc in docs:
         txt = str(doc.get("content") or "")
         if len(txt) < 500:
@@ -505,12 +519,37 @@ def extract_from_documents(symbol: str, conn, structure: dict, docs: list[dict],
                 stats["rejected"]["guidance, not a reported figure"] = stats["rejected"].get("guidance, not a reported figure", 0) + 1
                 continue
             did = item["driver_id"]
+            cadence = "annual" if period == "year" else "quarterly"
+            if _is_change_of_a_level(drivers[did]) and str(item.get("comparison") or "").lower() == "none":
+                # A stated LEVEL (a take rate of 31.2%) for a driver that is the CHANGE in
+                # that level: keep the level, derive the year-on-year change below.
+                levels.setdefault(did, {}).setdefault(cadence, {})[period_end] = {
+                    "value": float(item["value"]), "ref": str(doc.get("ref")), "quote": str(item["quote"]).strip()[:280],
+                    "dated_at": doc_date.isoformat() if doc_date else None}
+                stats["levels"] = stats.get("levels", 0) + 1
+                continue
             rows.append(_obs(symbol, did, period_end, float(item["value"]), drivers[did].get("unit") or "pct",
                              source, str(doc.get("ref")), str(item["quote"]).strip()[:600],
-                             doc_date.isoformat() if doc_date else None,
-                             "annual" if period == "year" else "quarterly", mdl))
+                             doc_date.isoformat() if doc_date else None, cadence, mdl))
             stats["admitted"] += 1
+    # Register 69: a marketplace's take rate is stated as a level each quarter;
+    # the driver is its proportional change against a year earlier, with both
+    # sentences as the print's provenance.
+    for did, by_cadence in levels.items():
+        for cadence, series in by_cadence.items():
+            for pe, (g, this, prior) in _yoy(series, 12 if cadence == "annual" else 3).items():
+                rows.append(_obs(symbol, did, pe, g, "pct", source, this["ref"],
+                                 f"{this['quote']} | a year earlier: {prior['quote']}"[:600], this["dated_at"], cadence, mdl))
+                stats["admitted"] += 1
+                stats["derived_changes"] = stats.get("derived_changes", 0) + 1
     return rows, stats
+
+
+def _is_change_of_a_level(driver: dict) -> bool:
+    """A pct driver named as the change in a stated ratio (a take rate, a margin)."""
+    did = str(driver.get("id") or "")
+    return (driver.get("unit") or "pct") == "pct" and str(driver.get("kind") or "").lower() in ("price", "rate") \
+        and (did.endswith("_change") or did.endswith("_delta"))
 
 
 def transcript_observations(symbol: str, conn, structure: dict, *, quarters: int = TRANSCRIPT_QUARTERS,
