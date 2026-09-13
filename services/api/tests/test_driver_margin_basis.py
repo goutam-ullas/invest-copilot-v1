@@ -140,3 +140,15 @@ def test_apply_basis_does_not_version_a_structure_already_on_gaap(db_engine):
         out = MB.apply_basis("ACME", c)                                     # no release cached -> GAAP -> already there
         assert out["ok"] and out.get("unchanged") and out["version"] == v1
         assert latest_structure(c, "ACME", "us")["structure"]["margin_expr"] == "gross_margin - opex_ratio"
+
+
+def test_d_and_a_merges_concepts_per_period_and_adds_amortization_only_beside_bare_depreciation(db_engine):
+    """AVGO tags the combined D&A line in its 10-Qs and bare Depreciation in the 10-K; the first
+    concept with any rows must not shadow the others' periods (the first prod pass read D&A as zero)."""
+    with db_engine.begin() as c:
+        c.execute(text("INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form, frame, accn, filed) "
+                       "VALUES ('ACME', 'DepreciationDepletionAndAmortization', 'USD', 3.0, '2026-03-31', 2026, 'Q1', '10-Q', 'CY2026Q1', 'a2', '2026-05-01')"))
+    with db_engine.connect() as c:
+        da = O.d_and_a_series("ACME", c)
+    assert da["annual"]["2025-12-31"]["value"] == pytest.approx(10.0) and da["annual"]["2025-12-31"]["concept"] == "Depreciation+AmortizationOfIntangibleAssets"
+    assert da["quarterly"]["2026-03-31"]["value"] == pytest.approx(3.0) and da["quarterly"]["2026-03-31"]["concept"] == "DepreciationDepletionAndAmortization"

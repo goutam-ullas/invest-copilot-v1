@@ -128,7 +128,7 @@ def _bridge(read: dict) -> dict | None:
     cagr5 = (path5[-1] / float(rev0)) ** (1 / 5) - 1.0 if path5 and rev0 else None
     mb = price.get("margin_bridge") or {}
     if mb.get("kernel_y5") is not None:
-        m5, m_word = mb["kernel_y5"], "EBITDA margin (bridged from " + str(mb.get("label") or "the stated margin").lower() + ")"
+        m5, m_word = mb["kernel_y5"], "EBITDA margin (bridged from " + str(mb.get("label") or "the stated margin") + ")"
     else:
         om = ((read.get("drivers") or {}).get("operating_margin") or {}).get("trend") or {}
         m5, m_word = ((om.get("path") or [None] * 5)[4] if om.get("path") else None), "operating margin"

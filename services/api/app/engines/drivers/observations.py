@@ -106,11 +106,11 @@ def _facts(symbol: str, conn, concepts: list[str]) -> list[dict]:
     return []
 
 
-def xbrl_series(symbol: str, conn, key: str) -> dict[str, dict[str, dict]]:
+def xbrl_series(symbol: str, conn, key: str, concepts: list[str] | None = None) -> dict[str, dict[str, dict]]:
     """{"annual": {period_end: fact}, "quarterly": {period_end: fact}} for a
     concept group, three-month quarters only, Q4 derived from FY - Q1..Q3
     when the filer reports no Q4 frame. Latest filing wins per period."""
-    facts = _facts(symbol, conn, _CONCEPTS[key])
+    facts = _facts(symbol, conn, concepts or _CONCEPTS[key])
     annual: dict[str, dict] = {}
     quarterly: dict[str, dict] = {}
     ytd: dict[str, dict] = {}
@@ -163,21 +163,27 @@ def _yoy(series: dict[str, dict], months: int) -> dict[str, tuple[float, dict, d
 
 
 def d_and_a_series(symbol: str, conn) -> dict[str, dict[str, dict]]:
-    """Depreciation and amortization together. A filer that tags only bare
-    `Depreciation` carries acquired-intangibles amortization separately; it is
-    added per period so the EBITDA the kernel prices is the cash one."""
-    dep = xbrl_series(symbol, conn, "depreciation")
-    facts = _facts(symbol, conn, _CONCEPTS["depreciation"])
-    if not facts or facts[0]["concept"] != "Depreciation":
-        return dep
+    """Depreciation and amortization together, per period. The D&A concepts are
+    merged per period in priority order (a filer may tag the combined line in
+    its 10-Qs and only bare `Depreciation` in the 10-K, or the reverse), and
+    where the period's concept is bare `Depreciation` the separately tagged
+    amortization of acquired intangibles is added, so the EBITDA the kernel
+    prices is the cash one (AVGO: 12.6% of revenue in VMware amortization)."""
+    per = [xbrl_series(symbol, conn, "depreciation", concepts=[c]) for c in _CONCEPTS["depreciation"]]
     am = xbrl_series(symbol, conn, "amortization")
     out: dict[str, dict[str, dict]] = {}
     for cadence in ("annual", "quarterly"):
         out[cadence] = {}
-        for pe, f in dep[cadence].items():
-            a = am[cadence].get(pe)
+        periods = set()
+        for sr in per:
+            periods |= set(sr[cadence])
+        for pe in periods:
+            f = next((sr[cadence][pe] for sr in per if pe in sr[cadence]), None)
+            if not f:
+                continue
             g = dict(f)
-            if a:
+            a = am[cadence].get(pe)
+            if f["concept"] == "Depreciation" and a:
                 g["value"] = float(f["value"]) + float(a["value"])
                 g["concept"] = f"{f['concept']}+{a['concept']}"
             out[cadence][pe] = g
