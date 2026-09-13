@@ -569,3 +569,40 @@ def test_a_persons_tag_survives_a_version_that_lacked_its_driver(db_engine):
         n = T.carry_forward_tags(c, "TAGX", "us", 3, {"linkedin_growth", "cloud_growth"})
         row = c.execute(text("SELECT driver_id, polarity, source FROM driver_claim_tags WHERE symbol='TAGX' AND structure_version=3 AND claim_id='c1'")).fetchone()
     assert n == 1 and tuple(row) == ("linkedin_growth", "higher", "human")
+
+
+def test_a_volume_times_price_pair_is_exempt_from_the_share_rule():
+    """Register 69 (UBER): gross bookings x take rate multiplies; the share rule is for lines that add."""
+    seg = {"id": "mobility", "label": "Mobility",
+           "drivers": [{"id": "mobility_gross_bookings_growth", "label": "Mobility Gross Bookings growth", "unit": "pct", "kind": "volume", "history_source": "press_release"},
+                       {"id": "mobility_revenue_margin_change", "label": "Mobility revenue margin change", "unit": "pct", "kind": "rate", "history_source": "press_release"}],
+           "growth_expr": "(1 + mobility_gross_bookings_growth) * (1 + mobility_revenue_margin_change) - 1"}
+    stated = {"mobility gross bookings": {"name": "Mobility Gross Bookings", "unit": "usd", "n_releases_stated": 8},
+              "mobility revenue margin": {"name": "Mobility revenue margin", "unit": "pct", "n_releases_stated": 8}}
+    structure = {"segments": [seg]}
+    notes = SA._enforce_lines(structure, stated, {}, [])
+    assert [d["id"] for d in seg["drivers"]] == ["mobility_gross_bookings_growth", "mobility_revenue_margin_change"]
+    assert seg["growth_expr"].startswith("(1 + mobility_gross_bookings_growth)")
+    assert any("volume x price pair" in n for n in notes)
+    assert SA._is_product_form("(1 + a) * (1 + b) - 1", ["a", "b"]) is True
+    assert SA._is_product_form("0.6 * a + 0.4 * b", ["a", "b"]) is False            # a weighted sum is homogeneous
+    assert SA._is_product_form("a", ["a"]) is False
+
+
+def test_an_empty_stated_list_is_recomputed_once_releases_exist(db_engine):
+    """Register 70 (UBER): {} cached before any release was on file is an absence, not a finding."""
+    from datetime import datetime, timezone
+    from app.engines.drivers import stated_kpis as K
+    from app.engines.drivers.press_releases import cache_docs
+    with db_engine.connect() as c:
+        c.execute(text("INSERT INTO driver_stated_kpis (symbol, region, kpis_json, n_releases, computed_at) VALUES ('ACME', 'us', '{}', 0, :now)"),
+                  {"now": datetime.now(timezone.utc).isoformat()})
+        c.commit()
+        assert K.stated_kpis("ACME", c, "us") == {}                                  # no releases yet: the empty list stands
+        cache_docs(c, "ACME", [{"source": "edgar_8k_ex99", "source_ref": "r1", "published_at": "2026-08-01", "url": "u", "title": "Q2 release",
+                                "content": "Gross Bookings grew 18% year-over-year to $46.8 billion."}])
+        c.commit()
+        fake = lambda *a, **k: {"metrics": [{"name": "Gross Bookings", "unit": "usd", "segment": None, "sentence": "Gross Bookings grew 18% year-over-year to $46.8 billion."}]}
+        out = K.stated_kpis("ACME", c, "us", call=fake)
+        assert list(out) == ["gross bookings"] and out["gross bookings"]["n_releases_stated"] == 1
+        assert K.stated_kpis("ACME", c, "us") == out                                # served from the cache afterwards

@@ -102,11 +102,18 @@ def stated_kpis(symbol: str, conn, region: str = "us", *, model: str | None = No
     the newest MAX_RELEASES cached releases. Served from the cache unless
     refresh; empty when no release is cached."""
     sym = symbol.upper()
+    from .press_releases import cached_docs
     if not refresh:
         hit = cached(conn, sym, region)
         if hit is not None:
-            return hit
-    from .press_releases import cached_docs
+            if hit:
+                return hit
+            # An empty list cached before any release was on file is not a
+            # finding, it is an absence; once releases exist, list them.
+            # Register 70 (UBER, 2026-09-13): the list ran before the eight
+            # releases arrived, cached {} and the structure was authored blind.
+            if not cached_docs(conn, sym, region=region, limit=1):
+                return hit
     docs = cached_docs(conn, sym, region=region, limit=MAX_RELEASES)
     merged: dict[str, dict] = {}
     for d in docs:

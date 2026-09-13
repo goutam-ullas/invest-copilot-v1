@@ -398,6 +398,19 @@ def _enforce_lines(structure: dict, stated: dict[str, dict], layer: dict | None 
             continue
         if len(ds) < 2:
             continue
+        # A volume x price pair MULTIPLIES: (1 + v) * (1 + p) - 1. That is the
+        # marketplace's own shape (gross bookings x take rate) and the identity
+        # check verifies the product against the segment's revenue. The share
+        # rule below is for revenue LINES that add; a product is exempt whatever
+        # the factors are called or stated as. Register 69 (UBER, 2026-09-13):
+        # both factors matched stated metrics, so the pair was read as two lines,
+        # the take rate dropped for having no revenue share, then the volume.
+        kinds = {d.get("kind") for d in ds}
+        if (_is_product_form(seg.get("growth_expr") or "", [d["id"] for d in ds])
+                and (kinds & {"volume", "mix"}) and (kinds & {"price", "rate"})
+                and not any(d.get("kind") in (None, "growth") for d in ds)):      # two revenue LINES still never multiply
+            notes.append(f"{seg['id']}: kept as a volume x price pair ({' x '.join(d['id'] for d in ds)})")
+            continue
         def is_line(d: dict) -> bool:
             if d.get("kind") in ("volume", "price", "mix"):
                 m = matches_stated(d, stated)
@@ -479,6 +492,23 @@ def _line_is_the_segment(driver: dict, seg: dict) -> bool:
     words = re.findall(r"[a-z0-9]+", (seg.get("label") or str(seg.get("id") or "").replace("_", " ")).lower())
     acronym = "".join(w[0] for w in words)
     return len(d) == 1 and len(acronym) >= 3 and next(iter(d)) == acronym
+
+
+def _is_product_form(expr: str, ids: list[str]) -> bool:
+    """True when the expression is not homogeneous in its drivers: doubling
+    every driver does not double the growth, which a product does and a
+    weighted sum never does. Deterministic; False on any evaluation error."""
+    from .model import evaluate
+    if not expr or len(ids) < 2:
+        return False
+    try:
+        g1 = evaluate(expr, {i: 0.1 for i in ids})
+        g2 = evaluate(expr, {i: 0.2 for i in ids})
+    except Exception:
+        return False
+    if g1 is None or g2 is None:
+        return False
+    return abs(g2 - 2.0 * g1) > 1e-6
 
 
 def _enforce_single_line(seg: dict, stated: dict[str, dict], layer: dict, product_rows: list[dict]) -> list[str]:
