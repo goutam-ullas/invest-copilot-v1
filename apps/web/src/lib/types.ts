@@ -2480,11 +2480,14 @@ export type DriverConsultation = {
     authored_by?: string | null; reviewed_by?: string | null;
     segments?: Array<{ id: string; label: string; weight: number; source?: string; growth_expr?: string;
                       drivers?: Array<{ id: string; label?: string; unit?: string; kind?: string; history_source?: string }> }>;
-    margin_expr?: string; collapsed?: string[]; rationale?: string | null;
+    margin_expr?: string; margin_basis?: string; collapsed?: string[]; rationale?: string | null;
     identity?: { ok?: boolean; years_checked?: number; max_error?: number; reason?: string | null;
                  decomposition?: Array<{ segment: string; status: string; note?: string }> } | null;
   };
   price?: { spot: number | null; model_baseline: number | null; at_trend: number | null; wacc: number | null;
+            /** The margin the company steers by and the cash margin the kernel priced from it (register 76). */
+            margin_bridge?: { basis?: string; label?: string | null; text?: string; stated_y1?: number | null; stated_y5?: number | null;
+                              kernel_y1?: number | null; kernel_y5?: number | null; ratios?: Record<string, unknown> } | null;
             terminal?: { sector?: string | null; multiple?: number | null; scale?: number | null; effective?: number | null } | null;
             needs_common_growth_delta?: { value: number | null; basis?: string; price_at?: number | null } | null;
             /** Set when the trend read sits more than 3x either side of spot: read the deltas, not the level. */

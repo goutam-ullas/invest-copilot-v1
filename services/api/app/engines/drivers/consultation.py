@@ -13,6 +13,7 @@ from . import inversion as I
 from . import model as M
 from . import sensitivity as S
 from . import values as V
+from . import margin_basis as MB
 from .observations import coverage
 from .structure_author import ensure_structure
 
@@ -181,6 +182,27 @@ def _position(conn, user_id: str, symbol: str) -> dict | None:
             "unrealized_pnl_pct": ((mv / (cost * qty)) - 1.0) * 100.0 if cost and qty and mv else None}
 
 
+def _margin_bridge(ctx: dict, structure: dict, table: dict) -> dict[str, Any] | None:
+    """What the read's margin line is and what the kernel priced from it
+    (register 76): the basis, the reconciliation ratios, the stated and the
+    kernel margin in year one and year five at trend."""
+    br = ctx.get("margin_bridge")
+    if not br:
+        return None
+    try:
+        from . import margin_basis as MB
+        from . import model as M
+        paths = M.project_paths(structure, table.get("trend_paths") or {}, horizon=V.HORIZON)
+        stated = paths.get("margin_path") or []
+        kern = MB.bridge_path(stated, br["basis"], br["ratios"])
+        pick = lambda p, i: (round(float(p[i]), 4) if len(p) > i and p[i] is not None else None)
+        return {"basis": br["basis"], "label": MB.LABELS.get(br["basis"]), "ratios": br["ratios"], "text": MB.describe(br["basis"], br["ratios"]),
+                "stated_y1": pick(stated, 0), "stated_y5": pick(stated, 4), "kernel_y1": pick(kern, 0), "kernel_y5": pick(kern, 4)}
+    except Exception as e:
+        log.debug("margin bridge: %s", e)
+        return {"basis": br.get("basis"), "ratios": br.get("ratios")}
+
+
 def _evidence(symbol: str, region: str, conn, structure: dict, version: int, table: dict) -> dict[str, Any]:
     """Seam B on the read path: the tagged claims behind each driver (rules and
     the cache only; the model runs from the tag route or script). Fills the
@@ -279,6 +301,9 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
         try:
             from .fade import load_priors
             ctx["fade_priors"] = load_priors(conn)          # the growth fade as a base rate (register 74)
+            from . import margin_basis as MB
+            _basis = MB.basis_of(structure)
+            ctx["margin_bridge"] = {"basis": _basis, "ratios": MB.bridge_ratios(sym, conn)}   # register 76
         except Exception as e:
             log.debug("consult(%s): fade priors: %s", sym, e)
         if not ctx:
@@ -326,12 +351,14 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
                 "structure": {"archetype": structure.get("archetype"), "status": row["status"], "version": row["version"],
                               "authored_by": row.get("authored_by"), "reviewed_by": row.get("reviewed_by"),
                               "segments": structure.get("segments"), "margin_expr": structure.get("margin_expr"),
+                              "margin_basis": MB.basis_of(structure),
                               "collapsed": structure.get("collapsed") or [], "rationale": structure.get("rationale"),
                               "identity": row.get("identity")},
                 "price": {"spot": ctx.get("spot"), "model_baseline": ctx.get("baseline_price"),
                           "at_trend": table.get("trend_price"), "wacc": ctx.get("wacc"), "terminal": ctx.get("terminal"),
                           "needs_common_growth_delta": table.get("common_growth_delta"),
                           "street_total": table.get("street_total"),
+                          "margin_bridge": _margin_bridge(ctx, structure, table),
                           "extreme": _extreme(table.get("trend_price"), ctx.get("spot")),
                           "stamp": ctx.get("stamp")},
                 "carried": table.get("carried") or {},

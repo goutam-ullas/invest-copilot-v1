@@ -47,11 +47,21 @@ _YFRAME = re.compile(r"^CY\d{4}$")
 
 # The standard drivers the XBRL source can derive. Authored ids that match
 # these names get observations for free; company-specific ids do not.
-XBRL_DERIVED: dict[str, tuple[str, str | None]] = {
+XBRL_DERIVED: dict[str, tuple[Any, str | None]] = {
     "revenue_growth":   ("revenue", None),
     "gross_margin":     ("gross_profit", "revenue"),
     "opex_ratio":       ("operating_expenses", "revenue"),
     "operating_margin": ("operating_income", "revenue"),
+    # The margin a company steers by, derived from the same facts it reconciles
+    # in its release (register 76, 2026-09-13). A tuple numerator is a sum: the
+    # first key is required, the rest add where the filer tags them.
+    "non_gaap_operating_margin": (("operating_income", "sbc", "amortization", "restructuring"), "revenue"),
+    "adjusted_ebitda_margin":    (("operating_income", "d_and_a", "sbc", "restructuring"), "revenue"),
+    "ebitda_margin":             (("operating_income", "d_and_a"), "revenue"),
+    "sbc_ratio":                 ("sbc", "revenue"),
+    "d_and_a_ratio":             ("d_and_a", "revenue"),
+    "intangibles_amortization_ratio": ("amortization", "revenue"),
+    "restructuring_ratio":       ("restructuring", "revenue"),
 }
 _CONCEPTS = {
     # us-gaap first, then the ifrs-full names a 20-F filer carries (fix plan, step 5)
@@ -60,6 +70,11 @@ _CONCEPTS = {
     "gross_profit": ["GrossProfit"],
     "operating_expenses": ["OperatingExpenses", "CostsAndExpenses", "OperatingExpense"],
     "operating_income": ["OperatingIncomeLoss", "ProfitLossFromOperatingActivities"],
+    "sbc": ["ShareBasedCompensation", "AllocatedShareBasedCompensationExpense"],
+    "amortization": ["AmortizationOfIntangibleAssets"],
+    "restructuring": ["RestructuringCharges"],
+    "depreciation": ["DepreciationDepletionAndAmortization", "DepreciationAmortizationAndAccretionNet",
+                     "DepreciationAmortizationAndAccretion", "DepreciationAndAmortization", "Depreciation"],
 }
 
 
@@ -147,6 +162,54 @@ def _yoy(series: dict[str, dict], months: int) -> dict[str, tuple[float, dict, d
     return out
 
 
+def d_and_a_series(symbol: str, conn) -> dict[str, dict[str, dict]]:
+    """Depreciation and amortization together. A filer that tags only bare
+    `Depreciation` carries acquired-intangibles amortization separately; it is
+    added per period so the EBITDA the kernel prices is the cash one."""
+    dep = xbrl_series(symbol, conn, "depreciation")
+    facts = _facts(symbol, conn, _CONCEPTS["depreciation"])
+    if not facts or facts[0]["concept"] != "Depreciation":
+        return dep
+    am = xbrl_series(symbol, conn, "amortization")
+    out: dict[str, dict[str, dict]] = {}
+    for cadence in ("annual", "quarterly"):
+        out[cadence] = {}
+        for pe, f in dep[cadence].items():
+            a = am[cadence].get(pe)
+            g = dict(f)
+            if a:
+                g["value"] = float(f["value"]) + float(a["value"])
+                g["concept"] = f"{f['concept']}+{a['concept']}"
+            out[cadence][pe] = g
+    return out
+
+
+def _composite_series(symbol: str, conn, keys: tuple, cache: dict) -> dict[str, dict[str, dict]]:
+    """Sum of concept groups per period: the first key is required, the rest
+    add where the filer reports them (a company with no restructuring line
+    has zero restructuring, not a missing margin)."""
+    def series(key: str) -> dict:
+        if key not in cache:
+            cache[key] = d_and_a_series(symbol, conn) if key == "d_and_a" else xbrl_series(symbol, conn, key)
+        return cache[key]
+    base = series(keys[0])
+    out: dict[str, dict[str, dict]] = {}
+    for cadence in ("annual", "quarterly"):
+        out[cadence] = {}
+        for pe, f in base[cadence].items():
+            g = dict(f)
+            parts = [f"{f['concept']} {f['value']:,.0f}"]
+            for k in keys[1:]:
+                x = series(k)[cadence].get(pe)
+                if x:
+                    g["value"] = float(g["value"]) + abs(float(x["value"]))
+                    parts.append(f"+ {x['concept']} {abs(float(x['value'])):,.0f}")
+            g["concept"] = " ".join(parts) if len(parts) > 1 else f["concept"]
+            g["_composite"] = len(parts) > 1
+            out[cadence][pe] = g
+    return out
+
+
 def xbrl_observations(symbol: str, conn, driver_ids: set[str]) -> list[dict]:
     """Observations for the standard XBRL-derived drivers present in `driver_ids`."""
     rows: list[dict] = []
@@ -154,9 +217,14 @@ def xbrl_observations(symbol: str, conn, driver_ids: set[str]) -> list[dict]:
     if not wanted:
         return rows
     cache: dict[str, dict] = {}
-    def series(key: str) -> dict:
+    def series(key) -> dict:
+        if isinstance(key, tuple):
+            ck = "+".join(key)
+            if ck not in cache:
+                cache[ck] = _composite_series(symbol, conn, key, cache)
+            return cache[ck]
         if key not in cache:
-            cache[key] = xbrl_series(symbol, conn, key)
+            cache[key] = d_and_a_series(symbol, conn) if key == "d_and_a" else xbrl_series(symbol, conn, key)
         return cache[key]
     for did in wanted:
         num_key, den_key = XBRL_DERIVED[did]

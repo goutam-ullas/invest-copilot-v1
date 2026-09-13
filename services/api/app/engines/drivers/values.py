@@ -156,9 +156,19 @@ def price_paths(ctx: dict, growth_path: list[float | None], margin_path: list[fl
         return None
 
 
+def kernel_margin_path(ctx: dict, structure: dict, margin_path: list) -> list:
+    """The structure's stated margin -> the cash EBITDA margin the kernel prices
+    (register 76). Without a bridge in the context the path passes as it is."""
+    br = ctx.get("margin_bridge")
+    if not br:
+        return margin_path
+    from . import margin_basis as MB
+    return MB.bridge_path(margin_path, br.get("basis") or MB.basis_of(structure), br.get("ratios") or {})
+
+
 def price_drivers(ctx: dict, structure: dict, driver_paths: dict[str, list[float | None]]) -> float | None:
     paths = M.project_paths(structure, driver_paths, horizon=HORIZON)
-    return price_paths(ctx, paths["growth_path"], paths["margin_path"])
+    return price_paths(ctx, paths["growth_path"], kernel_margin_path(ctx, structure, paths["margin_path"]))
 
 
 # ---------------------------------------------------------------------------

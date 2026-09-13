@@ -55,9 +55,14 @@ Rules
    transcript | press_release | none) -- where its history would be OBSERVED, honestly.
 4. growth_expr for a segment uses ONLY that segment's driver ids and the operators + - * / ** ( )
    and min/max/abs. It must yield the segment's revenue growth as a fraction.
-5. margin_drivers (two at most) and margin_expr yield the operating margin as a fraction.
-   Margins are GAAP, as the filings report them (the XBRL facts), never a non-GAAP or
-   "adjusted" figure the company also publishes; the label says GAAP where both exist.
+5. margin_drivers (two at most) and margin_expr yield the margin the company STEERS BY, as a
+   fraction, and margin_basis names which margin that is: operating_margin (GAAP, as filed; the
+   default), non_gaap_operating_margin (the company reconciles to non-GAAP operating income),
+   adjusted_ebitda_margin (it reconciles to Adjusted EBITDA), or ebitda_margin. When the company
+   reports such an adjusted figure, the single margin driver's id IS the basis (e.g.
+   adjusted_ebitda_margin) with history_source xbrl; the engine derives it from the filed
+   reconciliation items and bridges it to the cash margin it prices. Never a company's own
+   adjusted number typed in; the label says GAAP or non-GAAP where both exist.
 6. No numbers anywhere except inside arithmetic (e.g. '- 1'). No probabilities, no forecasts.
 7. A decomposition driver must be a metric the company STATES in its earnings releases -- the
    list "Operating metrics this company states" below is the whole allowed set. Copy the stated
@@ -94,6 +99,7 @@ SCHEMA = {
     "margin_drivers": [{"id": "snake_case", "label": "short label", "unit": "ratio", "kind": "rate|cost",
                         "history_source": "xbrl|transcript|none"}],
     "margin_expr": "arithmetic over the margin driver ids",
+    "margin_basis": "operating_margin|non_gaap_operating_margin|adjusted_ebitda_margin|ebitda_margin",
     "rationale": "2-4 sentences: why this decomposition, and which segments lack a disclosed one",
 }
 
@@ -611,9 +617,11 @@ def _merge(pack: dict, out: dict) -> dict:
         segments.append({"id": s["id"], "label": s["label"], "weight": s["weight"], "source": s.get("source"),
                          "drivers": drivers, "growth_expr": str(m.get("growth_expr") or "")})
     margin_drivers = [d for d in (out.get("margin_drivers") or []) if isinstance(d, dict) and d.get("id")][:2]
+    from .margin_basis import normalise as _norm_basis
+    margin_basis = _norm_basis(out.get("margin_basis"))
     collapsed = _enforce_budget(segments, len(margin_drivers))
     return {"archetype": str(out.get("archetype") or ""), "segments": segments,
-            "margin_drivers": margin_drivers, "margin_expr": str(out.get("margin_expr") or ""),
+            "margin_drivers": margin_drivers, "margin_expr": str(out.get("margin_expr") or ""), "margin_basis": margin_basis,
             "constants": {}, "collapsed": collapsed, "rationale": str(out.get("rationale") or "")[:1200]}
 
 

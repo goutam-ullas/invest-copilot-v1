@@ -239,7 +239,8 @@ def cached_tags(conn, symbol: str, region: str, version: int) -> dict[str, dict]
                    "source": r[5], "model": r[6], "reason": r[7]} for r in rows}
 
 
-def carry_forward_tags(conn, symbol: str, region: str, version: int, vocab_ids: set[str]) -> int:
+def carry_forward_tags(conn, symbol: str, region: str, version: int, vocab_ids: set[str],
+                       renamed: dict[str, str] | None = None) -> int:
     """A new structure version starts with an empty cache. Where the newest
     earlier version tagged a claim to a driver that still exists (or to none),
     that tag carries forward marked 'model:carried'; a claim tagged to a
@@ -260,9 +261,12 @@ def carry_forward_tags(conn, symbol: str, region: str, version: int, vocab_ids: 
         return 0
     carried: dict[str, dict] = {}
     claims: dict[str, dict] = {}
+    renamed = renamed or {}
     for cid, did, pol, conf, scope, src, mdl, reason, ctext in rows:
         if src in ("pending", "model:unavailable") or src.startswith("rule:"):
             continue                      # rules are recomputed; outages are not answers
+        if did in renamed:
+            did = renamed[did]            # the same line under a new basis (register 76)
         if did and did not in vocab_ids:
             continue                      # the driver is gone; the model re-tags
         carried[cid] = {"driver_id": did, "polarity": pol, "confidence": conf, "scope": scope,
@@ -285,6 +289,8 @@ def carry_forward_tags(conn, symbol: str, region: str, version: int, vocab_ids: 
         if cid in seen_human:
             continue
         seen_human.add(cid)
+        if did in renamed:
+            did = renamed[did]
         if did and did not in vocab_ids:
             continue
         if carried.get(cid, {}).get("source") == "human":

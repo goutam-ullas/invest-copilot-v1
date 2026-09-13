@@ -126,16 +126,21 @@ def _bridge(read: dict) -> dict | None:
     hist = stamp.get("hist") or {}
     rev0 = hist.get("latest_revenue")
     cagr5 = (path5[-1] / float(rev0)) ** (1 / 5) - 1.0 if path5 and rev0 else None
-    om = ((read.get("drivers") or {}).get("operating_margin") or {}).get("trend") or {}
-    m5 = (om.get("path") or [None] * 5)[4] if om.get("path") else None
+    mb = price.get("margin_bridge") or {}
+    if mb.get("kernel_y5") is not None:
+        m5, m_word = mb["kernel_y5"], "EBITDA margin (bridged from " + str(mb.get("label") or "the stated margin").lower() + ")"
+    else:
+        om = ((read.get("drivers") or {}).get("operating_margin") or {}).get("trend") or {}
+        m5, m_word = ((om.get("path") or [None] * 5)[4] if om.get("path") else None), "operating margin"
     out = {"prior_price": prior_price, "at_trend_price": at_trend, "spot": spot,
            "prior_revenue_cagr": base.get("revenue_cagr"), "at_trend_revenue_cagr_5y": round(cagr5, 4) if cagr5 is not None else None,
-           "prior_margin_y5": base.get("ebitda_margin_y5"), "at_trend_operating_margin_y5": round(float(m5), 4) if m5 is not None else None}
+           "prior_margin_y5": base.get("ebitda_margin_y5"), "at_trend_margin_y5": round(float(m5), 4) if m5 is not None else None,
+           "at_trend_margin_word": m_word}
     if prior_price and at_trend and base.get("revenue_cagr") is not None and cagr5 is not None:
         out["text"] = (f"The market-anchored prior prices ${prior_price:,.0f} on a {base['revenue_cagr']:.0%} revenue growth rate"
                        + (f" and a {base['ebitda_margin_y5']:.0%} EBITDA margin by year five" if base.get("ebitda_margin_y5") is not None else "")
                        + f"; at trend the read runs {cagr5:.0%} a year over five years"
-                       + (f" with a {float(m5):.0%} operating margin by year five" if m5 is not None else "")
+                       + (f" with a {float(m5):.0%} {m_word} by year five" if m5 is not None else "")
                        + f" and prices ${at_trend:,.0f}.")
     return out
 

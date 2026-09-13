@@ -618,6 +618,25 @@ def _fetch_concept(
     return []
 
 
+def _da_with_amortization(sym: str, conn, anchor_date: str | None = None) -> list[tuple[str, float]]:
+    """D&A for the EBITDA margin. A filer that tags only bare `Depreciation`
+    (AVGO, MSFT) carries its amortization of acquired intangibles in a separate
+    concept; AVGO's is 12.6% of revenue (VMware), a non-cash charge the kernel
+    was pricing as cash (2026-09-13, register 76). When the resolved D&A concept
+    is the bare one, `AmortizationOfIntangibleAssets` is added per period."""
+    da_series = _fetch_concept(sym, conn, _CONCEPT_MAP["d_and_a"], anchor_date=anchor_date)
+    try:
+        matched = _which_concept_matched(sym, conn, _CONCEPT_MAP["d_and_a"], anchor_date=anchor_date)
+        if matched != "Depreciation" or not da_series:
+            return da_series
+        am = dict(_fetch_concept(sym, conn, ["AmortizationOfIntangibleAssets"], anchor_date=anchor_date))
+        if not am:
+            return da_series
+        return [(pe, v + float(am.get(pe) or 0.0)) for pe, v in da_series]
+    except Exception:
+        return da_series
+
+
 def _which_concept_matched(
     symbol: str,
     conn,
@@ -721,7 +740,7 @@ def _extract_historical(symbol: str, conn, anchor_date: str | None = None) -> di
 
     # Operating income + D&A → EBITDA
     oi_series = _fetch_concept(sym, conn, _CONCEPT_MAP["operating_income"], anchor_date=anchor_date)
-    da_series = _fetch_concept(sym, conn, _CONCEPT_MAP["d_and_a"], anchor_date=anchor_date)
+    da_series = _da_with_amortization(sym, conn, anchor_date=anchor_date)
     oi_values = {pe: v for pe, v in oi_series}
     da_values = {pe: v for pe, v in da_series}
 

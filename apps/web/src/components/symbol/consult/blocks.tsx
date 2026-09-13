@@ -833,6 +833,14 @@ export function ModelCard({ c, children }: { c: DriverConsultation; children?: R
             <div style={{ ...muted, fontFamily: "ui-monospace, monospace", marginTop: 6 }}>
               {(st.segments || []).map((s) => <div key={s.id}>{s.id} (w={s.weight}): growth = {s.growth_expr}</div>)}
               <div>margin = {st.margin_expr}</div>
+              {c.price?.margin_bridge?.text && (
+                <div data-testid="margin-bridge">
+                  {c.price.margin_bridge.text}
+                  {c.price.margin_bridge.stated_y1 != null && c.price.margin_bridge.kernel_y1 != null
+                    ? ` (year one at trend: ${(c.price.margin_bridge.stated_y1 * 100).toFixed(1)}% stated, ${(c.price.margin_bridge.kernel_y1 * 100).toFixed(1)}% priced).`
+                    : "."}
+                </div>
+              )}
               {st.rationale && <div style={{ fontFamily: "inherit", marginTop: 6 }}>{st.rationale}</div>}
             </div>
           )}
