@@ -200,11 +200,6 @@ export function LandingPage() {
                 height="911"
                 className="landingHeroImg"
               />
-              <div className="landingHeroCallouts" aria-hidden="true">
-                <span>Market-implied growth</span>
-                <span>Evidence trail</span>
-                <span>Your assumptions</span>
-              </div>
             </div>
             <p className="landingHeroVisualCaption">
               Product screenshot from the demo flow; figures are illustrative, not a live call.
