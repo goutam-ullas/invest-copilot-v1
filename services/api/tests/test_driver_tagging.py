@@ -165,3 +165,22 @@ def test_a_drag_driver_reads_through_its_sign_in_the_segments_growth():
                               {"d": {"driver_id": "cloud_churn_drag", "polarity": "higher", "confidence": 0.9, "source": "model"}})
     car = T.aggregate_evidence([ev["cloud_churn_drag"]], "1 driver", signs)
     assert car["lean"] == "lower" and car["against"] == 1 and car["claims"][0]["polarity"] == "lower"   # higher drag = lower growth
+
+
+
+def test_a_claim_about_the_price_is_kept_beside_the_read_with_scope_valuation():
+    """Register 78, phase 4: the multiple, rates, buybacks, flows are about the price, not a line."""
+    from app.engines.drivers import tagging as T
+    vocab = [{"id": "revenue_growth", "label": "Revenue growth", "unit": "pct", "kind": "growth"}]
+    t = T.validate_tag({"driver_id": "none", "polarity": "higher", "confidence": 0.8, "scope": "valuation", "reason": "trades at 30x"}, vocab)
+    assert t["driver_id"] is None and t["scope"] == "valuation" and t["polarity"] == "higher" and t["confidence"] == 0.8
+    plain = T.validate_tag({"driver_id": "none", "polarity": "higher", "confidence": 0.8, "reason": "governance"}, vocab)
+    assert plain["scope"] is None and plain["polarity"] == "unclear"
+    structure = {"segments": [{"id": "total", "weight": 1.0, "drivers": [{"id": "revenue_growth"}], "growth_expr": "revenue_growth"}], "margin_drivers": []}
+    claims = [{"claim_id": "c1", "claim_text": "The shares trade at 30x forward EBITDA, a premium to peers", "tier": "A", "source": "filing"},
+              {"claim_id": "c2", "claim_text": "Revenue grew 20%", "tier": "A", "source": "filing"}]
+    tags = {"c1": {"driver_id": None, "scope": "valuation", "polarity": "higher", "confidence": 0.9, "source": "model"},
+            "c2": {"driver_id": "revenue_growth", "polarity": "higher", "confidence": 0.9, "source": "model"}}
+    ev = T.evidence_by_driver(structure, claims, tags)
+    assert ev["revenue_growth"]["for"] == 1 and ev["_valuation"]["for"] == 1 and ev["_valuation"]["claims"][0]["claim_id"] == "c1"
+    assert "about the price, not the business" in ev["_valuation"]["basis"]

@@ -355,6 +355,11 @@ def gap(read: dict) -> dict[str, Any] | None:
     side = "above" if gap_pct > 0 else "below"
     rel = price.get("relative") or {}
     context = [{"label": l.get("label"), "state": l.get("state"), "detail": l.get("detail")} for l in (rel.get("lines") or [])]
+    val = (read.get("evidence") or {}).get("_valuation") or {}
+    if val.get("claims"):
+        f, a_, u = int(val.get("for") or 0), int(val.get("against") or 0), int(val.get("unclear") or 0)
+        context.append({"label": "Claims about the price", "state": "lean higher" if f > a_ else "lean lower" if a_ > f else "at",
+                        "detail": f"{f} for a higher price, {a_} for a lower one, {u} without a direction: the multiple, rates, buybacks, flows; tagged beside the read, not to a line"})
     return {"spot": spot, "at_trend": at_trend, "gap_pct": round(gap_pct, 4), "levers": levers,
             "context": context, "context_text": rel.get("text"),
             "text": (f"Today's price sits {abs(gap_pct):.0%} {side} the model at trend. Any one of these levers closes that gap alone; "

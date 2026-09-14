@@ -57,7 +57,7 @@ _LEAN_MIN = 0.5         # with claims on BOTH sides, |net| below this reads as m
 
 SYSTEM = """You tag one piece of evidence about a company to the operating model an equity research engine uses for it.
 
-The model's drivers are listed with one-line definitions. They are the ONLY allowed answers. Pick the single driver whose value the claim most directly moves. If the claim moves several, pick the one it names most specifically. If the claim is about the company as a whole, its financing, its valuation, its share price, sentiment, governance, or anything the listed drivers cannot express, answer "none". Do not invent a driver.
+The model's drivers are listed with one-line definitions. They are the ONLY allowed answers. Pick the single driver whose value the claim most directly moves. If the claim moves several, pick the one it names most specifically. If the claim is about the company as a whole, its financing, its valuation, its share price, sentiment, governance, or anything the listed drivers cannot express, answer "none". Do not invent a driver. When the claim is about the PRICE rather than the business -- the multiple it trades on, a premium or discount, the discount rate or rates, buybacks, index inclusion or flows, sentiment or positioning -- answer "none" and set scope to "valuation", so the claim is kept beside the read as being about the price.
 
 Polarity is the direction the claim implies for THAT DRIVER'S VALUE: "higher" if the driver's value would be higher than otherwise, "lower" if lower, "unclear" if the claim describes the driver without a direction. Judge the driver's value, not whether it is good for the company: a cost ratio rising is "higher".
 
@@ -69,6 +69,7 @@ SCHEMA = {
     "polarity": "higher|lower|unclear -- the direction the claim implies for the driver's VALUE",
     "confidence": "float between 0 and 1",
     "reason": "one short clause tying the claim to the driver",
+    "scope": "none|valuation -- valuation only when driver_id is none and the claim is about the price, the multiple, rates or flows",
 }
 
 
@@ -204,8 +205,10 @@ def validate_tag(out: dict | None, vocab: list[dict]) -> dict[str, Any]:
     conf = max(0.0, min(1.0, conf))
     reason = str(out.get("reason") or "")[:240]
     if did not in ids:
-        return {"driver_id": None, "polarity": "unclear", "confidence": conf if did == NONE_ID else 0.0,
-                "reason": reason if did == NONE_ID else f"answer outside the vocabulary: {did[:40]}"}
+        scope = "valuation" if (did == NONE_ID and str(out.get("scope") or "").strip().lower() == "valuation") else None
+        pol = pol if pol in POLARITIES else "unclear"
+        return {"driver_id": None, "polarity": pol if scope else "unclear", "confidence": conf if did == NONE_ID else 0.0,
+                "scope": scope, "reason": reason if did == NONE_ID else f"answer outside the vocabulary: {did[:40]}"}
     if pol not in POLARITIES:
         pol = "unclear"
     return {"driver_id": did, "polarity": pol, "confidence": conf, "reason": reason}
@@ -224,7 +227,7 @@ def model_tag(claim: dict, vocab: list[dict], company: str, model: str | None = 
         return {"driver_id": None, "polarity": "unclear", "confidence": 0.0, "scope": None,
                 "source": "model:unavailable", "model": mdl, "reason": str(e)[:160]}
     t = validate_tag(raw, vocab)
-    t.update({"scope": None, "source": "model", "model": mdl})
+    t.update({"scope": t.get("scope"), "source": "model", "model": mdl})
     return t
 
 
@@ -503,11 +506,19 @@ def evidence_by_driver(structure: dict, claims: list[dict], tags: dict[str, dict
         if key not in newest or d > newest[key][0]:
             newest[key] = (d, c["claim_id"])
     keep_xe = {cid for _, cid in newest.values()}
+    valuation = {"for": 0, "against": 0, "unclear": 0, "claims": []}
     for c in claims:
         t = tags.get(c["claim_id"])
         if not t or t.get("source") in ("pending", "model:unavailable"):
             continue
         if (t.get("confidence") or 0.0) < MIN_CONFIDENCE:
+            continue
+        if not t.get("driver_id") and t.get("scope") == "valuation":
+            # about the price, not the business (register 78, phase 4): kept beside the read
+            pol = t.get("polarity") or "unclear"
+            valuation["for" if pol == "higher" else "against" if pol == "lower" else "unclear"] += 1
+            valuation["claims"].append({"claim_id": c["claim_id"], "polarity": pol, "tier": c.get("tier"), "source": c.get("source"),
+                                        "text": (c.get("claim_text") or "")[:160]})
             continue
         if c.get("source") == "cross_entity" and c["claim_id"] not in keep_xe:
             continue
@@ -536,6 +547,9 @@ def evidence_by_driver(structure: dict, claims: list[dict], tags: dict[str, dict
         lean, basis = _lean(p)
         out[did] = {"driver_id": did, "lean": lean, "basis": basis, "net": round(p["net"], 2), "for": p["for"],
                     "against": p["against"], "unclear": p["unclear"], "claims": p["claims"]}
+    if valuation["claims"]:
+        out["_valuation"] = {"driver_id": None, "scope": "valuation", **valuation,
+                             "basis": f"{len(valuation['claims'])} claim{'s' if len(valuation['claims']) != 1 else ''} about the price, not the business"}
     return out
 
 

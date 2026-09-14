@@ -345,7 +345,8 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
                 "sensitivities": sens, "evidence": evidence, "variant_perception": variant,
                 "fragile": _fragile(table["drivers"], sens, variant), "price": {"spot": ctx.get("spot"), "at_trend": table.get("trend_price"),
                                                                                 "needs_common_growth_delta": table.get("common_growth_delta"),
-                                                                                "street_total": table.get("street_total")}}
+                                                                                "street_total": table.get("street_total"),
+                                                                                "levers": levers, "relative": rel}}
         case = _case_v2(read, region, conn) or _case(sym, region, conn)
         # What the Price Needs (release 1): the sentence, the ruler, the path
         # and the yardsticks against the bar -- deterministic views of this
