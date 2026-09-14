@@ -103,9 +103,10 @@ def kernel_stamp(symbol: str, conn, region: str, hist: dict, mcap, wacc_d: dict,
     st["terminal"]["growth"] = base.get("terminal_growth")
     st["terminal"]["growth_capped_at_rf"] = base.get("terminal_growth_capped_at_rf")
     st["baseline"] = {k: base.get(k) for k in ("implied_price", "capex_pct_revenue", "effective_tax_rate", "nwc_delta_pct_revenue",
-                                                "share_dilution_annual", "ebitda_margin_y1", "ebitda_margin_y5", "revenue_cagr")}
+                                                "share_dilution_annual", "ebitda_margin_y1", "ebitda_margin_y5", "revenue_cagr", "margin_ceiling")}
     st["hist"] = {k: hist.get(k) for k in ("years_available", "data_quality", "latest_revenue", "shares_outstanding", "hist_roic",
-                                            "rev_cagr_5y", "ebitda_margin_latest", "sector", "oi_source_concept")}
+                                            "rev_cagr_5y", "ebitda_margin_latest", "ebitda_margin_max", "sector", "oi_source_concept",
+                                            "book_tax_rate", "cash_tax_rate", "filed_share_drift")}
     return st
 
 

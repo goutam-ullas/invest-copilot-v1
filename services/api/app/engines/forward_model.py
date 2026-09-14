@@ -46,6 +46,25 @@ DCF_MIDYEAR_DISCOUNTING_ENABLED = _v2_flag("DCF_MIDYEAR_DISCOUNTING_ENABLED")
 DCF_NORMALIZED_TERMINAL_MARGIN_ENABLED = _v2_flag("DCF_NORMALIZED_TERMINAL_MARGIN_ENABLED")
 DCF_SECTOR_EXIT_MULTIPLE_ENABLED = _v2_flag("DCF_SECTOR_EXIT_MULTIPLE_ENABLED")
 
+# Kernel inputs the filings can check (driver-model register 73, 2026-09-14).
+# Each OFF by default; each replaces one input with the filer's own record:
+#   DCF_CASH_TAX_RATE            the cash tax rate paid (median of the last three
+#                                fiscal years) instead of the book effective rate
+#   DCF_FILED_DILUTION           the diluted share count's yearly drift (median of
+#                                the last steps, split steps skipped) instead of the
+#                                last single year's change
+#   DCF_MARGIN_CEILING_FROM_HISTORY  the EBITDA-margin ceiling at the filer's own
+#                                best year plus five points (floor 60%, cap 85%)
+#                                instead of a flat 60% for every name
+def _own_flag(name: str) -> bool:
+    return os.getenv(name, "").lower() in ("1", "true", "yes")
+
+
+DCF_CASH_TAX_RATE_ENABLED = _own_flag("DCF_CASH_TAX_RATE")
+DCF_FILED_DILUTION_ENABLED = _own_flag("DCF_FILED_DILUTION")
+DCF_MARGIN_CEILING_FROM_HISTORY_ENABLED = _own_flag("DCF_MARGIN_CEILING_FROM_HISTORY")
+_MARGIN_CEILING_DEFAULT = 0.60
+
 # Reverse-DCF premium-attribution channels. NOT part of DCF_INSTITUTIONAL_V2 —
 # these change the implied-growth BAR that value gaps are measured against, so
 # they carry their own switches and default OFF (off → the previous solve,
@@ -487,6 +506,10 @@ _CONCEPT_MAP = {
     "income_tax_expense": [
         "IncomeTaxExpenseBenefit",
     ],
+    "income_taxes_paid": [
+        "IncomeTaxesPaidNet",
+        "IncomeTaxesPaid",
+    ],
     "income_before_tax": [
         "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
         "IncomeLossFromContinuingOperationsBeforeIncomeTaxes",
@@ -635,6 +658,55 @@ def _da_with_amortization(sym: str, conn, anchor_date: str | None = None) -> lis
         return [(pe, v + float(am.get(pe) or 0.0)) for pe, v in da_series]
     except Exception:
         return da_series
+
+
+def _cash_tax_rate(paid_series: list[tuple[str, float]], ebt_series: list[tuple[str, float]], years: int = 3) -> float | None:
+    """The cash tax rate the filer actually paid: the median over the last
+    `years` fiscal years of income taxes paid over pre-tax income, years with
+    a loss skipped. None when fewer than two years can be read. Bounded to
+    2%..45% so a refund year or a one-off settlement is not the rate."""
+    paid = {pe: abs(float(v)) for pe, v in (paid_series or []) if v is not None}
+    ebt = {pe: float(v) for pe, v in (ebt_series or []) if v is not None}
+    common = sorted(set(paid) & set(ebt), reverse=True)[:years]
+    rates = [paid[pe] / ebt[pe] for pe in common if ebt[pe] > 0]
+    if len(rates) < 2:
+        return None
+    rates.sort()
+    mid = rates[len(rates) // 2] if len(rates) % 2 else 0.5 * (rates[len(rates) // 2 - 1] + rates[len(rates) // 2])
+    return _clamp(mid, 0.02, 0.45)
+
+
+def _filed_share_drift(diluted_series: list[tuple[str, float]], max_steps: int = 3) -> float | None:
+    """The diluted share count's yearly drift: the median of the last yearly
+    steps, a step beyond 40% either way skipped as a split the facts never
+    restated (NVDA and AVGO 10:1 in 2024). None with fewer than one usable step."""
+    ser = [(pe, float(v)) for pe, v in (diluted_series or []) if v]
+    steps = []
+    for (pe_n, v_n), (pe_o, v_o) in zip(ser, ser[1:]):
+        if v_o > 0:
+            chg = v_n / v_o - 1.0
+            if abs(chg) <= 0.40:
+                steps.append(chg)
+        if len(steps) >= max_steps:
+            break
+    if not steps:
+        return None
+    steps.sort()
+    n = len(steps)
+    return steps[n // 2] if n % 2 else 0.5 * (steps[n // 2 - 1] + steps[n // 2])
+
+
+def _margin_ceiling(historical: dict) -> float:
+    """The EBITDA-margin ceiling for the projection: a flat 60% (the old rule),
+    or, when DCF_MARGIN_CEILING_FROM_HISTORY is on, the filer's own best year
+    plus five points, never below 60% nor above 85%."""
+    if not DCF_MARGIN_CEILING_FROM_HISTORY_ENABLED:
+        return _MARGIN_CEILING_DEFAULT
+    m = historical.get("ebitda_margin_max")
+    try:
+        return _clamp(max(_MARGIN_CEILING_DEFAULT, float(m) + 0.05), _MARGIN_CEILING_DEFAULT, 0.85) if m is not None else _MARGIN_CEILING_DEFAULT
+    except (TypeError, ValueError):
+        return _MARGIN_CEILING_DEFAULT
 
 
 def _which_concept_matched(
@@ -911,6 +983,10 @@ def _extract_historical(symbol: str, conn, anchor_date: str | None = None) -> di
             computed_rate = abs(tax_val) / abs(ebt_val)
             if 0.0 < computed_rate < 0.60:  # sanity: 0-60%
                 effective_tax_rate = computed_rate
+    book_tax_rate = effective_tax_rate
+    cash_tax_rate = _cash_tax_rate(_fetch_concept(sym, conn, _CONCEPT_MAP["income_taxes_paid"], anchor_date=anchor_date), ebt_series)
+    if DCF_CASH_TAX_RATE_ENABLED and cash_tax_rate is not None:
+        effective_tax_rate = cash_tax_rate
 
     # --- Actual NWC delta from balance sheet ---
     ca_series = _fetch_concept(sym, conn, _CONCEPT_MAP["current_assets"], anchor_date=anchor_date)
@@ -985,6 +1061,9 @@ def _extract_historical(symbol: str, conn, anchor_date: str | None = None) -> di
             share_growth_annual = _clamp(
                 (latest_shares / prior_shares) - 1.0, -0.05, 0.10
             )
+    filed_share_drift = _filed_share_drift(diluted_series)
+    if DCF_FILED_DILUTION_ENABLED and filed_share_drift is not None:
+        share_growth_annual = _clamp(filed_share_drift, -0.05, 0.10)
 
     # --- Historical ROIC + D&A intensity (Phase 1B — reinvestment ↔ growth) ---
     # NOPAT = EBIT·(1−tax), EBIT = EBITDA(latest) − D&A(latest) using the
@@ -1040,7 +1119,11 @@ def _extract_historical(symbol: str, conn, anchor_date: str | None = None) -> di
         "da_pct_rev": da_pct_rev,
         "sector": _lookup_sector(sym, conn),
         "effective_tax_rate": effective_tax_rate,
+        "book_tax_rate": book_tax_rate,
+        "cash_tax_rate": cash_tax_rate,
         "share_growth_annual": share_growth_annual,
+        "filed_share_drift": filed_share_drift,
+        "ebitda_margin_max": (max(ebitda_margins) if ebitda_margins else None),
         "rev_std_dev": rev_std_dev,
         "shares_outstanding": shares_outstanding,
         "total_debt": total_debt,
@@ -1525,6 +1608,7 @@ def _project_scenario(
         bear_margin_floor = max(0.05, reinvestment_floor)
     else:
         bear_margin_floor = 0.01
+    margin_ceiling = _margin_ceiling(historical)
 
     # Phase 6.1e — normalise the WACC curve to [n_years] entries, clamped
     # to [-300, +300] bps. None → no per-year adjustment (premium=0 for all
@@ -1604,7 +1688,7 @@ def _project_scenario(
             margin_t = margin_t + margin_delta_per_yr
         # Apply transient-shock curve on top of the baseline trajectory.
         margin_t = margin_t + _margin_curve_bps(t) / 10000.0
-        margin_t = _clamp(margin_t, bear_margin_floor, 0.60)
+        margin_t = _clamp(margin_t, bear_margin_floor, margin_ceiling)
         ebitda_t = revenue_t * margin_t
         if reinvest_scale and _roic and _roic > 0:
             # Phase 1B tier 2 — reinvestment sized to fund growth_t at ROIC:
@@ -1646,7 +1730,7 @@ def _project_scenario(
     yearN_revenue = revenue_t  # final year revenue (year 5 or 10)
     # Track actual (clamped) margin at final year and year 1
     actual_margin_y5 = margin_t  # margin_t is the clamped value from the last loop iteration
-    actual_margin_y1 = _clamp(margin_start + margin_delta_per_yr, bear_margin_floor, 0.60)
+    actual_margin_y1 = _clamp(margin_start + margin_delta_per_yr, bear_margin_floor, margin_ceiling)
 
     # Dilution-adjusted shares at terminal year
     diluted_shares = shares * ((1.0 + share_growth) ** n_years) if shares and shares > 0 else shares
@@ -1682,7 +1766,7 @@ def _project_scenario(
             # competition / scale erodes — mean-revert to the through-cycle
             # average (the case the normalization was originally built for).
             _norm_margin = margin_avg
-        terminal_margin_eff = _clamp(_norm_margin, bear_margin_floor, 0.60)
+        terminal_margin_eff = _clamp(_norm_margin, bear_margin_floor, margin_ceiling)
         yearN_fcf = (yearN_revenue * terminal_margin_eff) * (1.0 - tax_rate) \
             - yearN_revenue * (capex_pct + nwc_pct)
     # Damodaran-aligned terminal-growth cap (audit fix #2): perpetual growth
@@ -1815,6 +1899,7 @@ def _project_scenario(
         "nwc_delta_pct_revenue": round(nwc_pct, 4),
         "effective_tax_rate": round(tax_rate, 4),
         "share_dilution_annual": round(share_growth, 4),
+        "margin_ceiling": round(margin_ceiling, 4),
         "year5_fcf": round(yearN_fcf, 0),
         "terminal_value": round(terminal_value, 0),
         "terminal_growth": round(tg_eff, 4),
