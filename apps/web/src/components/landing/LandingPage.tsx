@@ -163,7 +163,7 @@ export function LandingPage() {
       <section className="landingSection landingHero">
         <div className="landingHeroGrid">
           <div className="landingHeroCopy">
-            <div className="landingHeroEyebrow">Investment research with the math open</div>
+            <div className="landingHeroEyebrow">Investment research that shows its work</div>
             <h1 className="landingH1">
               See what today&apos;s price already{" "}
               <span style={{ color: "var(--accent)" }}>assumes</span>.
