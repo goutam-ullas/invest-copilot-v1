@@ -163,10 +163,9 @@ export function LandingPage() {
       <section className="landingSection landingHero">
         <div className="landingHeroGrid">
           <div className="landingHeroCopy">
-            <div className="landingHeroEyebrow">Investment research that shows its work</div>
-            <h1 className="landingH1">
-              See what today&apos;s price already{" "}
-              <span style={{ color: "var(--accent)" }}>assumes</span>.
+            <h1 className="landingH1 landingH1Lean">
+              Investment research that{" "}
+              <span style={{ color: "var(--accent)" }}>shows its work</span>.
             </h1>
             <p className="landingSub">
               Dawo turns your portfolio and any ticker into a sourced read: true
@@ -207,7 +206,7 @@ export function LandingPage() {
                 <span>Your assumptions</span>
               </div>
             </div>
-            <p className="landingHeroArtifactCaption">
+            <p className="landingHeroVisualCaption">
               Product screenshot from the demo flow; figures are illustrative, not a live call.
             </p>
           </div>

@@ -1508,7 +1508,7 @@ html { scroll-behavior: smooth; }
   font-weight: 700;
   white-space: nowrap;
 }
-.landingHeroArtifactCaption {
+.landingHeroVisualCaption {
   font-size: 0.78rem; color: var(--muted); margin-top: 10px; text-align: center;
 }
 .landingHeroSecondary {
@@ -2014,7 +2014,7 @@ html { scroll-behavior: smooth; }
     padding: 5px 8px;
     font-size: 0.68rem;
   }
-  .landingHeroArtifactCaption {
+  .landingHeroVisualCaption {
     font-size: 0.72rem;
   }
   .landingSampleCard > div[style*="grid-template-columns: 1fr 1fr"] { grid-template-columns: 1fr !important; }
