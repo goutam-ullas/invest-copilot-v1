@@ -4414,6 +4414,8 @@ export type DCFRecalcResult = {
   /** Dawo's current values for the full-numeric inputs (seed for Advanced inputs). */
   baseline?: Record<string, number> | null;
   overrides_applied: Record<string, number | number[]>;
+  /** The post-rail assumptions the DCF actually priced. */
+  effective_assumptions?: Record<string, number | null>;
   error?: string;
 };
 

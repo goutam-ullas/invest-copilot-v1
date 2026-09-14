@@ -46,7 +46,7 @@ describe("AssumptionHandles", () => {
     // back to them as research.
     repriceValuation.mockResolvedValue(REPRICED);
     render(<AssumptionHandles symbol="NVDA" valuation={VAL as never} />);
-    fireEvent.change(screen.getByLabelText("Revenue growth"), { target: { value: "0.30" } });
+    fireEvent.change(screen.getByLabelText("Company revenue growth"), { target: { value: "0.30" } });
     await waitFor(() => expect(screen.getByText(/\$320\.00/)).toBeTruthy(), { timeout: 2000 });
     expect(screen.getByText(/\$338\.87/)).toBeTruthy();
     expect(screen.getByText(/-5\.6%/)).toBeTruthy();
@@ -55,7 +55,7 @@ describe("AssumptionHandles", () => {
   it("labels the result a conditional, never a target", async () => {
     repriceValuation.mockResolvedValue(REPRICED);
     render(<AssumptionHandles symbol="NVDA" valuation={VAL as never} />);
-    fireEvent.change(screen.getByLabelText("Revenue growth"), { target: { value: "0.30" } });
+    fireEvent.change(screen.getByLabelText("Company revenue growth"), { target: { value: "0.30" } });
     await waitFor(() => expect(screen.getByText(/A conditional, not a target/)).toBeTruthy(),
                    { timeout: 2000 });
   });
@@ -64,7 +64,7 @@ describe("AssumptionHandles", () => {
     // A negative fair value is a broken model, not a bear case.
     repriceValuation.mockResolvedValue(null);
     render(<AssumptionHandles symbol="NVDA" valuation={VAL as never} />);
-    fireEvent.change(screen.getByLabelText("Revenue growth"), { target: { value: "-0.10" } });
+    fireEvent.change(screen.getByLabelText("Company revenue growth"), { target: { value: "-0.10" } });
     await waitFor(() => expect(screen.getByText(/break the model/)).toBeTruthy(),
                    { timeout: 2000 });
   });
@@ -73,7 +73,7 @@ describe("AssumptionHandles", () => {
     // This is what separates a reader from someone who used the analysis.
     repriceValuation.mockResolvedValue(REPRICED);
     render(<AssumptionHandles symbol="NVDA" valuation={VAL as never} />);
-    fireEvent.change(screen.getByLabelText("Margin"), { target: { value: "0.40" } });
+    fireEvent.change(screen.getByLabelText("EBITDA margin"), { target: { value: "0.40" } });
     await waitFor(() => expect(trackEvent).toHaveBeenCalledWith("assumption_moved",
       expect.objectContaining({ symbol: "NVDA" })), { timeout: 2000 });
   });
@@ -156,7 +156,7 @@ describe("AssumptionHandles — the model's own limits", () => {
       clamped: { base_growth: { requested: 0.8, applied: 0.4, limit: 0.4 } },
     });
     render(<AssumptionHandles symbol="NVDA" valuation={VAL as never} />);
-    fireEvent.change(screen.getByLabelText("Revenue growth"), { target: { value: "0.80" } });
+    fireEvent.change(screen.getByLabelText("Company revenue growth"), { target: { value: "0.80" } });
     await waitFor(() => expect(screen.getByText(/caps growth at/)).toBeTruthy(),
                    { timeout: 2000 });
   });
@@ -164,7 +164,7 @@ describe("AssumptionHandles — the model's own limits", () => {
   it("stays quiet when the assumption is within range", async () => {
     repriceValuation.mockResolvedValue({ ...REPRICED, clamped: null });
     render(<AssumptionHandles symbol="NVDA" valuation={VAL as never} />);
-    fireEvent.change(screen.getByLabelText("Revenue growth"), { target: { value: "0.30" } });
+    fireEvent.change(screen.getByLabelText("Company revenue growth"), { target: { value: "0.30" } });
     await waitFor(() => expect(screen.getByText(/\$320\.00/)).toBeTruthy(), { timeout: 2000 });
     expect(screen.queryByText(/caps growth at/)).toBeNull();
   });

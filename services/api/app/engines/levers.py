@@ -39,8 +39,8 @@ log = logging.getLogger(__name__)
 LEVERS = ("base_growth", "margin_y5", "terminal_growth", "exit_multiple", "wacc")
 
 LABELS = {
-    "base_growth": "Revenue growth",
-    "margin_y5": "Margin",
+    "base_growth": "Company revenue growth",
+    "margin_y5": "EBITDA margin",
     "terminal_growth": "Terminal growth",
     "exit_multiple": "Exit multiple",
     "wacc": "Cost of capital",

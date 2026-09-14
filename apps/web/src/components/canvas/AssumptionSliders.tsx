@@ -17,9 +17,23 @@ type Props = {
   onAssumptionsChange?: (overrides: Record<string, number>) => void;
 };
 
+const EPS = 1e-9;
+
+function sliderOverrides(values: Record<string, number>, advOverrides: Record<string, number> = {}) {
+  const overrides: Record<string, number> = {};
+  for (const s of SLIDERS) overrides[s.paramKey] = values[s.key];
+  Object.assign(overrides, advOverrides);
+  return overrides;
+}
+
+function sameSliderValues(a: Record<string, number>, b: Record<string, number>) {
+  return SLIDERS.every((s) => Math.abs((a[s.key] ?? 0) - (b[s.key] ?? 0)) <= EPS);
+}
+
 export function AssumptionSliders({ symbol, scenario = "base", defaults, originalPrice, onRecalcResult, onAssumptionsChange }: Props) {
   // The analyst's own assumptions — the baseline we let the user reset to.
   const analystValues = useMemo(() => computeInitial(defaults), [defaults]);
+  const analystKey = useMemo(() => JSON.stringify(analystValues), [analystValues]);
   const [values, setValues] = useState<Record<string, number>>(analystValues);
 
   const [result, setResult] = useState<DCFRecalcResult | null>(null);
@@ -45,7 +59,15 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
   // any absolute-calibration offset. baselineRef = recalc implied at the
   // analyst's assumptions (first recalc); reset when the symbol changes.
   const baselineRef = useRef<number | null>(null);
-  useEffect(() => { baselineRef.current = null; }, [symbol, scenario]);
+  const reqIdRef = useRef(0);
+  useEffect(() => {
+    baselineRef.current = null;
+    setResult(null);
+    setFailed(false);
+    setValues(analystValues);
+    setAdvOverrides({});
+    setDawoBaseline(null);
+  }, [symbol, scenario, analystKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleChange = useCallback((key: string, val: number) => {
     setValues((prev) => ({ ...prev, [key]: val }));
@@ -56,7 +78,7 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
   }, [analystValues]);
 
   const dirty = useMemo(
-    () => SLIDERS.some((s) => Math.abs((values[s.key] ?? 0) - (analystValues[s.key] ?? 0)) > 1e-9),
+    () => SLIDERS.some((s) => Math.abs((values[s.key] ?? 0) - (analystValues[s.key] ?? 0)) > EPS),
     [values, analystValues]
   );
 
@@ -70,7 +92,7 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
     for (const s of SLIDERS) {
       const cur = values[s.key];
       const seed = analystValues[s.key];
-      if (cur != null && Math.abs(cur - seed) > 1e-9) overrides[s.paramKey] = cur;
+      if (cur != null && Math.abs(cur - seed) > EPS) overrides[s.paramKey] = cur;
     }
     // Fold in the full-numeric advanced overrides (canonical keys already).
     Object.assign(overrides, advOverrides);
@@ -81,21 +103,37 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
   // exclude onRecalcResult (see ref above) so the debounce can settle.
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
+    const myId = ++reqIdRef.current;
     debounceRef.current = setTimeout(async () => {
       setLoading(true);
       setFailed(false);
       try {
-        const overrides: Record<string, number> = {};
-        for (const s of SLIDERS) {
-          overrides[s.paramKey] = values[s.key];
+        const isAnalystCase = sameSliderValues(values, analystValues) && Object.keys(advOverrides).length === 0;
+        let baseline = baselineRef.current;
+
+        // Anchor only on the analyst/default DCF. If the user moves a slider
+        // before that result comes back, fetch the baseline first rather than
+        // treating the edited case as the calibration point.
+        if (!isAnalystCase && baseline == null) {
+          const b = await recalcDCF(symbol, scenario, sliderOverrides(analystValues));
+          if (myId !== reqIdRef.current) return;
+          if (b?.ok && b.implied_price != null) {
+            baselineRef.current = b.implied_price;
+            baseline = b.implied_price;
+            if (b.baseline) setDawoBaseline(b.baseline);
+          }
         }
-        Object.assign(overrides, advOverrides);  // full-numeric advanced inputs
+
+        const overrides = sliderOverrides(values, advOverrides);
         const r = await recalcDCF(symbol, scenario, overrides);
+        if (myId !== reqIdRef.current) return;
         if (r && r.ok && r.implied_price != null) {
           setResult(r);
           if (r.baseline) setDawoBaseline(r.baseline);  // seed Advanced inputs
-          if (baselineRef.current == null) baselineRef.current = r.implied_price;
-          const baseline = baselineRef.current;
+          if (isAnalystCase) {
+            baselineRef.current = r.implied_price;
+            baseline = r.implied_price;
+          }
           const displayedVal = (originalPrice != null && baseline)
             ? originalPrice * (r.implied_price / baseline)
             : r.implied_price;
@@ -105,13 +143,13 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
           setFailed(true);
         }
       } catch {
-        setFailed(true);
+        if (myId === reqIdRef.current) setFailed(true);
       } finally {
-        setLoading(false);
+        if (myId === reqIdRef.current) setLoading(false);
       }
     }, 250);
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
-  }, [values, symbol, scenario, advOverrides]);
+  }, [values, symbol, scenario, advOverrides, analystKey, originalPrice]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Anchor the displayed fair value to the analyst base; show the user's
   // assumption changes as a proportional delta FROM that base (not vs market).
@@ -216,7 +254,7 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
         const v = values[s.key];
         const caution = s.caution(v, values);
         const analyst = analystValues[s.key];
-        const movedFromAnalyst = Math.abs(v - analyst) > 1e-9;
+        const movedFromAnalyst = Math.abs(v - analyst) > EPS;
         return (
           <div key={s.key} style={{ display: "flex", flexDirection: "column", gap: 3 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -241,6 +279,7 @@ export function AssumptionSliders({ symbol, scenario = "base", defaults, origina
                 max={s.max}
                 step={s.step}
                 value={v}
+                aria-label={s.label}
                 onChange={(e) => handleChange(s.key, parseFloat(e.target.value))}
                 style={{
                   flex: 1,
