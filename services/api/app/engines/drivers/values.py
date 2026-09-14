@@ -137,17 +137,23 @@ def model_paths(projection: dict) -> dict[str, list[float]]:
     return {"growth_path": [float(y["growth"]) for y in years], "margin_path": [float(y["margin"]) for y in years]}
 
 
-def price_paths(ctx: dict, growth_path: list[float | None], margin_path: list[float | None]) -> float | None:
+def price_paths(ctx: dict, growth_path: list[float | None], margin_path: list[float | None], *,
+                wacc: float | None = None, assumptions: dict | None = None) -> float | None:
     """The DCF price for explicit paths. A None year falls back to the model's
-    own value for that year, so partial knowledge degrades to today's model."""
+    own value for that year, so partial knowledge degrades to today's model.
+    `wacc` and `assumptions` override the context's for the non-operating
+    levers (the discount rate, the exit multiple; register 78)."""
     from ..forward_model import _project_scenario
     mp = ctx.get("model_paths") or {}
     g = [x if x is not None else (mp["growth_path"][i] if i < len(mp.get("growth_path", [])) else None)
          for i, x in enumerate(growth_path)]
     m = [x if x is not None else (mp["margin_path"][i] if i < len(mp.get("margin_path", [])) else None)
          for i, x in enumerate(margin_path)]
+    a = dict(ctx.get("assumptions") or {})
+    if assumptions:
+        a.update(assumptions)
     try:
-        out = _project_scenario(ctx["hist"], "base", None, wacc=ctx["wacc"], assumptions=ctx.get("assumptions"),
+        out = _project_scenario(ctx["hist"], "base", None, wacc=(ctx["wacc"] if wacc is None else float(wacc)), assumptions=a or None,
                                 growth_path=[x for x in g] if any(x is not None for x in g) else None,
                                 margin_path=m if any(x is not None for x in m) else None) or {}
         p = out.get("implied_price")
@@ -167,9 +173,10 @@ def kernel_margin_path(ctx: dict, structure: dict, margin_path: list) -> list:
     return MB.bridge_path(margin_path, br.get("basis") or MB.basis_of(structure), br.get("ratios") or {})
 
 
-def price_drivers(ctx: dict, structure: dict, driver_paths: dict[str, list[float | None]]) -> float | None:
+def price_drivers(ctx: dict, structure: dict, driver_paths: dict[str, list[float | None]], *,
+                  wacc: float | None = None, assumptions: dict | None = None) -> float | None:
     paths = M.project_paths(structure, driver_paths, horizon=HORIZON)
-    return price_paths(ctx, paths["growth_path"], kernel_margin_path(ctx, structure, paths["margin_path"]))
+    return price_paths(ctx, paths["growth_path"], kernel_margin_path(ctx, structure, paths["margin_path"]), wacc=wacc, assumptions=assumptions)
 
 
 # ---------------------------------------------------------------------------

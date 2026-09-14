@@ -311,6 +311,11 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
                     "structure": {"archetype": structure.get("archetype"), "status": row["status"], "version": row["version"]}}
         table = V.build_table(sym, conn, structure, ctx, region)
         variant = I.solve_all(ctx, structure, table)          # adds the carrier rows to the table
+        try:
+            levers = I.solve_levers(ctx, structure, table.get("trend_paths") or {}, ctx.get("spot"))   # register 78
+        except Exception as e:
+            log.warning("solve_levers %s: %s", sym, e)
+            levers = None
         evidence = _evidence(sym, region, conn, structure, row["version"], table)
         obs = V.observations(sym, conn, region)
         sens = S.measure(ctx, structure, table, obs)
@@ -359,6 +364,7 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
                           "needs_common_growth_delta": table.get("common_growth_delta"),
                           "street_total": table.get("street_total"),
                           "margin_bridge": _margin_bridge(ctx, structure, table),
+                          "levers": levers,
                           "extreme": _extreme(table.get("trend_price"), ctx.get("spot")),
                           "stamp": ctx.get("stamp")},
                 "carried": table.get("carried") or {},

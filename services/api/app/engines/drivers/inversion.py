@@ -142,6 +142,59 @@ def solve_duration(ctx: dict, structure: dict, trend: dict[str, list[float | Non
     return {"years": round(mid, 1), "price_at": price_for(mid), "level": level, "basis": "bisection reached its iteration limit; value is approximate"}
 
 
+def _bisect(price_for, lo: float, hi: float, spot: float, digits: int = 4) -> dict[str, Any]:
+    """The x in [lo, hi] at which price_for(x) meets the spot; the same tolerance
+    and iteration budget as the driver solves. Says when the spot lies outside
+    the range the lever can reach."""
+    p_lo, p_hi = price_for(lo), price_for(hi)
+    if p_lo is None or p_hi is None or p_lo == p_hi:
+        return {"value": None, "basis": "the model does not respond to this lever"}
+    increasing = p_hi > p_lo
+    if spot < min(p_lo, p_hi) or spot > max(p_lo, p_hi):
+        edge = lo if (spot < min(p_lo, p_hi)) == increasing else hi
+        return {"value": None, "edge": edge, "price_at_edge": min(p_lo, p_hi) if spot < min(p_lo, p_hi) else max(p_lo, p_hi),
+                "basis": f"out of range: even {edge:g} prices the model at {(min(p_lo, p_hi) if spot < min(p_lo, p_hi) else max(p_lo, p_hi)):.2f} against today's {spot:.2f}"}
+    a, b = lo, hi
+    for _ in range(MAX_ITER):
+        mid = (a + b) / 2.0
+        p = price_for(mid)
+        if p is None:
+            return {"value": None, "basis": "the model failed mid-solve"}
+        if abs(p - spot) / spot <= TOL:
+            return {"value": round(mid, digits), "price_at": p, "basis": "solved"}
+        if (p < spot) == increasing:
+            a = mid
+        else:
+            b = mid
+    mid = (a + b) / 2.0
+    return {"value": round(mid, digits), "price_at": price_for(mid), "basis": "bisection reached its iteration limit; value is approximate"}
+
+
+def solve_levers(ctx: dict, structure: dict, trend: dict[str, list[float | None]], spot: float | None) -> dict[str, Any]:
+    """The non-operating levers that could carry today's price with every
+    operating line on its trend (register 78, 2026-09-14): the discount rate
+    and the terminal exit multiple, each solved alone against the kernel's
+    own value. Descriptive: which lever the market uses is not observable
+    from the price; these say what each would have to be."""
+    out: dict[str, Any] = {}
+    if not spot:
+        return {"discount_rate": {"value": None, "basis": "no spot price"}, "exit_multiple": {"value": None, "basis": "no spot price"}}
+    at_trend = price_drivers(ctx, structure, trend)
+    out["at_trend"] = at_trend
+    # the discount rate: bisection on the WACC between 3% and 25%
+    w0 = ctx.get("wacc")
+    r = _bisect(lambda w: price_drivers(ctx, structure, trend, wacc=w), 0.03, 0.25, float(spot), digits=4)
+    stamp_w = ((ctx.get("stamp") or {}).get("wacc") or {})
+    out["discount_rate"] = {**r, "kernel": w0, "risk_free": stamp_w.get("risk_free"), "erp": stamp_w.get("erp"), "beta": stamp_w.get("beta"),
+                           "cost_of_equity": stamp_w.get("cost_of_equity")}
+    # the exit multiple: bisection on the EV/EBITDA multiple the projection may take (5x..30x)
+    term = ctx.get("terminal") or {}
+    kernel_mult = term.get("effective") if term.get("effective") is not None else term.get("multiple")
+    m = _bisect(lambda x: price_drivers(ctx, structure, trend, assumptions={"exit_multiple": x}), 5.0, 30.0, float(spot), digits=1)
+    out["exit_multiple"] = {**m, "kernel": kernel_mult, "sector": term.get("sector"), "sector_scale": term.get("scale")}
+    return out
+
+
 def solve_all(ctx: dict, structure: dict, table: dict) -> dict[str, dict]:
     """Fill table['drivers'][*]['price_implied'] and return the variant
     perception: per driver, price-implied minus trend start, ranked."""

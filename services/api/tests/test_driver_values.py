@@ -209,3 +209,40 @@ def test_a_typed_level_means_the_first_year_and_fades_like_trend():
     # and a typed value of the trend's own start is the trend price
     paths = dict(trend); paths["revenue_growth"] = V.fade_path(0.12, ctx)
     assert V.price_drivers(ctx, _total(), paths) == pytest.approx(p_trend)
+
+
+def test_the_discount_rate_and_the_exit_multiple_are_solved_against_the_kernels_own(monkeypatch):
+    """Register 78: the two non-operating levers that could carry the price alone."""
+    from app.engines.drivers import inversion as I
+    ctx = _ctx()
+    ctx["terminal"] = {"sector": "Technology", "multiple": 14.0, "scale": 1.0}
+    ctx["stamp"] = {"wacc": {"risk_free": 0.042, "erp": 0.05, "beta": 1.1}}
+    trend = {"revenue_growth": [0.08] * V.HORIZON, "operating_margin": [0.20] * V.HORIZON}
+    at_trend = V.price_drivers(ctx, _total(), trend)
+    spot = at_trend * 1.25                                                   # the market pays 25% more than the model at trend
+    lv = I.solve_levers(ctx, _total(), trend, spot)
+    w, m = lv["discount_rate"], lv["exit_multiple"]
+    assert w["value"] is not None and w["value"] < ctx["wacc"] and w["kernel"] == ctx["wacc"] and w["beta"] == 1.1
+    assert abs(V.price_drivers(ctx, _total(), trend, wacc=w["value"]) - spot) / spot < 0.01
+    assert m["value"] is not None and m["value"] > 14.0 and m["kernel"] == 14.0 and m["sector"] == "Technology"
+    assert abs(V.price_drivers(ctx, _total(), trend, assumptions={"exit_multiple": m["value"]}) - spot) / spot < 0.01
+    far = I.solve_levers(ctx, _total(), trend, at_trend * 20)               # beyond what either lever can reach
+    assert far["discount_rate"]["value"] is None and "out of range" in far["discount_rate"]["basis"]
+
+
+def test_the_gap_block_lists_each_lever_alone_with_its_reference():
+    from app.engines.drivers import expectations as X
+    read = {"symbol": "ACME", "price": {"spot": 125.0, "at_trend": 100.0,
+                                        "levers": {"discount_rate": {"value": 0.072, "kernel": 0.09, "risk_free": 0.042, "erp": 0.05, "beta": 1.1},
+                                                   "exit_multiple": {"value": 19.4, "kernel": 14.0, "sector": "Technology"}}},
+            "drivers": {"revenue_growth": {"label": "Revenue growth", "unit": "pct", "reported": {"value": 0.10, "period_end": "2026-06-30"},
+                                           "trend": {"path": [0.08] * 10}, "price_implied": {"value": 0.15, "duration": {"years": 3.2}}}},
+            "sensitivities": [{"driver_id": "revenue_growth", "span_pct": 0.5}]}
+    g = X.gap(read)
+    assert g["gap_pct"] == pytest.approx(0.25) and "25% above" in g["text"] and "not observable from the price" in g["text"]
+    by = {l["lever"]: l for l in g["levers"]}
+    assert by["operating"]["needs"] == 0.15 and by["operating"]["reference"] == 0.08 and by["operating"]["state"] == "below"
+    assert by["duration"]["needs"] == 3.2 and "held for 3.2 years" in by["duration"]["detail"]
+    assert by["discount_rate"]["state"] == "below" and "7.2% discount rate against the model's 9.0%" in by["discount_rate"]["detail"] and "beta 1.10" in by["discount_rate"]["detail"]
+    assert by["exit_multiple"]["state"] == "above" and "19.4x EV/EBITDA exit multiple against the model's 14.0x for Technology" in by["exit_multiple"]["detail"]
+    assert "verdict" in g["basis"]

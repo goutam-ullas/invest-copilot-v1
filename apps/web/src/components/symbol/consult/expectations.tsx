@@ -316,6 +316,46 @@ export function AgainstTheBar({ x }: { x: Expectations | null | undefined }) {
   );
 }
 
+// ── Where the gap sits ──────────────────────────────────────────────────────
+const leverFmt = (v: number | null, unit: string) =>
+  v == null ? "—" : unit === "years" ? `${v.toFixed(1)} y` : unit === "x" ? `${v.toFixed(1)}×` : unit === "rate" ? `${(v * 100).toFixed(1)}%` : fmt(v, unit);
+
+export function WhereTheGapSits({ x }: { x: Expectations | null | undefined }) {
+  const g = x?.gap;
+  if (!g?.levers?.length) return null;
+  const tone = (st: string) => st === "above" || st === "cleared" ? "var(--tone-good)" : st === "below" ? "var(--tone-bad)" : "var(--muted)";
+  return (
+    <div data-testid="where-the-gap-sits" style={{ display: "grid", gap: 8 }}>
+      <p style={{ ...muted, margin: 0 }}>{g.text}</p>
+      <div style={{ overflowX: "auto" }}>
+        <table style={{ borderCollapse: "collapse", width: "100%", fontSize: "0.84rem", fontVariantNumeric: "tabular-nums" }}>
+          <thead>
+            <tr style={{ color: "var(--muted)", textAlign: "left" }}>
+              <th style={{ fontWeight: 500, padding: "4px 8px 4px 0" }}>Lever</th>
+              <th style={{ fontWeight: 500, padding: "4px 8px" }}>Needs</th>
+              <th style={{ fontWeight: 500, padding: "4px 8px" }}>Reference</th>
+              <th style={{ fontWeight: 500, padding: "4px 8px" }}>Sits</th>
+              <th style={{ fontWeight: 500, padding: "4px 0 4px 8px" }}>In words</th>
+            </tr>
+          </thead>
+          <tbody>
+            {g.levers.map((l) => (
+              <tr key={l.lever} data-lever={l.lever} style={{ borderTop: "1px solid var(--border-soft)" }}>
+                <td style={{ padding: "6px 8px 6px 0", whiteSpace: "nowrap" }}>{l.label}</td>
+                <td style={{ padding: "6px 8px", whiteSpace: "nowrap" }}><b>{leverFmt(l.needs, l.unit)}</b></td>
+                <td style={{ padding: "6px 8px", whiteSpace: "nowrap", color: "var(--muted)" }}>{leverFmt(l.reference, l.unit)}</td>
+                <td style={{ padding: "6px 8px", whiteSpace: "nowrap", color: tone(l.state) }}>{l.state}</td>
+                <td style={{ padding: "6px 0 6px 8px", color: "var(--text-2)" }}>{l.detail}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {g.basis && <p style={{ ...muted, margin: 0, fontSize: "var(--fs-app-small, 0.85rem)" }}>{g.basis}</p>}
+    </div>
+  );
+}
+
 // ── The frontier ────────────────────────────────────────────────────────────
 const usd = (v: number | null | undefined) => (v == null ? "—" : `$${Math.round(v).toLocaleString()}`);
 const big = (v: number | null | undefined) => {
@@ -582,6 +622,12 @@ export function ExpectationsBlocks({ c, userValues, onUserValue, onEnter, editab
         <div style={{ ...label, marginBottom: 8 }}>Against the bar</div>
         <AgainstTheBar x={x} />
       </div>
+      {x?.gap && (
+        <div style={{ marginTop: 14 }}>
+          <div style={{ ...label, marginBottom: 8 }}>Where the gap could sit</div>
+          <WhereTheGapSits x={x} />
+        </div>
+      )}
     </>
   );
 }

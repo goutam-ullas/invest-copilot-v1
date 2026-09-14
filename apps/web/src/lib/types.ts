@@ -2432,6 +2432,9 @@ export type Expectations = {
            last_print?: { value: number | null; period_end: string | null } | null; basis?: string } | null;
   against?: { driver_id: string; label: string; bar: number; unit: string; vocabulary?: string[];
               lines: Array<{ yardstick: string; state: string; detail: string; source?: string | null; basis?: string }> } | null;
+  /** Where the gap between the at-trend price and today's price could sit: each lever that closes it alone (register 78). */
+  gap?: { spot: number; at_trend: number; gap_pct: number; text: string; basis?: string;
+          levers: Array<{ lever: string; label: string; needs: number | null; reference: number | null; unit: string; state: string; detail: string }> } | null;
   basis?: string;
 };
 

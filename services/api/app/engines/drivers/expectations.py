@@ -304,10 +304,65 @@ def against(read: dict) -> dict[str, Any] | None:
             "vocabulary": list(STATES)}
 
 
+def gap(read: dict) -> dict[str, Any] | None:
+    """Where the gap between the at-trend price and today's price could sit
+    (register 78): each lever that closes it ALONE, with the reference it is
+    measured against, in positional words. The operating line and the
+    duration come from the driver solves; the discount rate and the exit
+    multiple from the lever solves. Which one the market is using is not
+    observable from the price, and the block says so."""
+    price = read.get("price") or {}
+    spot, at_trend = price.get("spot"), price.get("at_trend")
+    if not spot or not at_trend:
+        return None
+    gap_pct = spot / at_trend - 1.0                      # today's price against the model at trend
+    levers: list[dict[str, Any]] = []
+    s = sentence(read)
+    parts = s.get("parts") or {}
+    did = parts.get("driver_id")
+    if did and parts.get("bar") is not None:
+        unit = parts.get("unit") or "pct"
+        levers.append({"lever": "operating", "label": parts.get("label") or did, "needs": parts.get("bar"), "reference": parts.get("trend"),
+                       "unit": unit, "state": _state_vs_bar(parts.get("trend"), parts.get("bar")) if parts.get("trend") is not None else "not observable",
+                       "detail": f"{parts.get('label') or did} at {_pct(parts.get('bar'), unit)} next year against its trend of {_pct(parts.get('trend'), unit)}"
+                                 + (f"; {len(parts.get('others_that_reach') or [])} other line{'s' if len(parts.get('others_that_reach') or []) != 1 else ''} could reach it alone" if parts.get("others_that_reach") else "")})
+        dy = parts.get("duration_years")
+        if dy is not None and parts.get("last_print") is not None:
+            levers.append({"lever": "duration", "label": "How long the last print holds", "needs": dy, "reference": 0.0, "unit": "years",
+                           "state": "above" if dy > 0 else "at",
+                           "detail": (f"the last print of {_pct(parts.get('last_print'), unit)} held for {dy:.1f} years before it fades, against fading from now"
+                                      if dy > 0 else f"the last print of {_pct(parts.get('last_print'), unit)} fading from now already carries the model past today's price")})
+    lv = price.get("levers") or {}
+    dr = lv.get("discount_rate") or {}
+    if dr.get("kernel") is not None:
+        w, k = dr.get("value"), float(dr["kernel"])
+        comp = ", ".join(x for x in (f"risk-free {dr['risk_free']:.1%}" if dr.get("risk_free") is not None else "",
+                                     f"equity premium {dr['erp']:.1%}" if dr.get("erp") is not None else "",
+                                     f"beta {dr['beta']:.2f}" if dr.get("beta") is not None else "") if x)
+        levers.append({"lever": "discount_rate", "label": "The discount rate", "needs": w, "reference": k, "unit": "rate",
+                       "state": ("below" if w is not None and w < k else "above" if w is not None else "not observable"),
+                       "detail": (f"a {w:.1%} discount rate against the model's {k:.1%}" + (f" ({comp})" if comp else "") if w is not None
+                                  else f"{dr.get('basis')}; the model's rate is {k:.1%}" + (f" ({comp})" if comp else ""))})
+    em = lv.get("exit_multiple") or {}
+    if em.get("kernel") is not None:
+        m, k = em.get("value"), float(em["kernel"])
+        levers.append({"lever": "exit_multiple", "label": "The terminal multiple", "needs": m, "reference": k, "unit": "x",
+                       "state": ("above" if m is not None and m > k else "below" if m is not None else "not observable"),
+                       "detail": (f"a {m:.1f}x EV/EBITDA exit multiple against the model's {k:.1f}x" + (f" for {em['sector']}" if em.get("sector") else "") if m is not None
+                                  else f"{em.get('basis')}; the model's multiple is {k:.1f}x" + (f" for {em['sector']}" if em.get("sector") else ""))})
+    if not levers:
+        return None
+    side = "above" if gap_pct > 0 else "below"
+    return {"spot": spot, "at_trend": at_trend, "gap_pct": round(gap_pct, 4), "levers": levers,
+            "text": (f"Today's price sits {abs(gap_pct):.0%} {side} the model at trend. Any one of these levers closes that gap alone; "
+                     "which of them the market is using is not observable from the price."),
+            "basis": "each lever solved alone with every other input at the model's own value; positional words, no verdict"}
+
+
 def build(read: dict, ctx: dict | None = None) -> dict[str, Any]:
-    """Attach-ready: {sentence, ruler, path, against}. Never raises."""
+    """Attach-ready: {sentence, ruler, path, against, gap}. Never raises."""
     try:
-        return {"sentence": sentence(read), "ruler": ruler(read), "path": path(read, ctx), "against": against(read),
+        return {"sentence": sentence(read), "ruler": ruler(read), "path": path(read, ctx), "against": against(read), "gap": gap(read),
                 "basis": "deterministic views of the read; nothing here is a new price or a model's words"}
     except Exception as e:
         log.warning("expectations.build failed: %s", e)
