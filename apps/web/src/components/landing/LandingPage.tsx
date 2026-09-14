@@ -266,51 +266,58 @@ export function LandingPage() {
       <LandingNav current="home" />
 
       <main>
-      {/* ── Hero: action-oriented copy + the real research card as the artifact ── */}
-      {/* One line, one way in. The page used to open with a screenshot, a
-          three-card chooser and a four-step explainer before anyone could do
-          anything; all of that was describing the product to people who had
-          come to use it. */}
+      {/* ── Hero: product proof first ─────────────────────────────────── */}
       <section className="landingSection landingHero">
-        <div className="landingHeroLean">
-          {/* Hero says what Dawo does; the subline does the recognising.
-              This reader already knows the portfolio is a mess — that is not
-              the news. That it is fixable without paying a percentage is.
-
-              Subline paragraph 2 is the table of contents for the three
-              sections below it: what you own (#exposure), what it should be
-              and what the move costs (#plan). Keep those in the same order —
-              if the sections are reordered, reorder the promise with them. */}
-          <h1 className="landingH1 landingH1Lean">
-            Make sharper investment decisions — with research and a plan you can{" "}
-            <span style={{ color: "var(--accent)" }}>check line by line</span>.
-          </h1>
-          {/* Name real holdings, not categories of holding. An earlier draft
-              read "a job, a few convictions, and whatever you did with the
-              rest" — each item one level above the actual thing, so the
-              reader had to translate before recognising themselves.
-              "Shares from work" stays concrete while covering RSUs, ESPP,
-              options and plain grants, so widening the audience does not
-              cost the specificity. */}
-          <p className="landingSub landingSubLean">
-            Your portfolio wasn&apos;t designed. It accumulated — shares from work, a
-            few names you picked, an index fund because you were supposed&nbsp;to. Each
-            made sense on its own; together they were never a plan.
-          </p>
-          <p className="landingSub landingSubLean">
-            Dawo shows you what you actually own, helps you decide what it should be,
-            and prices the way there. Work that usually costs a percentage of everything
-            you own, every year — or never gets done at all.
-          </p>
-          <div className="landingCtas">
-            <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
-            <a href="/signup" className="landingHeroSecondary">or create a free account →</a>
+        <div className="landingHeroGrid">
+          <div className="landingHeroCopy">
+            <div className="landingHeroEyebrow">Investment research with the math open</div>
+            <h1 className="landingH1">
+              See what today&apos;s price already{" "}
+              <span style={{ color: "var(--accent)" }}>assumes</span>.
+            </h1>
+            <p className="landingSub">
+              Dawo turns your portfolio and any ticker into a sourced read: true
+              exposure, market-implied growth, the evidence behind each driver,
+              and a tax-aware path from today&apos;s holdings to the plan you meant to build.
+            </p>
+            <div className="landingHeroProofs" aria-label="What Dawo checks">
+              <span>Back-solves market expectations</span>
+              <span>Looks through funds and grants</span>
+              <span>Sources every claim</span>
+            </div>
+            <div className="landingCtas">
+              <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
+              <a href="/signup" className="landingHeroSecondary">or create a free account →</a>
+            </div>
+            <p className="landingHeroFineprint">
+              {PRICING_V2
+                ? "Free during beta · Read-only broker access · Not financial advice"
+                : "Free during beta · Read-only broker access · Not financial advice"}
+            </p>
+            <div className="landingHeroCredential">
+              Best Project — Product Faculty AI PM Demo Day · judged by OpenAI, Anthropic &amp; Menlo Ventures
+            </div>
           </div>
-          <p style={{ marginTop: 14, fontSize: "0.78rem", color: "var(--muted)" }}>
-            {PRICING_V2
-              ? "Free during beta · Read-only broker access · Not financial advice"
-              : "Free during beta · Read-only broker access · Not financial advice"}
-          </p>
+
+          <div className="landingHeroVisual">
+            <div className="landingHeroFrame">
+              <img
+                src="/dawo-valuation-hero.png"
+                alt="Dawo product screen showing the growth assumptions today's NVDA price needs to justify, with evidence by business driver."
+                width="1800"
+                height="911"
+                className="landingHeroImg"
+              />
+              <div className="landingHeroCallouts" aria-hidden="true">
+                <span>Market-implied growth</span>
+                <span>Evidence trail</span>
+                <span>Your assumptions</span>
+              </div>
+            </div>
+            <p className="landingHeroArtifactCaption">
+              Product screenshot from the demo flow; figures are illustrative, not a live call.
+            </p>
+          </div>
         </div>
       </section>
 
