@@ -1401,7 +1401,7 @@ html { scroll-behavior: smooth; }
 }
 .landingHeroGrid .landingH1 {
   max-width: 10.6em;
-  font-size: clamp(2.1rem, 4vw, 3.8rem);
+  font-size: clamp(2.05rem, 3.55vw, 3.4rem);
   line-height: 1.06;
   letter-spacing: 0;
   margin-bottom: 20px;
