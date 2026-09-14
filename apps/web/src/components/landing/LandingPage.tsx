@@ -1,4 +1,4 @@
-import { FaqAccordion, HashScroller, HeroDriverPlay } from "./LandingInteractive";
+import { FaqAccordion, HashScroller } from "./LandingInteractive";
 import { LandingNav } from "./LandingNav";
 import { BuildBar, CompareBars, Swatch } from "@/components/charts/Bars";
 
@@ -159,32 +159,56 @@ export function LandingPage() {
       <LandingNav current="home" />
 
       <main>
-      {/* ── Hero: the product above the fold ──
-          One short claim, one sentence, and the live driver table beside it.
-          The table is the demo: a visitor types a rate and sees the reprice
-          before signing up for anything. It is not a screenshot — the guard
-          test bans decoration in the hero, and this is the thing itself. */}
-      <section className="landingSection landingHero landingHeroWithLive">
-        <div className="landingHeroGrid landingHeroGridLive">
-          <div>
-            <h1 className="landingH1 landingH1Lean">
-              Your investments deserve their own analyst. And <span style={{ color: "var(--accent)" }}>evidence you can check.</span>
+      {/* ── Hero: product proof first ─────────────────────────────────── */}
+      <section className="landingSection landingHero">
+        <div className="landingHeroGrid">
+          <div className="landingHeroCopy">
+            <div className="landingHeroEyebrow">Investment research with the math open</div>
+            <h1 className="landingH1">
+              See what today&apos;s price already{" "}
+              <span style={{ color: "var(--accent)" }}>assumes</span>.
             </h1>
-            <p className="landingSub landingSubLean">
-              Dawo shows what you really own and what each stock&apos;s price already expects from the business.
-              It lets you build the portfolio you mean to hold, see how that mix fared through past markets, and
-              price what reaching it would cost in tax. You write down what you believe; Dawo keeps the record
-              and tells you when the facts change.
+            <p className="landingSub">
+              Dawo turns your portfolio and any ticker into a sourced read: true
+              exposure, market-implied growth, the evidence behind each driver,
+              and a tax-aware path from today&apos;s holdings to the plan you meant to build.
             </p>
+            <div className="landingHeroProofs" aria-label="What Dawo checks">
+              <span>Back-solves market expectations</span>
+              <span>Looks through funds and grants</span>
+              <span>Sources every claim</span>
+            </div>
             <div className="landingCtas">
               <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
               <a href="/signup" className="landingHeroSecondary">or create a free account →</a>
             </div>
+            <p className="landingHeroFineprint">
+              {PRICING_V2
+                ? "Free during beta · Read-only broker access · Not financial advice"
+                : "Free during beta · Read-only broker access · Not financial advice"}
+            </p>
+            <div className="landingHeroCredential">
+              Best Project — Product Faculty AI PM Demo Day · judged by OpenAI, Anthropic &amp; Menlo Ventures
+            </div>
           </div>
-          <div className="landingHeroLive">
-            <HeroDriverPlay />
-            <p className="landingDemoDisclaimer" style={{ textAlign: "left", marginTop: 8 }}>
-              Illustrative read for one name; figures are the demo&apos;s on the day shown. Yours runs on the current filings.
+
+          <div className="landingHeroVisual">
+            <div className="landingHeroFrame">
+              <img
+                src="/dawo-valuation-hero.png"
+                alt="Dawo product screen showing the growth assumptions today's NVDA price needs to justify, with evidence by business driver."
+                width="1800"
+                height="911"
+                className="landingHeroImg"
+              />
+              <div className="landingHeroCallouts" aria-hidden="true">
+                <span>Market-implied growth</span>
+                <span>Evidence trail</span>
+                <span>Your assumptions</span>
+              </div>
+            </div>
+            <p className="landingHeroArtifactCaption">
+              Product screenshot from the demo flow; figures are illustrative, not a live call.
             </p>
           </div>
         </div>
