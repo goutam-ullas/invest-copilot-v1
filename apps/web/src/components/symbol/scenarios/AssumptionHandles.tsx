@@ -32,8 +32,8 @@ type Handle = { key: "base_growth" | "margin_y5"; label: string;
                 min: number; max: number; step: number };
 
 const HANDLES: Handle[] = [
-  { key: "base_growth", label: "Revenue growth", min: -0.10, max: 0.80, step: 0.01 },
-  { key: "margin_y5",   label: "Margin",         min: 0.02,  max: 0.75, step: 0.01 },
+  { key: "base_growth", label: "Company revenue growth", min: -0.10, max: 0.80, step: 0.01 },
+  { key: "margin_y5",   label: "EBITDA margin",          min: 0.02,  max: 0.75, step: 0.01 },
 ];
 
 export function AssumptionHandles({
@@ -143,11 +143,22 @@ export function AssumptionHandles({
 
       {/* Above the model's cap the anchor stops moving. Saying so is the
           difference between a limit and a broken slider. */}
-      {result?.ok && result.clamped?.base_growth ? (
+      {result?.ok && result.clamped ? (
         <p style={{ marginTop: 12, fontSize: 12.5, color: "var(--muted)", lineHeight: 1.5 }}>
-          The model caps growth at{" "}
-          <span className="tnum">{pct(result.clamped.base_growth.limit)}</span> for
-          this projection, so anything above that prices the same.
+          {result.clamped.base_growth ? (
+            <>
+              The model caps growth at{" "}
+              <span className="tnum">{pct(result.clamped.base_growth.limit)}</span> for
+              this projection, so anything above that prices the same.
+            </>
+          ) : null}
+          {result.clamped.base_growth && result.clamped.margin_y5 ? " " : ""}
+          {result.clamped.margin_y5 ? (
+            <>
+              The model caps EBITDA margin at{" "}
+              <span className="tnum">{pct(result.clamped.margin_y5.limit)}</span>.
+            </>
+          ) : null}
         </p>
       ) : null}
 

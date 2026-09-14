@@ -10354,6 +10354,13 @@ async def dcf_recalc(
             current_price = float(price_row._mapping["close"]) if price_row else None
 
             implied = result.get("implied_price") or result.get("implied_price_per_share")
+            effective_assumptions = {
+                "revenue_growth_cagr": result.get("revenue_cagr"),
+                "margin_y5": result.get("ebitda_margin_y5"),
+                "wacc_override": round(wacc, 4),
+                "terminal_growth": result.get("terminal_growth"),
+                "exit_multiple": result.get("exit_multiple_used"),
+            }
             # Dawo's current values for the full-numeric inputs, so the frontend
             # can seed the "Advanced inputs" controls + show them as the baseline.
             _net_debt = (float(historical.get("total_debt") or 0)
@@ -10379,6 +10386,7 @@ async def dcf_recalc(
                 "fcf_projections": result.get("fcf_projections"),
                 "baseline": baseline,
                 "overrides_applied": overrides,
+                "effective_assumptions": effective_assumptions,
             }
     except HTTPException:
         raise

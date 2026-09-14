@@ -28,7 +28,7 @@ export type SliderDef = {
 
 export const SLIDERS: SliderDef[] = [
   {
-    key: "growth", label: "Revenue Growth", min: -0.10, max: 0.40, step: 0.005,
+    key: "growth", label: "Company Rev CAGR", min: -0.10, max: 0.40, step: 0.005,
     format: (v) => `${(v * 100).toFixed(1)}%`, paramKey: "revenue_growth_cagr",
     caution: (v) =>
       v > 0.25 ? { level: "warn", msg: "Few companies sustain >25% revenue growth for 5 straight years." }
@@ -150,7 +150,7 @@ export function seedFromScenarioAssumptions(a: Record<string, any> | null | unde
 // keys the bridge expects. Ship-dark: only mounted under isXeBriefOn() + engine.
 export const XE_SLIDERS: SliderDef[] = [
   {
-    key: "growth_y1", label: "Growth (Y1)", min: -0.20, max: 0.60, step: 0.005,
+    key: "growth_y1", label: "Company Growth Y1", min: -0.20, max: 0.60, step: 0.005,
     format: (v) => `${(v * 100).toFixed(1)}%`, paramKey: "growth_y1",
     caution: (v) =>
       v > 0.40 ? { level: "warn", msg: "Above ~40% near-term growth is rare and base rates fade it fast." }
@@ -158,14 +158,14 @@ export const XE_SLIDERS: SliderDef[] = [
       : null,
   },
   {
-    key: "growth_2_5", label: "Growth (Y2–5)", min: -0.15, max: 0.45, step: 0.005,
+    key: "growth_2_5", label: "Company Growth Y2-5", min: -0.15, max: 0.45, step: 0.005,
     format: (v) => `${(v * 100).toFixed(1)}%`, paramKey: "growth_2_5",
     caution: (v) =>
       v > 0.25 ? { level: "warn", msg: "Few companies sustain >25% growth through years 2–5." }
       : null,
   },
   {
-    key: "margin", label: "Operating margin", min: 0.02, max: 0.55, step: 0.005,
+    key: "margin", label: "EBITDA Margin", min: 0.02, max: 0.55, step: 0.005,
     format: (v) => `${(v * 100).toFixed(1)}%`, paramKey: "margin", term: "ebitda_margin",
     caution: (v) =>
       v > 0.50 ? { level: "warn", msg: "Steady-state margins above 50% are rare outside asset-light software." } : null,

@@ -209,6 +209,53 @@ def test_a_suppressed_tornado_produces_no_cases(monkeypatch, wired):
     assert out["cases_unavailable_reason"] == "dcf_not_trusted_for_this_symbol"
 
 
+def test_reprice_reports_assumptions_after_model_rails(monkeypatch):
+    """A user-entered assumption above the model rail must not echo back as if
+    there were no rail. The UI needs the effective value to explain why a
+    handle stops moving."""
+    seen = {}
+
+    class _Conn:
+        pass
+
+    monkeypatch.setattr(VL, "price_symbol",
+                        lambda *a, **k: {
+                            "ok": True,
+                            "spot": 100.0,
+                            "baseline": {"price": 100.0},
+                            "sensitivity_rows": [],
+                        })
+    monkeypatch.setattr("app.engines.forward_model._extract_historical",
+                        lambda *a, **k: {
+                            "rev_cagr_5y": 0.20,
+                            "ebitda_margin_latest": 0.50,
+                            "ebitda_margin_avg": 0.45,
+                        })
+    monkeypatch.setattr("app.engines.forward_model._compute_wacc",
+                        lambda *a, **k: {"wacc": 0.10})
+    monkeypatch.setattr("app.engines.analyst_tools._fetch_market_cap",
+                        lambda *a, **k: 1_000_000_000)
+
+    def _project(hist, scenario, consensus, wacc, assumptions=None, **kwargs):
+        seen["hist"] = hist
+        seen["assumptions"] = assumptions
+        seen["wacc"] = wacc
+        return {"implied_price": 90.0}
+
+    monkeypatch.setattr("app.engines.forward_model._project_scenario", _project)
+
+    out = VL.reprice_with("NVDA", {"base_growth": 0.45, "margin_y5": 0.75}, conn=_Conn())
+
+    assert out["ok"] is True
+    assert out["applied"]["base_growth"] == pytest.approx(0.40)
+    assert out["applied"]["margin_y5"] == pytest.approx(0.60)
+    assert out["clamped"]["base_growth"]["requested"] == pytest.approx(0.45)
+    assert out["clamped"]["margin_y5"]["requested"] == pytest.approx(0.75)
+    assert seen["assumptions"] is None
+    assert seen["hist"]["rev_cagr_5y"] == pytest.approx(0.45)
+    assert seen["hist"]["ebitda_margin_latest"] == pytest.approx(0.75)
+
+
 def test_the_runs_own_DCF_suppression_reaches_the_tornado(monkeypatch):
     """The tornado refuses to measure sensitivity through a DCF the run zeroed
     or flagged. That refusal only happens if the flags are FORWARDED — drop
