@@ -316,6 +316,12 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
         except Exception as e:
             log.warning("solve_levers %s: %s", sym, e)
             levers = None
+        try:
+            from .relative import relative as _relative
+            rel = _relative(conn, sym, region, spot=ctx.get("spot"))                                   # register 78, phase 3
+        except Exception as e:
+            log.warning("relative %s: %s", sym, e)
+            rel = None
         evidence = _evidence(sym, region, conn, structure, row["version"], table)
         obs = V.observations(sym, conn, region)
         sens = S.measure(ctx, structure, table, obs)
@@ -365,6 +371,7 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
                           "street_total": table.get("street_total"),
                           "margin_bridge": _margin_bridge(ctx, structure, table),
                           "levers": levers,
+                          "relative": rel,
                           "extreme": _extreme(table.get("trend_price"), ctx.get("spot")),
                           "stamp": ctx.get("stamp")},
                 "carried": table.get("carried") or {},

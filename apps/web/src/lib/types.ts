@@ -2434,7 +2434,9 @@ export type Expectations = {
               lines: Array<{ yardstick: string; state: string; detail: string; source?: string | null; basis?: string }> } | null;
   /** Where the gap between the at-trend price and today's price could sit: each lever that closes it alone (register 78). */
   gap?: { spot: number; at_trend: number; gap_pct: number; text: string; basis?: string;
-          levers: Array<{ lever: string; label: string; needs: number | null; reference: number | null; unit: string; state: string; detail: string }> } | null;
+          levers: Array<{ lever: string; label: string; needs: number | null; reference: number | null; unit: string; state: string; detail: string }>;
+          /** The multiple against the name's own history, its sector peers and its themes (phase 3). */
+          context?: Array<{ label: string; state: string; detail: string }>; context_text?: string | null } | null;
   basis?: string;
 };
 

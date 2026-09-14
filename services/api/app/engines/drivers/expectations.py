@@ -353,7 +353,10 @@ def gap(read: dict) -> dict[str, Any] | None:
     if not levers:
         return None
     side = "above" if gap_pct > 0 else "below"
+    rel = price.get("relative") or {}
+    context = [{"label": l.get("label"), "state": l.get("state"), "detail": l.get("detail")} for l in (rel.get("lines") or [])]
     return {"spot": spot, "at_trend": at_trend, "gap_pct": round(gap_pct, 4), "levers": levers,
+            "context": context, "context_text": rel.get("text"),
             "text": (f"Today's price sits {abs(gap_pct):.0%} {side} the model at trend. Any one of these levers closes that gap alone; "
                      "which of them the market is using is not observable from the price."),
             "basis": "each lever solved alone with every other input at the model's own value; positional words, no verdict"}

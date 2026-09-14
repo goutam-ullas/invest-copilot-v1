@@ -351,6 +351,18 @@ export function WhereTheGapSits({ x }: { x: Expectations | null | undefined }) {
           </tbody>
         </table>
       </div>
+      {g.context?.length ? (
+        <div data-testid="gap-context" style={{ display: "grid", gap: 6, marginTop: 4 }}>
+          <div style={{ ...muted, fontSize: "0.78rem", letterSpacing: "0.02em", textTransform: "uppercase" }}>The multiple, for context</div>
+          {g.context.map((l) => (
+            <div key={l.label} style={{ display: "grid", gridTemplateColumns: "minmax(120px, 190px) minmax(0, 1fr)", gap: 12, fontSize: "0.84rem", alignItems: "baseline" }}>
+              <span style={{ color: "var(--muted)" }}>{l.label}</span>
+              <span><b style={{ color: tone(l.state) }}>{l.state}</b> · {l.detail}</span>
+            </div>
+          ))}
+          {g.context_text && <p style={{ margin: "2px 0 0", fontSize: "0.84rem", color: "var(--text-2)" }}>{g.context_text}</p>}
+        </div>
+      ) : null}
       {g.basis && <p style={{ ...muted, margin: 0, fontSize: "var(--fs-app-small, 0.85rem)" }}>{g.basis}</p>}
     </div>
   );
