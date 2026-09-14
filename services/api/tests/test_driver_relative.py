@@ -57,3 +57,10 @@ def test_relative_never_raises_without_data(db_engine):
     with db_engine.connect() as c:
         rel = R.relative(c, "NONE", "us", spot=10.0)
     assert rel["lines"] == [] and rel["text"] is None
+
+
+def test_share_counts_are_put_on_todays_basis_across_splits():
+    # a 10:1 in 2024 and a 4:1 in 2021, neither restated; buybacks in between
+    shares = {"2025-12-31": 24.5e9, "2024-12-31": 24.9e9, "2023-12-31": 2.50e9, "2022-12-31": 2.52e9, "2021-12-31": 2.55e9, "2020-12-31": 0.64e9}
+    adj = R.split_adjusted(shares)
+    assert adj["2025-12-31"] == 24.5e9 and adj["2023-12-31"] == pytest.approx(25.0e9) and adj["2020-12-31"] == pytest.approx(25.6e9)

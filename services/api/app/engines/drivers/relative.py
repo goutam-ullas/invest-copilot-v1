@@ -66,6 +66,24 @@ def ebitda_by_fy(conn, symbol: str) -> dict[str, float]:
     return out
 
 
+def split_adjusted(shares: dict[str, float]) -> dict[str, float]:
+    """Share counts on today's share basis: a year-to-year jump in the filed
+    count of more than 1.5x (a 2:1, 4:1, 7:1, 10:1 split, never restated in
+    the facts) multiplies every older year by the rounded factor, so the
+    split-adjusted close history and the count agree."""
+    keys = sorted(shares, reverse=True)
+    out: dict[str, float] = {}
+    factor = 1.0
+    prev = None
+    for pe in keys:
+        v = float(shares[pe])
+        if prev is not None and v > 0 and prev / (v * factor) >= 1.5:
+            factor *= round(prev / (v * factor))
+        out[pe] = v * factor
+        prev = out[pe]
+    return out
+
+
 def multiple_history(conn, symbol: str, region: str = "us", spot: float | None = None) -> dict[str, Any]:
     """Trailing EV/EBITDA at each fiscal year end (close on that day times the
     period-end share count, plus debt less cash, over that year's EBITDA) and
@@ -76,9 +94,13 @@ def multiple_history(conn, symbol: str, region: str = "us", spot: float | None =
     shares, debt, cash = _fy_values(conn, sym, _SHARES), _fy_values(conn, sym, _DEBT), _fy_values(conn, sym, _CASH)
     years: list[dict] = []
     skipped = 0
+    # Closes are split-adjusted; filed share counts are not. Walking newest to
+    # oldest, a count that drops by more than a third against the newer year
+    # (net of buybacks) is a split; older counts are scaled by its factor.
+    adj = split_adjusted(shares)
     for pe in sorted(ebitda, reverse=True)[:MAX_YEARS]:
         e = ebitda[pe]
-        sh = shares.get(pe)
+        sh = adj.get(pe)
         if e <= 0 or not sh:
             skipped += 1
             continue
