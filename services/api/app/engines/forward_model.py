@@ -513,6 +513,8 @@ _CONCEPT_MAP = {
     "income_before_tax": [
         "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
         "IncomeLossFromContinuingOperationsBeforeIncomeTaxes",
+        # AMZN and UBER tag the equity-method variant (register 73)
+        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
     ],
     "current_assets": [
         "AssetsCurrent",
@@ -1061,7 +1063,13 @@ def _extract_historical(symbol: str, conn, anchor_date: str | None = None) -> di
             share_growth_annual = _clamp(
                 (latest_shares / prior_shares) - 1.0, -0.05, 0.10
             )
-    filed_share_drift = _filed_share_drift(diluted_series)
+    # the drift of the period-end share count first (issuance net of buybacks); the
+    # weighted diluted count steps when a loss-maker turns profitable (UBER 2023: the
+    # anti-dilutive instruments enter the count), which is accounting, not issuance
+    _so_series = _fetch_concept(sym, conn, _CONCEPT_MAP["shares_outstanding"], anchor_date=anchor_date)
+    filed_share_drift = _filed_share_drift(_so_series) if len(_so_series) >= 3 else None
+    if filed_share_drift is None:
+        filed_share_drift = _filed_share_drift(diluted_series)
     if DCF_FILED_DILUTION_ENABLED and filed_share_drift is not None:
         share_growth_annual = _clamp(filed_share_drift, -0.05, 0.10)
 
