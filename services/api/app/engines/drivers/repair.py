@@ -2,8 +2,9 @@
 
 The audit gate is allowed to block. This module is allowed to fix only the
 small set of failures whose root cause is structural and whose repair is
-mechanical: expression sign, impossible ratio basis, or a segment partition
-that failed identity. It does not invent observations or source facts.
+mechanical: expression sign, impossible ratio basis, a segment partition that
+failed identity, or a stale-data refresh through existing source pipelines. It
+does not invent observations or source facts.
 """
 from __future__ import annotations
 
@@ -106,7 +107,7 @@ def _same_structure(a: dict, b: dict) -> bool:
 
 
 def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
-    """Try once to repair a gate-blocked read by storing a new serving structure.
+    """Try once to repair a gate-blocked or degraded read.
 
     Returns an audit-friendly object:
       {"changed": bool, "actions": [...], "unfixed": [...], "version": int?}
@@ -114,7 +115,9 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
     sym = symbol.upper()
     gate = ((read.get("audit") or {}).get("gate") or {})
     blockers = gate.get("blockers") or []
-    if not blockers:
+    warnings = gate.get("warnings") or []
+    items = list(blockers) + list(warnings)
+    if not items:
         return {"ok": True, "changed": False, "actions": [], "unfixed": []}
     cur = latest_structure(conn, sym, region)
     if not cur:
@@ -123,8 +126,32 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
     actions: list[dict[str, Any]] = []
     unfixed: list[dict[str, Any]] = []
     identity: dict | None = cur.get("identity") or None
+    refreshed_data = False
 
     try:
+        stale_items = [w for w in warnings if isinstance(w, dict) and w.get("code") == "stale_material_driver"]
+        if stale_items:
+            try:
+                from .observations import refresh_driver_kpis
+                refreshed = refresh_driver_kpis(sym, region, conn=conn)
+                refreshed_data = bool(refreshed.get("ok"))
+                actions.append({
+                    "kind": "refresh_driver_kpis",
+                    "drivers": sorted({str(w.get("driver_id")) for w in stale_items if w.get("driver_id")}),
+                    "root_cause": "material driver observations were stale",
+                    "after": {k: refreshed.get(k) for k in ("ok", "xbrl", "company_segments", "press_release", "derived", "transcript", "filing", "coverage")},
+                })
+                if not refreshed_data:
+                    for w in stale_items:
+                        unfixed.append({**w, "repair_status": "source_refresh_failed"})
+                else:
+                    for w in stale_items:
+                        unfixed.append({**w, "repair_status": "observation_refresh_attempted_recheck_required"})
+            except Exception as e:
+                conn.rollback()
+                for w in stale_items:
+                    unfixed.append({**w, "repair_status": "source_refresh_failed", "repair_error": str(e)[:160]})
+
         for b in blockers:
             code, did = b.get("code"), b.get("driver_id")
             if code == "accounting_identity_failed":
@@ -151,6 +178,25 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
                 unfixed.append({**b, "repair_status": "rerun_after_structural_repairs"})
                 continue
             unfixed.append({**b, "repair_status": "no_deterministic_repair"})
+
+        handled_warning_codes = {"stale_material_driver"}
+        for w in warnings:
+            if not isinstance(w, dict) or w.get("code") in handled_warning_codes:
+                continue
+            code = w.get("code")
+            if code == "kernel_gap_unexplained":
+                status = "kernel_reconciliation_required"
+            elif code == "street_gap_unexplained":
+                status = "consensus_reconciliation_required"
+            elif code == "material_definition_missing":
+                status = "driver_definition_rebuild_required"
+            else:
+                status = "no_deterministic_repair"
+            unfixed.append({**w, "repair_status": status})
+
+        if refreshed_data and not any(a.get("kind") != "refresh_driver_kpis" for a in actions):
+            return {"ok": True, "changed": True, "actions": actions, "unfixed": unfixed,
+                    "version": cur.get("version"), "status": cur.get("status")}
 
         if not actions or _same_structure(st, cur.get("structure") or {}):
             return {"ok": True, "changed": False, "actions": actions, "unfixed": unfixed,

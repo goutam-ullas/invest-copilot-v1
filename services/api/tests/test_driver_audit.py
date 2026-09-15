@@ -6,6 +6,8 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from app.engines.drivers import audit as A
+from app.engines.drivers import repair as R
+from app.engines.drivers import values as V
 
 
 @pytest.fixture
@@ -59,6 +61,23 @@ def test_the_audit_names_the_uber_defects(db_engine):
     assert r["checks"]["street"][0]["fy"] == "2026-12-31" and 0 < r["checks"]["street"][0]["diff"] < 0.10
     assert "street_gap" not in codes and any("discounting or cash conversion" in f["text"] for f in r["flags"])
     assert r["flags"][0]["severity"] == "high" and r["n_high"] >= 2
+
+
+def test_material_stale_driver_degrades_gate_with_root_cause(db_engine):
+    read = _read()
+    read["drivers"]["mobility_growth"]["price_implied"] = {"value": 0.18, "price_at": 71.67}
+    with db_engine.begin() as c:
+        c.execute(text("""INSERT INTO driver_kpi_observations
+                          (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote)
+                          VALUES ('UBER', 'us', 'mobility_growth', '2025-12-31', 'annual', 0.183, 'pct', 'company_segments', 'company_segments:2025', 'Mobility revenue grew 18.3%.')"""))
+    with db_engine.connect() as c:
+        r = A.audit(read, c, "us", observations={})
+    warnings = r["gate"]["warnings"]
+    assert r["gate"]["status"] == "degraded"
+    assert any(w["code"] == "stale_material_driver" and w["driver_id"] == "mobility_growth" for w in warnings)
+    diag = [d for d in r["checks"]["driver_freshness"] if d["driver_id"] == "mobility_growth"][0]
+    assert diag["quarters_behind"] == 2
+    assert diag["root_cause"] == "segment_refresh_or_quarterly_segment_mapping_gap"
 
 
 def test_a_path_far_above_the_street_is_the_operating_gap_not_the_kernel(db_engine):
@@ -157,3 +176,33 @@ def test_integrity_gate_blocks_impossible_ratio(db_engine):
         out = A.audit(read, c, "us", observations={})
     assert out["gate"]["status"] == "blocked"
     assert any(b["code"] == "accounting_ratio_out_of_bounds" for b in out["gate"]["blockers"])
+
+
+def test_readiness_repair_refreshes_stale_material_driver_once(db_engine, monkeypatch):
+    calls: list[tuple[str, str]] = []
+
+    def fake_refresh(symbol, region="us", *, conn=None, **_kwargs):  # noqa: ANN001
+        calls.append((symbol, region))
+        return {"ok": True, "xbrl": 1, "company_segments": 2, "press_release": 0, "coverage": {"n_meeting": 1}}
+
+    monkeypatch.setattr("app.engines.drivers.observations.refresh_driver_kpis", fake_refresh)
+    read = {"audit": {"gate": {"status": "degraded", "warnings": [{
+        "code": "stale_material_driver",
+        "driver_id": "mobility_growth",
+        "text": "Mobility revenue is stale.",
+        "root_cause": "segment_refresh_or_quarterly_segment_mapping_gap",
+    }]}}}
+    with db_engine.connect() as c:
+        out = R.repair_read("UBER", "us", read, c)
+    assert out["changed"] is True
+    assert calls == [("UBER", "us")]
+    assert out["actions"][0]["kind"] == "refresh_driver_kpis"
+    assert out["unfixed"][0]["repair_status"] == "observation_refresh_attempted_recheck_required"
+
+
+def test_growth_drivers_get_source_basis_definitions():
+    d = {"id": "delivery_gross_bookings_growth", "label": "Delivery gross bookings", "unit": "pct",
+         "kind": "growth", "history_source": "press_release"}
+    definition = V._definition_for_driver(d, {"margin_basis": "operating_margin"})
+    assert definition["denominator"] == "prior-period company-reported KPI level"
+    assert "Delivery gross bookings" in definition["text"]

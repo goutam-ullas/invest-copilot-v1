@@ -316,6 +316,26 @@ def _record_operator_message(conn, symbol: str, region: str, version: int, audit
         log.warning("consult(%s): integrity operator message failed: %s", symbol, e)
 
 
+_ACTIONABLE_GATE_WARNING_CODES = {
+    "material_definition_missing",
+    "stale_material_driver",
+    "kernel_gap_unexplained",
+    "street_gap_unexplained",
+}
+
+
+def _needs_integrity_repair(audit: dict[str, Any] | None) -> bool:
+    gate = (audit or {}).get("gate") or {}
+    if gate.get("status") == "blocked":
+        return True
+    if gate.get("status") != "degraded":
+        return False
+    return any(
+        isinstance(w, dict) and w.get("code") in _ACTIONABLE_GATE_WARNING_CODES
+        for w in (gate.get("warnings") or [])
+    )
+
+
 def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True, user_id: str | None = None,
             _repair_attempted: bool = False, _sanitize_audit: bool = True) -> dict[str, Any]:
     sym = symbol.upper()
@@ -420,7 +440,7 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
         try:
             from . import audit as A
             out["audit"] = A.audit(out, conn, region, observations=obs)
-            if persist and not _repair_attempted and (out.get("audit") or {}).get("gate", {}).get("status") == "blocked":
+            if persist and not _repair_attempted and _needs_integrity_repair(out.get("audit")):
                 try:
                     from . import repair as R
                     repair = R.repair_read(sym, region, out, conn)

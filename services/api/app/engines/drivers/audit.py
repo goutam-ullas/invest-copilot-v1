@@ -43,6 +43,7 @@ CHURN_VERSIONS_PER_WEEK = 3
 PRICE_SOLVE_TOLERANCE = 0.02        # solved driver should reproduce spot within 2%
 RATIO_UPPER_BOUND = 1.0             # margins / cost ratios / tax rates are fractions
 DOMINANT_SENSITIVITY_SHARE = 0.60
+MATERIAL_SENSITIVITY_SHARE = 0.05
 
 
 def _q(conn, sql: str, **p) -> list:
@@ -233,10 +234,78 @@ def _ratio_like(driver_id: str, row: dict) -> bool:
     return kind in {"margin", "cost", "rate"} or any(w in label for w in ("margin", "rate", "expense", "cost"))
 
 
+def _sensitivity_shares(sensitivities: list[dict]) -> dict[str, float]:
+    spans = [(s.get("driver_id"), _num(s.get("span_pct")) or 0.0) for s in sensitivities if s.get("driver_id")]
+    total = sum(v for _, v in spans if v > 0)
+    if total <= 0:
+        return {}
+    return {str(did): max(0.0, span) / total for did, span in spans if did}
+
+
+def _material_driver(row: dict, share: float = 0.0) -> bool:
+    pi = row.get("price_implied") or {}
+    priced = _num(pi.get("value")) is not None or _num(pi.get("price_at")) is not None
+    return bool(priced or share >= MATERIAL_SENSITIVITY_SHARE)
+
+
 def _gate_item(code: str, text: str, *, driver_id: str | None = None,
                root_cause: str | None = None, repair: str | None = None) -> dict[str, Any]:
     return {k: v for k, v in {"code": code, "text": text, "driver_id": driver_id,
                               "root_cause": root_cause, "repair": repair}.items() if v is not None}
+
+
+def _add_gate_warning(gate: dict[str, Any], item: dict[str, Any]) -> None:
+    warnings = gate.setdefault("warnings", [])
+    key = (item.get("code"), item.get("driver_id"), item.get("text"))
+    if not any((w.get("code"), w.get("driver_id"), w.get("text")) == key for w in warnings if isinstance(w, dict)):
+        warnings.append(item)
+
+
+def _sync_gate_status(gate: dict[str, Any]) -> None:
+    gate["status"] = "blocked" if gate.get("blockers") else ("degraded" if gate.get("warnings") else "pass")
+
+
+def _driver_observation_diagnostics(conn, symbol: str, region: str) -> dict[str, dict[str, Any]]:
+    rows = _q(conn, """SELECT driver_id, period_end, cadence, source, source_ref
+                       FROM driver_kpi_observations
+                       WHERE symbol = :s AND region = :r
+                       ORDER BY driver_id, period_end""", s=symbol.upper(), r=region)
+    out: dict[str, dict[str, Any]] = {}
+    for did, pe, cad, src, ref in rows:
+        d = out.setdefault(str(did), {"n_observations": 0, "sources": set(), "latest_sources": set(), "latest_refs": []})
+        d["n_observations"] += 1
+        d["sources"].add(str(src))
+        pe_s = str(pe)[:10] if pe else None
+        if not pe_s:
+            continue
+        if not d.get("latest_period") or pe_s > d["latest_period"]:
+            d["latest_period"] = pe_s
+            d["latest_cadence"] = cad
+            d["latest_sources"] = {str(src)}
+            d["latest_refs"] = [str(ref)] if ref else []
+        elif pe_s == d.get("latest_period"):
+            d["latest_sources"].add(str(src))
+            if ref:
+                d["latest_refs"].append(str(ref))
+    for d in out.values():
+        d["sources"] = sorted(d.get("sources") or [])
+        d["latest_sources"] = sorted(d.get("latest_sources") or [])
+        d["latest_refs"] = sorted(set(d.get("latest_refs") or []))[:5]
+    return out
+
+
+def _freshness_root_cause(diag: dict[str, Any], row: dict) -> str:
+    latest_sources = set(diag.get("latest_sources") or [])
+    history_source = str(row.get("history_source") or "")
+    if not diag:
+        return "missing_driver_observations"
+    if "company_segments" in latest_sources or history_source == "company_segments":
+        return "segment_refresh_or_quarterly_segment_mapping_gap"
+    if latest_sources & {"filing", "press_release", "transcript"}:
+        return "document_extraction_or_admission_gap_after_latest_filing"
+    if latest_sources & {"xbrl"}:
+        return "statement_fact_refresh_or_driver_mapping_gap"
+    return "driver_observation_lag"
 
 
 def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
@@ -252,6 +321,7 @@ def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
     spot = _num(price.get("spot"))
     drivers = read.get("drivers") or {}
     sensitivities = read.get("sensitivities") or []
+    sensitivity_shares = _sensitivity_shares(sensitivities)
 
     identity = (read.get("structure") or {}).get("identity") or {}
     if identity.get("ok") is False:
@@ -290,11 +360,10 @@ def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
                         repair="drop the contaminated ratio driver and use filed operating margin until the source denominator is fixed",
                     ))
 
-        label = str(row.get("label") or did).lower()
-        if "adjusted" in label and "margin" in label and not row.get("definition"):
+        if _material_driver(row, sensitivity_shares.get(did, 0.0)) and not row.get("definition"):
             warnings.append(_gate_item(
-                "driver_definition_missing",
-                f"{row.get('label') or did}: the read needs to state the denominator before comparing this margin to filings or consensus.",
+                "material_definition_missing",
+                f"{row.get('label') or did}: the read needs a source-basis definition before this material driver is shown as investor-ready.",
                 driver_id=did,
                 root_cause="missing_driver_denominator",
                 repair="attach a denominator/basis definition to the driver row",
@@ -361,14 +430,11 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
     price = read.get("price") or {}
     try:
         gate = _analysis_integrity_gate(read)
-        checks["analysis_integrity"] = gate.get("checks") or {}
-        for b in gate.get("blockers") or []:
-            flags.append({"code": b.get("code"), "severity": "high", "driver_id": b.get("driver_id"), "text": b.get("text")})
-        for w in gate.get("warnings") or []:
-            flags.append({"code": w.get("code"), "severity": "medium", "driver_id": w.get("driver_id"), "text": w.get("text")})
+        sensitivity_shares = _sensitivity_shares(read.get("sensitivities") or [])
         # 1. freshness -------------------------------------------------------
         newest = _newest_reported_period(conn, sym)
         checks["newest_reported_period"] = newest
+        obs_diag = _driver_observation_diagnostics(conn, sym, region) if newest else {}
         if newest:
             for did, d in drivers.items():
                 if (d.get("unit") or "pct") != "pct":
@@ -378,8 +444,26 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
                     continue
                 q = _quarters_between(str(pe), newest)
                 if q is not None and q >= STALE_QUARTERS:
+                    diag = dict(obs_diag.get(did) or {})
+                    diag.update({
+                        "driver_id": did,
+                        "label": d.get("label") or did,
+                        "latest_driver_period": str(pe)[:10],
+                        "newest_reported_period": newest,
+                        "quarters_behind": q,
+                        "root_cause": _freshness_root_cause(diag, d),
+                    })
+                    checks.setdefault("driver_freshness", []).append(diag)
                     flags.append({"code": "stale_print", "severity": "high", "driver_id": did,
                                   "text": f"{d.get('label') or did}: the trend starts from a print for {str(pe)[:10]}, {q} quarters behind the newest reported period ({newest})."})
+                    if _material_driver(d, sensitivity_shares.get(did, 0.0)):
+                        _add_gate_warning(gate, _gate_item(
+                            "stale_material_driver",
+                            f"{d.get('label') or did}: this material driver is {q} quarters behind the newest reported period.",
+                            driver_id=did,
+                            root_cause=diag["root_cause"],
+                            repair="refresh statement, segment, filing, transcript, and press-release KPI observations once; if still stale, route the missing-source diagnosis to the operator",
+                        ))
         # 2. the street --------------------------------------------------------
         cons = _consensus_by_fy(conn, sym, region)
         path = _at_trend_revenue_path(read, years=2)
@@ -402,6 +486,13 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
             if worst and abs(worst["diff"]) > STREET_BAND:
                 flags.append({"code": "street_gap", "severity": "medium",
                               "text": f"At trend the model's revenue for {worst['fy'][:4]} is {worst['diff']:+.0%} against the street's {worst['street'] / 1e9:.1f}bn ({worst['n']} analysts)."})
+                direction = "below" if worst["diff"] < 0 else "above"
+                _add_gate_warning(gate, _gate_item(
+                    "street_gap_unexplained",
+                    f"The at-trend revenue path is {abs(worst['diff']):.0%} {direction} the street for {worst['fy'][:4]}.",
+                    root_cause="operating_path_consensus_reconciliation_gap",
+                    repair="reconcile driver trend assumptions to consensus revenue, or explicitly mark the read as a variant view with the diverging driver bridge",
+                ))
         # 3. the shock -----------------------------------------------------------
         obs = observations or {}
         for s in read.get("sensitivities") or []:
@@ -429,9 +520,21 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
                 flags.append({"code": "kernel_gap", "severity": "high",
                               "text": f"At trend the model prices {gap:+.0%} against today's price while its revenue path sits within {STREET_BAND:.0%} of the street; the gap is in the kernel's discounting or cash conversion, not the operating path."
                                       + (f" {bridge['text']}" if bridge and bridge.get("text") else "")})
+                _add_gate_warning(gate, _gate_item(
+                    "kernel_gap_unexplained",
+                    f"At trend the model prices {gap:+.0%} against today's price while revenue is near consensus.",
+                    root_cause="valuation_kernel_discounting_or_cash_conversion_gap",
+                    repair="bridge WACC, terminal multiple, cash conversion, tax, dilution, and margin bridge inputs until the price gap is explained or closed",
+                ))
             elif abs(gap) > KERNEL_GAP and not checks.get("street"):
                 flags.append({"code": "kernel_gap", "severity": "medium",
                               "text": f"At trend the model prices {gap:+.0%} against today's price; no street path is on file to say whether the gap is operating or kernel."})
+                _add_gate_warning(gate, _gate_item(
+                    "kernel_gap_unexplained",
+                    f"At trend the model prices {gap:+.0%} against today's price, but no street path is on file to localize the gap.",
+                    root_cause="valuation_kernel_gap_without_consensus_bridge",
+                    repair="load a street revenue path, then rerun the kernel bridge before marking the read investor-ready",
+                ))
         # 4b. kernel inputs the filings can check (register 73) ---------------------
         ki = _kernel_inputs(conn, sym and read) if sym else None
         if ki:
@@ -467,6 +570,12 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
         log.warning("audit(%s): %s", sym, e)
         checks["error"] = str(e)[:120]
         gate = {**gate, "status": "blocked", "blockers": (gate.get("blockers") or []) + [_gate_item("integrity_gate_failed", "The integrity gate itself failed while checking the read.")]}
+    _sync_gate_status(gate)
+    checks["analysis_integrity"] = gate.get("checks") or {}
+    for b in gate.get("blockers") or []:
+        flags.append({"code": b.get("code"), "severity": "high", "driver_id": b.get("driver_id"), "text": b.get("text")})
+    for w in gate.get("warnings") or []:
+        flags.append({"code": w.get("code"), "severity": "medium", "driver_id": w.get("driver_id"), "text": w.get("text")})
     order = {"high": 0, "medium": 1, "low": 2}
     flags.sort(key=lambda f: (order.get(f["severity"], 3), f["code"]))
     return {"flags": flags, "n_high": sum(1 for f in flags if f["severity"] == "high"),

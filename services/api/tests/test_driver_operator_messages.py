@@ -49,6 +49,34 @@ def _audit() -> dict:
     }
 
 
+def _degraded_audit() -> dict:
+    return {
+        "flags": [{"code": "kernel_gap", "severity": "high", "text": "x"}],
+        "n_high": 1,
+        "n_medium": 1,
+        "audited_at": "2026-09-15T10:00:00+00:00",
+        "gate": {
+            "status": "degraded",
+            "checked_at": "2026-09-15T10:00:00+00:00",
+            "warnings": [{
+                "code": "kernel_gap_unexplained",
+                "text": "At trend the model prices -40% against today's price while revenue is near consensus.",
+                "root_cause": "valuation_kernel_discounting_or_cash_conversion_gap",
+                "repair": "bridge WACC, terminal multiple, cash conversion, tax, dilution, and margin bridge inputs",
+            }],
+        },
+        "repair": {
+            "ok": True,
+            "changed": False,
+            "actions": [],
+            "unfixed": [{
+                "code": "kernel_gap_unexplained",
+                "repair_status": "kernel_reconciliation_required",
+            }],
+        },
+    }
+
+
 def test_unresolved_integrity_failure_creates_deduped_owner_message(db_engine, monkeypatch):
     monkeypatch.setattr(OM, "_send_operator_notification", lambda payload: False)
     monkeypatch.setattr(OM, "_send_operator_slack", lambda payload, gate, repair, dedup_key: False)
@@ -68,6 +96,24 @@ def test_unresolved_integrity_failure_creates_deduped_owner_message(db_engine, m
     assert "NVDA read held by integrity gate" in message
     assert payload["dedup_key"] == first["dedup_key"]
     assert repair["unfixed"][0]["repair_status"] == "rerun_after_structural_repairs"
+
+
+def test_degraded_readiness_failure_creates_owner_message(db_engine, monkeypatch):
+    monkeypatch.setattr(OM, "_send_operator_notification", lambda payload: False)
+    monkeypatch.setattr(OM, "_send_operator_slack", lambda payload, gate, repair, dedup_key: False)
+    monkeypatch.setattr(OM, "_send_operator_email", lambda payload, gate, repair, dedup_key: False)
+    with db_engine.connect() as conn:
+        out = OM.record(conn, "UBER", "us", 5, _degraded_audit())
+        row = conn.execute(text("SELECT status, severity, message, payload_json FROM driver_integrity_messages")).fetchone()
+
+    assert out and out["ok"] is True and out["status"] == "manual_repair_required"
+    status, severity, message, payload_json = row
+    payload = json.loads(payload_json) if isinstance(payload_json, str) else payload_json
+    assert status == "manual_repair_required"
+    assert severity == "high"
+    assert "UBER read needs investor-readiness repair" in message
+    assert payload["gate_status"] == "degraded"
+    assert payload["codes"] == ["kernel_gap_unexplained"]
 
 
 def test_owner_message_posts_to_slack_before_email_fallback(db_engine, monkeypatch):

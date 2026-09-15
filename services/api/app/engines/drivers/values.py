@@ -41,20 +41,71 @@ _MARGIN_DEFS = {
 def _definition_for_driver(driver: dict, structure: dict) -> dict[str, str] | None:
     did = str(driver.get("id") or "")
     unit = driver.get("unit") or "pct"
+    label = humanize_label(driver.get("label"), did)
+    kind = str(driver.get("kind") or "").lower()
+    history_source = str(driver.get("history_source") or "")
     if unit == "ratio":
         basis = str(structure.get("margin_basis") or "")
         text = _MARGIN_DEFS.get(did)
         if not text and did == basis:
             text = _MARGIN_DEFS.get(basis)
         if not text:
-            label = str(driver.get("label") or did).lower()
-            if "expense" in label or "cost" in label:
+            l = str(driver.get("label") or did).lower()
+            if "expense" in l or "cost" in l:
                 text = "Cost or expense divided by revenue; higher values reduce the priced margin."
-            elif "margin" in label or "rate" in label:
+            elif "margin" in l or "rate" in l:
                 text = "Ratio divided by revenue in Dawo's pricing model; the source basis is shown in the observation basis."
         if text:
             return {"text": text, "denominator": "revenue", "basis": basis or did}
-    return None
+        return {
+            "text": f"{label} as a ratio. The denominator and source basis must be confirmed in the observation basis before comparing it across sources.",
+            "denominator": "source-stated denominator",
+            "basis": basis or did,
+        }
+    if unit != "pct":
+        return None
+    if did == "revenue_growth":
+        return {
+            "text": "Year-over-year total revenue growth from the company's reported revenue base.",
+            "denominator": "prior-period total revenue",
+            "basis": history_source or "company_facts",
+        }
+    if kind == "growth" or did.endswith("_growth"):
+        denominator = "prior-period segment revenue" if history_source == "company_segments" else "prior-period company-reported KPI level"
+        return {
+            "text": f"Year-over-year growth in {label}; expressed as a decimal rate and tied to the source named in the observation basis.",
+            "denominator": denominator,
+            "basis": history_source or did,
+        }
+    if kind in {"volume", "mix"}:
+        return {
+            "text": f"Year-over-year change in {label}; used as the volume or mix component of the segment growth expression.",
+            "denominator": "prior-period reported volume or mix base",
+            "basis": history_source or did,
+        }
+    if kind in {"price", "rate"}:
+        return {
+            "text": f"Year-over-year change in {label}; used as the price, yield, or take-rate component of the segment growth expression.",
+            "denominator": "prior-period reported price, yield, or rate base",
+            "basis": history_source or did,
+        }
+    if kind == "cost":
+        return {
+            "text": f"Year-over-year change in {label}; higher values reduce the priced margin when used as a cost driver.",
+            "denominator": "prior-period reported cost base",
+            "basis": history_source or did,
+        }
+    if "margin" in label.lower():
+        return {
+            "text": f"Change in {label}; the denominator must be confirmed in the observation basis before comparing it across sources.",
+            "denominator": "source-stated denominator",
+            "basis": history_source or did,
+        }
+    return {
+        "text": f"Change in {label}; expressed as a decimal rate and tied to the source named in the observation basis.",
+        "denominator": "prior-period reported base",
+        "basis": history_source or did,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -202,7 +253,12 @@ def kernel_margin_path(ctx: dict, structure: dict, margin_path: list) -> list:
 def price_drivers(ctx: dict, structure: dict, driver_paths: dict[str, list[float | None]], *,
                   wacc: float | None = None, assumptions: dict | None = None) -> float | None:
     paths = M.project_paths(structure, driver_paths, horizon=HORIZON)
-    return price_paths(ctx, paths["growth_path"], kernel_margin_path(ctx, structure, paths["margin_path"]), wacc=wacc, assumptions=assumptions)
+    overrides: dict[str, Any] = {}
+    if wacc is not None:
+        overrides["wacc"] = wacc
+    if assumptions is not None:
+        overrides["assumptions"] = assumptions
+    return price_paths(ctx, paths["growth_path"], kernel_margin_path(ctx, structure, paths["margin_path"]), **overrides)
 
 
 # ---------------------------------------------------------------------------
@@ -417,9 +473,10 @@ def build_table(symbol: str, conn, structure: dict, ctx: dict, region: str = "us
         rep_v, rep_b = reported_value(d_obs)
         tp, tb = trend_path(d, d_obs, ctx, segment_hint=hint)
         trend[did] = tp
+        definition = _definition_for_driver(d, structure)
         table[did] = {"label": humanize_label(d.get("label"), did), "unit": d.get("unit") or "pct", "kind": d.get("kind"),
                       "segment": seg, "history_source": d.get("history_source"),
-                      **({"definition": _definition_for_driver(d, structure)} if _definition_for_driver(d, structure) else {}),
+                      **({"definition": definition} if definition else {}),
                       "reported": {"value": rep_v, **rep_b, "n_observations": len(obs.get(did, []))},
                       "trend": {"path": tp, **tb},
                       "consensus": {"path": [None] * HORIZON, "basis": "the street does not publish this driver"},

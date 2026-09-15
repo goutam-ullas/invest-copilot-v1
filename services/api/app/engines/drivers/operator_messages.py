@@ -21,6 +21,13 @@ from ...core.config import settings
 
 log = logging.getLogger(__name__)
 
+OPERATOR_WARNING_CODES = {
+    "material_definition_missing",
+    "stale_material_driver",
+    "kernel_gap_unexplained",
+    "street_gap_unexplained",
+}
+
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -35,14 +42,24 @@ def _gate_blockers(audit: dict[str, Any]) -> list[dict[str, Any]]:
     return [b for b in (gate.get("blockers") or []) if isinstance(b, dict)]
 
 
+def _gate_attention_items(audit: dict[str, Any]) -> list[dict[str, Any]]:
+    gate = audit.get("gate") or {}
+    blockers = [b for b in (gate.get("blockers") or []) if isinstance(b, dict)]
+    warnings = [
+        w for w in (gate.get("warnings") or [])
+        if isinstance(w, dict) and w.get("code") in OPERATOR_WARNING_CODES
+    ]
+    return blockers or warnings
+
+
 def _driver_ids(items: list[dict[str, Any]]) -> list[str]:
     out = sorted({str(i.get("driver_id")) for i in items if i.get("driver_id")})
     return out[:8]
 
 
-def _status(blockers: list[dict[str, Any]], repair: dict[str, Any] | None) -> str:
+def _status(items: list[dict[str, Any]], repair: dict[str, Any] | None, gate_status: str = "blocked") -> str:
     if not repair:
-        return "blocked_without_repair"
+        return "blocked_without_repair" if gate_status == "blocked" else "readiness_attention_required"
     if repair.get("error") or repair.get("rejected_repair"):
         return "repair_failed"
     unfixed = repair.get("unfixed") or []
@@ -55,27 +72,28 @@ def _status(blockers: list[dict[str, Any]], repair: dict[str, Any] | None) -> st
         return "missing_data_or_source_repair_required"
     if repair.get("changed") is False or unfixed:
         return "manual_repair_required"
-    return "still_blocked_after_repair"
+    return "still_blocked_after_repair" if gate_status == "blocked" else "still_degraded_after_repair"
 
 
 def _build(symbol: str, region: str, structure_version: int, audit: dict[str, Any]) -> dict[str, Any] | None:
     gate = audit.get("gate") or {}
-    if gate.get("status") != "blocked":
+    gate_status = str(gate.get("status") or "")
+    if gate_status not in {"blocked", "degraded"}:
         return None
-    blockers = _gate_blockers(audit)
-    if not blockers:
+    items = _gate_attention_items(audit)
+    if not items:
         return None
     repair = audit.get("repair") if isinstance(audit.get("repair"), dict) else None
-    unresolved = [u for u in ((repair or {}).get("unfixed") or []) if isinstance(u, dict)] or blockers
-    codes = sorted({str(b.get("code") or "unknown") for b in blockers})
-    drivers = _driver_ids(blockers + unresolved)
-    causes = sorted({str(b.get("root_cause")) for b in blockers if b.get("root_cause")})
+    unresolved = [u for u in ((repair or {}).get("unfixed") or []) if isinstance(u, dict)] or items
+    codes = sorted({str(b.get("code") or "unknown") for b in items})
+    drivers = _driver_ids(items + unresolved)
+    causes = sorted({str(b.get("root_cause")) for b in items if b.get("root_cause")})
     repair_states = sorted({
         str(u.get("repair_status"))
         for u in unresolved
         if isinstance(u, dict) and u.get("repair_status")
     })
-    status = _status(blockers, repair)
+    status = _status(items, repair, gate_status)
     pieces = [", ".join(codes)]
     if drivers:
         pieces.append("drivers " + ", ".join(drivers))
@@ -83,15 +101,19 @@ def _build(symbol: str, region: str, structure_version: int, audit: dict[str, An
         pieces.append("root cause " + ", ".join(c.replace("_", " ") for c in causes))
     if repair_states:
         pieces.append("repair status " + ", ".join(s.replace("_", " ") for s in repair_states))
-    message = f"{symbol.upper()} read held by integrity gate: " + "; ".join(pieces) + "."
-    dedup_src = "|".join([symbol.upper(), region, str(structure_version), ",".join(codes), ",".join(drivers), status])
+    if gate_status == "blocked":
+        message = f"{symbol.upper()} read held by integrity gate: " + "; ".join(pieces) + "."
+    else:
+        message = f"{symbol.upper()} read needs investor-readiness repair: " + "; ".join(pieces) + "."
+    dedup_src = "|".join([symbol.upper(), region, str(structure_version), gate_status, ",".join(codes), ",".join(drivers), status])
     dedup_key = "driver-integrity:" + hashlib.sha256(dedup_src.encode("utf-8")).hexdigest()[:24]
     payload = {
         "symbol": symbol.upper(),
         "region": region,
         "structure_version": int(structure_version),
         "status": status,
-        "severity": "high",
+        "severity": "high" if gate_status == "blocked" or int(audit.get("n_high") or 0) > 0 else "medium",
+        "gate_status": gate_status,
         "codes": codes,
         "driver_ids": drivers,
         "root_causes": causes,
@@ -175,8 +197,8 @@ def _send_operator_slack(payload: dict[str, Any], gate: dict[str, Any], repair: 
     codes = ", ".join(str(c) for c in (payload.get("codes") or [])) or "unknown"
     drivers = ", ".join(str(d) for d in (payload.get("driver_ids") or [])) or "none"
     statuses = ", ".join(str(s).replace("_", " ") for s in (payload.get("repair_statuses") or [])) or str(payload.get("status") or "")
-    blockers = gate.get("blockers") or []
-    top_blocker = str((blockers[0] or {}).get("text") or "")[:500] if blockers else ""
+    items = (gate.get("blockers") or []) or (gate.get("warnings") or [])
+    top_item = str((items[0] or {}).get("text") or "")[:500] if items else ""
     actions = repair.get("actions") or []
     action_text = ", ".join(str(a.get("kind") or "repair").replace("_", " ") for a in actions if isinstance(a, dict)) or "none"
     app_base = (os.getenv("APP_BASE_URL") or "https://www.dawo.ai").rstrip("/")
@@ -187,16 +209,17 @@ def _send_operator_slack(payload: dict[str, Any], gate: dict[str, Any], repair: 
         f"*Dawo integrity repair needs attention: `{symbol}`*",
         f"- env: `{env_name}`",
         f"- status: `{payload.get('status')}`",
+        f"- gate: `{payload.get('gate_status')}`",
         f"- version: `{payload.get('structure_version')}`",
-        f"- blockers: `{codes}`",
+        f"- issues: `{codes}`",
         f"- drivers: `{drivers}`",
         f"- repair status: `{statuses}`",
         f"- attempted actions: `{action_text}`",
         f"- dedup: `{dedup_key}`",
         f"- read: {app_base}/read/{symbol}",
     ])
-    if top_blocker:
-        lines.append(f"- top blocker: {top_blocker}")
+    if top_item:
+        lines.append(f"- top issue: {top_item}")
     try:
         requests.post(webhook, json={"text": "\n".join(lines)[:3000]}, timeout=10).raise_for_status()
         return True
