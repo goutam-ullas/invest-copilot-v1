@@ -520,9 +520,14 @@ def _polish_grade(flags: list[dict], gate: dict[str, Any], checks: dict[str, Any
     sr = checks.get("street_reconciliation")
     if isinstance(sr, dict) and not sr.get("explained"):
         unresolved_bridges.append("street")
-    kr = checks.get("kernel_reconciliation")
-    if isinstance(kr, dict) and kr.get("needs_operator"):
-        unresolved_bridges.append("kernel")
+    # Kernel reconciliation is computed on every read, but it is only a polish
+    # blocker when the audit has localized the issue to the non-revenue bridge.
+    # If the operating path is intentionally away from Street and the Street
+    # bridge is explained, the raw kernel gap is not the gap the read owes.
+    if any(isinstance(f, dict) and f.get("code") == "kernel_gap" for f in medium + high):
+        kr = checks.get("kernel_reconciliation")
+        if isinstance(kr, dict) and kr.get("needs_operator"):
+            unresolved_bridges.append("kernel")
     carriers = checks.get("segment_carriers") or []
     unintentional_carriers = [
         c.get("segment") for c in carriers

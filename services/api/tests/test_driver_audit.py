@@ -177,6 +177,17 @@ def test_showcase_grade_requires_no_user_facing_defect_mediums(db_engine):
     assert r["n_medium"] == 0
 
 
+def test_showcase_grade_ignores_raw_kernel_check_when_not_a_kernel_gap_flag():
+    flags: list[dict] = []
+    gate = {"status": "pass", "blockers": [], "warnings": []}
+    checks = {
+        "street_reconciliation": {"explained": True},
+        "kernel_reconciliation": {"needs_operator": True, "classification": "kernel_input_mismatch"},
+    }
+    out = A._polish_grade(flags, gate, checks)
+    assert out["grade"] == "showcase"
+
+
 def test_audits_persist_once_per_version_and_day_and_patterns_count_names(db_engine):
     with db_engine.connect() as c:
         r = A.audit(_read(), c, "us", observations={})
