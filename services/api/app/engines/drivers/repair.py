@@ -1,0 +1,186 @@
+"""Deterministic repairs for driver reads that fail the integrity gate.
+
+The audit gate is allowed to block. This module is allowed to fix only the
+small set of failures whose root cause is structural and whose repair is
+mechanical: expression sign, impossible ratio basis, or a segment partition
+that failed identity. It does not invent observations or source facts.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import logging
+from typing import Any
+
+from . import model as M
+from .store import latest_structure, set_status, store_structure
+
+log = logging.getLogger(__name__)
+
+
+def _looks_cost_like(d: dict) -> bool:
+    kind = str(d.get("kind") or "").lower()
+    label = str(d.get("label") or d.get("id") or "").lower()
+    return kind == "cost" or any(w in label for w in ("expense", "cost", "tax rate", "dilution"))
+
+
+def _synth_margin_expr(margin_drivers: list[dict]) -> str | None:
+    pos = [d["id"] for d in margin_drivers if d.get("id") and not _looks_cost_like(d)]
+    neg = [d["id"] for d in margin_drivers if d.get("id") and _looks_cost_like(d)]
+    if not pos and not neg:
+        return None
+    if pos:
+        expr = " + ".join(pos)
+    else:
+        expr = "1"
+    for did in neg:
+        expr += f" - {did}"
+    return expr
+
+
+def _margin_driver(st: dict, did: str) -> dict | None:
+    return next((d for d in (st.get("margin_drivers") or []) if d.get("id") == did), None)
+
+
+def _segment_for_driver(st: dict, did: str) -> dict | None:
+    for seg in st.get("segments") or []:
+        if any(d.get("id") == did for d in (seg.get("drivers") or [])):
+            return seg
+    return None
+
+
+def _repair_direction(st: dict, did: str) -> dict | None:
+    md = _margin_driver(st, did)
+    if md:
+        if _looks_cost_like(md):
+            md["kind"] = "cost"
+        else:
+            md["kind"] = "rate"
+        expr = _synth_margin_expr(st.get("margin_drivers") or [])
+        if expr and expr.replace(" ", "") != str(st.get("margin_expr") or "").replace(" ", ""):
+            before = st.get("margin_expr")
+            st["margin_expr"] = expr
+            return {"kind": "rewrite_margin_expr", "driver_id": did, "before": before, "after": expr,
+                    "root_cause": "margin expression sign contradicted the driver's semantics"}
+        return {"kind": "refresh_margin_semantics", "driver_id": did, "after": st.get("margin_expr"),
+                "root_cause": "driver kind metadata was inconsistent with its label"}
+
+    seg = _segment_for_driver(st, did)
+    if seg and len(seg.get("drivers") or []) == 1 and (seg.get("growth_expr") or "").strip() != did:
+        before = seg.get("growth_expr")
+        seg["growth_expr"] = did
+        return {"kind": "rewrite_single_driver_growth_expr", "driver_id": did, "segment": seg.get("id"),
+                "before": before, "after": did,
+                "root_cause": "single-driver segment expression did not equal the driver"}
+    return None
+
+
+def _replace_margin_with_operating(st: dict, did: str) -> dict | None:
+    if not _margin_driver(st, did) or did == "operating_margin":
+        return None
+    before = {"margin_drivers": copy.deepcopy(st.get("margin_drivers") or []), "margin_expr": st.get("margin_expr")}
+    st["margin_drivers"] = [{"id": "operating_margin", "label": "Operating margin", "unit": "ratio",
+                             "kind": "rate", "history_source": "xbrl"}]
+    st["margin_expr"] = "operating_margin"
+    st["margin_basis"] = "operating_margin"
+    return {"kind": "replace_invalid_margin_with_operating_margin", "driver_id": did, "before": before,
+            "after": {"margin_drivers": st["margin_drivers"], "margin_expr": st["margin_expr"]},
+            "root_cause": "ratio driver value was outside possible bounds or on the wrong denominator"}
+
+
+def _identity_fallback(symbol: str, conn) -> tuple[dict, dict, dict]:
+    st, ident, reason = M.fallback_structure(symbol, conn)
+    return st, ident, {"kind": "collapse_to_identity_safe_total_model", "root_cause": "segment layer failed identity",
+                       "after": "total revenue growth x operating margin", "reason": reason}
+
+
+def _identity_for(symbol: str, conn, st: dict) -> dict:
+    layer = M.segment_layer_from_data(symbol, conn)
+    reported = M.reported_segment_growth(layer)
+    reported["operating_margin"] = M.operating_margin_by_fy(symbol, conn)
+    return M.identity_check(st, reported, layer.get("revenue_by_fy") or {}, layer.get("segment_revenue_by_fy"))
+
+
+def _same_structure(a: dict, b: dict) -> bool:
+    return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
+
+
+def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
+    """Try once to repair a gate-blocked read by storing a new serving structure.
+
+    Returns an audit-friendly object:
+      {"changed": bool, "actions": [...], "unfixed": [...], "version": int?}
+    """
+    sym = symbol.upper()
+    gate = ((read.get("audit") or {}).get("gate") or {})
+    blockers = gate.get("blockers") or []
+    if not blockers:
+        return {"ok": True, "changed": False, "actions": [], "unfixed": []}
+    cur = latest_structure(conn, sym, region)
+    if not cur:
+        return {"ok": False, "changed": False, "actions": [], "unfixed": [{"code": "no_structure", "text": "No structure to repair"}]}
+    st = copy.deepcopy(cur.get("structure") or {})
+    actions: list[dict[str, Any]] = []
+    unfixed: list[dict[str, Any]] = []
+    identity: dict | None = cur.get("identity") or None
+
+    try:
+        for b in blockers:
+            code, did = b.get("code"), b.get("driver_id")
+            if code == "accounting_identity_failed":
+                st, identity, action = _identity_fallback(sym, conn)
+                actions.append(action)
+                # A fallback replaces the whole structure; other structure
+                # blockers from the old version are no longer actionable.
+                continue
+            if code == "math_direction_inverted" and did:
+                action = _repair_direction(st, str(did))
+                if action:
+                    actions.append(action)
+                else:
+                    unfixed.append({**b, "repair_status": "manual_source_or_expression_review_required"})
+                continue
+            if code == "accounting_ratio_out_of_bounds" and did:
+                action = _replace_margin_with_operating(st, str(did))
+                if action:
+                    actions.append(action)
+                else:
+                    unfixed.append({**b, "repair_status": "source_observation_repair_required"})
+                continue
+            if code == "math_price_implied_miss":
+                unfixed.append({**b, "repair_status": "rerun_after_structural_repairs"})
+                continue
+            unfixed.append({**b, "repair_status": "no_deterministic_repair"})
+
+        if not actions or _same_structure(st, cur.get("structure") or {}):
+            return {"ok": True, "changed": False, "actions": actions, "unfixed": unfixed,
+                    "version": cur.get("version"), "status": cur.get("status")}
+
+        problems = M.validate_structure(st)
+        if identity is None or any(a.get("kind") in ("collapse_to_identity_safe_total_model", "rewrite_single_driver_growth_expr") for a in actions):
+            identity = _identity_for(sym, conn, st)
+        if not problems and identity and not identity.get("ok"):
+            problems.append(str(identity.get("reason") or "identity failed"))
+        if problems:
+            return {"ok": False, "changed": False, "actions": actions, "unfixed": unfixed,
+                    "rejected_repair": problems, "version": cur.get("version"), "status": cur.get("status")}
+
+        st["rationale"] = ((st.get("rationale") or "") + " Integrity repair: " +
+                           "; ".join(a.get("kind", "repair") for a in actions)).strip()
+        version = store_structure(conn, sym, region, st, status="draft", identity=identity,
+                                  authored_by=f"integrity_repair:v{cur.get('version')}",
+                                  reason="; ".join(a.get("kind", "repair") for a in actions))
+        status = "draft"
+        if cur.get("status") == "active":
+            set_status(conn, sym, region, version, "active", cur.get("reviewed_by") or "integrity_gate")
+            status = "active"
+        return {"ok": True, "changed": True, "actions": actions, "unfixed": unfixed,
+                "from_version": cur.get("version"), "version": version, "status": status}
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        log.warning("repair_read(%s): %s", sym, e)
+        return {"ok": False, "changed": False, "actions": actions, "unfixed": unfixed,
+                "error": str(e)[:200], "version": cur.get("version"), "status": cur.get("status")}

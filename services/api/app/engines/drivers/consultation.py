@@ -286,7 +286,8 @@ def _fragile(table_drivers: dict, sens: list[dict], variant: dict, limit: int = 
     return out[:limit]
 
 
-def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True, user_id: str | None = None) -> dict[str, Any]:
+def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True, user_id: str | None = None,
+            _repair_attempted: bool = False) -> dict[str, Any]:
     sym = symbol.upper()
     owns = conn is None
     if owns:
@@ -389,6 +390,20 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
         try:
             from . import audit as A
             out["audit"] = A.audit(out, conn, region, observations=obs)
+            if persist and not _repair_attempted and (out.get("audit") or {}).get("gate", {}).get("status") == "blocked":
+                try:
+                    from . import repair as R
+                    repair = R.repair_read(sym, region, out, conn)
+                    if repair.get("changed"):
+                        repaired = consult(sym, region, conn=conn, persist=persist, user_id=user_id, _repair_attempted=True)
+                        if isinstance(repaired, dict):
+                            repaired.setdefault("audit", {})
+                            repaired["audit"]["repair"] = repair
+                        return repaired
+                    out["audit"]["repair"] = repair
+                except Exception as e:
+                    log.warning("consult(%s): integrity repair failed: %s", sym, e)
+                    out["audit"]["repair"] = {"ok": False, "changed": False, "error": str(e)[:200]}
             if persist:
                 A.persist(conn, sym, region, row["version"], out["audit"])
             # The critic (a model, sparingly: once per version, again after thirty

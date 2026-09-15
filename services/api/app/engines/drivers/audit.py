@@ -233,8 +233,10 @@ def _ratio_like(driver_id: str, row: dict) -> bool:
     return kind in {"margin", "cost", "rate"} or any(w in label for w in ("margin", "rate", "expense", "cost"))
 
 
-def _gate_item(code: str, text: str, *, driver_id: str | None = None) -> dict[str, Any]:
-    return {k: v for k, v in {"code": code, "text": text, "driver_id": driver_id}.items() if v is not None}
+def _gate_item(code: str, text: str, *, driver_id: str | None = None,
+               root_cause: str | None = None, repair: str | None = None) -> dict[str, Any]:
+    return {k: v for k, v in {"code": code, "text": text, "driver_id": driver_id,
+                              "root_cause": root_cause, "repair": repair}.items() if v is not None}
 
 
 def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
@@ -256,6 +258,8 @@ def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
         blockers.append(_gate_item(
             "accounting_identity_failed",
             "The segment layer does not reconcile to reported revenue closely enough to publish the read.",
+            root_cause="segment_taxonomy_or_partition_mismatch",
+            repair="collapse to the finest revenue partition that reconciles, or fall back to total revenue until the segment layer is clean",
         ))
 
     for did, row in drivers.items():
@@ -266,6 +270,8 @@ def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
                 "math_price_implied_miss",
                 f"{row.get('label') or did}: the solved price-needed value prices at ${price_at:,.2f}, not today's ${spot:,.2f}.",
                 driver_id=did,
+                root_cause="solver_reproduction_mismatch",
+                repair="rerun the solve after structural repairs; if it persists, remove the driver from the published price-needs read",
             ))
 
         if _ratio_like(did, row):
@@ -280,6 +286,8 @@ def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
                         "accounting_ratio_out_of_bounds",
                         f"{row.get('label') or did}: {source} is {value:.1%}, above the maximum possible 100% ratio.",
                         driver_id=did,
+                        root_cause="ratio_observation_or_basis_mismatch",
+                        repair="drop the contaminated ratio driver and use filed operating margin until the source denominator is fixed",
                     ))
 
         label = str(row.get("label") or did).lower()
@@ -288,6 +296,8 @@ def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
                 "driver_definition_missing",
                 f"{row.get('label') or did}: the read needs to state the denominator before comparing this margin to filings or consensus.",
                 driver_id=did,
+                root_cause="missing_driver_denominator",
+                repair="attach a denominator/basis definition to the driver row",
             ))
 
     sens_by_driver = {s.get("driver_id"): s for s in sensitivities if s.get("driver_id")}
@@ -302,12 +312,16 @@ def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
                 "math_direction_inverted",
                 f"{row.get('label') or did}: raising the driver lowers the model price in the sensitivity run.",
                 driver_id=did,
+                root_cause="driver_sign_or_expression_mismatch",
+                repair="rewrite the structure expression so margin-like drivers increase the priced margin",
             ))
         elif direction < 0 and up > down:
             blockers.append(_gate_item(
                 "math_direction_inverted",
                 f"{row.get('label') or did}: raising a cost-like driver increases the model price in the sensitivity run.",
                 driver_id=did,
+                root_cause="driver_sign_or_expression_mismatch",
+                repair="rewrite the structure expression so cost-like drivers reduce the priced margin",
             ))
 
     spans = [(s.get("driver_id"), _num(s.get("span_pct")) or 0.0) for s in sensitivities]
@@ -322,6 +336,8 @@ def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
                 "fragile_single_driver",
                 f"{row.get('label') or top_id}: one driver carries {share:.0%} of measured valuation sensitivity.",
                 driver_id=top_id,
+                root_cause="sensitivity_concentration",
+                repair="make the dominant dependency explicit in the read narrative and watch list",
             ))
 
     status = "blocked" if blockers else ("degraded" if warnings else "pass")

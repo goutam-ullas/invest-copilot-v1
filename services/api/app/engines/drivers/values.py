@@ -30,6 +30,32 @@ HORIZON = 10          # paths carry their last value, so 10 covers the DCF's 5- 
 TREND_HALF_LIFE = 3.0  # years for a growth driver to fade halfway to the long-run rate
 DEFAULTS = {"pct": 0.04, "ratio": None}   # long-run growth when a driver has no history; ratios hold
 
+_MARGIN_DEFS = {
+    "operating_margin": "GAAP operating income divided by revenue; this is the default filed margin basis.",
+    "non_gaap_operating_margin": "Non-GAAP operating income divided by revenue, bridged to the cash margin the kernel prices.",
+    "adjusted_ebitda_margin": "Adjusted EBITDA divided by revenue for Dawo's pricing model, bridged to the cash margin the kernel prices.",
+    "ebitda_margin": "EBITDA divided by revenue, bridged to the cash margin the kernel prices.",
+}
+
+
+def _definition_for_driver(driver: dict, structure: dict) -> dict[str, str] | None:
+    did = str(driver.get("id") or "")
+    unit = driver.get("unit") or "pct"
+    if unit == "ratio":
+        basis = str(structure.get("margin_basis") or "")
+        text = _MARGIN_DEFS.get(did)
+        if not text and did == basis:
+            text = _MARGIN_DEFS.get(basis)
+        if not text:
+            label = str(driver.get("label") or did).lower()
+            if "expense" in label or "cost" in label:
+                text = "Cost or expense divided by revenue; higher values reduce the priced margin."
+            elif "margin" in label or "rate" in label:
+                text = "Ratio divided by revenue in Dawo's pricing model; the source basis is shown in the observation basis."
+        if text:
+            return {"text": text, "denominator": "revenue", "basis": basis or did}
+    return None
+
 
 # ---------------------------------------------------------------------------
 # Pricing context and kernel
@@ -393,6 +419,7 @@ def build_table(symbol: str, conn, structure: dict, ctx: dict, region: str = "us
         trend[did] = tp
         table[did] = {"label": humanize_label(d.get("label"), did), "unit": d.get("unit") or "pct", "kind": d.get("kind"),
                       "segment": seg, "history_source": d.get("history_source"),
+                      **({"definition": _definition_for_driver(d, structure)} if _definition_for_driver(d, structure) else {}),
                       "reported": {"value": rep_v, **rep_b, "n_observations": len(obs.get(did, []))},
                       "trend": {"path": tp, **tb},
                       "consensus": {"path": [None] * HORIZON, "basis": "the street does not publish this driver"},

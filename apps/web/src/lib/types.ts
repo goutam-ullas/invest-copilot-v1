@@ -2470,10 +2470,14 @@ export type FrontierResponse = { ok: boolean; symbol: string; reason?: string; s
 /** The read audit (2026-09-13): deterministic checks over a read, its known weaknesses. */
 export type ReadAuditFlag = { code: string; severity: "high" | "medium" | "low"; text: string; driver_id?: string };
 export type ReadCriticFinding = { code: string; severity: "high" | "medium" | "low"; driver_id?: string | null; text: string; fix?: string };
-export type ReadIntegrityGateItem = { code: string; text: string; driver_id?: string | null };
+export type ReadIntegrityGateItem = { code: string; text: string; driver_id?: string | null; root_cause?: string | null; repair?: string | null };
+export type ReadRepair = { ok?: boolean; changed?: boolean; status?: string; version?: number; from_version?: number;
+                           actions?: Array<{ kind?: string; root_cause?: string; driver_id?: string | null; before?: unknown; after?: unknown; reason?: string }>;
+                           unfixed?: Array<Record<string, unknown>>; error?: string; rejected_repair?: string[] };
 export type ReadAudit = { flags: ReadAuditFlag[]; n_high: number; n_medium: number; checks?: Record<string, unknown>; audited_at?: string;
                           gate?: { status: "pass" | "degraded" | "blocked"; blockers?: ReadIntegrityGateItem[]; warnings?: ReadIntegrityGateItem[];
                                    checked_at?: string; checks?: Record<string, unknown> } | null;
+                          repair?: ReadRepair | null;
                           critic?: { ok?: boolean; model?: string; findings?: ReadCriticFinding[]; read_summary?: string; critiqued_at?: string } | null };
 
 export type DriverConsultation = {
