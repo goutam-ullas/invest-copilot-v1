@@ -349,14 +349,7 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
             return {"ok": False, "symbol": sym, "reason": "no structure"}
         structure = row["structure"]
         ctx = V.pricing_context(sym, conn, region)
-        try:
-            from .fade import load_priors
-            ctx["fade_priors"] = load_priors(conn)          # the growth fade as a base rate (register 74)
-            from . import margin_basis as MB
-            _basis = MB.basis_of(structure)
-            ctx["margin_bridge"] = {"basis": _basis, "ratios": MB.bridge_ratios(sym, conn)}   # register 76
-        except Exception as e:
-            log.debug("consult(%s): fade priors: %s", sym, e)
+        ctx = V.enrich_pricing_context(sym, conn, structure, ctx, region)
         if not ctx:
             return {"ok": False, "symbol": sym, "reason": "no DCF inputs for this name",
                     "structure": {"archetype": structure.get("archetype"), "status": row["status"], "version": row["version"]}}

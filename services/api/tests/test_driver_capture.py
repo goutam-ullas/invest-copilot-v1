@@ -45,6 +45,7 @@ def test_reprice_equals_the_kernel_at_the_users_values_and_derives_a_stance(db_e
         assert r["ok"] and r["applied"] == {"revenue_growth": 0.25}
         assert r["ignored"] == {"not_a_driver": "not a driver of this structure", "operating_margin": "not a number"}
         ctx = V.pricing_context("ACME", c)
+        ctx = V.enrich_pricing_context("ACME", c, _total(), ctx)
         table = V.build_table("ACME", c, _total(), ctx)
         trend = dict(table["trend_paths"]); trend["revenue_growth"] = V.fade_path(0.25, ctx)
         assert r["price"] == pytest.approx(V.price_drivers(ctx, table["effective_structure"], trend), rel=1e-9)

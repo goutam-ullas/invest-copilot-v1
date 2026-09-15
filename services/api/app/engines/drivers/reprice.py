@@ -41,6 +41,7 @@ def reprice(symbol: str, user_values: dict[str, float], region: str = "us", *, c
             return {"ok": False, "reason": "no structure"}
         structure = row["structure"]
         ctx = V.pricing_context(sym, conn, region)
+        ctx = V.enrich_pricing_context(sym, conn, structure, ctx, region)
         if not ctx:
             return {"ok": False, "reason": "no DCF inputs for this name"}
         table = V.build_table(sym, conn, structure, ctx, region)

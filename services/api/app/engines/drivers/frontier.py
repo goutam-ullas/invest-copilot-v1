@@ -16,10 +16,12 @@ trend's path. Beside it, what named counterparties have stated with a figure
 does not divide the two: a denominator is a claim with a source, never an
 estimate, and the reader does the one division.
 
-Cached in-process for an hour per (region, symbol, structure version, spot).
+Cached in-process for an hour per (region, symbol, structure version, spot,
+driver kernel context).
 """
 from __future__ import annotations
 
+import json
 import logging
 import math
 import time
@@ -305,11 +307,13 @@ def compute(symbol: str, region: str = "us", conn=None, *, require_active: bool 
         ctx = V.pricing_context(sym, conn, region)
         if not ctx:
             return {"ok": False, "symbol": sym, "reason": "no DCF inputs for this name"}
-        key = f"{region}:{sym}:{row['version']}:{ctx.get('spot')}"
+        structure = row["structure"]
+        ctx = V.enrich_pricing_context(sym, conn, structure, ctx, region)
+        kernel_sig = json.dumps(ctx.get("driver_kernel_context") or {}, sort_keys=True, default=str)
+        key = f"{region}:{sym}:{row['version']}:{ctx.get('spot')}:{kernel_sig}"
         hit = _CACHE.get(key)
         if hit and time.time() - hit[0] < _TTL_S:
             return hit[1]
-        structure = row["structure"]
         table = V.build_table(sym, conn, structure, ctx, region)
         I.solve_all(ctx, structure, table)
         obs = V.observations(sym, conn, region)

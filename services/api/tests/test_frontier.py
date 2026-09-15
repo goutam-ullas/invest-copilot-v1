@@ -123,6 +123,29 @@ def test_compute_is_cached_and_refuses_a_draft_without_a_bearer(db_engine):
     assert F.compute("ACME", require_active=False)["ok"]
 
 
+def test_compute_builds_the_frontier_from_the_enriched_read_kernel_context(db_engine, monkeypatch):
+    F._CACHE.clear()
+    seen = {}
+    real_enrich = V.enrich_pricing_context
+    real_build = V.build_table
+
+    def enrich(symbol, conn, structure, ctx, region="us"):
+        out = real_enrich(symbol, conn, structure, ctx, region)
+        out["same_kernel_as_read"] = True
+        return out
+
+    def build(symbol, conn, structure, ctx, region="us"):
+        seen["same_kernel_as_read"] = ctx.get("same_kernel_as_read")
+        seen["has_driver_kernel_context"] = "driver_kernel_context" in ctx
+        return real_build(symbol, conn, structure, ctx, region)
+
+    monkeypatch.setattr(V, "enrich_pricing_context", enrich)
+    monkeypatch.setattr(V, "build_table", build)
+    out = F.compute("ACME")
+    assert out["ok"]
+    assert seen == {"same_kernel_as_read": True, "has_driver_kernel_context": True}
+
+
 def test_stated_figures_prefer_spend_kinds_and_spread_counterparties(monkeypatch):
     monkeypatch.setattr("app.engines.drivers.cross_entity.counterparties_of", lambda sym, conn=None: {"A": {}, "B": {}})
     def claims(conn, cp, region="us", limit=60):

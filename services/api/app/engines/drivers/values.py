@@ -152,6 +152,40 @@ def pricing_context(symbol: str, conn, region: str = "us") -> dict[str, Any] | N
         return None
 
 
+def enrich_pricing_context(symbol: str, conn, structure: dict, ctx: dict[str, Any] | None,
+                           region: str = "us") -> dict[str, Any] | None:
+    """Attach every driver-layer kernel input shared by reads, frontiers, and reprices.
+
+    The base DCF context owns the price spine. The driver layer adds the fitted
+    growth fade priors and the source-margin-to-cash-margin bridge. If one path
+    has these extras and another does not, the same driver value can price
+    differently, which makes the read and frontier contradict each other.
+    """
+    if not ctx:
+        return ctx
+    meta: dict[str, Any] = {}
+    try:
+        from .fade import load_priors
+        priors = load_priors(conn)
+        ctx["fade_priors"] = priors
+        fitted = sorted({str(p.get("fitted_at")) for p in priors if isinstance(p, dict) and p.get("fitted_at")})
+        meta["fade_priors"] = {"count": len(priors), "fitted_at": fitted[-1] if fitted else None}
+    except Exception as e:
+        log.debug("enrich_pricing_context(%s): fade priors: %s", symbol, e)
+        meta["fade_priors"] = {"error": str(e)[:120]}
+    try:
+        from . import margin_basis as MB
+        basis = MB.basis_of(structure)
+        ratios = MB.bridge_ratios(symbol.upper(), conn)
+        ctx["margin_bridge"] = {"basis": basis, "ratios": ratios}
+        meta["margin_bridge"] = {"basis": basis, "ratios": ratios}
+    except Exception as e:
+        log.debug("enrich_pricing_context(%s): margin bridge: %s", symbol, e)
+        meta["margin_bridge"] = {"error": str(e)[:120]}
+    ctx["driver_kernel_context"] = meta
+    return ctx
+
+
 def kernel_stamp(symbol: str, conn, region: str, hist: dict, mcap, wacc_d: dict, base: dict, terminal: dict,
                  spot) -> dict[str, Any]:
     """Every input the kernel priced with, in one record, so a move in the

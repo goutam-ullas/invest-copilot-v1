@@ -187,6 +187,19 @@ def test_pricing_context_uses_the_spines_scaled_terminal(monkeypatch, db_engine)
     assert V.price_paths(ctx, mp["growth_path"], mp["margin_path"]) == pytest.approx(ctx["baseline_price"], rel=1e-6)
 
 
+def test_enrich_pricing_context_adds_the_shared_driver_kernel_inputs(monkeypatch, db_engine):
+    monkeypatch.setattr("app.engines.drivers.fade.load_priors",
+                        lambda conn: [{"fitted_at": "2026-01-02T00:00:00Z", "half_life": 2.0}])
+    monkeypatch.setattr("app.engines.drivers.margin_basis.bridge_ratios",
+                        lambda sym, conn: {"d_and_a": 0.03, "period_end": "2025-12-31"})
+    with db_engine.connect() as c:
+        ctx = V.enrich_pricing_context("ACME", c, _total(), {"baseline": {"terminal_growth": 0.04}}, "us")
+    assert ctx["fade_priors"][0]["half_life"] == pytest.approx(2.0)
+    assert ctx["margin_bridge"] == {"basis": "operating_margin", "ratios": {"d_and_a": 0.03, "period_end": "2025-12-31"}}
+    assert ctx["driver_kernel_context"]["fade_priors"] == {"count": 1, "fitted_at": "2026-01-02T00:00:00Z"}
+    assert ctx["driver_kernel_context"]["margin_bridge"]["basis"] == "operating_margin"
+
+
 def test_common_delta_round_trips_and_a_history_less_carrier_takes_the_model_growth():
     ctx = _ctx()
     two = {"archetype": "general_segments",
