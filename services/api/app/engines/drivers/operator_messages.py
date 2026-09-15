@@ -10,9 +10,11 @@ import hashlib
 import html
 import json
 import logging
+import os
 from datetime import datetime, timezone
 from typing import Any
 
+import requests
 from sqlalchemy import text
 
 from ...core.config import settings
@@ -152,12 +154,65 @@ def _send_operator_notification(payload: dict[str, Any]) -> bool:
         return False
 
 
-def _set_notified(conn, message_id: int, *, in_app: bool, email: bool) -> None:
-    if not (in_app or email):
+def _slack_webhook() -> str:
+    return (
+        (os.getenv("INTEGRITY_SLACK_WEBHOOK_URL") or "").strip()
+        or (os.getenv("ALERTS_SLACK_WEBHOOK_URL") or "").strip()
+        or (os.getenv("SLACK_WEBHOOK_URL") or "").strip()
+    )
+
+
+def _send_operator_slack(payload: dict[str, Any], gate: dict[str, Any], repair: dict[str, Any], dedup_key: str) -> bool:
+    webhook = _slack_webhook()
+    if not webhook:
+        return False
+    mention = (
+        (os.getenv("INTEGRITY_SLACK_MENTION") or "").strip()
+        or (os.getenv("ALERTS_SLACK_MENTION") or "").strip()
+    )
+    env_name = (os.getenv("ENVIRONMENT") or os.getenv("FLY_APP_NAME") or "unknown").strip()
+    symbol = str(payload.get("symbol") or "").upper()
+    codes = ", ".join(str(c) for c in (payload.get("codes") or [])) or "unknown"
+    drivers = ", ".join(str(d) for d in (payload.get("driver_ids") or [])) or "none"
+    statuses = ", ".join(str(s).replace("_", " ") for s in (payload.get("repair_statuses") or [])) or str(payload.get("status") or "")
+    blockers = gate.get("blockers") or []
+    top_blocker = str((blockers[0] or {}).get("text") or "")[:500] if blockers else ""
+    actions = repair.get("actions") or []
+    action_text = ", ".join(str(a.get("kind") or "repair").replace("_", " ") for a in actions if isinstance(a, dict)) or "none"
+    app_base = (os.getenv("APP_BASE_URL") or "https://www.dawo.ai").rstrip("/")
+    lines: list[str] = []
+    if mention:
+        lines.append(mention)
+    lines.extend([
+        f"*Dawo integrity repair needs attention: `{symbol}`*",
+        f"- env: `{env_name}`",
+        f"- status: `{payload.get('status')}`",
+        f"- version: `{payload.get('structure_version')}`",
+        f"- blockers: `{codes}`",
+        f"- drivers: `{drivers}`",
+        f"- repair status: `{statuses}`",
+        f"- attempted actions: `{action_text}`",
+        f"- dedup: `{dedup_key}`",
+        f"- read: {app_base}/read/{symbol}",
+    ])
+    if top_blocker:
+        lines.append(f"- top blocker: {top_blocker}")
+    try:
+        requests.post(webhook, json={"text": "\n".join(lines)[:3000]}, timeout=10).raise_for_status()
+        return True
+    except Exception as e:
+        log.warning("driver integrity Slack alert failed: %s", e)
+        return False
+
+
+def _set_notified(conn, message_id: int, *, slack: bool, in_app: bool, email: bool) -> None:
+    if not (slack or in_app or email):
         return
     now = _now_iso()
     sets = []
     params: dict[str, Any] = {"id": int(message_id), "now": now}
+    if slack:
+        sets.append("notified_slack_at = COALESCE(notified_slack_at, :now)")
     if in_app:
         sets.append("notified_in_app_at = COALESCE(notified_in_app_at, :now)")
     if email:
@@ -249,12 +304,14 @@ def record(conn, symbol: str, region: str, structure_version: int, audit: dict[s
         log.warning("driver integrity message record failed for %s: %s", symbol, e)
         return {"ok": False, "error": str(e)[:200], "dedup_key": dedup_key}
 
-    notified = {"in_app": False, "email": False}
+    notified = {"slack": False, "in_app": False, "email": False}
     if created:
+        notified["slack"] = _send_operator_slack(payload, built["gate"], built["repair"], dedup_key)
         notified["in_app"] = _send_operator_notification(payload)
-        notified["email"] = _send_operator_email(payload, built["gate"], built["repair"], dedup_key)
+        if not notified["slack"]:
+            notified["email"] = _send_operator_email(payload, built["gate"], built["repair"], dedup_key)
         if message_id:
-            _set_notified(conn, message_id, in_app=notified["in_app"], email=notified["email"])
+            _set_notified(conn, message_id, slack=notified["slack"], in_app=notified["in_app"], email=notified["email"])
     return {
         "ok": True,
         "id": message_id,

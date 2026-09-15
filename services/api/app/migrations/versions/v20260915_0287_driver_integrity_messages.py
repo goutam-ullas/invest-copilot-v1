@@ -40,6 +40,7 @@ def upgrade(conn) -> None:
               payload_json       {json_type},
               created_at         {ts_type} DEFAULT {now_expr},
               updated_at         {ts_type} DEFAULT {now_expr},
+              notified_slack_at  {ts_type},
               notified_in_app_at {ts_type},
               notified_email_at  {ts_type},
               resolved_at        {ts_type}

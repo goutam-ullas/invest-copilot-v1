@@ -51,6 +51,7 @@ def _audit() -> dict:
 
 def test_unresolved_integrity_failure_creates_deduped_owner_message(db_engine, monkeypatch):
     monkeypatch.setattr(OM, "_send_operator_notification", lambda payload: False)
+    monkeypatch.setattr(OM, "_send_operator_slack", lambda payload, gate, repair, dedup_key: False)
     monkeypatch.setattr(OM, "_send_operator_email", lambda payload, gate, repair, dedup_key: False)
     with db_engine.connect() as conn:
         first = OM.record(conn, "NVDA", "us", 12, _audit())
@@ -67,6 +68,34 @@ def test_unresolved_integrity_failure_creates_deduped_owner_message(db_engine, m
     assert "NVDA read held by integrity gate" in message
     assert payload["dedup_key"] == first["dedup_key"]
     assert repair["unfixed"][0]["repair_status"] == "rerun_after_structural_repairs"
+
+
+def test_owner_message_posts_to_slack_before_email_fallback(db_engine, monkeypatch):
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://example.invalid/slack")
+    slack_calls: list[dict] = []
+    email_calls: list[dict] = []
+
+    class _Resp:
+        def raise_for_status(self):
+            return None
+
+    def fake_post(url, json=None, timeout=None):  # noqa: ANN001
+        slack_calls.append({"url": url, "json": json, "timeout": timeout})
+        return _Resp()
+
+    monkeypatch.setattr(OM.requests, "post", fake_post)
+    monkeypatch.setattr(OM, "_send_operator_notification", lambda payload: False)
+    monkeypatch.setattr(OM, "_send_operator_email", lambda payload, gate, repair, dedup_key: email_calls.append({"payload": payload}) or True)
+    with db_engine.connect() as conn:
+        out = OM.record(conn, "NVDA", "us", 12, _audit())
+        row = conn.execute(text("SELECT notified_slack_at, notified_email_at FROM driver_integrity_messages")).fetchone()
+
+    assert out and out["notified"]["slack"] is True
+    assert out["notified"]["email"] is False
+    assert slack_calls and slack_calls[0]["url"] == "https://example.invalid/slack"
+    assert "Dawo integrity repair needs attention" in slack_calls[0]["json"]["text"]
+    assert row[0] is not None and row[1] is None
+    assert email_calls == []
 
 
 def test_public_audit_strips_operator_only_repair_detail():
