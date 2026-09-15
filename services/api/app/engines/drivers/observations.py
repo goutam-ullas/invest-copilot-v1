@@ -648,7 +648,7 @@ def extract_from_documents(symbol: str, conn, structure: dict, docs: list[dict],
             seg_label = str(d.get("label") or cid).replace(" revenue growth", "").replace(" growth", "")
             drivers[cid + "__level"] = {"id": cid + "__level", "label": f"{seg_label} revenue, the dollar level", "unit": "usd", "kind": "level",
                                         "history_source": "press_release", "segment": d["segment"], "_segment_labels": seg_labels, "_twin_of": cid}
-    stats = {"calls": 0, "reported": 0, "admitted": 0, "rejected": {}, "documents": []}
+    stats = {"calls": 0, "reported": 0, "admitted": 0, "rejected": {}, "documents": [], "errors": []}
     if not drivers or not docs:
         return [], stats
     if call is None:
@@ -676,6 +676,13 @@ def extract_from_documents(symbol: str, conn, structure: dict, docs: list[dict],
                        + txt[:TRANSCRIPT_MAX_CHARS], EXTRACT_SCHEMA, mdl) or {}
             stats["calls"] += 1
         except Exception as e:
+            stats.setdefault("errors", []).append({
+                "source": source,
+                "ref": str(doc.get("ref") or "")[:120],
+                "provider": "Anthropic" if "anthropic" in str(e).lower() or "claude" in mdl.lower() else "LLM",
+                "model": mdl,
+                "message": str(e)[:500],
+            })
             log.warning("extraction %s %s: %s", symbol, doc.get("ref"), e)
             continue
         if not isinstance(out, dict):
@@ -748,19 +755,31 @@ def transcript_observations(symbol: str, conn, structure: dict, *, quarters: int
     """Transcripts via the provider (`fetch(symbol, year, quarter)`), for the
     calls the pipeline already has signals for. Blocked at the vendor as of
     2026-09-06; kept for when a source returns."""
+    provider_last_error = None
     if fetch is None:
-        from ...providers.api_ninjas import get_earnings_transcript as fetch  # type: ignore
+        from ...providers import api_ninjas as _api_ninjas
+        fetch = _api_ninjas.get_earnings_transcript  # type: ignore
+        provider_last_error = _api_ninjas.last_error
     docs = []
+    fetch_errors: list[dict[str, Any]] = []
     for year, q in _transcript_quarters(symbol, conn, quarters):
         try:
             t = fetch(symbol, year, q) or {}
         except Exception as e:
             log.warning("transcript fetch %s %sQ%s: %s", symbol, year, q, e)
+            fetch_errors.append({"provider": "transcript_provider", "source": "transcript", "period": f"{year}Q{q}", "message": str(e)[:500]})
             t = {}
+        if not t and provider_last_error is not None:
+            err = provider_last_error()
+            if err:
+                fetch_errors.append({**err, "source": "transcript", "period": f"{year}Q{q}"})
         if len(str(t.get("transcript") or "")) >= 500:
             docs.append({"content": t.get("transcript"), "date": t.get("date"), "ref": f"api_ninjas:{year}Q{q}",
                          "label": f"earnings call transcript, fiscal {year} Q{q}"})
-    return extract_from_documents(symbol, conn, structure, docs, source="transcript", model=model, call=call)
+    rows, stats = extract_from_documents(symbol, conn, structure, docs, source="transcript", model=model, call=call)
+    if fetch_errors:
+        stats.setdefault("errors", []).extend(fetch_errors[:12])
+    return rows, stats
 
 
 def press_release_observations(symbol: str, conn, structure: dict, *, model: str | None = None, call=None,

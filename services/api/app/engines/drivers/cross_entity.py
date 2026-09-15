@@ -223,7 +223,13 @@ def extract_from_doc(counterparty: str, doc: dict, *, model: str | None = None, 
                    SCHEMA, model or EXTRACT_MODEL) or {}
     except Exception as e:
         log.warning("cross-entity extraction %s %s: %s", counterparty, doc.get("source_ref"), e)
-        return None
+        return {"items": [], "rejected": {}, "_failed": True, "errors": [{
+            "source": "cross_entity",
+            "provider": "Anthropic" if "anthropic" in str(e).lower() or "claude" in (model or EXTRACT_MODEL).lower() else "LLM",
+            "model": model or EXTRACT_MODEL,
+            "ref": str(doc.get("source_ref") or "")[:120],
+            "message": str(e)[:500],
+        }]}
     items, rejected = [], {}
     for item in ((out or {}).get("items") or [])[:8]:
         ok, why = validate_item(item, content)
@@ -244,7 +250,7 @@ def extract_counterparty(counterparty: str, conn, region: str = "us", *, model: 
     """Read every document of the counterparty not yet read. One model call
     per new document; a document with nothing in it is remembered as read."""
     cp = counterparty.upper()
-    stats: dict[str, Any] = {"counterparty": cp, "calls": 0, "documents": 0, "claims": 0, "rejected": {}}
+    stats: dict[str, Any] = {"counterparty": cp, "calls": 0, "documents": 0, "claims": 0, "rejected": {}, "errors": []}
     try:
         have = {r[0] for r in conn.execute(text("SELECT DISTINCT source_ref FROM driver_cross_entity_claims WHERE counterparty = :c AND region = :r"),
                                            {"c": cp, "r": region}).fetchall()}
@@ -257,6 +263,9 @@ def extract_counterparty(counterparty: str, conn, region: str = "us", *, model: 
         r = extract_from_doc(cp, d, model=model, call=call)
         stats["calls"] += 1
         if r is None:
+            continue
+        if r.get("_failed"):
+            stats.setdefault("errors", []).extend(r.get("errors") or [])
             continue
         rows = r["items"] or [{"kind": "none", "title": "__read__", "description": "", "quote": "", "direction": "none", "quantified": False, "is_guidance": False}]
         try:

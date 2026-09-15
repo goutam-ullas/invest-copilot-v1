@@ -68,7 +68,22 @@ def _degraded_audit() -> dict:
         "repair": {
             "ok": True,
             "changed": False,
-            "actions": [],
+            "actions": [{
+                "kind": "refresh_driver_kpis",
+                "after": {
+                    "filing_stats": {"errors": [{
+                        "provider": "Anthropic",
+                        "source": "filing",
+                        "message": "Error code: 400 - Your credit balance is too low to access the Anthropic API.",
+                    }]},
+                    "transcript_stats": {"errors": [{
+                        "provider": "API Ninjas",
+                        "source": "transcript",
+                        "status_code": 400,
+                        "message": "{\"error\":\"This endpoint is available to premium subscribers only.\"}",
+                    }]},
+                },
+            }],
             "unfixed": [{
                 "code": "kernel_gap_unexplained",
                 "repair_status": "kernel_reconciliation_required",
@@ -114,6 +129,10 @@ def test_degraded_readiness_failure_creates_owner_message(db_engine, monkeypatch
     assert "UBER read needs investor-readiness repair" in message
     assert payload["gate_status"] == "degraded"
     assert payload["codes"] == ["kernel_gap_unexplained"]
+    tasks = payload["operator_tasks"]
+    assert any(t["provider"] == "Anthropic" and "Top up" in t["action"] for t in tasks)
+    assert any(t["provider"] == "API Ninjas" and "earningstranscript" in t["action"] for t in tasks)
+    assert any(t["provider"] == "Dawo valuation kernel" for t in tasks)
 
 
 def test_owner_message_posts_to_slack_before_email_fallback(db_engine, monkeypatch):
@@ -142,6 +161,26 @@ def test_owner_message_posts_to_slack_before_email_fallback(db_engine, monkeypat
     assert "Dawo integrity repair needs attention" in slack_calls[0]["json"]["text"]
     assert row[0] is not None and row[1] is None
     assert email_calls == []
+
+
+def test_slack_includes_specific_operator_tasks(db_engine, monkeypatch):
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://example.invalid/slack")
+    slack_calls: list[dict] = []
+
+    class _Resp:
+        def raise_for_status(self):
+            return None
+
+    monkeypatch.setattr(OM.requests, "post", lambda url, json=None, timeout=None: slack_calls.append({"json": json}) or _Resp())
+    monkeypatch.setattr(OM, "_send_operator_notification", lambda payload: False)
+    monkeypatch.setattr(OM, "_send_operator_email", lambda payload, gate, repair, dedup_key: False)
+    with db_engine.connect() as conn:
+        OM.record(conn, "UBER", "us", 5, _degraded_audit())
+
+    text = slack_calls[0]["json"]["text"]
+    assert "operator task" in text
+    assert "Anthropic" in text and "Top up Anthropic API credits" in text
+    assert "API Ninjas" in text and "earningstranscript" in text
 
 
 def test_public_audit_strips_operator_only_repair_detail():

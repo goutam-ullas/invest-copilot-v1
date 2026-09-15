@@ -18,6 +18,13 @@ from .store import latest_structure, set_status, store_structure
 
 log = logging.getLogger(__name__)
 
+REFRESH_DIAGNOSTIC_KEYS = (
+    "ok", "xbrl", "company_segments", "press_release", "press_release_stats",
+    "derived", "material_8k_fetch", "filing_events", "cross_entity",
+    "transcript", "transcript_stats", "filing", "filing_stats", "coverage",
+    "statements",
+)
+
 
 def _looks_cost_like(d: dict) -> bool:
     kind = str(d.get("kind") or "").lower()
@@ -139,7 +146,7 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
                     "kind": "refresh_driver_kpis",
                     "drivers": sorted({str(w.get("driver_id")) for w in stale_items if w.get("driver_id")}),
                     "root_cause": "material driver observations were stale",
-                    "after": {k: refreshed.get(k) for k in ("ok", "xbrl", "company_segments", "press_release", "derived", "transcript", "filing", "coverage")},
+                    "after": {k: refreshed.get(k) for k in REFRESH_DIAGNOSTIC_KEYS if k in refreshed},
                 })
                 if not refreshed_data:
                     for w in stale_items:

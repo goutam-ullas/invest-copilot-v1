@@ -36,6 +36,21 @@ _API_NINJAS_TIMEOUT_SEC = int(os.getenv("API_NINJAS_TIMEOUT_SEC", "30"))
 # if the key is invalid or their service is down.
 _consecutive_failures = 0
 _MAX_CONSECUTIVE_FAILURES = 5
+_last_error: dict[str, Any] | None = None
+
+
+def _record_error(code: str, message: str, *, status_code: int | None = None) -> None:
+    global _last_error
+    _last_error = {
+        "provider": "API Ninjas",
+        "code": code,
+        "message": message[:500],
+        **({"status_code": int(status_code)} if status_code is not None else {}),
+    }
+
+
+def last_error() -> dict[str, Any] | None:
+    return dict(_last_error) if _last_error else None
 
 
 def _api_key() -> Optional[str]:
@@ -55,17 +70,19 @@ def get_earnings_transcript(
         date, timestamp, ticker, cik, year, quarter, transcript
     or None on any failure (no key, HTTP error, empty response).
     """
-    global _consecutive_failures
+    global _consecutive_failures, _last_error
 
     key = _api_key()
     if not key:
         log.debug("api_ninjas: API_NINJAS_API_KEY not set, skipping")
+        _record_error("missing_api_key", "API_NINJAS_API_KEY is not set")
         return None
     if _consecutive_failures >= _MAX_CONSECUTIVE_FAILURES:
         log.warning(
             "api_ninjas: circuit breaker open after %d failures, skipping",
             _consecutive_failures,
         )
+        _record_error("circuit_breaker_open", f"API Ninjas circuit breaker open after {_consecutive_failures} failures")
         return None
 
     sym = ticker.strip().upper()
@@ -86,21 +103,25 @@ def get_earnings_transcript(
         )
     except Exception as e:
         _consecutive_failures += 1
+        _record_error("request_failed", str(e))
         log.warning("api_ninjas: request failed for %s: %s", sym, e)
         return None
 
     if resp.status_code == 429:
         _consecutive_failures += 1
+        _record_error("rate_limited", "API Ninjas returned HTTP 429", status_code=429)
         log.warning("api_ninjas: 429 rate-limited on %s", sym)
         return None
     if resp.status_code == 401 or resp.status_code == 403:
         # Invalid key — open the circuit for the session to avoid
         # hammering their auth layer.
         _consecutive_failures = _MAX_CONSECUTIVE_FAILURES
+        _record_error("authorization_failed", f"API Ninjas returned HTTP {resp.status_code}; check API_NINJAS_API_KEY", status_code=resp.status_code)
         log.error("api_ninjas: %d authorization failure — check API_NINJAS_API_KEY", resp.status_code)
         return None
     if resp.status_code >= 400:
         _consecutive_failures += 1
+        _record_error("http_error", resp.text[:200], status_code=resp.status_code)
         log.warning(
             "api_ninjas: HTTP %d for %s — body: %s",
             resp.status_code, sym, resp.text[:200],
@@ -111,17 +132,21 @@ def get_earnings_transcript(
         data = resp.json()
     except Exception as e:
         _consecutive_failures += 1
+        _record_error("json_parse_failed", str(e))
         log.warning("api_ninjas: JSON parse failed for %s: %s", sym, e)
         return None
 
     # API returns {} when no transcript exists for the ticker/period.
     if not data or not isinstance(data, dict):
+        _record_error("no_data", f"No transcript returned for {sym}")
         return None
     if not data.get("transcript"):
         # No transcript text — not a failure per se, just no data.
+        _record_error("no_transcript_text", f"No transcript text returned for {sym}")
         return None
 
     _consecutive_failures = 0  # success resets the breaker
+    _last_error = None
     return data
 
 

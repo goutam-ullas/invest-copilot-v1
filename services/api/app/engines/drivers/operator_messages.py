@@ -75,6 +75,112 @@ def _status(items: list[dict[str, Any]], repair: dict[str, Any] | None, gate_sta
     return "still_blocked_after_repair" if gate_status == "blocked" else "still_degraded_after_repair"
 
 
+def _task(provider: str, action: str, *, reason: str, source: str | None = None, severity: str = "high") -> dict[str, Any]:
+    return {k: v for k, v in {
+        "provider": provider,
+        "action": action,
+        "reason": reason,
+        "source": source,
+        "severity": severity,
+    }.items() if v}
+
+
+def _operator_tasks(repair: dict[str, Any] | None) -> list[dict[str, Any]]:
+    if not isinstance(repair, dict):
+        return []
+    blob = json.dumps(repair, default=str).lower()
+    tasks: list[dict[str, Any]] = []
+    if "anthropic" in blob and "credit balance is too low" in blob:
+        tasks.append(_task(
+            "Anthropic",
+            "Top up Anthropic API credits or switch DRIVER_KPI_EXTRACT_MODEL to a funded provider.",
+            reason="Driver KPI/cross-entity extraction failed with Anthropic credit balance too low.",
+            source="filing/press-release/cross-entity extraction",
+        ))
+    elif "anthropic" in blob and ("rate" in blob or "429" in blob):
+        tasks.append(_task(
+            "Anthropic",
+            "Check Anthropic API rate limits and retry the driver KPI refresh after the window clears.",
+            reason="LLM extraction hit an Anthropic rate-limit style error.",
+            source="filing/press-release/cross-entity extraction",
+        ))
+    elif "anthropic" in blob and ("auth" in blob or "api key" in blob):
+        tasks.append(_task(
+            "Anthropic",
+            "Check ANTHROPIC_API_KEY / provider credentials for driver extraction.",
+            reason="LLM extraction hit an Anthropic authentication/configuration error.",
+            source="filing/press-release/cross-entity extraction",
+        ))
+
+    if ("api ninjas" in blob or "api_ninjas" in blob) and "premium subscribers only" in blob:
+        tasks.append(_task(
+            "API Ninjas",
+            "Upgrade/enable the API Ninjas earningstranscript endpoint or replace the transcript provider.",
+            reason="Transcript fetch returned premium-subscriber-only access error.",
+            source="earnings transcripts",
+        ))
+    elif ("api ninjas" in blob or "api_ninjas" in blob) and ("authorization_failed" in blob or "401" in blob or "403" in blob):
+        tasks.append(_task(
+            "API Ninjas",
+            "Check API_NINJAS_API_KEY authorization for the earningstranscript endpoint.",
+            reason="Transcript provider returned an authorization failure.",
+            source="earnings transcripts",
+        ))
+    elif ("api ninjas" in blob or "api_ninjas" in blob) and "missing_api_key" in blob:
+        tasks.append(_task(
+            "API Ninjas",
+            "Set API_NINJAS_API_KEY or disable transcript refresh for driver KPI repair.",
+            reason="Transcript provider key is missing.",
+            source="earnings transcripts",
+        ))
+    elif ("api ninjas" in blob or "api_ninjas" in blob) and ("rate_limited" in blob or "429" in blob or "circuit_breaker_open" in blob):
+        tasks.append(_task(
+            "API Ninjas",
+            "Wait for API Ninjas rate-limit/circuit breaker to clear, then rerun driver KPI refresh.",
+            reason="Transcript provider is rate limited or circuit breaker is open.",
+            source="earnings transcripts",
+            severity="medium",
+        ))
+
+    if ("fmp" in blob or "financial modeling prep" in blob) and ("premium" in blob or "subscription" in blob or "unauthorized" in blob or "403" in blob):
+        tasks.append(_task(
+            "Financial Modeling Prep",
+            "Check FMP_API_KEY plan access for segment revenue endpoints.",
+            reason="Segment refresh indicates FMP access/subscription failure.",
+            source="company_segments",
+        ))
+    if "fred" in blob and ("no fred key" in blob or "fred_api_key" in blob):
+        tasks.append(_task(
+            "FRED",
+            "Set FRED_API_KEY or disable watch-series refresh for this repair path.",
+            reason="Watch-series refresh lacks FRED access.",
+            source="watch series",
+            severity="medium",
+        ))
+    if "kernel_reconciliation_required" in blob:
+        tasks.append(_task(
+            "Dawo valuation kernel",
+            "Run kernel reconciliation: WACC, terminal multiple, cash conversion, tax, dilution, and margin bridge.",
+            reason="Revenue path is near consensus but at-trend price remains far from spot.",
+            source="valuation kernel",
+        ))
+    if "consensus_reconciliation_required" in blob:
+        tasks.append(_task(
+            "Dawo driver model",
+            "Reconcile the trend revenue path to street revenue or mark the read explicitly as a variant view.",
+            reason="At-trend revenue path diverges from consensus beyond the gate band.",
+            source="driver trends vs consensus",
+        ))
+    seen: set[tuple[str, str]] = set()
+    out: list[dict[str, Any]] = []
+    for t in tasks:
+        key = (str(t.get("provider")), str(t.get("action")))
+        if key not in seen:
+            seen.add(key)
+            out.append(t)
+    return out[:8]
+
+
 def _build(symbol: str, region: str, structure_version: int, audit: dict[str, Any]) -> dict[str, Any] | None:
     gate = audit.get("gate") or {}
     gate_status = str(gate.get("status") or "")
@@ -93,6 +199,7 @@ def _build(symbol: str, region: str, structure_version: int, audit: dict[str, An
         for u in unresolved
         if isinstance(u, dict) and u.get("repair_status")
     })
+    operator_tasks = _operator_tasks(repair)
     status = _status(items, repair, gate_status)
     pieces = [", ".join(codes)]
     if drivers:
@@ -105,7 +212,8 @@ def _build(symbol: str, region: str, structure_version: int, audit: dict[str, An
         message = f"{symbol.upper()} read held by integrity gate: " + "; ".join(pieces) + "."
     else:
         message = f"{symbol.upper()} read needs investor-readiness repair: " + "; ".join(pieces) + "."
-    dedup_src = "|".join([symbol.upper(), region, str(structure_version), gate_status, ",".join(codes), ",".join(drivers), status])
+    task_keys = ",".join(f"{t.get('provider')}:{t.get('action')}" for t in operator_tasks)
+    dedup_src = "|".join([symbol.upper(), region, str(structure_version), gate_status, ",".join(codes), ",".join(drivers), status, task_keys])
     dedup_key = "driver-integrity:" + hashlib.sha256(dedup_src.encode("utf-8")).hexdigest()[:24]
     payload = {
         "symbol": symbol.upper(),
@@ -118,6 +226,7 @@ def _build(symbol: str, region: str, structure_version: int, audit: dict[str, An
         "driver_ids": drivers,
         "root_causes": causes,
         "repair_statuses": repair_states,
+        "operator_tasks": operator_tasks,
         "message": message,
         "dedup_key": dedup_key,
         "checked_at": gate.get("checked_at") or audit.get("audited_at"),
@@ -201,6 +310,7 @@ def _send_operator_slack(payload: dict[str, Any], gate: dict[str, Any], repair: 
     top_item = str((items[0] or {}).get("text") or "")[:500] if items else ""
     actions = repair.get("actions") or []
     action_text = ", ".join(str(a.get("kind") or "repair").replace("_", " ") for a in actions if isinstance(a, dict)) or "none"
+    operator_tasks = payload.get("operator_tasks") or []
     app_base = (os.getenv("APP_BASE_URL") or "https://www.dawo.ai").rstrip("/")
     lines: list[str] = []
     if mention:
@@ -218,6 +328,11 @@ def _send_operator_slack(payload: dict[str, Any], gate: dict[str, Any], repair: 
         f"- dedup: `{dedup_key}`",
         f"- read: {app_base}/read/{symbol}",
     ])
+    for i, task in enumerate(operator_tasks[:5], start=1):
+        lines.append(
+            f"- operator task {i}: `{task.get('provider')}` - {task.get('action')} "
+            f"({task.get('reason')})"
+        )
     if top_item:
         lines.append(f"- top issue: {top_item}")
     try:
