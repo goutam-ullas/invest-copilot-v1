@@ -51,6 +51,16 @@ def _built(conn):
     return ctx, table, sens
 
 
+def test_axis_levels_widen_to_include_bar_trend_and_last_print():
+    levels = F._levels(-0.21, 0.02, "pct", anchors=[0.17, 0.17])
+    assert len(levels) == 7
+    assert -0.21 in levels
+    assert 0.17 in levels
+    assert min(levels) <= -0.21 <= max(levels)
+    assert min(levels) <= 0.17 <= max(levels)
+    assert max(levels) - min(levels) > 0.30
+
+
 def test_the_frontier_reproduces_the_reads_own_anchors_to_the_cent(db_engine):
     with db_engine.connect() as c:
         ctx, table, sens = _built(c)

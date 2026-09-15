@@ -379,7 +379,10 @@ const nearest = (levels: number[], v: number | null | undefined) => {
   if (v == null || !levels.length) return -1;
   let best = 0;
   for (let i = 1; i < levels.length; i++) if (Math.abs(levels[i] - v) < Math.abs(levels[best] - v)) best = i;
-  return Math.abs(levels[best] - v) <= Math.abs(levels[1] - levels[0]) / 2 + 1e-9 ? best : -1;
+  const left = best > 0 ? Math.abs(levels[best] - levels[best - 1]) : Infinity;
+  const right = best < levels.length - 1 ? Math.abs(levels[best + 1] - levels[best]) : Infinity;
+  const local = Math.min(left, right, Number.isFinite(left) ? left : right, Number.isFinite(right) ? right : left);
+  return Math.abs(levels[best] - v) <= (Number.isFinite(local) ? local / 2 : 0) + 1e-9 ? best : -1;
 };
 const offGridText = (axis: FrontierAxis, direction: "across" | "down") => {
   const lo = Math.min(...axis.levels), hi = Math.max(...axis.levels);

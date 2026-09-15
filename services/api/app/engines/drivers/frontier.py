@@ -21,6 +21,7 @@ Cached in-process for an hour per (region, symbol, structure version, spot).
 from __future__ import annotations
 
 import logging
+import math
 import time
 from typing import Any
 
@@ -35,12 +36,62 @@ _RATIO_STEP = 0.025            # a margin axis moves 2.5 points per cell
 SECOND_AXIS_MIN_SHARE = 0.2    # the second axis must move the price at least a fifth as much as the first
 
 
-def _levels(center: float, step: float, unit: str) -> list[float]:
-    half = GRID // 2
-    out = [center + k * step for k in range(-half, half + 1)]
+def _level(v: Any, unit: str) -> float | None:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(x):
+        return None
     if unit == "ratio":
-        out = [min(1.0, max(0.0, v)) for v in out]
-    return [round(v, 6) for v in out]
+        x = min(1.0, max(0.0, x))
+    return round(x, 6)
+
+
+def _dedup(vals: list[float]) -> list[float]:
+    out: list[float] = []
+    for v in sorted(vals):
+        if not out or abs(v - out[-1]) > 1e-6:
+            out.append(v)
+    return out
+
+
+def _levels(center: float, step: float, unit: str, anchors: list[Any] | None = None) -> list[float]:
+    """Seven readable axis levels.
+
+    The local grid still starts from the sensitivity step, but it widens when
+    the bar, trend or last print would otherwise sit off screen. Those
+    reference points are kept as exact ticks, with the remaining slots filled
+    into the largest gaps.
+    """
+    half = GRID // 2
+    c = _level(center, unit)
+    if c is None:
+        c = 0.0
+    try:
+        st = abs(float(step))
+    except (TypeError, ValueError):
+        st = _RATIO_STEP if unit == "ratio" else 0.05
+    if not math.isfinite(st) or st <= 0:
+        st = _RATIO_STEP if unit == "ratio" else 0.05
+
+    required = _dedup([v for v in [_level(c, unit), *[_level(a, unit) for a in (anchors or [])]] if v is not None])
+    local = [_level(c - half * st, unit), _level(c + half * st, unit)]
+    vals = _dedup([*required, *[v for v in local if v is not None]])
+    while len(vals) < GRID:
+        vals = _dedup(vals)
+        if len(vals) < 2:
+            vals.append(round(vals[0] + st, 6) if vals else c)
+            continue
+        pairs = list(zip(vals, vals[1:]))
+        left, right = max(pairs, key=lambda p: p[1] - p[0])
+        mid = _level((left + right) / 2.0, unit)
+        if mid is None or any(abs(mid - v) <= 1e-6 for v in vals):
+            mid = _level(right + st, unit)
+        if mid is None:
+            break
+        vals.append(mid)
+    return _dedup(vals)[:GRID]
 
 
 def _top_two_all(table: dict, sens: list[dict]) -> list[tuple[str, dict, dict]]:
@@ -95,7 +146,7 @@ def frontier_from(ctx: dict, table: dict, sens: list[dict]) -> dict[str, Any]:
         if unit == "ratio":
             step = min(step, _RATIO_STEP * 2)
         rep = row.get("reported") or {}
-        axes.append({"driver_id": did, "label": row.get("label") or did, "unit": unit, "levels": _levels(center, step, unit),
+        axes.append({"driver_id": did, "label": row.get("label") or did, "unit": unit, "levels": _levels(center, step, unit, [t0, rep.get("value")]),
                      "center": center, "step": step, "trend": t0, "bar": None if bar is None else float(bar),
                      "last_print": rep.get("value"), "last_print_period": str(rep.get("period_end"))[:10] if rep.get("period_end") else None})
     a = axes[0]
@@ -134,6 +185,7 @@ def frontier_from(ctx: dict, table: dict, sens: list[dict]) -> dict[str, Any]:
             "cells": cells, "states": states, "anchors": anchors, "on_line_band": ON_LINE,
             "basis": ((f"each cell is the model price with {a['label']} and {b['label']} at those levels and every other driver at trend; " if b
                        else f"each cell is the model price with {a['label']} at that level and every other driver at trend; ")
+                      + "axes include the price-needs point, trend and last print when available; "
                       + "a growth level is the first-year rate fading like trend, a ratio holds; cells within ±2% of today's price are the line")}
 
 
