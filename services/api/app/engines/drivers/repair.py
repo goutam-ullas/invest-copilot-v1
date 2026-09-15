@@ -13,6 +13,8 @@ import json
 import logging
 from typing import Any
 
+from sqlalchemy import text
+
 from . import model as M
 from .store import latest_structure, set_status, store_structure
 
@@ -55,6 +57,69 @@ def _segment_for_driver(st: dict, did: str) -> dict | None:
         if any(d.get("id") == did for d in (seg.get("drivers") or [])):
             return seg
     return None
+
+
+def _collapse_segment_to_growth(st: dict, did: str) -> dict | None:
+    seg = _segment_for_driver(st, did)
+    if not seg:
+        return None
+    sid = str(seg.get("id") or "")
+    if not sid:
+        return None
+    carrier = f"{sid}_growth"
+    before = {
+        "segment": sid,
+        "drivers": copy.deepcopy(seg.get("drivers") or []),
+        "growth_expr": seg.get("growth_expr"),
+    }
+    dids = [d.get("id") for d in (seg.get("drivers") or []) if isinstance(d, dict)]
+    if len(dids) == 1 and dids[0] == carrier:
+        return None
+    seg["drivers"] = [{
+        "id": carrier,
+        "label": f"{seg.get('label') or sid} revenue growth",
+        "unit": "pct",
+        "kind": "growth",
+        "history_source": "company_segments",
+    }]
+    seg["growth_expr"] = carrier
+    st["collapsed"] = sorted(set((st.get("collapsed") or []) + [sid]))
+    return {
+        "kind": "collapse_stale_segment_to_growth",
+        "driver_id": did,
+        "segment": sid,
+        "before": before,
+        "after": {"driver_id": carrier, "growth_expr": carrier},
+        "root_cause": "driver decomposition stayed stale after source refresh; the segment-level revenue line is the sourceable carrier",
+    }
+
+
+def _latest_driver_period(conn, symbol: str, region: str, driver_id: str, fallback: str | None = None) -> str | None:
+    try:
+        row = conn.execute(text("""
+            SELECT MAX(period_end) FROM driver_kpi_observations
+            WHERE symbol = :s AND region = :r AND driver_id = :d
+        """), {"s": symbol.upper(), "r": region, "d": driver_id}).fetchone()
+        pe = str(row[0])[:10] if row and row[0] else None
+        return pe or (str(fallback)[:10] if fallback else None)
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return str(fallback)[:10] if fallback else None
+
+
+def _driver_still_stale(conn, symbol: str, region: str, driver_id: str, newest: str | None, fallback: str | None) -> bool:
+    if not newest:
+        return True
+    try:
+        from .audit import STALE_QUARTERS, _quarters_between
+        pe = _latest_driver_period(conn, symbol, region, driver_id, fallback)
+        q = _quarters_between(pe, newest) if pe else None
+        return q is None or q >= STALE_QUARTERS
+    except Exception:
+        return True
 
 
 def _repair_direction(st: dict, did: str) -> dict | None:
@@ -139,8 +204,10 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
     try:
         stale_items = [w for w in warnings if isinstance(w, dict) and w.get("code") == "stale_material_driver"]
         if stale_items:
+            stale_after_refresh: list[dict[str, Any]] = []
             try:
                 from .observations import refresh_driver_kpis
+                from .audit import _newest_reported_period
                 refreshed = refresh_driver_kpis(sym, region, conn=conn)
                 refreshed_data = bool(refreshed.get("ok"))
                 actions.append({
@@ -149,16 +216,34 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
                     "root_cause": "material driver observations were stale",
                     "after": {k: refreshed.get(k) for k in REFRESH_DIAGNOSTIC_KEYS if k in refreshed},
                 })
+                newest = _newest_reported_period(conn, sym)
                 if not refreshed_data:
-                    for w in stale_items:
-                        unfixed.append({**w, "repair_status": "source_refresh_failed"})
+                    stale_after_refresh = stale_items
                 else:
                     for w in stale_items:
-                        unfixed.append({**w, "repair_status": "observation_refresh_attempted_recheck_required"})
+                        did = str(w.get("driver_id") or "")
+                        fallback_pe = (((read.get("drivers") or {}).get(did) or {}).get("reported") or {}).get("period_end")
+                        if did and _driver_still_stale(conn, sym, region, did, newest, fallback_pe):
+                            stale_after_refresh.append(w)
             except Exception as e:
                 conn.rollback()
-                for w in stale_items:
-                    unfixed.append({**w, "repair_status": "source_refresh_failed", "repair_error": str(e)[:160]})
+                stale_after_refresh = [{**w, "repair_error": str(e)[:160]} for w in stale_items]
+
+            collapsed_segments: set[str] = set()
+            for w in stale_after_refresh:
+                did = str(w.get("driver_id") or "")
+                action = _collapse_segment_to_growth(st, did) if did else None
+                if action:
+                    key = str(action.get("segment") or "")
+                    if key not in collapsed_segments:
+                        actions.append(action)
+                        collapsed_segments.add(key)
+                    continue
+                unfixed.append({
+                    **w,
+                    "repair_status": "source_refresh_failed" if w.get("repair_error") else "observation_refresh_attempted_recheck_required",
+                    "repair": "operator_data_gap_message",
+                })
 
         for b in blockers:
             code, did = b.get("code"), b.get("driver_id")
@@ -225,7 +310,8 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
                                   authored_by=f"integrity_repair:v{cur.get('version')}",
                                   reason="; ".join(a.get("kind", "repair") for a in actions))
         status = "draft"
-        if cur.get("status") == "active":
+        can_gate_activate = any(a.get("kind") == "collapse_stale_segment_to_growth" for a in actions)
+        if cur.get("status") == "active" or (cur.get("status") == "draft" and can_gate_activate):
             set_status(conn, sym, region, version, "active", cur.get("reviewed_by") or "integrity_gate")
             status = "active"
         return {"ok": True, "changed": True, "actions": actions, "unfixed": unfixed,

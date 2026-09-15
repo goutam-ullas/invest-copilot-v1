@@ -66,7 +66,7 @@ def test_the_audit_names_the_uber_defects(db_engine):
     assert "street_gap" not in codes
     assert r["checks"]["kernel_reconciliation"]["classification"] == "explained_by_margin_expectations"
     assert not any(w["code"] == "kernel_gap_unexplained" for w in r["gate"]["warnings"])
-    assert r["flags"][0]["severity"] == "high" and r["n_high"] >= 2
+    assert r["n_high"] == 0
 
 
 def test_near_consensus_revenue_gap_escalates_only_when_unexplained(db_engine):
@@ -82,6 +82,7 @@ def test_near_consensus_revenue_gap_escalates_only_when_unexplained(db_engine):
 def test_material_stale_driver_degrades_gate_with_root_cause(db_engine):
     read = _read()
     read["drivers"]["mobility_growth"]["price_implied"] = {"value": 0.18, "price_at": 71.67}
+    read["sensitivities"] = [{"driver_id": "mobility_growth", "span_pct": 0.20, "price_up": 80.0, "price_down": 60.0}]
     with db_engine.begin() as c:
         c.execute(text("""INSERT INTO driver_kpi_observations
                           (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote)
@@ -94,6 +95,38 @@ def test_material_stale_driver_degrades_gate_with_root_cause(db_engine):
     diag = [d for d in r["checks"]["driver_freshness"] if d["driver_id"] == "mobility_growth"][0]
     assert diag["quarters_behind"] == 2
     assert diag["root_cause"] == "segment_refresh_or_quarterly_segment_mapping_gap"
+
+
+def test_immaterial_stale_print_is_visible_but_not_gate_degrading(db_engine):
+    read = _read()
+    read["drivers"]["delivery_growth"]["price_implied"] = {"value": 1.20, "price_at": 71.67}
+    with db_engine.connect() as c:
+        r = A.audit(read, c, "us", observations={})
+    delivery = [f for f in r["flags"] if f["code"] == "stale_print" and f["driver_id"] == "delivery_growth"][0]
+    assert delivery["severity"] == "medium"
+    assert not any(w["code"] == "stale_material_driver" and w.get("driver_id") == "delivery_growth" for w in r["gate"]["warnings"])
+
+
+def test_dominant_sensitivity_passes_when_the_read_explains_it():
+    read = _read()
+    read["expectations"] = {"sentence": {"parts": {"driver_id": "mobility_growth"}}}
+    read["fragile"] = [{"driver_id": "mobility_growth", "reason": "largest dependency"}]
+    read["watches"] = [{"driver_id": "mobility_growth"}]
+    read["sensitivities"] = [{"driver_id": "mobility_growth", "span_pct": 0.90, "price_up": 90.0, "price_down": 50.0}]
+    gate = A._analysis_integrity_gate(read)
+    assert gate["checks"]["dominant_sensitivity"]["explained"] is True
+    assert not any(w["code"] == "fragile_single_driver" for w in gate["warnings"])
+
+
+def test_street_gap_with_variant_bridge_is_not_gate_degrading(db_engine):
+    read = _read(mobility_growth=0.40)
+    read["price"]["street_total"] = {"path": [0.12, 0.10], "basis": "street revenue estimates"}
+    read["variant_perception"] = {"mobility_growth": {"price_implied": 0.30, "trend": 0.40, "delta": -0.10}}
+    read["expectations"] = {"sentence": {"parts": {"driver_id": "mobility_growth"}}}
+    with db_engine.connect() as c:
+        r = A.audit(read, c, "us", observations={})
+    assert r["checks"]["street_reconciliation"]["classification"] == "variant_bridge_available"
+    assert not any(w["code"] == "street_gap_unexplained" for w in r["gate"]["warnings"])
 
 
 def test_a_path_far_above_the_street_is_the_operating_gap_not_the_kernel(db_engine):
@@ -221,6 +254,10 @@ def test_readiness_repair_refreshes_stale_material_driver_once(db_engine, monkey
 
     def fake_refresh(symbol, region="us", *, conn=None, **_kwargs):  # noqa: ANN001
         calls.append((symbol, region))
+        conn.execute(text("""INSERT INTO driver_kpi_observations
+                             (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote)
+                             VALUES ('UBER', 'us', 'mobility_growth', '2026-06-30', 'quarterly', 0.183, 'pct', 'company_segments', 'company_segments:2026Q2', 'Mobility revenue grew 18.3%.')"""))
+        conn.commit()
         return {"ok": True, "xbrl": 1, "company_segments": 2, "press_release": 0, "coverage": {"n_meeting": 1}}
 
     monkeypatch.setattr("app.engines.drivers.observations.refresh_driver_kpis", fake_refresh)
@@ -235,7 +272,56 @@ def test_readiness_repair_refreshes_stale_material_driver_once(db_engine, monkey
     assert out["changed"] is True
     assert calls == [("UBER", "us")]
     assert out["actions"][0]["kind"] == "refresh_driver_kpis"
-    assert out["unfixed"][0]["repair_status"] == "observation_refresh_attempted_recheck_required"
+    assert out["unfixed"] == []
+
+
+def test_readiness_repair_collapses_stale_segment_when_refresh_cannot_fix_it(db_engine, monkeypatch):
+    structure = {
+        "archetype": "marketplace",
+        "segments": [
+            {"id": "mobility", "label": "Mobility", "weight": 0.57,
+             "drivers": [{"id": "mobility_gross_bookings_growth", "unit": "pct", "kind": "growth"},
+                         {"id": "mobility_revenue_margin_change", "unit": "pct", "kind": "growth"}],
+             "growth_expr": "(1 + mobility_gross_bookings_growth) * (1 + mobility_revenue_margin_change) - 1"},
+            {"id": "delivery", "label": "Delivery", "weight": 0.33,
+             "drivers": [{"id": "delivery_growth", "unit": "pct", "kind": "growth", "history_source": "company_segments"}],
+             "growth_expr": "delivery_growth"},
+            {"id": "freight", "label": "Freight", "weight": 0.10,
+             "drivers": [{"id": "freight_growth", "unit": "pct", "kind": "growth", "history_source": "company_segments"}],
+             "growth_expr": "freight_growth"},
+        ],
+        "margin_drivers": [{"id": "operating_margin", "unit": "ratio", "kind": "margin"}],
+        "margin_expr": "operating_margin",
+    }
+    with db_engine.begin() as c:
+        c.execute(text("""UPDATE company_driver_models
+                          SET structure_json = :s, identity_json = :i, status = 'draft'
+                          WHERE symbol = 'UBER' AND region = 'us' AND version = 5"""),
+                  {"s": json.dumps(structure), "i": json.dumps({"ok": True})})
+
+    def fake_refresh(symbol, region="us", *, conn=None, **_kwargs):  # noqa: ANN001
+        return {"ok": True, "company_segments": 0}
+
+    monkeypatch.setattr("app.engines.drivers.observations.refresh_driver_kpis", fake_refresh)
+    monkeypatch.setattr("app.engines.drivers.repair._identity_for", lambda *args, **kwargs: {"ok": True})
+    read = {"drivers": {"mobility_gross_bookings_growth": {"reported": {"period_end": "2025-12-31"}}},
+            "audit": {"gate": {"status": "degraded", "warnings": [{
+                "code": "stale_material_driver",
+                "driver_id": "mobility_gross_bookings_growth",
+                "text": "Mobility gross bookings is stale.",
+                "root_cause": "document_extraction_or_admission_gap_after_latest_filing",
+            }]}}}
+    with db_engine.connect() as c:
+        out = R.repair_read("UBER", "us", read, c)
+        row = c.execute(text("""SELECT status, structure_json FROM company_driver_models
+                                WHERE symbol = 'UBER' AND region = 'us'
+                                ORDER BY version DESC LIMIT 1""")).fetchone()
+    st = json.loads(row[1]) if isinstance(row[1], str) else row[1]
+    mobility = next(s for s in st["segments"] if s["id"] == "mobility")
+    assert out["changed"] is True and out["status"] == "active" and row[0] == "active"
+    assert any(a["kind"] == "collapse_stale_segment_to_growth" for a in out["actions"])
+    assert mobility["growth_expr"] == "mobility_growth"
+    assert [d["id"] for d in mobility["drivers"]] == ["mobility_growth"]
 
 
 def test_growth_drivers_get_source_basis_definitions():

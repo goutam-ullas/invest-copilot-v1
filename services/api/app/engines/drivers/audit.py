@@ -402,6 +402,89 @@ def _material_driver(row: dict, share: float = 0.0) -> bool:
     return bool(priced or share >= MATERIAL_SENSITIVITY_SHARE)
 
 
+def _freshness_material_driver(share: float = 0.0) -> bool:
+    return float(share or 0.0) >= MATERIAL_SENSITIVITY_SHARE
+
+
+def _has_evidence_for_driver(read: dict, driver_id: str) -> bool:
+    evidence = (read.get("evidence") or {}).get(driver_id) or {}
+    row_evidence = (((read.get("drivers") or {}).get(driver_id) or {}).get("evidence_implied") or {})
+    for e in (evidence, row_evidence):
+        if not isinstance(e, dict):
+            continue
+        if e.get("n") or e.get("for") or e.get("against") or e.get("claims") or e.get("lean"):
+            return True
+    return False
+
+
+def _dominant_sensitivity_context(read: dict, driver_id: str | None, share: float) -> dict[str, Any]:
+    """A concentrated read is acceptable only when the concentration is visible.
+
+    The point of the gate is not to reject every single-driver story. It is to
+    reject a single-driver story that hides the dependency from the reader.
+    """
+    did = str(driver_id or "")
+    sentence_driver = (((read.get("expectations") or {}).get("sentence") or {}).get("parts") or {}).get("driver_id")
+    fragile_hit = any((f or {}).get("driver_id") == did for f in (read.get("fragile") or []) if isinstance(f, dict))
+    watch_hit = any((w or {}).get("driver_id") == did for w in (read.get("watches") or []) if isinstance(w, dict))
+    evidence_hit = _has_evidence_for_driver(read, did)
+    explained_by = []
+    if sentence_driver == did:
+        explained_by.append("price_needs_sentence")
+    if fragile_hit:
+        explained_by.append("fragile_surface")
+    if watch_hit:
+        explained_by.append("watch_list")
+    if evidence_hit:
+        explained_by.append("evidence_tags")
+    return {
+        "driver_id": did or None,
+        "share": round(float(share), 4),
+        "explained": bool(explained_by),
+        "explained_by": explained_by,
+    }
+
+
+def _street_reconciliation(read: dict, worst: dict[str, Any]) -> dict[str, Any]:
+    """Classify an operating path that differs from consensus revenue.
+
+    A variant read can sit away from consensus and still be investor-ready when
+    the read carries the street total and exposes which driver bridge creates
+    the variant. What is not acceptable is an unexplained gap.
+    """
+    price = read.get("price") or {}
+    st = price.get("street_total") or {}
+    st_path = [v for v in (st.get("path") or []) if v is not None]
+    common = price.get("needs_common_growth_delta") or {}
+    variant = {
+        str(k): v for k, v in (read.get("variant_perception") or {}).items()
+        if isinstance(v, dict) and _num(v.get("delta")) is not None
+    }
+    sent_driver = (((read.get("expectations") or {}).get("sentence") or {}).get("parts") or {}).get("driver_id")
+    drivers = read.get("drivers") or {}
+    priced = [
+        did for did, row in drivers.items()
+        if _num(((row or {}).get("price_implied") or {}).get("value")) is not None
+    ]
+    bridge_available = bool(st_path) and bool(variant or _num(common.get("value")) is not None or sent_driver or priced)
+    top_variant = None
+    if variant:
+        did, row = max(variant.items(), key=lambda kv: abs(float(kv[1].get("delta") or 0.0)))
+        top_variant = {"driver_id": did, "delta": round(float(row.get("delta") or 0.0), 4)}
+    return {
+        "classification": "variant_bridge_available" if bridge_available else "unexplained",
+        "fy": worst.get("fy"),
+        "diff": worst.get("diff"),
+        "street_total_available": bool(st_path),
+        "common_growth_delta": _num(common.get("value")),
+        "sentence_driver_id": sent_driver,
+        "priced_driver_count": len(priced),
+        "variant_driver_count": len(variant),
+        "top_variant": top_variant,
+        "explained": bridge_available,
+    }
+
+
 def _gate_item(code: str, text: str, *, driver_id: str | None = None,
                root_cause: str | None = None, repair: str | None = None) -> dict[str, Any]:
     return {k: v for k, v in {"code": code, "text": text, "driver_id": driver_id,
@@ -558,13 +641,16 @@ def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
         checks["dominant_sensitivity_share"] = round(share, 4)
         if share >= DOMINANT_SENSITIVITY_SHARE:
             row = drivers.get(top_id) or {}
-            warnings.append(_gate_item(
-                "fragile_single_driver",
-                f"{row.get('label') or top_id}: one driver carries {share:.0%} of measured valuation sensitivity.",
-                driver_id=top_id,
-                root_cause="sensitivity_concentration",
-                repair="make the dominant dependency explicit in the read narrative and watch list",
-            ))
+            context = _dominant_sensitivity_context(read, str(top_id), share)
+            checks["dominant_sensitivity"] = context
+            if not context.get("explained"):
+                warnings.append(_gate_item(
+                    "fragile_single_driver",
+                    f"{row.get('label') or top_id}: one driver carries {share:.0%} of measured valuation sensitivity.",
+                    driver_id=top_id,
+                    root_cause="sensitivity_concentration",
+                    repair="make the dominant dependency explicit in the read narrative and watch list",
+                ))
 
     status = "blocked" if blockers else ("degraded" if warnings else "pass")
     return {
@@ -602,6 +688,7 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
                 q = _quarters_between(str(pe), newest)
                 if q is not None and q >= STALE_QUARTERS:
                     diag = dict(obs_diag.get(did) or {})
+                    material = _freshness_material_driver(sensitivity_shares.get(did, 0.0))
                     diag.update({
                         "driver_id": did,
                         "label": d.get("label") or did,
@@ -609,11 +696,13 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
                         "newest_reported_period": newest,
                         "quarters_behind": q,
                         "root_cause": _freshness_root_cause(diag, d),
+                        "material": material,
+                        "sensitivity_share": round(sensitivity_shares.get(did, 0.0), 4),
                     })
                     checks.setdefault("driver_freshness", []).append(diag)
-                    flags.append({"code": "stale_print", "severity": "high", "driver_id": did,
+                    flags.append({"code": "stale_print", "severity": "high" if material else "medium", "driver_id": did,
                                   "text": f"{d.get('label') or did}: the trend starts from a print for {str(pe)[:10]}, {q} quarters behind the newest reported period ({newest})."})
-                    if _material_driver(d, sensitivity_shares.get(did, 0.0)):
+                    if material:
                         _add_gate_warning(gate, _gate_item(
                             "stale_material_driver",
                             f"{d.get('label') or did}: this material driver is {q} quarters behind the newest reported period.",
@@ -644,12 +733,15 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
                 flags.append({"code": "street_gap", "severity": "medium",
                               "text": f"At trend the model's revenue for {worst['fy'][:4]} is {worst['diff']:+.0%} against the street's {worst['street'] / 1e9:.1f}bn ({worst['n']} analysts)."})
                 direction = "below" if worst["diff"] < 0 else "above"
-                _add_gate_warning(gate, _gate_item(
-                    "street_gap_unexplained",
-                    f"The at-trend revenue path is {abs(worst['diff']):.0%} {direction} the street for {worst['fy'][:4]}.",
-                    root_cause="operating_path_consensus_reconciliation_gap",
-                    repair="reconcile driver trend assumptions to consensus revenue, or explicitly mark the read as a variant view with the diverging driver bridge",
-                ))
+                street_recon = _street_reconciliation(read, worst)
+                checks["street_reconciliation"] = street_recon
+                if not street_recon.get("explained"):
+                    _add_gate_warning(gate, _gate_item(
+                        "street_gap_unexplained",
+                        f"The at-trend revenue path is {abs(worst['diff']):.0%} {direction} the street for {worst['fy'][:4]}.",
+                        root_cause="operating_path_consensus_reconciliation_gap",
+                        repair="reconcile driver trend assumptions to consensus revenue, or explicitly mark the read as a variant view with the diverging driver bridge",
+                    ))
         # 3. the shock -----------------------------------------------------------
         obs = observations or {}
         for s in read.get("sensitivities") or []:
