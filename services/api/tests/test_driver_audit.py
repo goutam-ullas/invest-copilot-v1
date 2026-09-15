@@ -73,8 +73,15 @@ def test_a_path_far_above_the_street_is_the_operating_gap_not_the_kernel(db_engi
 def test_audits_persist_once_per_version_and_day_and_patterns_count_names(db_engine):
     with db_engine.connect() as c:
         r = A.audit(_read(), c, "us", observations={})
+        r["repair"] = {"ok": True, "changed": False, "unfixed": [{"code": "math_price_implied_miss"}]}
+        r["operator_message"] = {"ok": True, "id": 7, "status": "manual_repair_required"}
         assert A.persist(c, "UBER", "us", 5, r) and A.persist(c, "UBER", "us", 5, r)
         assert c.execute(text("SELECT COUNT(*) FROM driver_read_audits")).scalar() == 1
+        stored = c.execute(text("SELECT checks_json FROM driver_read_audits WHERE symbol = 'UBER'")).scalar()
+        stored_checks = json.loads(stored) if isinstance(stored, str) else stored
+        assert stored_checks["integrity_gate"]["status"] == r["gate"]["status"]
+        assert stored_checks["integrity_repair"]["unfixed"][0]["code"] == "math_price_implied_miss"
+        assert stored_checks["operator_message"]["status"] == "manual_repair_required"
         for s in ("AAPL", "MSFT"):
             A.persist(c, s, "us", 1, {"flags": [{"code": "stale_print", "severity": "high", "text": "x"}], "n_high": 1, "n_medium": 0, "checks": {}, "audited_at": r["audited_at"]})
         pats = A.patterns(c, "us", days=7, min_names=3)

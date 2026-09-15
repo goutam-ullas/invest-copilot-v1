@@ -789,16 +789,6 @@ export function ReadWeaknesses({ audit }: { audit?: DriverConsultation["audit"] 
           {gate.status === "blocked" ? " — Dawo is holding the read until the blockers are repaired." : " — the read can be shown, with the weaknesses below visible."}
         </p>
       ) : null}
-      {audit.repair?.changed ? (
-        <p style={{ ...body, margin: "0 0 8px", fontSize: "var(--fs-app-small, 0.85rem)" }}>
-          Integrity repair applied: {audit.repair.actions?.map((a) => String(a.kind || "repair").replace(/_/g, " ")).join("; ")}
-          {audit.repair.from_version && audit.repair.version ? ` (v${audit.repair.from_version} → v${audit.repair.version}).` : "."}
-        </p>
-      ) : audit.repair && audit.repair.ok === false ? (
-        <p style={{ ...body, margin: "0 0 8px", fontSize: "var(--fs-app-small, 0.85rem)", color: "var(--tone-warn)" }}>
-          Integrity repair could not be applied{audit.repair.error ? `: ${audit.repair.error}` : "."}
-        </p>
-      ) : null}
       {flags.length === 0 ? (
         <p style={{ ...muted, margin: 0 }}>Nothing the checks can see: the prints are current, the path sits near the street, the shocks are drawn from a steady history.</p>
       ) : (

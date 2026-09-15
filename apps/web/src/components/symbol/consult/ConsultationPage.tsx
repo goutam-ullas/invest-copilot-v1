@@ -183,21 +183,11 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
               {blockers.map((b, i) => (
                 <li key={`${b.code}-${i}`} data-code={b.code} style={{ display: "flex", gap: 8, alignItems: "baseline", color: "var(--text)", fontSize: "0.86rem", lineHeight: 1.45 }}>
                   <span aria-hidden style={{ display: "inline-block", width: 7, height: 7, borderRadius: 999, background: "var(--tone-bad)", flex: "0 0 auto", position: "relative", top: -1 }} />
-                  <span>
-                    {b.text}
-                    {b.root_cause ? <span style={{ color: "var(--text-2)" }}> Root cause: {String(b.root_cause).replace(/_/g, " ")}.</span> : null}
-                    {b.repair ? <span style={{ color: "var(--text-2)" }}> Repair: {b.repair}.</span> : null}
-                  </span>
+                  <span>{b.text}</span>
                 </li>
               ))}
             </ul>
           )}
-          {c.audit?.repair ? (
-            <p style={{ margin: "8px 0 0", color: "var(--muted)", fontSize: "0.8rem", lineHeight: 1.45 }}>
-              Repair attempted{c.audit.repair.actions?.length ? `: ${c.audit.repair.actions.map((a) => String(a.kind || "repair").replace(/_/g, " ")).join("; ")}` : ""}.
-              {c.audit.repair.error ? ` ${c.audit.repair.error}` : ""}
-            </p>
-          ) : null}
         </Block>
         <FilingsBlock c={c} />
         <ModelCard c={c}>{children}</ModelCard>

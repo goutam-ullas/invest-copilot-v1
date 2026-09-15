@@ -655,6 +655,9 @@ class Settings:
     )
     EMAIL_FROM_ADDRESS: str = os.getenv("EMAIL_FROM_ADDRESS", "Dawo <contact@example.com>")
     EMAIL_ENABLED: bool = os.getenv("EMAIL_ENABLED", "1").lower() in ("1", "true", "yes")
+    INTEGRITY_OPERATOR_USER_ID: str = os.getenv("INTEGRITY_OPERATOR_USER_ID", "")
+    INTEGRITY_OPERATOR_EMAIL: str = os.getenv("INTEGRITY_OPERATOR_EMAIL", os.getenv("FEEDBACK_TO_EMAIL", "contact@example.com"))
+    INTEGRITY_OPERATOR_EMAIL_ENABLED: bool = os.getenv("INTEGRITY_OPERATOR_EMAIL_ENABLED", "1").lower() in ("1", "true", "yes")
 
     # Coverage slots: total symbols analyzed per user (holdings + opportunities)
     COVERAGE_CAP_STARTER: int = int(os.getenv("COVERAGE_CAP_STARTER", "30"))

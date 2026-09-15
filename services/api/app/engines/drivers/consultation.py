@@ -6,6 +6,7 @@ when DRIVER_AUTHOR_ON_DEMAND is on and the name has no structure.
 """
 from __future__ import annotations
 
+import copy
 import logging
 from typing import Any
 
@@ -286,8 +287,37 @@ def _fragile(table_drivers: dict, sens: list[dict], variant: dict, limit: int = 
     return out[:limit]
 
 
+def _public_audit(audit: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Strip operator-only diagnosis before the read leaves the API."""
+    if not isinstance(audit, dict):
+        return audit
+    clean = copy.deepcopy(audit)
+    clean.pop("repair", None)
+    clean.pop("operator_message", None)
+    gate = clean.get("gate")
+    if isinstance(gate, dict):
+        for key in ("blockers", "warnings"):
+            items = gate.get(key)
+            if isinstance(items, list):
+                for item in items:
+                    if isinstance(item, dict):
+                        item.pop("root_cause", None)
+                        item.pop("repair", None)
+    return clean
+
+
+def _record_operator_message(conn, symbol: str, region: str, version: int, audit: dict[str, Any]) -> None:
+    try:
+        from . import operator_messages as OM
+        msg = OM.record(conn, symbol, region, version, audit)
+        if msg:
+            audit["operator_message"] = msg
+    except Exception as e:
+        log.warning("consult(%s): integrity operator message failed: %s", symbol, e)
+
+
 def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True, user_id: str | None = None,
-            _repair_attempted: bool = False) -> dict[str, Any]:
+            _repair_attempted: bool = False, _sanitize_audit: bool = True) -> dict[str, Any]:
     sym = symbol.upper()
     owns = conn is None
     if owns:
@@ -395,16 +425,24 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
                     from . import repair as R
                     repair = R.repair_read(sym, region, out, conn)
                     if repair.get("changed"):
-                        repaired = consult(sym, region, conn=conn, persist=persist, user_id=user_id, _repair_attempted=True)
+                        repaired = consult(sym, region, conn=conn, persist=persist, user_id=user_id,
+                                           _repair_attempted=True, _sanitize_audit=False)
                         if isinstance(repaired, dict):
                             repaired.setdefault("audit", {})
                             repaired["audit"]["repair"] = repair
+                            version = int(((repaired.get("structure") or {}).get("version")) or repair.get("version") or row["version"])
+                            _record_operator_message(conn, sym, region, version, repaired["audit"])
+                            A.persist(conn, sym, region, version, repaired["audit"])
+                            if _sanitize_audit:
+                                repaired["audit"] = _public_audit(repaired.get("audit"))
                         return repaired
                     out["audit"]["repair"] = repair
                 except Exception as e:
                     log.warning("consult(%s): integrity repair failed: %s", sym, e)
                     out["audit"]["repair"] = {"ok": False, "changed": False, "error": str(e)[:200]}
             if persist:
+                if not _repair_attempted:
+                    _record_operator_message(conn, sym, region, row["version"], out["audit"])
                 A.persist(conn, sym, region, row["version"], out["audit"])
             # The critic (a model, sparingly: once per version, again after thirty
             # days, under a daily cap, only when enabled). Its stored findings ride
@@ -416,6 +454,8 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
                 except Exception as e:
                     log.warning("consult(%s): critic failed: %s", sym, e)
             out["audit"]["critic"] = CR.latest(conn, sym, region, row["version"])
+            if _sanitize_audit:
+                out["audit"] = _public_audit(out.get("audit"))
         except Exception as e:
             log.warning("consult(%s): audit failed: %s", sym, e)
             out["audit"] = {"flags": [], "n_high": 0, "n_medium": 0, "checks": {"error": str(e)[:120]}}

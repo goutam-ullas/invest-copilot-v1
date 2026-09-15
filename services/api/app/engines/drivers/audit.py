@@ -478,8 +478,15 @@ def persist(conn, symbol: str, region: str, structure_version: int, result: dict
     """One row per (symbol, region, version, day); the newest audit for a version replaces the day's."""
     try:
         day = result.get("audited_at", "")[:10] or date.today().isoformat()
+        checks = dict(result.get("checks") or {})
+        if result.get("gate") is not None:
+            checks["integrity_gate"] = result.get("gate")
+        if result.get("repair") is not None:
+            checks["integrity_repair"] = result.get("repair")
+        if result.get("operator_message") is not None:
+            checks["operator_message"] = result.get("operator_message")
         p = {"s": symbol.upper(), "r": region, "v": int(structure_version), "d": day, "nh": result.get("n_high", 0), "nm": result.get("n_medium", 0),
-             "f": json.dumps(result.get("flags") or [], default=str), "c": json.dumps(result.get("checks") or {}, default=str), "at": result.get("audited_at")}
+             "f": json.dumps(result.get("flags") or [], default=str), "c": json.dumps(checks, default=str), "at": result.get("audited_at")}
         with conn.begin_nested():
             if conn.engine.dialect.name == "sqlite":
                 conn.execute(text("""INSERT OR REPLACE INTO driver_read_audits (symbol, region, structure_version, audit_day, n_high, n_medium, flags_json, checks_json, audited_at)

@@ -1,0 +1,265 @@
+"""Owner-only messages for integrity-gate failures that could not self-repair.
+
+This is intentionally not a user notification path. The public read can say it
+is held for repair; the diagnosis, attempted repair, missing data, and manual
+next step live here for the operator.
+"""
+from __future__ import annotations
+
+import hashlib
+import html
+import json
+import logging
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import text
+
+from ...core.config import settings
+
+log = logging.getLogger(__name__)
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _json(v: Any) -> str:
+    return json.dumps(v if v is not None else {}, default=str, sort_keys=True)
+
+
+def _gate_blockers(audit: dict[str, Any]) -> list[dict[str, Any]]:
+    gate = audit.get("gate") or {}
+    return [b for b in (gate.get("blockers") or []) if isinstance(b, dict)]
+
+
+def _driver_ids(items: list[dict[str, Any]]) -> list[str]:
+    out = sorted({str(i.get("driver_id")) for i in items if i.get("driver_id")})
+    return out[:8]
+
+
+def _status(blockers: list[dict[str, Any]], repair: dict[str, Any] | None) -> str:
+    if not repair:
+        return "blocked_without_repair"
+    if repair.get("error") or repair.get("rejected_repair"):
+        return "repair_failed"
+    unfixed = repair.get("unfixed") or []
+    text_blob = " ".join(
+        str(x.get("repair_status") or x.get("root_cause") or x.get("code") or "")
+        for x in unfixed
+        if isinstance(x, dict)
+    ).lower()
+    if "source" in text_blob or "observation" in text_blob or "no_structure" in text_blob:
+        return "missing_data_or_source_repair_required"
+    if repair.get("changed") is False or unfixed:
+        return "manual_repair_required"
+    return "still_blocked_after_repair"
+
+
+def _build(symbol: str, region: str, structure_version: int, audit: dict[str, Any]) -> dict[str, Any] | None:
+    gate = audit.get("gate") or {}
+    if gate.get("status") != "blocked":
+        return None
+    blockers = _gate_blockers(audit)
+    if not blockers:
+        return None
+    repair = audit.get("repair") if isinstance(audit.get("repair"), dict) else None
+    unresolved = [u for u in ((repair or {}).get("unfixed") or []) if isinstance(u, dict)] or blockers
+    codes = sorted({str(b.get("code") or "unknown") for b in blockers})
+    drivers = _driver_ids(blockers + unresolved)
+    causes = sorted({str(b.get("root_cause")) for b in blockers if b.get("root_cause")})
+    repair_states = sorted({
+        str(u.get("repair_status"))
+        for u in unresolved
+        if isinstance(u, dict) and u.get("repair_status")
+    })
+    status = _status(blockers, repair)
+    pieces = [", ".join(codes)]
+    if drivers:
+        pieces.append("drivers " + ", ".join(drivers))
+    if causes:
+        pieces.append("root cause " + ", ".join(c.replace("_", " ") for c in causes))
+    if repair_states:
+        pieces.append("repair status " + ", ".join(s.replace("_", " ") for s in repair_states))
+    message = f"{symbol.upper()} read held by integrity gate: " + "; ".join(pieces) + "."
+    dedup_src = "|".join([symbol.upper(), region, str(structure_version), ",".join(codes), ",".join(drivers), status])
+    dedup_key = "driver-integrity:" + hashlib.sha256(dedup_src.encode("utf-8")).hexdigest()[:24]
+    payload = {
+        "symbol": symbol.upper(),
+        "region": region,
+        "structure_version": int(structure_version),
+        "status": status,
+        "severity": "high",
+        "codes": codes,
+        "driver_ids": drivers,
+        "root_causes": causes,
+        "repair_statuses": repair_states,
+        "message": message,
+        "dedup_key": dedup_key,
+        "checked_at": gate.get("checked_at") or audit.get("audited_at"),
+    }
+    return {"payload": payload, "gate": gate, "repair": repair or {}, "message": message, "dedup_key": dedup_key}
+
+
+def _send_operator_email(payload: dict[str, Any], gate: dict[str, Any], repair: dict[str, Any], dedup_key: str) -> bool:
+    if not settings.INTEGRITY_OPERATOR_EMAIL_ENABLED or not settings.INTEGRITY_OPERATOR_EMAIL:
+        return False
+    try:
+        from ..email_sender import _send
+
+        symbol = html.escape(str(payload.get("symbol") or ""))
+        subject = f"[Dawo integrity] {symbol} read needs attention"
+        body = (
+            f"<h3>Integrity gate needs attention: {symbol}</h3>"
+            f"<p>{html.escape(str(payload.get('message') or ''))}</p>"
+            f"<p><strong>Status:</strong> {html.escape(str(payload.get('status') or ''))}</p>"
+            f"<p><strong>Version:</strong> {html.escape(str(payload.get('structure_version') or ''))}</p>"
+            f"<p><strong>Dedup:</strong> {html.escape(dedup_key)}</p>"
+            "<h4>Gate</h4>"
+            f"<pre>{html.escape(json.dumps(gate, indent=2, default=str))}</pre>"
+            "<h4>Repair</h4>"
+            f"<pre>{html.escape(json.dumps(repair, indent=2, default=str))}</pre>"
+        )
+        return bool(_send(settings.INTEGRITY_OPERATOR_EMAIL, subject, body, "driver_integrity", dedup_key))
+    except Exception as e:
+        log.warning("driver integrity operator email failed: %s", e)
+        return False
+
+
+def _send_operator_notification(payload: dict[str, Any]) -> bool:
+    uid = (settings.INTEGRITY_OPERATOR_USER_ID or "").strip()
+    if not uid:
+        return False
+    try:
+        from .. import notifications
+
+        out = notifications.enqueue(
+            uid,
+            "driver_integrity_repair_needed",
+            {
+                "symbol": payload.get("symbol"),
+                "headline": f"{payload.get('symbol')} read needs integrity repair",
+                "reason": payload.get("message"),
+                "status": payload.get("status"),
+                "structure_version": payload.get("structure_version"),
+                "dedup_key": payload.get("dedup_key"),
+                "action_hint": "Open read",
+            },
+        )
+        return bool(out.get("ok") and not out.get("skipped"))
+    except Exception as e:
+        log.warning("driver integrity operator notification failed: %s", e)
+        return False
+
+
+def _set_notified(conn, message_id: int, *, in_app: bool, email: bool) -> None:
+    if not (in_app or email):
+        return
+    now = _now_iso()
+    sets = []
+    params: dict[str, Any] = {"id": int(message_id), "now": now}
+    if in_app:
+        sets.append("notified_in_app_at = COALESCE(notified_in_app_at, :now)")
+    if email:
+        sets.append("notified_email_at = COALESCE(notified_email_at, :now)")
+    try:
+        with conn.begin_nested():
+            conn.execute(text(f"UPDATE driver_integrity_messages SET {', '.join(sets)} WHERE id = :id"), params)
+        conn.commit()
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        log.warning("driver integrity notify stamp failed: %s", e)
+
+
+def record(conn, symbol: str, region: str, structure_version: int, audit: dict[str, Any]) -> dict[str, Any] | None:
+    """Persist and fan out an owner-only message for unresolved blocked reads.
+
+    Returns a compact reference that can be stored with the audit ledger. It
+    never raises; a failure here must not affect the read path.
+    """
+    built = _build(symbol, region, structure_version, audit)
+    if not built:
+        return None
+    payload = built["payload"]
+    dedup_key = built["dedup_key"]
+    now = _now_iso()
+    message_id: int | None = None
+    created = False
+    try:
+        with conn.begin_nested():
+            row = conn.execute(
+                text("SELECT id FROM driver_integrity_messages WHERE dedup_key = :d"),
+                {"d": dedup_key},
+            ).fetchone()
+            params = {
+                "s": symbol.upper(),
+                "r": region,
+                "v": int(structure_version),
+                "status": payload["status"],
+                "severity": payload["severity"],
+                "d": dedup_key,
+                "m": built["message"],
+                "g": _json(built["gate"]),
+                "rp": _json(built["repair"]),
+                "p": _json(payload),
+                "now": now,
+            }
+            if row:
+                message_id = int(row[0])
+                conn.execute(
+                    text(
+                        """
+                        UPDATE driver_integrity_messages
+                        SET status = :status, severity = :severity, message = :m,
+                            gate_json = :g, repair_json = :rp, payload_json = :p,
+                            updated_at = :now, resolved_at = NULL
+                        WHERE dedup_key = :d
+                        """
+                    ),
+                    params,
+                )
+            else:
+                created = True
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO driver_integrity_messages
+                          (symbol, region, structure_version, status, severity, dedup_key,
+                           message, gate_json, repair_json, payload_json, created_at, updated_at)
+                        VALUES
+                          (:s, :r, :v, :status, :severity, :d, :m, :g, :rp, :p, :now, :now)
+                        """
+                    ),
+                    params,
+                )
+                fetched = conn.execute(
+                    text("SELECT id FROM driver_integrity_messages WHERE dedup_key = :d"),
+                    {"d": dedup_key},
+                ).fetchone()
+                message_id = int(fetched[0]) if fetched else None
+        conn.commit()
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        log.warning("driver integrity message record failed for %s: %s", symbol, e)
+        return {"ok": False, "error": str(e)[:200], "dedup_key": dedup_key}
+
+    notified = {"in_app": False, "email": False}
+    if created:
+        notified["in_app"] = _send_operator_notification(payload)
+        notified["email"] = _send_operator_email(payload, built["gate"], built["repair"], dedup_key)
+        if message_id:
+            _set_notified(conn, message_id, in_app=notified["in_app"], email=notified["email"])
+    return {
+        "ok": True,
+        "id": message_id,
+        "created": created,
+        "status": payload["status"],
+        "dedup_key": dedup_key,
+        "notified": notified,
+    }

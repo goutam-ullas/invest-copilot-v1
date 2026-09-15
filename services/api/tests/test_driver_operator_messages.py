@@ -1,0 +1,79 @@
+"""Owner-only integrity messages for blocked reads."""
+from __future__ import annotations
+
+import json
+
+import pytest
+from sqlalchemy import create_engine, text
+
+from app.engines.drivers import operator_messages as OM
+from app.engines.drivers.consultation import _public_audit
+
+
+@pytest.fixture
+def db_engine(tmp_path):
+    from app.migrations.runner import run_migrations
+
+    eng = create_engine(f"sqlite:///{tmp_path / 't.db'}")
+    run_migrations(engine=eng)
+    return eng
+
+
+def _audit() -> dict:
+    return {
+        "flags": [{"code": "math_price_implied_miss", "severity": "high", "text": "x"}],
+        "n_high": 1,
+        "n_medium": 0,
+        "audited_at": "2026-09-15T10:00:00+00:00",
+        "gate": {
+            "status": "blocked",
+            "checked_at": "2026-09-15T10:00:00+00:00",
+            "blockers": [{
+                "code": "math_price_implied_miss",
+                "driver_id": "operating_margin",
+                "text": "Operating margin: the solved price-needed value prices at $371.74, not today's $218.29.",
+                "root_cause": "solver_reproduction_mismatch",
+                "repair": "rerun the solve after structural repairs",
+            }],
+        },
+        "repair": {
+            "ok": True,
+            "changed": False,
+            "actions": [],
+            "unfixed": [{
+                "code": "math_price_implied_miss",
+                "driver_id": "operating_margin",
+                "repair_status": "rerun_after_structural_repairs",
+            }],
+        },
+    }
+
+
+def test_unresolved_integrity_failure_creates_deduped_owner_message(db_engine, monkeypatch):
+    monkeypatch.setattr(OM, "_send_operator_notification", lambda payload: False)
+    monkeypatch.setattr(OM, "_send_operator_email", lambda payload, gate, repair, dedup_key: False)
+    with db_engine.connect() as conn:
+        first = OM.record(conn, "NVDA", "us", 12, _audit())
+        second = OM.record(conn, "NVDA", "us", 12, _audit())
+        rows = conn.execute(text("SELECT status, message, payload_json, repair_json FROM driver_integrity_messages")).fetchall()
+
+    assert first and first["ok"] is True and first["created"] is True
+    assert second and second["ok"] is True and second["created"] is False
+    assert len(rows) == 1
+    status, message, payload_json, repair_json = rows[0]
+    payload = json.loads(payload_json) if isinstance(payload_json, str) else payload_json
+    repair = json.loads(repair_json) if isinstance(repair_json, str) else repair_json
+    assert status == "manual_repair_required"
+    assert "NVDA read held by integrity gate" in message
+    assert payload["dedup_key"] == first["dedup_key"]
+    assert repair["unfixed"][0]["repair_status"] == "rerun_after_structural_repairs"
+
+
+def test_public_audit_strips_operator_only_repair_detail():
+    public = _public_audit(_audit())
+    blocker = public["gate"]["blockers"][0]
+    assert "repair" not in public
+    assert "operator_message" not in public
+    assert "root_cause" not in blocker
+    assert "repair" not in blocker
+    assert blocker["text"].startswith("Operating margin")
