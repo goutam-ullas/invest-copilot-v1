@@ -55,7 +55,7 @@ def test_the_audit_names_the_uber_defects(db_engine):
     with db_engine.connect() as c:
         r = A.audit(_read(), c, "us", observations=obs)
     codes = {f["code"] for f in r["flags"]}
-    assert {"stale_print", "broken_shock", "kernel_gap", "unreviewed", "collapsed", "thin_prints", "churn"} <= codes
+    assert {"stale_print", "broken_shock", "unreviewed", "thin_prints", "churn"} <= codes
     stale = [f for f in r["flags"] if f["code"] == "stale_print"]
     assert any(f["driver_id"] == "mobility_growth" and "2 quarters behind" in f["text"] for f in stale)
     assert r["checks"]["newest_reported_period"] == "2026-06-30"
@@ -66,6 +66,7 @@ def test_the_audit_names_the_uber_defects(db_engine):
     assert "street_gap" not in codes
     assert r["checks"]["kernel_reconciliation"]["classification"] == "explained_by_margin_expectations"
     assert not any(w["code"] == "kernel_gap_unexplained" for w in r["gate"]["warnings"])
+    assert "kernel_gap" not in codes
     assert r["n_high"] == 0
 
 
@@ -103,7 +104,7 @@ def test_immaterial_stale_print_is_visible_but_not_gate_degrading(db_engine):
     with db_engine.connect() as c:
         r = A.audit(read, c, "us", observations={})
     delivery = [f for f in r["flags"] if f["code"] == "stale_print" and f["driver_id"] == "delivery_growth"][0]
-    assert delivery["severity"] == "medium"
+    assert delivery["severity"] == "low"
     assert not any(w["code"] == "stale_material_driver" and w.get("driver_id") == "delivery_growth" for w in r["gate"]["warnings"])
 
 
@@ -126,6 +127,7 @@ def test_street_gap_with_variant_bridge_is_not_gate_degrading(db_engine):
     with db_engine.connect() as c:
         r = A.audit(read, c, "us", observations={})
     assert r["checks"]["street_reconciliation"]["classification"] == "variant_bridge_available"
+    assert not any(f["code"] == "street_gap" for f in r["flags"])
     assert not any(w["code"] == "street_gap_unexplained" for w in r["gate"]["warnings"])
 
 
@@ -136,6 +138,43 @@ def test_a_path_far_above_the_street_is_the_operating_gap_not_the_kernel(db_engi
     codes = {f["code"] for f in r["flags"]}
     assert "street_gap" in codes and "kernel_gap" not in codes
     assert any("against the street" in f["text"] for f in r["flags"])
+
+
+def test_intentional_segment_carrier_is_a_check_not_a_medium_flag(db_engine):
+    read = _read()
+    read["structure"]["collapsed"] = ["mobility"]
+    read["structure"]["segments"][0] = {"id": "mobility", "weight": 0.57, "growth_expr": "mobility_growth",
+                                        "drivers": [{"id": "mobility_growth", "unit": "pct", "kind": "growth",
+                                                     "history_source": "company_segments"}]}
+    read["drivers"]["mobility_growth"]["reported"]["n_observations"] = 6
+    read["drivers"]["mobility_growth"]["reported"]["period_end"] = "2026-06-30"
+    read["drivers"]["mobility_growth"]["definition"] = {"text": "segment revenue growth", "denominator": "prior-period segment revenue"}
+    with db_engine.connect() as c:
+        r = A.audit(read, c, "us", observations={})
+    assert not any(f["code"] == "collapsed" for f in r["flags"])
+    assert r["checks"]["segment_carriers"][0]["intentional"] is True
+
+
+def test_showcase_grade_requires_no_user_facing_defect_mediums(db_engine):
+    read = _read()
+    read["structure"]["status"] = "active"
+    read["structure"]["reviewed_by"] = "reviewer"
+    read["structure"]["collapsed"] = ["mobility"]
+    read["structure"]["segments"][0] = {"id": "mobility", "weight": 0.57, "growth_expr": "mobility_growth",
+                                        "drivers": [{"id": "mobility_growth", "unit": "pct", "kind": "growth",
+                                                     "history_source": "company_segments"}]}
+    read["drivers"]["mobility_growth"]["reported"]["n_observations"] = 6
+    read["drivers"]["mobility_growth"]["reported"]["period_end"] = "2026-06-30"
+    read["drivers"]["mobility_growth"]["definition"] = {"text": "segment revenue growth", "denominator": "prior-period segment revenue"}
+    read["coverage"] = {"n_drivers": 4, "n_meeting": 4}
+    read["sensitivities"] = [{"driver_id": "mobility_growth", "span_pct": 0.50, "price_up": 80.0, "price_down": 60.0}]
+    read["expectations"] = {"sentence": {"parts": {"driver_id": "mobility_growth"}}}
+    read["fragile"] = [{"driver_id": "mobility_growth"}]
+    with db_engine.connect() as c:
+        r = A.audit(read, c, "us", observations={})
+    assert r["gate"]["status"] == "pass"
+    assert r["polish"]["grade"] == "showcase"
+    assert r["n_medium"] == 0
 
 
 def test_audits_persist_once_per_version_and_day_and_patterns_count_names(db_engine):

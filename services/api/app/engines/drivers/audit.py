@@ -50,6 +50,8 @@ MATERIAL_DIRECTION_TOLERANCE = 0.005  # ignore tiny clamp/noise inversions in se
 RATIO_UPPER_BOUND = 1.0             # margins / cost ratios / tax rates are fractions
 DOMINANT_SENSITIVITY_SHARE = 0.60
 MATERIAL_SENSITIVITY_SHARE = 0.05
+DEFECT_MEDIUM_CODES = {"collapsed", "stale_print", "thin_prints", "broken_shock", "unpriceable"}
+ANALYTICAL_BRIDGE_CODES = {"kernel_gap", "street_gap"}
 
 
 def _q(conn, sql: str, **p) -> list:
@@ -485,6 +487,71 @@ def _street_reconciliation(read: dict, worst: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _segment_carrier_context(structure: dict, drivers: dict, segment_id: str) -> dict[str, Any]:
+    carrier = f"{segment_id}_growth"
+    seg = next((s for s in (structure.get("segments") or []) if s.get("id") == segment_id), {}) or {}
+    dids = [d.get("id") for d in (seg.get("drivers") or []) if isinstance(d, dict)]
+    row = drivers.get(carrier) or {}
+    reported = row.get("reported") or {}
+    trend = row.get("trend") or {}
+    intentional = dids == [carrier] and reported.get("value") is not None and not trend.get("unpriceable")
+    return {
+        "segment": segment_id,
+        "carrier": carrier,
+        "intentional": bool(intentional),
+        "driver_ids": dids,
+        "reported_period_end": str(reported.get("period_end"))[:10] if reported.get("period_end") else None,
+        "n_observations": reported.get("n_observations"),
+        "basis": trend.get("basis") or reported.get("basis"),
+    }
+
+
+def _polish_grade(flags: list[dict], gate: dict[str, Any], checks: dict[str, Any]) -> dict[str, Any]:
+    """Product-read polish, separate from the hard integrity gate.
+
+    pass      arithmetic/accounting gate is clear
+    polished  no high flags and no user-facing defect mediums
+    showcase  polished, with intentional carrier and bridge gaps explained
+    """
+    high = [f for f in flags if isinstance(f, dict) and f.get("severity") == "high"]
+    medium = [f for f in flags if isinstance(f, dict) and f.get("severity") == "medium"]
+    defect_medium = [f for f in medium if f.get("code") in DEFECT_MEDIUM_CODES or f.get("code") not in ANALYTICAL_BRIDGE_CODES]
+    unresolved_bridges: list[str] = []
+    sr = checks.get("street_reconciliation")
+    if isinstance(sr, dict) and not sr.get("explained"):
+        unresolved_bridges.append("street")
+    kr = checks.get("kernel_reconciliation")
+    if isinstance(kr, dict) and kr.get("needs_operator"):
+        unresolved_bridges.append("kernel")
+    carriers = checks.get("segment_carriers") or []
+    unintentional_carriers = [
+        c.get("segment") for c in carriers
+        if isinstance(c, dict) and not c.get("intentional")
+    ]
+    grade = "blocked"
+    reasons: list[str] = []
+    if gate.get("status") != "pass":
+        reasons.append(f"integrity_gate_{gate.get('status') or 'unknown'}")
+    elif high:
+        grade = "passed"
+        reasons.extend(sorted({str(f.get("code")) for f in high}))
+    elif defect_medium:
+        grade = "passed"
+        reasons.extend(sorted({str(f.get("code")) for f in defect_medium}))
+    elif unresolved_bridges or unintentional_carriers:
+        grade = "polished"
+        reasons.extend([f"unresolved_{x}_bridge" for x in unresolved_bridges])
+        reasons.extend([f"unintentional_carrier:{x}" for x in unintentional_carriers if x])
+    else:
+        grade = "showcase"
+    return {
+        "grade": grade,
+        "reasons": reasons,
+        "defect_medium_count": len(defect_medium),
+        "analytical_bridge_count": len([f for f in medium if f.get("code") in ANALYTICAL_BRIDGE_CODES]),
+    }
+
+
 def _gate_item(code: str, text: str, *, driver_id: str | None = None,
                root_cause: str | None = None, repair: str | None = None) -> dict[str, Any]:
     return {k: v for k, v in {"code": code, "text": text, "driver_id": driver_id,
@@ -700,7 +767,7 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
                         "sensitivity_share": round(sensitivity_shares.get(did, 0.0), 4),
                     })
                     checks.setdefault("driver_freshness", []).append(diag)
-                    flags.append({"code": "stale_print", "severity": "high" if material else "medium", "driver_id": did,
+                    flags.append({"code": "stale_print", "severity": "high" if material else "low", "driver_id": did,
                                   "text": f"{d.get('label') or did}: the trend starts from a print for {str(pe)[:10]}, {q} quarters behind the newest reported period ({newest})."})
                     if material:
                         _add_gate_warning(gate, _gate_item(
@@ -730,12 +797,12 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
             checks["street"] = comp
             worst = max(comp, key=lambda x: abs(x["diff"])) if comp else None
             if worst and abs(worst["diff"]) > STREET_BAND:
-                flags.append({"code": "street_gap", "severity": "medium",
-                              "text": f"At trend the model's revenue for {worst['fy'][:4]} is {worst['diff']:+.0%} against the street's {worst['street'] / 1e9:.1f}bn ({worst['n']} analysts)."})
                 direction = "below" if worst["diff"] < 0 else "above"
                 street_recon = _street_reconciliation(read, worst)
                 checks["street_reconciliation"] = street_recon
                 if not street_recon.get("explained"):
+                    flags.append({"code": "street_gap", "severity": "medium",
+                                  "text": f"At trend the model's revenue for {worst['fy'][:4]} is {worst['diff']:+.0%} against the street's {worst['street'] / 1e9:.1f}bn ({worst['n']} analysts)."})
                     _add_gate_warning(gate, _gate_item(
                         "street_gap_unexplained",
                         f"The at-trend revenue path is {abs(worst['diff']):.0%} {direction} the street for {worst['fy'][:4]}.",
@@ -770,16 +837,13 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
             checks["kernel_reconciliation"] = recon
             if abs(gap) > KERNEL_GAP and street_ok:
                 explained = not recon.get("needs_operator")
-                primary = recon.get("primary_explanation") or {}
-                flags.append({"code": "kernel_gap", "severity": "medium" if explained else "high",
-                              "text": (
-                                  f"At trend the model prices {gap:+.0%} against today's price while its revenue path sits within {STREET_BAND:.0%} of the street; "
-                                  + (f"the non-revenue bridge is explained by {str(recon.get('classification')).replace('_', ' ')}"
-                                     if explained else "the non-revenue valuation bridge remains unexplained")
-                                  + (f": {primary.get('text')}." if explained and primary.get("text") else ".")
-                                  + (f" {bridge['text']}" if bridge and bridge.get("text") else "")
-                              )})
                 if not explained:
+                    flags.append({"code": "kernel_gap", "severity": "high",
+                                  "text": (
+                                      f"At trend the model prices {gap:+.0%} against today's price while its revenue path sits within {STREET_BAND:.0%} of the street; "
+                                      "the non-revenue valuation bridge remains unexplained."
+                                      + (f" {bridge['text']}" if bridge and bridge.get("text") else "")
+                                  )})
                     _add_gate_warning(gate, _gate_item(
                         "kernel_gap_unexplained",
                         f"At trend the model prices {gap:+.0%} against today's price while revenue is near consensus, and the margin/rate/multiple bridge did not explain it.",
@@ -810,8 +874,11 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
         if structure.get("status") == "draft" and not structure.get("reviewed_by"):
             flags.append({"code": "unreviewed", "severity": "low", "text": f"Structure v{structure.get('version')} is a draft no person has reviewed."})
         for seg in structure.get("collapsed") or []:
-            flags.append({"code": "collapsed", "severity": "medium", "driver_id": f"{seg}_growth",
-                          "text": f"{seg}: the author's decomposition was removed for lack of a print; the segment is carried by its revenue growth alone."})
+            carrier_context = _segment_carrier_context(structure, drivers, str(seg))
+            checks.setdefault("segment_carriers", []).append(carrier_context)
+            if not carrier_context.get("intentional"):
+                flags.append({"code": "collapsed", "severity": "medium", "driver_id": f"{seg}_growth",
+                              "text": f"{seg}: the author's decomposition was removed for lack of a print; the segment is carried by its revenue growth alone."})
         for did, d in drivers.items():
             if (d.get("trend") or {}).get("unpriceable"):
                 flags.append({"code": "unpriceable", "severity": "low", "driver_id": did, "text": f"{d.get('label') or did} is unpriceable until observed."})
@@ -837,9 +904,11 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
         flags.append({"code": w.get("code"), "severity": "medium", "driver_id": w.get("driver_id"), "text": w.get("text")})
     order = {"high": 0, "medium": 1, "low": 2}
     flags.sort(key=lambda f: (order.get(f["severity"], 3), f["code"]))
+    polish = _polish_grade(flags, gate, checks)
+    checks["polish"] = polish
     return {"flags": flags, "n_high": sum(1 for f in flags if f["severity"] == "high"),
             "n_medium": sum(1 for f in flags if f["severity"] == "medium"), "checks": checks,
-            "gate": gate, "audited_at": datetime.now(timezone.utc).isoformat()}
+            "gate": gate, "polish": polish, "audited_at": datetime.now(timezone.utc).isoformat()}
 
 
 def persist(conn, symbol: str, region: str, structure_version: int, result: dict) -> bool:
