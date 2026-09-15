@@ -22,7 +22,7 @@ def upgrade(conn) -> None:
           symbol        TEXT NOT NULL,
           region        TEXT NOT NULL DEFAULT 'us',
           source        TEXT NOT NULL,           -- edgar_8k_ex99 | transcript
-          source_ref    TEXT NOT NULL,           -- accession number | api_ninjas:2025Q3
+          source_ref    TEXT NOT NULL,           -- accession number | fmp:2025Q3 | api_ninjas:2025Q3
           published_at  TEXT,                    -- ISO date the document was filed / the call was held
           url           TEXT,
           title         TEXT,

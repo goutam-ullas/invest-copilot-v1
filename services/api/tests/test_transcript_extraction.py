@@ -131,13 +131,17 @@ def test_run_transcript_refresh_noop_when_flag_off(monkeypatch):
 
 
 def test_run_transcript_refresh_noop_without_api_key(monkeypatch):
-    """Flag on but no API key → still skips cleanly."""
+    """Flag on but no provider key → still skips cleanly."""
     import app.engines.transcript_extraction as te
 
     monkeypatch.setattr(te, "TRANSCRIPTS_ENABLED", True)
+    monkeypatch.setenv("TRANSCRIPT_PROVIDER_ORDER", "fmp")
+    monkeypatch.delenv("FMP_API_KEY", raising=False)
     monkeypatch.delenv("API_NINJAS_API_KEY", raising=False)
+    import app.providers.fmp_transcripts as fmp_transcripts
+    monkeypatch.setattr(fmp_transcripts.fmp, "_api_key", lambda: "")
     result = te.run_transcript_refresh()
-    assert result == {"ok": True, "skipped": True, "reason": "no_api_key"}
+    assert result == {"ok": True, "skipped": True, "reason": "no_transcript_provider"}
 
 
 # ---------------------------------------------------------------------------

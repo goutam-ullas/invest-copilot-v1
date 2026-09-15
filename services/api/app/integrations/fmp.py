@@ -1,11 +1,15 @@
 # app/integrations/fmp.py
-"""Financial Modeling Prep (FMP) — stable API integration.
+"""Financial Modeling Prep (FMP) integration.
 
 Provides forward estimates, price targets, analyst ratings, and
 financial statements via the /stable/ endpoints (post-Aug 2025 migration).
+Transcript endpoints still expose legacy /api/v3 and /api/v4 routes in
+FMP's public docs, so this module also offers a small legacy request helper.
 
-Basic and Starter personal plans provide US market coverage. International
-reference records may resolve, but historical EOD access is separately gated.
+The production target is FMP Ultimate: US/global market coverage, segment
+feeds, ETF/13F data, and earnings call transcripts under one key. Lower plans
+may still resolve some endpoints, but premium endpoints must be treated as
+entitlement-gated and surfaced to operator alerts when they fail.
 """
 from __future__ import annotations
 
@@ -21,13 +25,49 @@ from ..core.config import settings
 log = logging.getLogger(__name__)
 
 _BASE_URL = "https://financialmodelingprep.com/stable"
+_LEGACY_BASE_URL = "https://financialmodelingprep.com/api"
 _MIN_INTERVAL = float(os.getenv("FMP_MIN_INTERVAL_SECONDS", "0.5"))
 _LAST_CALL_TS: float = 0.0
 _TIMEOUT = int(os.getenv("FMP_TIMEOUT_SECONDS", "15"))
+_last_error: dict[str, Any] | None = None
 
 
 def _api_key() -> str:
     return (settings.FMP_API_KEY or "").strip()
+
+
+def _env_enabled(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _plan_name() -> str:
+    return (os.getenv("FMP_PLAN") or os.getenv("FMP_ENTITLEMENT") or "starter").strip().lower()
+
+
+def _record_error(
+    code: str,
+    message: str,
+    *,
+    status_code: int | None = None,
+    endpoint: str | None = None,
+    symbol: str | None = None,
+) -> None:
+    global _last_error
+    _last_error = {
+        "provider": "Financial Modeling Prep",
+        "code": code,
+        "message": message[:500],
+        **({"status_code": int(status_code)} if status_code is not None else {}),
+        **({"endpoint": endpoint} if endpoint else {}),
+        **({"symbol": symbol} if symbol else {}),
+    }
+
+
+def last_error() -> dict[str, Any] | None:
+    return dict(_last_error) if _last_error else None
 
 
 def _throttle() -> None:
@@ -46,23 +86,38 @@ def _throttle() -> None:
 # SYMBOL (a non-US name, or a ticker that does not exist), so a 402 is
 # remembered per (path, symbol) for the life of the process and that pair is
 # not requested again; the same path still goes out for other symbols.
-FMP_PREMIUM_ENDPOINTS_ENABLED = os.getenv("FMP_PREMIUM_ENDPOINTS_ENABLED", "0").lower() in ("1", "true", "yes")
+_ULTIMATE_LIKE_PLANS = {"ultimate", "build", "enterprise"}
+FMP_PREMIUM_ENDPOINTS_ENABLED = _env_enabled(
+    "FMP_PREMIUM_ENDPOINTS_ENABLED",
+    _plan_name() in _ULTIMATE_LIKE_PLANS,
+)
 PREMIUM_PATHS = frozenset({"revenue-product-segmentation", "revenue-geographic-segmentation"})
 _denied: set[tuple[str, str]] = set()
 
 
 def _get(path: str, params: dict[str, Any] | None = None) -> Any:
     """Make a GET request to FMP stable API. Returns parsed JSON or None."""
+    global _last_error
     key = _api_key()
     if not key:
+        _record_error("missing_api_key", "FMP_API_KEY is not set", endpoint=path)
         return None
     clean = path.strip("/")
     sym = str((params or {}).get("symbol") or "").upper()
+    if not sym and "/" in clean and "earning_call_transcript" in clean:
+        sym = clean.rsplit("/", 1)[-1].upper()
     if clean in PREMIUM_PATHS and not FMP_PREMIUM_ENDPOINTS_ENABLED:
         log.debug("fmp %s skipped: not on the current plan", clean)
+        _record_error(
+            "premium_endpoint_disabled",
+            "FMP premium endpoint is disabled locally; set FMP_PLAN=ultimate or FMP_PREMIUM_ENDPOINTS_ENABLED=1.",
+            endpoint=clean,
+            symbol=sym or None,
+        )
         return None
     if (clean, sym) in _denied:
         log.debug("fmp %s skipped for %s: answered 402 earlier this process", clean, sym)
+        _record_error("entitlement_denied_cached", f"FMP endpoint {clean} was denied earlier in this process", endpoint=clean, symbol=sym or None)
         return None
     _throttle()
     url = f"{_BASE_URL}/{path.lstrip('/')}"
@@ -73,17 +128,69 @@ def _get(path: str, params: dict[str, Any] | None = None) -> Any:
         if resp.status_code == 402:
             _denied.add((clean, sym))
             log.warning("fmp %s returned 402 for %s; not requesting that pair again this process: %s", path, sym or "-", resp.text[:120])
+            _record_error("entitlement_denied", resp.text[:200] or "FMP returned HTTP 402", status_code=402, endpoint=clean, symbol=sym or None)
             return None
         if resp.status_code != 200:
             log.warning("fmp %s returned %d: %s", path, resp.status_code, resp.text[:200])
+            code = "authorization_failed" if resp.status_code in (401, 403) else "rate_limited" if resp.status_code == 429 else "http_error"
+            _record_error(code, resp.text[:200] or f"FMP returned HTTP {resp.status_code}", status_code=resp.status_code, endpoint=clean, symbol=sym or None)
             return None
         data = resp.json()
         if isinstance(data, dict) and "Error Message" in data:
             log.warning("fmp %s error: %s", path, data["Error Message"][:200])
+            _record_error("provider_error", str(data["Error Message"])[:200], endpoint=clean, symbol=sym or None)
             return None
+        _last_error = None
         return data
     except Exception as e:
         log.warning("fmp %s failed: %s", path, e)
+        _record_error("request_failed", str(e), endpoint=clean, symbol=sym or None)
+        return None
+
+
+def _get_legacy(path: str, params: dict[str, Any] | None = None) -> Any:
+    """Make a GET request to FMP legacy /api routes.
+
+    FMP's transcript docs still publish /api/v3 and /api/v4 examples. Keep
+    this helper narrow and defensive so the main code can stay on /stable.
+    """
+    global _last_error
+    key = _api_key()
+    if not key:
+        _record_error("missing_api_key", "FMP_API_KEY is not set", endpoint=path)
+        return None
+    clean = path.strip("/")
+    sym = str((params or {}).get("symbol") or "").upper()
+    if (clean, sym) in _denied:
+        log.debug("fmp legacy %s skipped for %s: answered 402 earlier this process", clean, sym)
+        _record_error("entitlement_denied_cached", f"FMP endpoint {clean} was denied earlier in this process", endpoint=clean, symbol=sym or None)
+        return None
+    _throttle()
+    url = f"{_LEGACY_BASE_URL}/{clean}"
+    p = dict(params or {})
+    p["apikey"] = key
+    try:
+        resp = requests.get(url, params=p, timeout=_TIMEOUT)
+        if resp.status_code == 402:
+            _denied.add((clean, sym))
+            _record_error("entitlement_denied", resp.text[:200] or "FMP returned HTTP 402", status_code=402, endpoint=clean, symbol=sym or None)
+            log.warning("fmp legacy %s returned 402 for %s: %s", path, sym or "-", resp.text[:120])
+            return None
+        if resp.status_code != 200:
+            code = "authorization_failed" if resp.status_code in (401, 403) else "rate_limited" if resp.status_code == 429 else "http_error"
+            _record_error(code, resp.text[:200] or f"FMP returned HTTP {resp.status_code}", status_code=resp.status_code, endpoint=clean, symbol=sym or None)
+            log.warning("fmp legacy %s returned %d: %s", path, resp.status_code, resp.text[:200])
+            return None
+        data = resp.json()
+        if isinstance(data, dict) and "Error Message" in data:
+            _record_error("provider_error", str(data["Error Message"])[:200], endpoint=clean, symbol=sym or None)
+            log.warning("fmp legacy %s error: %s", path, data["Error Message"][:200])
+            return None
+        _last_error = None
+        return data
+    except Exception as e:
+        _record_error("request_failed", str(e), endpoint=clean, symbol=sym or None)
+        log.warning("fmp legacy %s failed: %s", path, e)
         return None
 
 

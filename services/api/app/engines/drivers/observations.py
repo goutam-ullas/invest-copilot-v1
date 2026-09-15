@@ -753,13 +753,13 @@ def _is_change_of_a_level(driver: dict) -> bool:
 def transcript_observations(symbol: str, conn, structure: dict, *, quarters: int = TRANSCRIPT_QUARTERS,
                             model: str | None = None, fetch=None, call=None) -> tuple[list[dict], dict]:
     """Transcripts via the provider (`fetch(symbol, year, quarter)`), for the
-    calls the pipeline already has signals for. Blocked at the vendor as of
-    2026-09-06; kept for when a source returns."""
+    calls the pipeline already has signals for. FMP Ultimate is the default
+    provider; API Ninjas is only an optional fallback."""
     provider_last_error = None
     if fetch is None:
-        from ...providers import api_ninjas as _api_ninjas
-        fetch = _api_ninjas.get_earnings_transcript  # type: ignore
-        provider_last_error = _api_ninjas.last_error
+        from ...providers import transcripts as _transcripts
+        fetch = _transcripts.get_earnings_transcript  # type: ignore
+        provider_last_error = _transcripts.last_error
     docs = []
     fetch_errors: list[dict[str, Any]] = []
     for year, q in _transcript_quarters(symbol, conn, quarters):
@@ -774,7 +774,9 @@ def transcript_observations(symbol: str, conn, structure: dict, *, quarters: int
             if err:
                 fetch_errors.append({**err, "source": "transcript", "period": f"{year}Q{q}"})
         if len(str(t.get("transcript") or "")) >= 500:
-            docs.append({"content": t.get("transcript"), "date": t.get("date"), "ref": f"api_ninjas:{year}Q{q}",
+            provider = str(t.get("provider") or "transcript").lower().replace("financial modeling prep", "fmp").replace(" ", "_")
+            source_ref = str(t.get("source_ref") or f"{provider}:{year}Q{q}")
+            docs.append({"content": t.get("transcript"), "date": t.get("date"), "ref": source_ref,
                          "label": f"earnings call transcript, fiscal {year} Q{q}"})
     rows, stats = extract_from_documents(symbol, conn, structure, docs, source="transcript", model=model, call=call)
     if fetch_errors:

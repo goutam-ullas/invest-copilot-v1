@@ -77,10 +77,11 @@ def _degraded_audit() -> dict:
                         "message": "Error code: 400 - Your credit balance is too low to access the Anthropic API.",
                     }]},
                     "transcript_stats": {"errors": [{
-                        "provider": "API Ninjas",
+                        "provider": "Financial Modeling Prep",
                         "source": "transcript",
-                        "status_code": 400,
-                        "message": "{\"error\":\"This endpoint is available to premium subscribers only.\"}",
+                        "status_code": 402,
+                        "endpoint": "earning-call-transcript",
+                        "message": "Premium Query Parameter; FMP Ultimate transcript access required.",
                     }]},
                 },
             }],
@@ -131,7 +132,7 @@ def test_degraded_readiness_failure_creates_owner_message(db_engine, monkeypatch
     assert payload["codes"] == ["kernel_gap_unexplained"]
     tasks = payload["operator_tasks"]
     assert any(t["provider"] == "Anthropic" and "Top up" in t["action"] for t in tasks)
-    assert any(t["provider"] == "API Ninjas" and "earningstranscript" in t["action"] for t in tasks)
+    assert any(t["provider"] == "Financial Modeling Prep" and "FMP Ultimate transcript" in t["action"] for t in tasks)
     assert any(t["provider"] == "Dawo valuation kernel" for t in tasks)
 
 
@@ -180,7 +181,7 @@ def test_slack_includes_specific_operator_tasks(db_engine, monkeypatch):
     text = slack_calls[0]["json"]["text"]
     assert "operator task" in text
     assert "Anthropic" in text and "Top up Anthropic API credits" in text
-    assert "API Ninjas" in text and "earningstranscript" in text
+    assert "Financial Modeling Prep" in text and "FMP Ultimate transcript" in text
 
 
 def test_public_audit_strips_operator_only_repair_detail():

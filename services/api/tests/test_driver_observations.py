@@ -134,7 +134,7 @@ def test_transcript_observations_map_to_the_period_before_the_call_and_reject_th
     by = {(r["driver_id"], r["period_end"]): r for r in rows}
     assert ("iphone_units_growth", "2025-09-30") in by and ("iphone_units_growth", "2025-06-30") in by
     r = by[("iphone_units_growth", "2025-09-30")]
-    assert r["source"] == "transcript" and r["source_ref"] == "api_ninjas:2025Q3" and r["extraction_model"] == "test-model"
+    assert r["source"] == "transcript" and r["source_ref"] == "transcript:2025Q3" and r["extraction_model"] == "test-model"
     assert r["quote"] == "iPhone units grew 22% year over year." and r["dated_at"] == "2025-10-30"
 
 

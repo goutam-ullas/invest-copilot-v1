@@ -1,9 +1,10 @@
 """Earnings call transcript NLP — extract structured forward signals.
 
 Flow: for each eligible symbol (event-driven after each earnings
-release, or batched via scheduler), fetch transcripts from API Ninjas,
-hand each to Haiku with a structured prompt, write one row per quarter
-to `earnings_transcript_signals`.
+release, or batched via scheduler), fetch transcripts through the
+configured provider router (FMP Ultimate first by default), hand each to
+Haiku with a structured prompt, write one row per quarter to
+`earnings_transcript_signals`.
 
 Produces five structured fields per transcript:
 - `forward_guidance`: revenue/margin/capex direction + magnitude
@@ -14,11 +15,11 @@ Produces five structured fields per transcript:
 - `confidence_signals`: hedging / "I don't know" / deflection counts
 - `raised_topics`: new topics vs. prior call
 
-Flag gate: `TRANSCRIPTS_ENABLED=1` + `API_NINJAS_API_KEY` set. Both
-required — engine is a no-op if either is missing.
+Flag gate: `TRANSCRIPTS_ENABLED=1` plus at least one configured transcript
+provider key. Production should use FMP Ultimate via `FMP_API_KEY`.
 
 Cost model: Haiku at ~$0.01 per transcript × 32 transcripts/mo = ~$0.30/mo
-at steady state. Data source (API Ninjas Developer) is $39/mo.
+at steady state. Transcript data source cost is covered by FMP Ultimate.
 """
 from __future__ import annotations
 
@@ -294,7 +295,7 @@ def extract_transcript_signals(
         return {"ok": False, "symbol": sym, "persisted": False, "reason": "flag_off"}
 
     try:
-        from ..providers.api_ninjas import get_earnings_transcript
+        from ..providers.transcripts import get_earnings_transcript
     except Exception as e:
         return {"ok": False, "symbol": sym, "persisted": False, "reason": f"provider_import:{e}"}
 
@@ -316,7 +317,8 @@ def extract_transcript_signals(
     call_date: datetime | None = None
     if call_date_raw:
         try:
-            # API Ninjas returns ISO-8601 for `date`; timestamp is epoch.
+            # Providers usually return ISO-8601 for `date`; some fallbacks may
+            # return epoch seconds as `timestamp`.
             if isinstance(call_date_raw, (int, float)):
                 call_date = datetime.fromtimestamp(float(call_date_raw), tz=timezone.utc)
             else:
@@ -572,9 +574,9 @@ def run_transcript_refresh(
     if not TRANSCRIPTS_ENABLED:
         return {"ok": True, "skipped": True, "reason": "flag_off"}
 
-    from ..providers.api_ninjas import _api_key as _ninjas_key
-    if not _ninjas_key():
-        return {"ok": True, "skipped": True, "reason": "no_api_key"}
+    from ..providers import transcripts as transcript_provider
+    if not transcript_provider.has_configured_provider():
+        return {"ok": True, "skipped": True, "reason": "no_transcript_provider"}
 
     eng = get_engine()
     if symbols:
@@ -594,8 +596,7 @@ def run_transcript_refresh(
     for sym in targets:
         try:
             # Decide if we already have the latest quarter.
-            from ..providers.api_ninjas import get_earnings_transcript
-            latest = get_earnings_transcript(sym)
+            latest = transcript_provider.get_earnings_transcript(sym)
             if not latest:
                 counts["no_transcript"] += 1
                 continue

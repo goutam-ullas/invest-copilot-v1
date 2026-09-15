@@ -2,17 +2,14 @@
 
 Endpoint: https://api.api-ninjas.com/v1/earningstranscript
 
-Developer tier ($39/mo) provides the full `transcript` text. Premium
-fields (`transcript_split`, `participants`, `summary`, `guidance`,
-`risk_factors`, `overall_sentiment`) are gated to higher tiers — this
-provider module does NOT rely on them. Our own Haiku extractor
-derives the structured fields we care about (forward_guidance,
-qna_concerns, secular_narrative, confidence_signals, raised_topics)
-from the raw transcript text, so the cheapest API Ninjas tier is
-sufficient.
+API Ninjas is no longer the production default. Dawo's primary transcript
+path is FMP Ultimate because the product stores sourced evidence and repair
+provenance. Keep this provider as a fallback only when its license tier fits
+the storage/display behavior.
 
 Auth: X-Api-Key header, value from `API_NINJAS_API_KEY` env.
-Rate limit: 100k calls/mo on Developer tier; no per-minute cap.
+Rate limit: plan-dependent; this fallback is defensive and never required
+for the FMP Ultimate primary path.
 
 Defensive posture: every function returns None / empty on failure.
 Never raises. Transcripts don't change post-release — aggressively

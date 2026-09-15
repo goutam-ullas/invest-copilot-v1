@@ -112,10 +112,47 @@ def _operator_tasks(repair: dict[str, Any] | None) -> list[dict[str, Any]]:
             source="filing/press-release/cross-entity extraction",
         ))
 
+    fmp_blob = "financial modeling prep" in blob or "fmp" in blob
+    fmp_transcript_blob = fmp_blob and (
+        "transcript" in blob
+        or "earning-call" in blob
+        or "earning_call_transcript" in blob
+        or "earnings transcripts" in blob
+    )
+    if fmp_transcript_blob and ("missing_api_key" in blob or "fmp_api_key" in blob):
+        tasks.append(_task(
+            "Financial Modeling Prep",
+            "Set FMP_API_KEY for the FMP Ultimate account and rerun transcript refresh.",
+            reason="FMP transcript provider is configured as primary but has no API key.",
+            source="earnings transcripts",
+        ))
+    elif fmp_transcript_blob and ("402" in blob or "premium" in blob or "subscription" in blob or "entitlement" in blob):
+        tasks.append(_task(
+            "Financial Modeling Prep",
+            "Upgrade/enable FMP Ultimate transcript access for FMP_API_KEY, then rerun driver KPI refresh.",
+            reason="FMP transcript fetch indicates plan or entitlement failure.",
+            source="earnings transcripts",
+        ))
+    elif fmp_transcript_blob and ("authorization_failed" in blob or "401" in blob or "403" in blob):
+        tasks.append(_task(
+            "Financial Modeling Prep",
+            "Check FMP_API_KEY authorization for FMP Ultimate transcript endpoints.",
+            reason="FMP transcript provider returned an authorization failure.",
+            source="earnings transcripts",
+        ))
+    elif fmp_transcript_blob and ("rate_limited" in blob or "429" in blob):
+        tasks.append(_task(
+            "Financial Modeling Prep",
+            "Wait for FMP rate limits to clear or lower transcript refresh concurrency, then rerun driver KPI refresh.",
+            reason="FMP transcript provider is rate limited.",
+            source="earnings transcripts",
+            severity="medium",
+        ))
+
     if ("api ninjas" in blob or "api_ninjas" in blob) and "premium subscribers only" in blob:
         tasks.append(_task(
             "API Ninjas",
-            "Upgrade/enable the API Ninjas earningstranscript endpoint or replace the transcript provider.",
+            "Keep API Ninjas disabled or upgrade its earningstranscript endpoint only if it is needed as fallback.",
             reason="Transcript fetch returned premium-subscriber-only access error.",
             source="earnings transcripts",
         ))
@@ -142,7 +179,7 @@ def _operator_tasks(repair: dict[str, Any] | None) -> list[dict[str, Any]]:
             severity="medium",
         ))
 
-    if ("fmp" in blob or "financial modeling prep" in blob) and ("premium" in blob or "subscription" in blob or "unauthorized" in blob or "403" in blob):
+    if fmp_blob and not fmp_transcript_blob and ("premium" in blob or "subscription" in blob or "unauthorized" in blob or "403" in blob):
         tasks.append(_task(
             "Financial Modeling Prep",
             "Check FMP_API_KEY plan access for segment revenue endpoints.",
@@ -160,8 +197,8 @@ def _operator_tasks(repair: dict[str, Any] | None) -> list[dict[str, Any]]:
     if "kernel_reconciliation_required" in blob:
         tasks.append(_task(
             "Dawo valuation kernel",
-            "Run kernel reconciliation: WACC, terminal multiple, cash conversion, tax, dilution, and margin bridge.",
-            reason="Revenue path is near consensus but at-trend price remains far from spot.",
+            "Complete the non-revenue valuation bridge: margin path, WACC, terminal multiple, cash conversion, tax, dilution, capex, and NWC.",
+            reason="Revenue path is near consensus, but the audit could not explain the price gap through margin, rate, multiple, or filing-checked inputs.",
             source="valuation kernel",
         ))
     if "consensus_reconciliation_required" in blob:

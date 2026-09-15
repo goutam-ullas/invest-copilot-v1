@@ -37,7 +37,10 @@ def _read(at_trend=56.16, spot=71.67, mobility_growth=0.183):
                           "segments": [{"id": "mobility", "weight": 0.57, "growth_expr": "mobility_growth", "drivers": [{"id": "mobility_growth"}]},
                                        {"id": "delivery", "weight": 0.33, "growth_expr": "delivery_growth", "drivers": [{"id": "delivery_growth"}]},
                                        {"id": "freight", "weight": 0.10, "growth_expr": "freight_growth", "drivers": [{"id": "freight_growth"}]}]},
-            "price": {"spot": spot, "at_trend": at_trend, "model_baseline": 68.7, "stamp": {"hist": {"latest_revenue": 52.0e9}}},
+            "price": {"spot": spot, "at_trend": at_trend, "model_baseline": 68.7,
+                      "margin_bridge": {"label": "GAAP operating margin", "kernel_y5": 0.133},
+                      "stamp": {"hist": {"latest_revenue": 52.0e9},
+                                "baseline": {"revenue_cagr": 0.09, "ebitda_margin_y5": 0.18}}},
             "drivers": {"mobility_growth": {"label": "Mobility revenue", "unit": "pct", "reported": {"period_end": "2025-12-31", "value": mobility_growth}, "trend": {"path": fade(mobility_growth)}},
                         "delivery_growth": {"label": "Delivery revenue", "unit": "pct", "reported": {"period_end": "2025-12-31", "value": 0.254}, "trend": {"path": fade(0.254)}},
                         "freight_growth": {"label": "Freight", "unit": "pct", "reported": {"period_end": "2025-12-31", "value": -0.008}, "trend": {"path": fade(-0.008), "unpriceable": False}},
@@ -56,11 +59,24 @@ def test_the_audit_names_the_uber_defects(db_engine):
     stale = [f for f in r["flags"] if f["code"] == "stale_print"]
     assert any(f["driver_id"] == "mobility_growth" and "2 quarters behind" in f["text"] for f in stale)
     assert r["checks"]["newest_reported_period"] == "2026-06-30"
-    # FY2025 growth carried forward sits within 10% of the street for both years (+7%, +6%), so the
-    # 22% gap to the price is laid at the kernel's door, not the operating path
+    # FY2025 growth carried forward sits within 10% of the street for both years (+7%, +6%).
+    # The price gap is not automatically a kernel flaw: here the baseline near spot carries
+    # a higher year-five margin than the at-trend read, so the reconciliation explains it.
     assert r["checks"]["street"][0]["fy"] == "2026-12-31" and 0 < r["checks"]["street"][0]["diff"] < 0.10
-    assert "street_gap" not in codes and any("discounting or cash conversion" in f["text"] for f in r["flags"])
+    assert "street_gap" not in codes
+    assert r["checks"]["kernel_reconciliation"]["classification"] == "explained_by_margin_expectations"
+    assert not any(w["code"] == "kernel_gap_unexplained" for w in r["gate"]["warnings"])
     assert r["flags"][0]["severity"] == "high" and r["n_high"] >= 2
+
+
+def test_near_consensus_revenue_gap_escalates_only_when_unexplained(db_engine):
+    read = _read()
+    read["price"].pop("margin_bridge", None)
+    read["price"]["stamp"] = {"hist": {"latest_revenue": 52.0e9}}
+    with db_engine.connect() as c:
+        r = A.audit(read, c, "us", observations={})
+    assert r["checks"]["kernel_reconciliation"]["classification"] == "unexplained_after_reconciliation"
+    assert any(w["code"] == "kernel_gap_unexplained" for w in r["gate"]["warnings"])
 
 
 def test_material_stale_driver_degrades_gate_with_root_cause(db_engine):

@@ -16,6 +16,7 @@ Codes (closed vocabulary, so patterns across names can be counted):
   street_gap       the at-trend revenue path differs from consensus by more than the band
   broken_shock     a sensitivity shock drawn from a history that spans a regime break
   kernel_gap       the price sits far from the read while the operating path is near the street
+                   (then reconciled to margin/rate/multiple/input explanations)
   unreviewed       the structure serving the read is a draft no person has reviewed
   collapsed        a decomposition the author wrote was removed for lack of a print
   unpriceable      a driver the read cannot price
@@ -37,6 +38,10 @@ log = logging.getLogger(__name__)
 
 STREET_BAND = 0.10                 # at-trend revenue vs consensus, either of the next two fiscal years
 KERNEL_GAP = 0.15                  # at-trend price vs spot
+BASELINE_SPOT_BAND = 0.15           # the model baseline is close enough to spot to explain a read gap
+MARGIN_EXPLANATION_PP = 0.02        # margin delta large enough to explain as a real expectation
+WACC_EXPLANATION_BAND = 0.03        # required WACC within 300 bps of the kernel is a plausible market bridge
+MULTIPLE_EXPLANATION_RATIO = 0.50   # required exit multiple within +/-50% of the kernel is a plausible bridge
 STALE_QUARTERS = 2
 SHOCK_RECENT_N = 12                # quarters in the "recent" window for the shock check
 CHURN_VERSIONS_PER_WEEK = 3
@@ -148,6 +153,154 @@ def _bridge(read: dict) -> dict | None:
                        + f"; at trend the read runs {cagr5:.0%} a year over five years"
                        + (f" with a {float(m5):.0%} {m_word} by year five" if m5 is not None else "")
                        + f" and prices ${at_trend:,.0f}.")
+    return out
+
+
+def _margin_like(did: str, row: dict) -> bool:
+    blob = " ".join(str(x or "").lower() for x in (did, row.get("label"), row.get("kind")))
+    return _ratio_like(did, row) and any(w in blob for w in ("margin", "take rate", "monetization", "spread"))
+
+
+def _first_path_value(row: dict, idx: int = 0) -> float | None:
+    path = ((row.get("trend") or {}).get("path") or [])
+    if not path:
+        return None
+    i = min(idx, len(path) - 1)
+    return _num(path[i])
+
+
+def _kernel_input_mismatches(ki: dict | None) -> list[dict[str, Any]]:
+    if not isinstance(ki, dict):
+        return []
+    out: list[dict[str, Any]] = []
+    ct, kt = ki.get("cash_tax_rate"), ki.get("kernel_tax_rate")
+    if ct is not None and kt is not None and abs(float(ct) - float(kt)) > 0.08:
+        out.append({"input": "cash_tax_rate", "filed": round(float(ct), 4), "kernel": round(float(kt), 4),
+                    "delta": round(float(kt) - float(ct), 4)})
+    sc, kd = ki.get("share_count_annual_change"), ki.get("kernel_dilution_annual")
+    if sc is not None and kd is not None and abs(float(sc) - float(kd)) > 0.02:
+        out.append({"input": "share_count_annual_change", "filed": round(float(sc), 4), "kernel": round(float(kd), 4),
+                    "delta": round(float(kd) - float(sc), 4)})
+    return out
+
+
+def _kernel_reconciliation(read: dict, bridge: dict | None, kernel_inputs: dict | None = None) -> dict[str, Any]:
+    """Explain a price gap before escalating it.
+
+    Spot is not treated as truth. The test is narrower: when revenue is near the
+    street, can the non-revenue gap be explained by explicit margin, discount
+    rate, terminal multiple, or filing-checkable kernel inputs?
+    """
+    price = read.get("price") or {}
+    spot, at_trend = _num(price.get("spot")), _num(price.get("at_trend"))
+    out: dict[str, Any] = {
+        "spot": spot,
+        "at_trend_price": at_trend,
+        "classification": "not_applicable",
+        "explanations": [],
+        "needs_operator": False,
+    }
+    if not spot or not at_trend:
+        out.update({"classification": "missing_price_context", "needs_operator": True})
+        return out
+    gap = at_trend / spot - 1.0
+    out["gap"] = round(gap, 4)
+    out["spot_vs_at_trend"] = round(spot / at_trend - 1.0, 4)
+    if abs(gap) <= KERNEL_GAP:
+        out["classification"] = "within_band"
+        return out
+
+    explanations: list[dict[str, Any]] = []
+    prior_price = _num((bridge or {}).get("prior_price")) or _num(price.get("model_baseline"))
+    prior_margin = _num((bridge or {}).get("prior_margin_y5"))
+    at_margin = _num((bridge or {}).get("at_trend_margin_y5"))
+    if prior_price is not None:
+        out["model_baseline_price"] = prior_price
+        out["model_baseline_vs_spot"] = round(prior_price / spot - 1.0, 4)
+    if prior_price and abs(prior_price / spot - 1.0) <= BASELINE_SPOT_BAND and prior_margin is not None and at_margin is not None:
+        margin_delta = prior_margin - at_margin
+        if abs(margin_delta) >= MARGIN_EXPLANATION_PP:
+            explanations.append({
+                "kind": "margin_expectation",
+                "basis": "model_baseline_near_spot",
+                "baseline_margin_y5": round(prior_margin, 4),
+                "at_trend_margin_y5": round(at_margin, 4),
+                "delta_pp": round(margin_delta * 100.0, 2),
+                "text": (
+                    f"model baseline is within {BASELINE_SPOT_BAND:.0%} of spot and uses a "
+                    f"{prior_margin:.1%} year-five margin versus {at_margin:.1%} at trend"
+                ),
+            })
+
+    for did, row in (read.get("drivers") or {}).items():
+        if not _margin_like(did, row):
+            continue
+        pi = row.get("price_implied") or {}
+        need, price_at = _num(pi.get("value")), _num(pi.get("price_at"))
+        trend = _first_path_value(row)
+        if need is None or trend is None or not (0.0 <= need <= 1.0):
+            continue
+        if price_at is not None and abs(price_at / spot - 1.0) > PRICE_SOLVE_TOLERANCE:
+            continue
+        if abs(need - trend) >= MARGIN_EXPLANATION_PP:
+            explanations.append({
+                "kind": "margin_expectation",
+                "basis": "driver_price_implied",
+                "driver_id": did,
+                "label": row.get("label") or did,
+                "needed": round(need, 4),
+                "trend": round(trend, 4),
+                "delta_pp": round((need - trend) * 100.0, 2),
+                "text": f"{row.get('label') or did} needs {need:.1%} versus {trend:.1%} at trend",
+            })
+
+    lv = price.get("levers") or {}
+    dr = lv.get("discount_rate") or {}
+    w, wk = _num(dr.get("value")), _num(dr.get("kernel"))
+    if w is not None and wk is not None:
+        out["required_discount_rate"] = {"value": round(w, 4), "kernel": round(wk, 4), "delta_bps": round((w - wk) * 10000)}
+        if 0.03 <= w <= 0.25 and abs(w - wk) <= WACC_EXPLANATION_BAND:
+            explanations.append({
+                "kind": "discount_rate",
+                "needed": round(w, 4),
+                "kernel": round(wk, 4),
+                "delta_bps": round((w - wk) * 10000),
+                "text": f"discount rate bridge is {w:.1%} versus the kernel's {wk:.1%}",
+            })
+    em = lv.get("exit_multiple") or {}
+    m, mk = _num(em.get("value")), _num(em.get("kernel"))
+    if m is not None and mk is not None and mk > 0:
+        out["required_exit_multiple"] = {"value": round(m, 2), "kernel": round(mk, 2), "ratio": round(m / mk, 3)}
+        if 5.0 <= m <= 30.0 and abs(m / mk - 1.0) <= MULTIPLE_EXPLANATION_RATIO:
+            explanations.append({
+                "kind": "terminal_multiple",
+                "needed": round(m, 2),
+                "kernel": round(mk, 2),
+                "ratio": round(m / mk, 3),
+                "text": f"terminal multiple bridge is {m:.1f}x versus the kernel's {mk:.1f}x",
+            })
+
+    mismatches = _kernel_input_mismatches(kernel_inputs)
+    if mismatches:
+        out["kernel_input_mismatches"] = mismatches
+
+    out["explanations"] = explanations[:6]
+    if explanations:
+        order = {"margin_expectation": 0, "discount_rate": 1, "terminal_multiple": 2}
+        primary = sorted(explanations, key=lambda x: order.get(str(x.get("kind")), 9))[0]
+        out["classification"] = {
+            "margin_expectation": "explained_by_margin_expectations",
+            "discount_rate": "explained_by_discount_rate",
+            "terminal_multiple": "explained_by_terminal_multiple",
+        }.get(str(primary.get("kind")), "explained_by_non_revenue_bridge")
+        out["primary_explanation"] = primary
+        out["needs_operator"] = False
+    elif mismatches:
+        out["classification"] = "kernel_input_mismatch"
+        out["needs_operator"] = True
+    else:
+        out["classification"] = "unexplained_after_reconciliation"
+        out["needs_operator"] = True
     return out
 
 
@@ -509,6 +662,7 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
                                       + (f", against {recent * 100:.0f} over the last {SHOCK_RECENT_N} prints" if recent is not None else "")
                                       + "; the history spans a regime break."})
         # 4. the kernel ----------------------------------------------------------
+        ki = _kernel_inputs(conn, sym and read) if sym else None
         spot, at_trend = price.get("spot"), price.get("at_trend")
         if spot and at_trend:
             gap = at_trend / spot - 1.0
@@ -516,16 +670,26 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
             street_ok = bool(checks.get("street")) and all(abs(x["diff"]) <= STREET_BAND for x in checks["street"])
             bridge = _bridge(read)
             checks["bridge"] = bridge
+            recon = _kernel_reconciliation(read, bridge, ki)
+            checks["kernel_reconciliation"] = recon
             if abs(gap) > KERNEL_GAP and street_ok:
-                flags.append({"code": "kernel_gap", "severity": "high",
-                              "text": f"At trend the model prices {gap:+.0%} against today's price while its revenue path sits within {STREET_BAND:.0%} of the street; the gap is in the kernel's discounting or cash conversion, not the operating path."
-                                      + (f" {bridge['text']}" if bridge and bridge.get("text") else "")})
-                _add_gate_warning(gate, _gate_item(
-                    "kernel_gap_unexplained",
-                    f"At trend the model prices {gap:+.0%} against today's price while revenue is near consensus.",
-                    root_cause="valuation_kernel_discounting_or_cash_conversion_gap",
-                    repair="bridge WACC, terminal multiple, cash conversion, tax, dilution, and margin bridge inputs until the price gap is explained or closed",
-                ))
+                explained = not recon.get("needs_operator")
+                primary = recon.get("primary_explanation") or {}
+                flags.append({"code": "kernel_gap", "severity": "medium" if explained else "high",
+                              "text": (
+                                  f"At trend the model prices {gap:+.0%} against today's price while its revenue path sits within {STREET_BAND:.0%} of the street; "
+                                  + (f"the non-revenue bridge is explained by {str(recon.get('classification')).replace('_', ' ')}"
+                                     if explained else "the non-revenue valuation bridge remains unexplained")
+                                  + (f": {primary.get('text')}." if explained and primary.get("text") else ".")
+                                  + (f" {bridge['text']}" if bridge and bridge.get("text") else "")
+                              )})
+                if not explained:
+                    _add_gate_warning(gate, _gate_item(
+                        "kernel_gap_unexplained",
+                        f"At trend the model prices {gap:+.0%} against today's price while revenue is near consensus, and the margin/rate/multiple bridge did not explain it.",
+                        root_cause=str(recon.get("classification") or "unexplained_after_reconciliation"),
+                        repair="complete the non-revenue bridge: margin path, WACC, terminal multiple, cash conversion, tax, dilution, capex, and NWC until the price gap is explained or closed",
+                    ))
             elif abs(gap) > KERNEL_GAP and not checks.get("street"):
                 flags.append({"code": "kernel_gap", "severity": "medium",
                               "text": f"At trend the model prices {gap:+.0%} against today's price; no street path is on file to say whether the gap is operating or kernel."})
@@ -536,7 +700,6 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
                     repair="load a street revenue path, then rerun the kernel bridge before marking the read investor-ready",
                 ))
         # 4b. kernel inputs the filings can check (register 73) ---------------------
-        ki = _kernel_inputs(conn, sym and read) if sym else None
         if ki:
             checks["kernel_inputs"] = ki
             ct, kt = ki.get("cash_tax_rate"), ki.get("kernel_tax_rate")

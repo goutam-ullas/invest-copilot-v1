@@ -540,13 +540,14 @@ def job_assumption_refresh():
 def job_transcripts_refresh():
     """Earnings-call transcript extraction — Haiku-backed structured
     forward signals (guidance direction, Q&A concerns, secular
-    narrative, confidence signals, raised topics) from API Ninjas
+    narrative, confidence signals, raised topics) from the configured
+    transcript provider
     transcripts.
 
     Runs daily. The engine internally skips symbols that already have
     a row for the latest fetched quarter, so a daily cadence mostly
     no-ops except right after earnings releases. No-op when
-    TRANSCRIPTS_ENABLED is unset or API_NINJAS_API_KEY is missing.
+    TRANSCRIPTS_ENABLED is unset or no transcript provider key is configured.
     """
     log.info("scheduler: starting transcripts_refresh")
     try:
@@ -4318,11 +4319,11 @@ def start_scheduler():
     )
 
     # Earnings-call transcripts — daily 14:45 UTC (post most US market
-    # open, ~1h after API Ninjas typically indexes prior-day calls).
+    # open, after transcript providers typically index prior-day calls).
     # Engine internally skips symbols with an already-extracted latest
     # quarter, so a daily cadence mostly no-ops except right after
     # each symbol's earnings release. No-op when TRANSCRIPTS_ENABLED
-    # is unset or API_NINJAS_API_KEY is missing.
+    # is unset or no transcript provider key is configured.
     sched.add_job(
         job_transcripts_refresh,
         CronTrigger(hour=14, minute=45),
