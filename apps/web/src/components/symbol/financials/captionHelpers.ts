@@ -43,7 +43,8 @@ function cagr(first: number | null | undefined, last: number | null | undefined,
 
 function safeMargin(num: number | null | undefined, den: number | null | undefined): number | null {
   if (num == null || den == null || !den) return null;
-  return (num / den) * 100;
+  const v = (num / den) * 100;
+  return v > 100 || v < -100 ? null : v;
 }
 
 function signedPct(v: number | null): string {

@@ -1657,21 +1657,28 @@ def _ct_consensus_row_at(conn, sym: str, region: str, period_end: str, target: d
 def _ct_rating_history(conn, sym: str, region: str, now: datetime) -> list[dict]:
     """Three time slices: 3mo / 1mo / today. Each entry exposes the raw
     5-bucket counts plus the consensus_rating scalar."""
-    out: list[dict] = []
     targets = [
         ("3mo", now - timedelta(days=90)),
         ("1mo", now - timedelta(days=30)),
         ("now", now),
     ]
+
+    def empty_slot(t: datetime, reason: str = "no snapshot near target") -> dict:
+        return {
+            "as_of": t.strftime("%Y-%m-%d"),
+            "strong_buy": 0, "buy": 0, "hold": 0, "sell": 0, "strong_sell": 0,
+            "consensus_rating": None,
+            "partial": True,
+            "reason": reason,
+        }
+
+    out: list[dict] = []
+    offsets: list[float | None] = []
     for _, t in targets:
         row = _ct_nearest_rating_row(conn, sym, region, t)
         if not row:
-            out.append({
-                "as_of": t.strftime("%Y-%m-%d"),
-                "strong_buy": 0, "buy": 0, "hold": 0, "sell": 0, "strong_sell": 0,
-                "consensus_rating": None,
-                "partial": True,
-            })
+            out.append(empty_slot(t))
+            offsets.append(None)
             continue
         run_ts = row.get("run_ts")
         as_of = (run_ts.strftime("%Y-%m-%d") if hasattr(run_ts, "strftime")
@@ -1687,6 +1694,26 @@ def _ct_rating_history(conn, sym: str, region: str, now: datetime) -> list[dict]
             "consensus_rating": float(row["consensus_rating"]) if row.get("consensus_rating") is not None else None,
             "partial": partial,
         })
+        offsets.append(float(row.get("day_offset") or 0))
+    # Do not let one stale/current snapshot masquerade as three historical
+    # comparison points. Keep the latest duplicate; blank the older slots.
+    by_asof: dict[str, list[int]] = {}
+    for i, slot in enumerate(out):
+        has_counts = any(int(slot.get(k) or 0) > 0 for k in ("strong_buy", "buy", "hold", "sell", "strong_sell"))
+        if has_counts and slot.get("as_of"):
+            by_asof.setdefault(str(slot["as_of"]), []).append(i)
+    for idxs in by_asof.values():
+        if len(idxs) <= 1:
+            continue
+        keep = max(idxs)
+        for i in idxs:
+            if i != keep:
+                out[i] = empty_slot(targets[i][1], "not enough distinct rating snapshots")
+                offsets[i] = None
+    if offsets:
+        for i, offset in enumerate(offsets):
+            if offset is not None:
+                out[i]["day_offset"] = round(offset, 2)
     return out
 
 

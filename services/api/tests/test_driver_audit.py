@@ -101,3 +101,52 @@ def test_kernel_inputs_the_filings_contradict_are_flagged(db_engine):
     assert len(codes) == 2                                                                                   # the tax rate (15 points apart) and the share drift (sign differs)
     texts = " ".join(f["text"] for f in out["flags"] if f["code"] == "kernel_inputs")
     assert "21%" in texts and "6%" in texts and "+2.5%" in texts and "-1.0%" in texts
+
+
+def test_integrity_gate_blocks_inverted_margin_direction(db_engine):
+    read = _read(at_trend=56.0, spot=72.63)
+    read["structure"]["status"] = "active"
+    read["structure"]["reviewed_by"] = "reviewer"
+    read["drivers"]["operating_margin"]["kind"] = "margin"
+    read["drivers"]["operating_margin"]["price_implied"] = {
+        "value": 0.496,
+        "price_at": 72.62,
+        "basis": "solved",
+    }
+    read["sensitivities"] = [{
+        "driver_id": "operating_margin",
+        "shock_size": 0.02,
+        "shock_basis": "archetype default (+2% absolute)",
+        "price_up": 48.0,
+        "price_down": 56.0,
+        "span_pct": 0.12,
+    }]
+    with db_engine.connect() as c:
+        out = A.audit(read, c, "us", observations={})
+    assert out["gate"]["status"] == "blocked"
+    assert any(b["code"] == "math_direction_inverted" for b in out["gate"]["blockers"])
+    assert any(f["code"] == "math_direction_inverted" and f["severity"] == "high" for f in out["flags"])
+
+
+def test_integrity_gate_blocks_price_needed_that_does_not_reproduce_spot(db_engine):
+    read = _read(at_trend=210.0, spot=218.29)
+    read["drivers"]["operating_margin"]["kind"] = "margin"
+    read["drivers"]["operating_margin"]["price_implied"] = {
+        "value": 0.50,
+        "price_at": 371.74,
+        "basis": "solved",
+    }
+    with db_engine.connect() as c:
+        out = A.audit(read, c, "us", observations={})
+    assert out["gate"]["status"] == "blocked"
+    assert any(b["code"] == "math_price_implied_miss" for b in out["gate"]["blockers"])
+
+
+def test_integrity_gate_blocks_impossible_ratio(db_engine):
+    read = _read()
+    read["drivers"]["operating_margin"]["kind"] = "margin"
+    read["drivers"]["operating_margin"]["reported"]["value"] = 1.73
+    with db_engine.connect() as c:
+        out = A.audit(read, c, "us", observations={})
+    assert out["gate"]["status"] == "blocked"
+    assert any(b["code"] == "accounting_ratio_out_of_bounds" for b in out["gate"]["blockers"])

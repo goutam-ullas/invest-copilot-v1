@@ -6,8 +6,10 @@ Every check here is one a program can run from what the read already holds.
 None calls a model. The findings are honest to the reader ("the largest line's
 trend starts two quarters behind the filings on file") and route to a fix:
 a stale source refreshes, a shock window narrows, a kernel gap is bridged, a
-draft goes to the seat. A model-read critic pass, when it exists, reads this
-first and argues only about what these checks cannot see.
+draft goes to the seat. The integrity gate turns hard contradictions into a
+blocked read; ordinary weaknesses remain visible findings. A model-read critic
+pass, when it exists, reads this first and argues only about what these checks
+cannot see.
 
 Codes (closed vocabulary, so patterns across names can be counted):
   stale_print      a priced growth line's trend starts >= 2 quarters behind the newest reported period
@@ -38,6 +40,9 @@ KERNEL_GAP = 0.15                  # at-trend price vs spot
 STALE_QUARTERS = 2
 SHOCK_RECENT_N = 12                # quarters in the "recent" window for the shock check
 CHURN_VERSIONS_PER_WEEK = 3
+PRICE_SOLVE_TOLERANCE = 0.02        # solved driver should reproduce spot within 2%
+RATIO_UPPER_BOUND = 1.0             # margins / cost ratios / tax rates are fractions
+DOMINANT_SENSITIVITY_SHARE = 0.60
 
 
 def _q(conn, sql: str, **p) -> list:
@@ -201,15 +206,150 @@ def _recent_sd(obs: list[dict], n: int = SHOCK_RECENT_N) -> float | None:
     return st.pstdev(vals) if len(vals) >= 4 else None
 
 
+def _num(v: Any) -> float | None:
+    try:
+        if v is None:
+            return None
+        f = float(v)
+        return f if f == f and f not in (float("inf"), float("-inf")) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _driver_direction(driver_id: str, row: dict) -> int:
+    """Expected local price direction when the driver level rises."""
+    kind = str(row.get("kind") or "").lower()
+    label = str(row.get("label") or driver_id).lower()
+    if kind == "cost" or any(w in label for w in ("expense", "cost", "tax rate", "dilution")):
+        return -1
+    return 1
+
+
+def _ratio_like(driver_id: str, row: dict) -> bool:
+    if (row.get("unit") or "") != "ratio":
+        return False
+    kind = str(row.get("kind") or "").lower()
+    label = str(row.get("label") or driver_id).lower()
+    return kind in {"margin", "cost", "rate"} or any(w in label for w in ("margin", "rate", "expense", "cost"))
+
+
+def _gate_item(code: str, text: str, *, driver_id: str | None = None) -> dict[str, Any]:
+    return {k: v for k, v in {"code": code, "text": text, "driver_id": driver_id}.items() if v is not None}
+
+
+def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
+    """Hard invariants for showing an investor-grade read.
+
+    These are not caution labels. A blocker means the arithmetic or accounting
+    contradicts itself and the read should be held for repair.
+    """
+    blockers: list[dict[str, Any]] = []
+    warnings: list[dict[str, Any]] = []
+    checks: dict[str, Any] = {}
+    price = read.get("price") or {}
+    spot = _num(price.get("spot"))
+    drivers = read.get("drivers") or {}
+    sensitivities = read.get("sensitivities") or []
+
+    identity = (read.get("structure") or {}).get("identity") or {}
+    if identity.get("ok") is False:
+        blockers.append(_gate_item(
+            "accounting_identity_failed",
+            "The segment layer does not reconcile to reported revenue closely enough to publish the read.",
+        ))
+
+    for did, row in drivers.items():
+        pi = row.get("price_implied") or {}
+        price_at = _num(pi.get("price_at"))
+        if spot and price_at is not None and abs(price_at / spot - 1.0) > PRICE_SOLVE_TOLERANCE:
+            blockers.append(_gate_item(
+                "math_price_implied_miss",
+                f"{row.get('label') or did}: the solved price-needed value prices at ${price_at:,.2f}, not today's ${spot:,.2f}.",
+                driver_id=did,
+            ))
+
+        if _ratio_like(did, row):
+            vals = [
+                ("reported", _num((row.get("reported") or {}).get("value"))),
+                ("trend", _num(((row.get("trend") or {}).get("path") or [None])[0])),
+                ("price needs", _num(pi.get("value"))),
+            ]
+            for source, value in vals:
+                if value is not None and value > RATIO_UPPER_BOUND:
+                    blockers.append(_gate_item(
+                        "accounting_ratio_out_of_bounds",
+                        f"{row.get('label') or did}: {source} is {value:.1%}, above the maximum possible 100% ratio.",
+                        driver_id=did,
+                    ))
+
+        label = str(row.get("label") or did).lower()
+        if "adjusted" in label and "margin" in label and not row.get("definition"):
+            warnings.append(_gate_item(
+                "driver_definition_missing",
+                f"{row.get('label') or did}: the read needs to state the denominator before comparing this margin to filings or consensus.",
+                driver_id=did,
+            ))
+
+    sens_by_driver = {s.get("driver_id"): s for s in sensitivities if s.get("driver_id")}
+    for did, s in sens_by_driver.items():
+        row = drivers.get(did) or {}
+        up, down = _num(s.get("price_up")), _num(s.get("price_down"))
+        if up is None or down is None or abs(up - down) < 1e-9:
+            continue
+        direction = _driver_direction(did, row)
+        if direction > 0 and up < down:
+            blockers.append(_gate_item(
+                "math_direction_inverted",
+                f"{row.get('label') or did}: raising the driver lowers the model price in the sensitivity run.",
+                driver_id=did,
+            ))
+        elif direction < 0 and up > down:
+            blockers.append(_gate_item(
+                "math_direction_inverted",
+                f"{row.get('label') or did}: raising a cost-like driver increases the model price in the sensitivity run.",
+                driver_id=did,
+            ))
+
+    spans = [(s.get("driver_id"), _num(s.get("span_pct")) or 0.0) for s in sensitivities]
+    total_span = sum(v for _, v in spans if v > 0)
+    if total_span > 0:
+        top_id, top_span = max(spans, key=lambda kv: kv[1])
+        share = top_span / total_span if total_span else 0.0
+        checks["dominant_sensitivity_share"] = round(share, 4)
+        if share >= DOMINANT_SENSITIVITY_SHARE:
+            row = drivers.get(top_id) or {}
+            warnings.append(_gate_item(
+                "fragile_single_driver",
+                f"{row.get('label') or top_id}: one driver carries {share:.0%} of measured valuation sensitivity.",
+                driver_id=top_id,
+            ))
+
+    status = "blocked" if blockers else ("degraded" if warnings else "pass")
+    return {
+        "status": status,
+        "blockers": blockers,
+        "warnings": warnings,
+        "checks": checks,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
 def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[dict]] | None = None) -> dict[str, Any]:
-    """The checks. Returns {"flags": [...], "n_high": int, "n_medium": int, "checks": {...}}. Never raises."""
+    """The checks. Returns flags plus an integrity gate. Never raises."""
     flags: list[dict] = []
     checks: dict[str, Any] = {}
+    gate = {"status": "pass", "blockers": [], "warnings": [], "checks": {}, "checked_at": datetime.now(timezone.utc).isoformat()}
     sym = str(read.get("symbol") or "").upper()
     drivers = read.get("drivers") or {}
     structure = read.get("structure") or {}
     price = read.get("price") or {}
     try:
+        gate = _analysis_integrity_gate(read)
+        checks["analysis_integrity"] = gate.get("checks") or {}
+        for b in gate.get("blockers") or []:
+            flags.append({"code": b.get("code"), "severity": "high", "driver_id": b.get("driver_id"), "text": b.get("text")})
+        for w in gate.get("warnings") or []:
+            flags.append({"code": w.get("code"), "severity": "medium", "driver_id": w.get("driver_id"), "text": w.get("text")})
         # 1. freshness -------------------------------------------------------
         newest = _newest_reported_period(conn, sym)
         checks["newest_reported_period"] = newest
@@ -310,11 +450,12 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
     except Exception as e:
         log.warning("audit(%s): %s", sym, e)
         checks["error"] = str(e)[:120]
+        gate = {**gate, "status": "blocked", "blockers": (gate.get("blockers") or []) + [_gate_item("integrity_gate_failed", "The integrity gate itself failed while checking the read.")]}
     order = {"high": 0, "medium": 1, "low": 2}
     flags.sort(key=lambda f: (order.get(f["severity"], 3), f["code"]))
     return {"flags": flags, "n_high": sum(1 for f in flags if f["severity"] == "high"),
             "n_medium": sum(1 for f in flags if f["severity"] == "medium"), "checks": checks,
-            "audited_at": datetime.now(timezone.utc).isoformat()}
+            "gate": gate, "audited_at": datetime.now(timezone.utc).isoformat()}
 
 
 def persist(conn, symbol: str, region: str, structure_version: int, result: dict) -> bool:

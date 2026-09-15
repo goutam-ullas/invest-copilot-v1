@@ -160,6 +160,40 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
       </div>
     );
   }
+  const gate = c.audit?.gate;
+  if (gate?.status === "blocked") {
+    const blockers = gate.blockers || [];
+    return (
+      <div style={{ display: "grid", gap: 12, gridTemplateColumns: "minmax(0, 1fr)" }}>
+        {isDemoSession && (
+          <p data-testid="demo-strip" style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
+            <span>
+              The demo portfolio&apos;s largest position{held?.weight_pct != null ? `, ${Number(held.weight_pct).toFixed(0)}% of it` : ""}. Yours runs on your own holdings.
+            </span>
+            <a href="/#portfolio" style={{ color: "var(--accent-text)", fontWeight: 600 }}>The demo portfolio →</a>
+          </p>
+        )}
+        <OccasionLede occasion={c.occasion ?? null} holding={held} capture={c.capture ?? null} />
+        <Block id="needs" eyebrowText="Analysis integrity" title="This read is held for repair">
+          <p style={{ margin: "0 0 8px", color: "var(--text-2, var(--text))", fontSize: "0.92rem", lineHeight: 1.55 }}>
+            Dawo found a contradiction in the arithmetic or accounting for this read, so it is not publishing the price-needs story yet.
+          </p>
+          {blockers.length > 0 && (
+            <ul style={{ margin: 0, paddingLeft: 0, listStyle: "none", display: "grid", gap: 7 }}>
+              {blockers.map((b, i) => (
+                <li key={`${b.code}-${i}`} data-code={b.code} style={{ display: "flex", gap: 8, alignItems: "baseline", color: "var(--text)", fontSize: "0.86rem", lineHeight: 1.45 }}>
+                  <span aria-hidden style={{ display: "inline-block", width: 7, height: 7, borderRadius: 999, background: "var(--tone-bad)", flex: "0 0 auto", position: "relative", top: -1 }} />
+                  <span>{b.text}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Block>
+        <FilingsBlock c={c} />
+        <ModelCard c={c}>{children}</ModelCard>
+      </div>
+    );
+  }
   return (
     <div style={{ display: "grid", gap: 12, gridTemplateColumns: "minmax(0, 1fr)" }}>
       {isDemoSession && (

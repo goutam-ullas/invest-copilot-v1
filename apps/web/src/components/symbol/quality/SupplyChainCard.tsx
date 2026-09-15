@@ -9,21 +9,36 @@ const RISK_CONFIG: Record<string, { tone: string; chip: string }> = {
   LOW: { tone: "var(--tone-good, #22c55e)", chip: "Diversified" },
 };
 
+function hasMeasuredCustomerExposure(sc: SupplyChain): boolean {
+  const customers = sc.customers || [];
+  if (customers.some((p) => p.concentration_pct != null && Number.isFinite(p.concentration_pct))) return true;
+  return !!(sc.top_customer_name && sc.top3_customer_pct != null && Number.isFinite(sc.top3_customer_pct));
+}
+
 function verdict(sc: SupplyChain, symbol: string): string {
   const risk = sc.concentration_risk;
   const top3 = sc.top3_customer_pct;
   const top = sc.top_customer_name;
+  const measured = hasMeasuredCustomerExposure(sc);
   if (risk === "HIGH") {
+    if (!measured) {
+      return `Dawo found important counterparties or customer categories for ${symbol}, but not enough measured exposure to call customer concentration numerically.`;
+    }
     return top3
       ? `${symbol}'s revenue is concentrated — its top customers are roughly ${Math.round(top3)}% of sales${top ? `, led by ${top}` : ""}. A loss there would hurt.`
       : `${symbol}'s revenue leans on a few large customers — concentration risk to watch.`;
   }
   if (risk === "MEDIUM") {
+    if (!measured) {
+      return `${symbol} has named counterparties or customer groups to monitor; the extraction does not prove a precise concentration percentage.`;
+    }
     return top3
       ? `Moderate customer concentration — the top customers are about ${Math.round(top3)}% of ${symbol}'s sales.`
       : `${symbol} has some customer concentration worth noting.`;
   }
-  return `${symbol}'s customer base looks well diversified — no single buyer dominates revenue.`;
+  return measured
+    ? `${symbol}'s customer base looks well diversified — no single buyer dominates revenue.`
+    : `${symbol}'s filing names counterparties or customer groups, without enough measured exposure to infer concentration.`;
 }
 
 function PartyList({ title, parties }: { title: string; parties: SupplyChainParty[] }) {
@@ -92,7 +107,7 @@ export function SupplyChainCard({
             letterSpacing: "0.06em", color: "var(--muted)",
           }}
         >
-          Customer Concentration
+          Counterparty Map
         </span>
         <span
           style={{
@@ -106,7 +121,7 @@ export function SupplyChainCard({
         </span>
         {(supplyChain.customer_count != null || supplyChain.supplier_count != null) && (
           <span style={{ fontSize: "0.6rem", color: "var(--muted)", marginLeft: "auto" }}>
-            <span className="rd-num">{supplyChain.customer_count ?? 0}</span> customers · <span className="rd-num">{supplyChain.supplier_count ?? 0}</span> suppliers
+            <span className="rd-num">{supplyChain.customer_count ?? 0}</span> customer entries · <span className="rd-num">{supplyChain.supplier_count ?? 0}</span> supplier entries
           </span>
         )}
       </div>
@@ -132,7 +147,7 @@ export function SupplyChainCard({
               fontFamily: "inherit", fontSize: "0.66rem", color: "var(--muted)", marginTop: 6,
             }}
           >
-            {open ? "Hide counterparties" : "Show named customers & suppliers"}
+            {open ? "Hide counterparties" : "Show named counterparties"}
           </button>
           {open && (
             <div style={{ marginTop: 4 }}>
@@ -150,11 +165,11 @@ export function SupplyChainCard({
                 </div>
               ) : (
                 <>
-                  <PartyList title="Customers" parties={customers} />
-                  <PartyList title="Suppliers" parties={suppliers} />
+                  <PartyList title="Customer names or groups" parties={customers} />
+                  <PartyList title="Suppliers, partners, or platforms" parties={suppliers} />
                   {supplyChain.as_of && (
                     <div style={{ fontSize: "0.6rem", color: "var(--muted)", marginTop: 8 }}>
-                      From the latest 10-K / 20-F filing.
+                      From the latest 10-K / 20-F filing extraction; generic groups are not concentration by themselves.
                     </div>
                   )}
                 </>

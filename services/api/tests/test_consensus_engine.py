@@ -13,6 +13,7 @@ from app.engines.consensus_engine import (
     fetch_consensus_signals,
     compute_beat_streak,
     compute_revision_momentum,
+    _ct_rating_history,
 )
 
 
@@ -54,6 +55,26 @@ def test_run_consensus_refresh_finnhub_empty(db_engine, monkeypatch):
     result = run_consensus_refresh(["AAPL"])
     assert result["ok"] is True
     assert result["count"] == 1   # _fetch_and_store returns True even on empty data
+
+
+def test_rating_history_does_not_repeat_one_snapshot_across_all_slots(db_engine):
+    now = datetime(2026, 9, 15, tzinfo=timezone.utc)
+    with db_engine.connect() as conn:
+        conn.execute(text("""
+            INSERT INTO sell_side_ratings
+              (symbol, region, buy_count, hold_count, sell_count,
+               strong_buy_count, strong_sell_count, consensus_rating, source, run_ts)
+            VALUES ('NVDA', 'us', 30, 9, 0, 12, 0, 4.5, 'fmp', '2026-07-01 00:00:00')
+        """))
+        conn.commit()
+        history = _ct_rating_history(conn, "NVDA", "us", now)
+
+    assert len(history) == 3
+    assert history[2]["as_of"] == "2026-07-01"
+    assert history[2]["buy"] == 30
+    assert history[0]["partial"] is True and history[0]["buy"] == 0
+    assert history[1]["partial"] is True and history[1]["buy"] == 0
+    assert len({h["as_of"] for h in history}) == 3
 
 
 # ---------------------------------------------------------------------------

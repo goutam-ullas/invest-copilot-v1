@@ -776,12 +776,19 @@ function reviewRequested(): boolean {
 export function ReadWeaknesses({ audit }: { audit?: DriverConsultation["audit"] }) {
   if (!audit) return null;
   const flags = audit.flags || [];
+  const gate = audit.gate;
   const tone = (s: string) => s === "high" ? "var(--tone-bad)" : s === "medium" ? "var(--tone-warn)" : "var(--muted)";
   return (
     <div data-testid="read-weaknesses" style={{ marginTop: 10, padding: "10px 12px", borderRadius: 8, border: "1px solid var(--border-soft)", background: "var(--card2, transparent)" }}>
       <div style={{ ...eyebrow, marginBottom: 6 }}>
         What this read is weak on{flags.length ? <span style={{ color: "var(--text-2)", fontWeight: 400, textTransform: "none", letterSpacing: 0 }}> · {flags.length} {flags.length === 1 ? "finding" : "findings"}{audit.n_high ? `, ${audit.n_high} serious` : ""}</span> : null}
       </div>
+      {gate?.status && gate.status !== "pass" ? (
+        <p style={{ ...body, margin: "0 0 8px", fontSize: "var(--fs-app-small, 0.85rem)" }}>
+          Integrity gate: <b style={{ color: gate.status === "blocked" ? "var(--tone-bad)" : "var(--tone-warn)" }}>{gate.status}</b>
+          {gate.status === "blocked" ? " — Dawo is holding the read until the blockers are repaired." : " — the read can be shown, with the weaknesses below visible."}
+        </p>
+      ) : null}
       {flags.length === 0 ? (
         <p style={{ ...muted, margin: 0 }}>Nothing the checks can see: the prints are current, the path sits near the street, the shocks are drawn from a steady history.</p>
       ) : (

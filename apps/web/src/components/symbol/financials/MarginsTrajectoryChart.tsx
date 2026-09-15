@@ -47,7 +47,8 @@ const SERIES = [
 
 function safeDiv(a: number | null, b: number | null): number | null {
   if (a == null || b == null || !Number.isFinite(a) || !Number.isFinite(b) || b === 0) return null;
-  return a / b;
+  const v = a / b;
+  return v > 1 || v < -1 ? null : v;
 }
 
 function fmtPct(v: number | null | undefined): string {
