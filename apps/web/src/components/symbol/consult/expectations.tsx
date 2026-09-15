@@ -16,7 +16,7 @@
  * public read page renders the same blocks without inputs.
  */
 import React from "react";
-import type { DriverConsultation, Expectations, Frontier, DollarScale, BarHistory } from "@/lib/types";
+import type { DriverConsultation, Expectations, Frontier, FrontierAxis, DollarScale, BarHistory } from "@/lib/types";
 import { YouInput } from "./YouInput";
 
 const muted: React.CSSProperties = { fontSize: "0.85rem", color: "var(--text-2, var(--muted))", lineHeight: 1.5 };
@@ -381,6 +381,18 @@ const nearest = (levels: number[], v: number | null | undefined) => {
   for (let i = 1; i < levels.length; i++) if (Math.abs(levels[i] - v) < Math.abs(levels[best] - v)) best = i;
   return Math.abs(levels[best] - v) <= Math.abs(levels[1] - levels[0]) / 2 + 1e-9 ? best : -1;
 };
+const offGridText = (axis: FrontierAxis, direction: "across" | "down") => {
+  const lo = Math.min(...axis.levels), hi = Math.max(...axis.levels);
+  const parts: string[] = [];
+  const add = (name: string, v: number | null | undefined) => {
+    if (v == null) return;
+    const side = v < lo ? "below" : v > hi ? "above" : null;
+    if (side) parts.push(`${name} ${fmt(v, axis.unit)} ${side}`);
+  };
+  add("trend", axis.trend);
+  add("last print", axis.last_print);
+  return parts.length ? `${axis.label} (${direction}): ${parts.join(", ")}` : null;
+};
 
 export function FrontierGrid({ f, userValues }: { f: Frontier | null | undefined; userValues?: Record<string, number> }) {
   if (!f?.ok || !f.axes || !f.cells || !f.states) return null;
@@ -389,10 +401,16 @@ export function FrontierGrid({ f, userValues }: { f: Frontier | null | undefined
   const ia = nearest(a.levels, a.last_print), ib = b ? nearest(b.levels, b.last_print) : -1;
   const ta = nearest(a.levels, a.trend), tb = b ? nearest(b.levels, b.trend) : -1;
   const ya = nearest(a.levels, userValues?.[a.driver_id]), yb = b ? nearest(b.levels, userValues?.[b.driver_id]) : -1;
-  // The line is filled, not outlined: a reader finds it in one look.
+  const offGrid = [offGridText(a, "across"), ...(b ? [offGridText(b, "down")] : [])].filter((x): x is string => !!x);
+  const colMin = 64;
+  const rowHead = b ? 54 : 24;
+  const gridMinWidth = Math.max(460, rowHead + a.levels.length * (colMin + 4));
+  const axisTitle: React.CSSProperties = { ...muted, margin: "0 0 -2px", display: "flex", flexWrap: "wrap", gap: "4px 12px", alignItems: "baseline", minWidth: 0 };
+  // The line is filled, not outlined: a reader finds it in one look. Cells away
+  // from the line are price positions, so below-today is neutral rather than red.
   const tone = (st: string | null) => st === "on" ? { background: "color-mix(in srgb, var(--accent) 22%, transparent)", color: "var(--accent-text, var(--accent))", border: "1px solid var(--accent)", fontWeight: 700 }
-    : st === "above" ? { background: "var(--tone-good-bg)", color: "var(--tone-good)", border: "1px solid transparent" }
-    : st === "below" ? { background: "var(--tone-bad-bg)", color: "var(--tone-bad)", border: "1px solid transparent" }
+    : st === "above" ? { background: "var(--tone-good-bg-1, var(--tone-good-bg))", color: "var(--text)", border: "1px solid var(--tone-good-border, transparent)" }
+    : st === "below" ? { background: "var(--card2, rgba(127, 127, 127, 0.08))", color: "var(--text-2, var(--muted))", border: "1px solid var(--border-soft, transparent)" }
     : { background: "transparent", color: "var(--muted)", border: "1px solid transparent" };
   const cell: React.CSSProperties = { padding: "6px 2px", textAlign: "center", borderRadius: 3, fontSize: "var(--fs-app-small, 0.85rem)", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
   const head: React.CSSProperties = { ...cell, color: "var(--text-2)", fontSize: "var(--fs-app-tick, 0.75rem)" };
@@ -403,14 +421,15 @@ export function FrontierGrid({ f, userValues }: { f: Frontier | null | undefined
         {b
           ? <>Every cell is the model&apos;s price with <b style={{ color: "var(--text)" }}>{a.label}</b> (across) and <b style={{ color: "var(--text)" }}>{b.label}</b> (down) at those levels, the rest at trend.</>
           : <>Every cell is the model&apos;s price with <b style={{ color: "var(--text)" }}>{a.label}</b> at that level, the rest at trend.{f.why_one_row ? <> One row, because {f.why_one_row}.</> : null}</>}
-        {" "}The filled cells are where today&apos;s price ({usd(f.spot)}) sits: <span style={{ color: "var(--tone-good)" }}>above</span> and <span style={{ color: "var(--tone-bad)" }}>below</span> are positions on the grid, not judgements.
+        {" "}The blue cells are where today&apos;s price ({usd(f.spot)}) sits; the other filled cells are model-price positions, not good/bad calls.
       </p>
+      <div data-testid="frontier-axis-title" style={axisTitle}>
+        {b ? <><span>Down: <b style={{ color: "var(--text)" }}>{b.label}</b></span><span>Across: <b style={{ color: "var(--text)" }}>{a.label}</b></span></>
+          : <span>Across: <b style={{ color: "var(--text)" }}>{a.label}</b></span>}
+      </div>
       <div style={{ overflowX: "auto" }}>
-        <div style={{ display: "grid", gridTemplateColumns: `minmax(${b ? 96 : 24}px, auto) repeat(${a.levels.length}, minmax(56px, 1fr))`, gap: 3, minWidth: 460 }} role="table" aria-label={b ? `${a.label} across, ${b.label} down; model prices` : `${a.label} across; model prices`}>
-          {/* One row: the axis name gets its own line above the grid, so it never
-              runs into the first level's header on a narrow screen. */}
-          {!b && <div style={{ ...head, gridColumn: "1 / -1", textAlign: "left" }} aria-hidden>{a.label} →</div>}
-          <div style={{ ...head, textAlign: "right" }} aria-hidden>{b ? `${b.label} ↓ · ${a.label} →` : ""}</div>
+        <div data-testid="frontier-grid-table" style={{ display: "grid", gridTemplateColumns: `${rowHead}px repeat(${a.levels.length}, minmax(${colMin}px, 1fr))`, gap: 3, minWidth: gridMinWidth }} role="table" aria-label={b ? `${a.label} across, ${b.label} down; model prices` : `${a.label} across; model prices`}>
+          <div style={{ ...head, textAlign: "right" }} aria-hidden>{b ? "↓ / →" : ""}</div>
           {a.levels.map((l, j) => (
             <div key={`h${j}`} style={{ ...head, fontWeight: j === ia || j === ta ? 700 : 400 }} role="columnheader">
               {fmt(l, a.unit)}{j === ia ? <span title="last print"> ●</span> : j === ta ? <span title="trend"> ○</span> : null}{j === ya ? <span style={{ color: "var(--tone-info, #a78bfa)" }} title="you"> ◆</span> : null}
@@ -435,6 +454,7 @@ export function FrontierGrid({ f, userValues }: { f: Frontier | null | undefined
           ))}
         </div>
       </div>
+      {offGrid.length > 0 && <p data-testid="frontier-offgrid-note" style={{ ...muted, margin: 0, fontSize: "var(--fs-app-tick, 0.75rem)" }}>Markers outside this local grid: {offGrid.join("; ")}.</p>}
       <p style={{ ...muted, margin: 0, fontSize: "var(--fs-app-tick, 0.75rem)" }}>● the last print · ○ the trend · ◆ you. {f.basis}</p>
     </div>
   );

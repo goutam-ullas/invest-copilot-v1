@@ -83,6 +83,7 @@ describe("What the Price Needs", () => {
     const grid = screen.getByTestId("frontier");
     expect(grid.getAttribute("data-one-row")).toBe("1");
     expect(grid.querySelectorAll("[role=cell]").length).toBe(7);
+    expect(screen.getByTestId("frontier-axis-title").textContent).toContain("Across: Data Center Revenue");
     expect(grid.textContent).toContain("One row, because the next line, Gaming revenue");
   });
 
@@ -96,13 +97,20 @@ describe("What the Price Needs", () => {
       anchors: { at_trend: 361, at_bar: 218, read_at_trend: 361, spot: 218 }, basis: "each cell is the model price" };
     render(<FrontierGrid f={f} userValues={{ data_center_revenue_growth: 0.30 }} />);
     const grid = screen.getByTestId("frontier");
+    const table = screen.getByTestId("frontier-grid-table");
     expect(grid.querySelectorAll("[role=cell]").length).toBe(49);
+    expect(table.getAttribute("style")).toContain("54px repeat");
+    expect(table.getAttribute("style")).not.toContain("GAAP Gross Margin");
+    expect(screen.getByTestId("frontier-axis-title").textContent).toContain("Down: GAAP Gross Margin");
+    expect(screen.getByTestId("frontier-axis-title").textContent).toContain("Across: Data Center Revenue");
     expect(grid.querySelectorAll("[data-state=on]").length).toBeGreaterThan(0);
     expect(grid.querySelectorAll("[data-state=above]").length + grid.querySelectorAll("[data-state=below]").length + grid.querySelectorAll("[data-state=on]").length).toBe(49);
     expect(grid.querySelector("[title='trend']")).toBeNull();                          // trend 40% is off this grid; nothing is marked as trend by mistake
     expect(grid.querySelectorAll("[title='last print']").length).toBe(1);              // the margin's 75% print, on its axis
     expect(grid.querySelectorAll("[title='you']").length).toBe(1);                     // the typed 30% sits on a column
-    expect(grid.textContent).toContain("not judgements");
+    expect(screen.getByTestId("frontier-offgrid-note").textContent).toContain("Data Center Revenue (across)");
+    expect((grid.querySelector("[data-state=below]") as HTMLElement).getAttribute("style")).not.toContain("tone-bad");
+    expect(grid.textContent).toContain("not good/bad calls");
   });
 
   it("the dollars block compounds a sourced level and lists stated figures without dividing", () => {
