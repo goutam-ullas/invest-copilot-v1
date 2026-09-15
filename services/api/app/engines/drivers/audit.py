@@ -46,6 +46,7 @@ STALE_QUARTERS = 2
 SHOCK_RECENT_N = 12                # quarters in the "recent" window for the shock check
 CHURN_VERSIONS_PER_WEEK = 3
 PRICE_SOLVE_TOLERANCE = 0.02        # solved driver should reproduce spot within 2%
+MATERIAL_DIRECTION_TOLERANCE = 0.005  # ignore tiny clamp/noise inversions in sensitivity runs
 RATIO_UPPER_BOUND = 1.0             # margins / cost ratios / tax rates are fractions
 DOMINANT_SENSITIVITY_SHARE = 0.60
 MATERIAL_SENSITIVITY_SHARE = 0.05
@@ -527,6 +528,9 @@ def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
         row = drivers.get(did) or {}
         up, down = _num(s.get("price_up")), _num(s.get("price_down"))
         if up is None or down is None or abs(up - down) < 1e-9:
+            continue
+        ref_price = _num(price.get("at_trend")) or _num(price.get("spot"))
+        if ref_price and abs(up - down) / ref_price <= MATERIAL_DIRECTION_TOLERANCE:
             continue
         direction = _driver_direction(did, row)
         if direction > 0 and up < down:

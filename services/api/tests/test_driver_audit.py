@@ -170,6 +170,28 @@ def test_integrity_gate_blocks_inverted_margin_direction(db_engine):
     assert any(f["code"] == "math_direction_inverted" and f["severity"] == "high" for f in out["flags"])
 
 
+def test_integrity_gate_ignores_tiny_direction_noise(db_engine):
+    read = _read(at_trend=174.35, spot=361.99)
+    read["structure"]["status"] = "active"
+    read["structure"]["reviewed_by"] = "reviewer"
+    read["drivers"]["operating_margin"]["kind"] = "margin"
+    read["drivers"]["operating_margin"]["price_implied"] = {
+        "value": None,
+        "basis": "out of range",
+    }
+    read["sensitivities"] = [{
+        "driver_id": "operating_margin",
+        "shock_size": 0.094,
+        "shock_basis": "1 sd of the newest 12 quarterly prints",
+        "price_up": 174.35,
+        "price_down": 174.76,
+        "span_pct": 0.0024,
+    }]
+    with db_engine.connect() as c:
+        out = A.audit(read, c, "us", observations={})
+    assert not any(b["code"] == "math_direction_inverted" for b in out["gate"]["blockers"])
+
+
 def test_integrity_gate_blocks_price_needed_that_does_not_reproduce_spot(db_engine):
     read = _read(at_trend=210.0, spot=218.29)
     read["drivers"]["operating_margin"]["kind"] = "margin"

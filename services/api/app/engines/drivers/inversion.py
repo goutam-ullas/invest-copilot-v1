@@ -27,6 +27,28 @@ def _price_at(ctx, structure, trend, did, level, unit: str = "pct") -> float | N
     return price_drivers(ctx, structure, paths)
 
 
+def _miss(v: float | None, spot: float) -> float | None:
+    if v is None or not spot:
+        return None
+    return abs(float(v) - float(spot)) / float(spot)
+
+
+def _unstable_solution(level: float, price: float | None, spot: float, lo: float, hi: float, unit: str) -> dict[str, Any]:
+    label = f"{level:+.1%}" if unit != "ratio" else f"{level:.1%}"
+    price_txt = "-" if price is None else f"{price:.2f}"
+    return {
+        "value": None,
+        "range": [lo, hi],
+        "nearest_value": level,
+        "nearest_price": price,
+        "basis": (
+            f"the single-driver solve could not reproduce today's price within tolerance; "
+            f"nearest checked value {label} priced at {price_txt} vs {spot:.2f}. "
+            "Use the duration/common-growth bar instead of publishing a false point estimate."
+        ),
+    }
+
+
 def solve_driver(ctx: dict, structure: dict, trend: dict[str, list[float | None]], driver: dict,
                  spot: float) -> dict[str, Any]:
     did, unit = driver["id"], driver.get("unit") or "pct"
@@ -58,8 +80,10 @@ def solve_driver(ctx: dict, structure: dict, trend: dict[str, list[float | None]
         else:
             b = mid
     mid = (a + b) / 2.0
-    return {"value": mid, "price_at": _price_at(ctx, structure, trend, did, mid, unit),
-            "basis": "bisection reached its iteration limit; value is approximate"}
+    p = _price_at(ctx, structure, trend, did, mid, unit)
+    if _miss(p, spot) is not None and _miss(p, spot) <= TOL:
+        return {"value": mid, "price_at": p, "basis": "bisection reached its iteration limit; value is approximate"}
+    return _unstable_solution(mid, p, spot, lo, hi, unit)
 
 
 def solve_common_delta(ctx: dict, structure: dict, trend: dict[str, list[float | None]], spot: float,
@@ -101,7 +125,12 @@ def solve_common_delta(ctx: dict, structure: dict, trend: dict[str, list[float |
         else:
             b = mid
     mid = (a + b) / 2.0
-    return {"value": mid, "price_at": price_at(mid), "drivers": ids, "basis": "bisection reached its iteration limit"}
+    p = price_at(mid)
+    if _miss(p, spot) is not None and _miss(p, spot) <= TOL:
+        return {"value": mid, "price_at": p, "drivers": ids, "basis": "bisection reached its iteration limit"}
+    out = _unstable_solution(mid, p, spot, lo, hi, "pct")
+    out["drivers"] = ids
+    return out
 
 
 def solve_duration(ctx: dict, structure: dict, trend: dict[str, list[float | None]], driver: dict, spot: float,

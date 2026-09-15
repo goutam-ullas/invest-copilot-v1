@@ -60,18 +60,19 @@ def _segment_for_driver(st: dict, did: str) -> dict | None:
 def _repair_direction(st: dict, did: str) -> dict | None:
     md = _margin_driver(st, did)
     if md:
-        if _looks_cost_like(md):
-            md["kind"] = "cost"
-        else:
-            md["kind"] = "rate"
+        before_kind = md.get("kind")
+        desired_kind = "cost" if _looks_cost_like(md) else "rate"
+        md["kind"] = desired_kind
         expr = _synth_margin_expr(st.get("margin_drivers") or [])
         if expr and expr.replace(" ", "") != str(st.get("margin_expr") or "").replace(" ", ""):
             before = st.get("margin_expr")
             st["margin_expr"] = expr
             return {"kind": "rewrite_margin_expr", "driver_id": did, "before": before, "after": expr,
                     "root_cause": "margin expression sign contradicted the driver's semantics"}
-        return {"kind": "refresh_margin_semantics", "driver_id": did, "after": st.get("margin_expr"),
-                "root_cause": "driver kind metadata was inconsistent with its label"}
+        if before_kind != desired_kind:
+            return {"kind": "refresh_margin_semantics", "driver_id": did, "before": before_kind, "after": desired_kind,
+                    "root_cause": "driver kind metadata was inconsistent with its label"}
+        return None
 
     seg = _segment_for_driver(st, did)
     if seg and len(seg.get("drivers") or []) == 1 and (seg.get("growth_expr") or "").strip() != did:

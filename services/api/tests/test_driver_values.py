@@ -60,6 +60,22 @@ def test_inversion_round_trips_and_names_the_no_solution_case():
     assert res["value"] is None and "no value between" in res["basis"] and "above" in res["basis"]
 
 
+def test_inversion_does_not_publish_a_bad_iteration_limit_price(monkeypatch):
+    """A fade prior breakpoint can jump over spot; do not print that as a solve."""
+    ctx = _ctx()
+    trend = {"revenue_growth": [0.08] * V.HORIZON, "operating_margin": [0.20] * V.HORIZON}
+
+    def jump_price(_ctx, _structure, _trend, _did, level, _unit="pct"):  # noqa: ANN001
+        return 90.0 if float(level) < 0.25 else 110.0
+
+    monkeypatch.setattr(I, "_price_at", jump_price)
+    res = I.solve_driver(ctx, _total(), trend, {"id": "revenue_growth", "unit": "pct"}, 100.0)
+    assert res["value"] is None
+    assert res["nearest_price"] in (90.0, 110.0)
+    assert "could not reproduce today's price" in res["basis"]
+    assert "price_at" not in res
+
+
 def test_sensitivity_is_monotone_and_says_its_basis():
     ctx = _ctx()
     table = {"trend_paths": {"revenue_growth": [0.08] * V.HORIZON, "operating_margin": [0.20] * V.HORIZON}}
