@@ -137,6 +137,53 @@ def test_extract_historical_insufficient(db_engine):
     assert result is None
 
 
+def test_extract_historical_falls_back_to_fmp_when_facts_are_truncated(db_engine, monkeypatch):
+    inc = []
+    bal = []
+    cf = []
+    for i, yr in enumerate(range(2020, 2025)):
+        rev = 1_000_000_000 * (1.08 ** i)
+        inc.append({
+            "date": f"{yr}-12-31",
+            "revenue": rev,
+            "operatingIncome": rev * 0.42,
+            "ebitda": rev * 0.50,
+            "incomeTaxExpense": rev * 0.06,
+            "incomeBeforeTax": rev * 0.30,
+            "weightedAverageShsOutDil": 1_000_000_000,
+        })
+        bal.append({
+            "date": f"{yr}-12-31",
+            "totalCurrentAssets": rev * 0.30,
+            "totalCurrentLiabilities": rev * 0.18,
+            "totalStockholdersEquity": rev * 0.70,
+            "totalDebt": rev * 0.05,
+            "cashAndCashEquivalents": rev * 0.12,
+        })
+        cf.append({
+            "date": f"{yr}-12-31",
+            "capitalExpenditure": -rev * 0.35,
+            "depreciationAndAmortization": rev * 0.08,
+            "incomeTaxesPaid": rev * 0.055,
+        })
+    monkeypatch.setattr("app.integrations.fmp.get_income_statements", lambda *_a, **_k: list(reversed(inc)))
+    monkeypatch.setattr("app.integrations.fmp.get_balance_sheet_statements", lambda *_a, **_k: list(reversed(bal)))
+    monkeypatch.setattr("app.integrations.fmp.get_cash_flow_statements", lambda *_a, **_k: list(reversed(cf)))
+    with db_engine.connect() as conn:
+        conn.execute(text("""
+            INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+            VALUES ('TSM', 'Assets', 'USD', 100, '2024-12-31', 2024, 'FY', '20-F')
+        """))
+        conn.commit()
+        result = _extract_historical("TSM", conn)
+
+    assert result is not None
+    assert result["data_quality"] == "fmp_statement_fallback"
+    assert result["years_available"] == 5
+    assert result["latest_revenue"] == pytest.approx(1_000_000_000 * (1.08 ** 4))
+    assert result["ebitda_margin_latest"] == pytest.approx(0.50)
+
+
 # ---------------------------------------------------------------------------
 # Test 2: five years → correct CAGR
 # ---------------------------------------------------------------------------

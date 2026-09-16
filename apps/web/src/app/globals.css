@@ -9271,7 +9271,7 @@ html { scroll-behavior: smooth; }
   .oppLensRow::-webkit-scrollbar { display: none; }
 }
 /* Demo welcome banner: trim the verbose suffix on mobile so the banner is one
-   tight line ("Sample 8-stock portfolio.") instead of wrapping to two. */
+   tight line ("Sample 9-stock portfolio.") instead of wrapping to two. */
 @media (max-width: 600px) {
   .demoBannerExtra { display: none; }
 }

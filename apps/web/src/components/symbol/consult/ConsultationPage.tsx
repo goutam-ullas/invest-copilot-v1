@@ -168,7 +168,7 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
         {isDemoSession && (
           <p data-testid="demo-strip" style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
             <span>
-              The demo portfolio&apos;s largest position{held?.weight_pct != null ? `, ${Number(held.weight_pct).toFixed(0)}% of it` : ""}. Yours runs on your own holdings.
+              The demo portfolio position{held?.weight_pct != null ? `, ${Number(held.weight_pct).toFixed(0)}% of it` : ""}. Yours runs on your own holdings.
             </span>
             <a href="/#portfolio" style={{ color: "var(--accent-text)", fontWeight: 600 }}>The demo portfolio →</a>
           </p>
@@ -199,7 +199,7 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
       {isDemoSession && (
         <p data-testid="demo-strip" style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
           <span>
-            The demo portfolio&apos;s largest position{held?.weight_pct != null ? `, ${Number(held.weight_pct).toFixed(0)}% of it` : ""}. Yours runs on your own holdings.
+            The demo portfolio position{held?.weight_pct != null ? `, ${Number(held.weight_pct).toFixed(0)}% of it` : ""}. Yours runs on your own holdings.
           </span>
           <a href="/#portfolio" style={{ color: "var(--accent-text)", fontWeight: 600 }}>The demo portfolio →</a>
         </p>

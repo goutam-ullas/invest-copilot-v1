@@ -112,6 +112,30 @@ def test_coverage_carries_the_book_and_triage_carries_the_card(db_engine, monkey
     assert any(ch["name"] == "bar_moved" and ch["ran"] for ch in today["checked"])
 
 
+def test_coverage_prefers_the_current_read_over_persisted_driver_values(db_engine, monkeypatch):
+    from app.engines.drivers import coverage as C
+    monkeypatch.setattr("app.engines.drivers.cross_entity.counterparties_of", lambda sym, conn=None: {})
+    monkeypatch.setattr(C, "_read_from_kernel", lambda conn, symbol, region, user_id: {
+        "rests_on": {
+            "driver_id": "fresh_driver",
+            "label": "Fresh driver",
+            "bar": 0.12,
+            "trend": 0.10,
+            "last_print": 0.11,
+            "alone_unreachable": False,
+            "state": "below",
+            "your_bar": None,
+            "your_state": None,
+        },
+        "read": {"as_of": "2026-09-15", "spot": 100, "trend_price": 90, "common_growth_delta": 0.02},
+    })
+    with db_engine.connect() as c:
+        cov = C.conviction_coverage("u1", conn=c)
+    assert cov["ok"]
+    assert cov["holdings"][0]["rests_on"]["driver_id"] == "fresh_driver"
+    assert cov["holdings"][0]["read"]["trend_price"] == 90
+
+
 def test_a_move_is_measured_within_a_structure_version_and_a_rederivation_is_its_own_card(db_engine):
     with db_engine.connect() as c:
         # The jump on 2026-09-12 came with a new structure version: not a move, a re-derivation.

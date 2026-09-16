@@ -28,8 +28,8 @@ read generalises — sector, size, style — and forces in only what must be pre
   * mu:v1 (47/47) so every measurement cell also has a product row. Before this,
     only 12 of 47 measurement names carried any coverage, so the forward ledger
     scored companies the product never rendered and vice versa.
-  * the demo portfolio (7 runnable) because it is the product's front door: every
-    demo session renders it, and it was serving 22-day-old valuations.
+  * the demo portfolio (9 live names) because it is the product's front door:
+    every demo session renders it, and it was serving stale or degraded reads.
   * holdings of the 5 real accounts (52 runnable).
 Then fills to ~120 with a per-sector quota proportional to the pool's own sector
 shares, picking evenly along a value-minus-growth axis inside each sector so the
@@ -97,8 +97,11 @@ RESEARCH_UNIVERSE_ID = "ru:v2"
 #     rule). GOOG appears in exactly one portfolio, GOOGL in the demo portfolio.
 #   * SQ — superseded by XYZ after the Block rename; both were present.
 #
-# KNOWN GAP, deliberately not hidden: TSM sits in the demo portfolio and FAILS the
-# revenue gate. A front-door name the engine cannot price is a real product hole.
+# Former TSM gap, deliberately kept in the provenance: TSM sits in the demo
+# portfolio and historically failed the revenue gate because `company_facts` was
+# truncated, not a concept-mapping gap. The DCF extractor now falls back to FMP
+# Ultimate's standardized statements when a symbol has partial facts but no
+# usable revenue series, so TSM is part of the live showcase again.
 #
 # The CAUSE was mis-stated here until 2026-07-30. This note used to read "its
 # fundamentals are not in the concepts read here … fix by extending ADR concept
@@ -159,18 +162,13 @@ CORE_V1: tuple[str, ...] = (
 # door regardless of how few real accounts exist. Named `SHOWCASE` rather than
 # "most held" because the holder count behind it is demo sessions, not demand.
 SHOWCASE: frozenset[str] = frozenset({
-    "AAPL", "AMZN", "AVGO", "GOOGL", "META", "MSFT", "NVDA",
+    "AAPL", "AMZN", "AVGO", "GOOGL", "META", "MSFT", "NVDA", "TSM", "UBER",
 })
 
 EXCLUSIONS: dict[str, str] = {
     "APPL": "typo of AAPL; 0 price rows, 0 company_facts, unrunnable",
     "GOOG": "duplicate share class of GOOGL; one issuer must not occupy two slots",
     "SQ": "superseded by XYZ after the Block ticker rename",
-    "TSM": ("20-F ADR filer; company_facts holds 45 rows under 2 concepts (Assets, "
-            "Cash) and NO revenue row under any concept — an INGEST gap, not a "
-            "concept-mapping gap: SEC's payload carries 334 ifrs-full concepts incl. "
-            "Revenue in USD. KNOWN GAP — it sits in the demo portfolio, so it is a "
-            "front-door name the engine cannot price"),
 }
 
 # Symbols whose `company_facts` copy is truncated the same way TSM's is: a handful
@@ -231,7 +229,9 @@ def members() -> tuple[str, ...]:
 
 def showcase() -> tuple[str, ...]:
     """The demo portfolio, in CORE order so runs are reproducible."""
-    return tuple(s for s in CORE_V2 if s in SHOWCASE)
+    core = [s for s in CORE_V2 if s in SHOWCASE]
+    extras = sorted(s for s in SHOWCASE if s not in set(core))
+    return tuple([*core, *extras])
 
 
 def measurement_overlap() -> tuple[str, ...]:
@@ -303,9 +303,13 @@ def describe() -> dict:
             "survivorship — every member is listed and covered TODAY",
             "coverage-pool inheritance — representative OF THE 476 RUNNABLE NAMES, "
             "not of the investable market; the pool's own gaps are inherited",
-            "US-listed only — HSBA.L and other non-US lines cannot be priced by a "
-            "region='us' pipeline",
-            "ADR gap — 20-F filers (TSM) fail the revenue gate and are absent",
+            "US-heavy frozen core — CORE was derived from a historical US-priced "
+            "runnable pool; international symbols can enter live/demo reads through "
+            "FMP-backed coverage, but CORE itself is not a global benchmark",
+            "ADR ingest gap — TSM remains outside frozen CORE because stored "
+            "company_facts are truncated; the live showcase path is repaired by "
+            "FMP statements, and other truncated ADRs need the same fallback or "
+            "re-ingest treatment before promotion",
             "style axis is screener-derived — stratification uses score_value and "
             "score_growth, so it inherits whatever those definitions encode",
         ],

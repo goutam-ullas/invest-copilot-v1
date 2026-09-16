@@ -9,7 +9,7 @@ import { useRouter } from "next/navigation";
  * This exists so "Try demo" can be a real <a href="/demo"> link
  * that works with right-click → open in new tab and no-JS fallback.
  */
-/** The demo portfolio is seeded and fixed; its largest position is NVDA. */
+/** The demo portfolio is seeded and fixed; NVDA is the read the landing page spotlights. */
 const DEMO_LANDING_SYMBOL = "NVDA";
 
 function DemoLoader() {
@@ -23,8 +23,8 @@ function DemoLoader() {
 
     startDemoSession().then((ok) => {
       if (ok) {
-        // Land on the read for the demo portfolio's largest position
-        // (2026-09-10). The landing page shows that name's driver table and
+        // Land on the read the landing page spotlights. The landing page shows
+        // that name's driver table and
         // says "see it live"; arriving anywhere else breaks the sentence.
         // The Plan tab it used to land on carries open defects (register
         // 34-38) and is not what the page promised. The flag tells the

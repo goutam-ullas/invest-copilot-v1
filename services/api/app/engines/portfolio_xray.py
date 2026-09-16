@@ -254,17 +254,15 @@ def compute_portfolio_xray(
     try:
         eng = get_engine()
         with eng.connect() as conn:
-            # --- Load positions from portfolio_positions ---
-            rows = [
-                dict(r) for r in conn.execute(text("""
-                    SELECT p.symbol, p.qty, p.mkt_value, p.mkt_price,
-                           p.exchange_suffix, p.local_currency
-                    FROM portfolio_positions p
-                    WHERE (p.user_id = :uid OR p.user_id IS NULL)
-                      AND COALESCE(p.qty, 0) <> 0
-                    ORDER BY COALESCE(p.mkt_value, 0) DESC
-                """), {"uid": uid}).mappings().all()
-            ]
+            # --- Load positions at current market value ---
+            from .portfolio_holdings import current_holdings_by_symbol
+            rows = current_holdings_by_symbol(
+                conn,
+                uid,
+                account_id=account_id,
+                region=region,
+                include_null_user=True,
+            )
 
         if not rows:
             return {"ok": True, "xray": None, "reason": "no_positions"}

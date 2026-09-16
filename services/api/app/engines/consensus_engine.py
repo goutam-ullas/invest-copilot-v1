@@ -689,9 +689,9 @@ def _persist_sell_side_ratings_fmp(symbol: str, conn) -> bool:
             target_median = pt_consensus.get("targetMedian")
 
         # --- Get individual analyst targets (last 20) ---
-        # NOTE: get_price_targets returns 404 on FMP Starter tier, so
-        # individual_targets will be None. That's OK — we still have
-        # consensus targets from above.
+        # NOTE: lower FMP tiers or per-endpoint entitlement misses can return
+        # no individual targets. That's OK — we still have consensus targets
+        # from above.
         individual_targets = fmp_client.get_price_targets(sym, limit=20)
 
         # --- Derive buy/hold/sell counts from individual targets if available ---

@@ -762,44 +762,38 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
     uid = user_id or "default"
     scenario = params.get("scenario", "market_crash")
 
-    # Fetch holdings with reliable market values (JOIN market_price_daily for CSV imports
-    # where mkt_value/mkt_price are NULL) + compute realized betas
+    # Fetch holdings at current market value + compute realized betas.
     from ..db import get_engine
+    from sqlalchemy import bindparam as _bindparam
     from sqlalchemy import text as _text
     eng = get_engine()
     with eng.connect() as conn:
-        rows = conn.execute(_text("""
-            WITH latest_price AS (
-                SELECT p.symbol, p.close
-                FROM market_price_daily p
-                JOIN (
-                    SELECT symbol, MAX(ts) AS max_ts
-                    FROM market_price_daily
-                    WHERE region = 'us'
-                    GROUP BY symbol
-                ) latest ON latest.symbol = p.symbol AND latest.max_ts = p.ts
-                WHERE p.region = 'us'
-            )
-            SELECT
-                pp.symbol,
-                COALESCE(
-                    NULLIF(pp.mkt_value, 0.0),
-                    pp.qty * COALESCE(NULLIF(pp.mkt_price, 0.0), lp.close, 0.0),
-                    0.0
-                ) AS mkt_value,
-                pp.qty,
-                s.sector,
-                s.vol_1y
-            FROM portfolio_positions pp
-            LEFT JOIN latest_price lp ON UPPER(lp.symbol) = UPPER(pp.symbol)
-            LEFT JOIN screen_results s ON s.symbol = pp.symbol
-              AND s.run_ts = (SELECT MAX(run_ts) FROM screen_results WHERE symbol = pp.symbol AND score_total IS NOT NULL)
-            WHERE (pp.user_id = :uid OR pp.user_id IS NULL)
-              AND pp.symbol IS NOT NULL
-        """), {"uid": uid}).fetchall()
+        from .portfolio_holdings import current_holdings_by_symbol
+        rows = current_holdings_by_symbol(conn, uid, region="us", include_null_user=True)
+        symbols = [r["symbol"] for r in rows if r.get("symbol")]
+        screen: dict[str, dict] = {}
+        if symbols:
+            try:
+                stmt = _text("""
+                    SELECT s.symbol, s.sector, s.vol_1y
+                    FROM screen_results s
+                    WHERE s.symbol IN :symbols
+                      AND s.run_ts = (
+                        SELECT MAX(run_ts)
+                        FROM screen_results
+                        WHERE symbol = s.symbol AND score_total IS NOT NULL
+                      )
+                """).bindparams(_bindparam("symbols", expanding=True))
+                screen = {
+                    str(r[0]).upper(): {"sector": r[1], "vol_1y": r[2]}
+                    for r in conn.execute(stmt, {"symbols": symbols}).fetchall()
+                    if r[0]
+                }
+            except Exception as e:
+                log.warning("stress_test: screen enrichment failed: %s", e)
+                conn.rollback()
 
         # Compute realized betas from market returns regression
-        symbols = [r[0] for r in rows if r[0]]
         try:
             from .risk_analytics import compute_betas_for_symbols
             betas = compute_betas_for_symbols(conn, symbols)
@@ -809,17 +803,18 @@ def _stress_test(params: dict, user_id: str | None = None) -> dict:
 
         holdings = []
         for r in rows:
-            sym = r[0]
-            vol = float(r[4]) if r[4] else 0.25
+            sym = r.get("symbol")
+            meta = screen.get(sym or "") or {}
+            vol = float(meta.get("vol_1y")) if meta.get("vol_1y") else 0.25
             # Use realized beta if available, else Blume-adjusted fallback
             beta = betas.get(sym)
             if beta is None or beta == 1.0:
                 beta = min(vol / 0.18, 3.0) if vol else 1.0  # crude fallback
-            mkt_val = float(r[1]) if r[1] else 0
+            mkt_val = float(r.get("mkt_value") or 0)
             holdings.append({
                 "symbol": sym,
                 "mkt_value": mkt_val,
-                "sector": r[3] or "",
+                "sector": meta.get("sector") or "",
                 "beta": min(max(beta, 0.0), 4.0),  # clamp to [0, 4]
             })
     total_value = sum(h.get("mkt_value", 0) for h in holdings)

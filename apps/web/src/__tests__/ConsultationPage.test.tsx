@@ -298,7 +298,7 @@ describe("arriving from the landing page's hero table", () => {
     try {
       render(<ConsultationPage symbol="ACME" initial={base} holding={{ qty: 10, avg_cost: 90, mkt_value: 1000, weight_pct: 29.4 } as any} />);
       const strip = screen.getByTestId("demo-strip");
-      expect(strip.textContent).toContain("largest position, 29% of it");
+      expect(strip.textContent).toContain("position, 29% of it");
       expect(strip.querySelector("a")?.getAttribute("href")).toBe("/#portfolio");
     } finally { authDemo = false; }
   });

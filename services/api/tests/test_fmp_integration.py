@@ -2,6 +2,8 @@
 """Tests for FMP integration and consensus engine FMP path."""
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from sqlalchemy import create_engine, text
 from app.migrations.runner import run_migrations
@@ -151,22 +153,26 @@ class TestConsensusFMP:
     def test_revision_tracking(self, db_engine, monkeypatch):
         """Test that revision momentum works after FMP data refresh."""
         monkeypatch.setattr("app.engines.consensus_engine.get_engine", lambda: db_engine)
+        today = datetime.now(tz=timezone.utc).date()
+        fetched_at = (today - timedelta(days=20)).isoformat() + "T00:00:00"
+        first_revision = (today - timedelta(days=10)).isoformat()
+        second_revision = (today - timedelta(days=5)).isoformat()
 
         # Seed initial estimate
         with db_engine.connect() as conn:
             conn.execute(text("""
                 INSERT INTO consensus_estimates (symbol, region, period_type, period_end, eps_est_mean, num_analysts, fetched_at)
-                VALUES ('AAPL', 'us', 'annual', '2027-09-27', 9.00, 30, '2026-03-01T00:00:00')
-            """))
+                VALUES ('AAPL', 'us', 'annual', '2027-09-27', 9.00, 30, :fetched_at)
+            """), {"fetched_at": fetched_at})
             # Seed 2 revisions (minimum required for momentum)
             conn.execute(text("""
                 INSERT INTO estimate_revisions (symbol, period_end, revision_date, eps_est_before, eps_est_after, revision_pct, direction)
-                VALUES ('AAPL', '2027-09-27', '2026-03-10', 8.80, 9.00, 2.27, 'up')
-            """))
+                VALUES ('AAPL', '2027-09-27', :revision_date, 8.80, 9.00, 2.27, 'up')
+            """), {"revision_date": first_revision})
             conn.execute(text("""
                 INSERT INTO estimate_revisions (symbol, period_end, revision_date, eps_est_before, eps_est_after, revision_pct, direction)
-                VALUES ('AAPL', '2027-09-27', '2026-03-15', 9.00, 9.31, 3.44, 'up')
-            """))
+                VALUES ('AAPL', '2027-09-27', :revision_date, 9.00, 9.31, 3.44, 'up')
+            """), {"revision_date": second_revision})
             conn.commit()
 
         with db_engine.connect() as conn:

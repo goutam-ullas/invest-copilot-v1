@@ -158,29 +158,15 @@ def _position(conn, user_id: str, symbol: str) -> dict | None:
     """The user's position in this name, from the read itself: the page must
     not depend on how it was opened for the one fact that changes its
     wording (hold vs watch) and its consequence block."""
-    from sqlalchemy import text as _t
     try:
-        rows = conn.execute(_t("SELECT symbol, qty, avg_cost, mkt_value FROM portfolio_positions WHERE user_id = :u"),
-                            {"u": user_id}).fetchall()
+        from ..portfolio_holdings import current_position_for_symbol
+        return current_position_for_symbol(conn, user_id, symbol, region=region)
     except Exception:
         try:
             conn.rollback()
         except Exception:
             pass
         return None
-    total = sum(float(r[3] or 0) for r in rows) or 0.0
-    mine = [r for r in rows if str(r[0]).upper() == symbol]
-    if not mine:
-        return None
-    qty = sum(float(r[1] or 0) for r in mine)
-    mv = sum(float(r[3] or 0) for r in mine)
-    cost = None
-    try:
-        cost = sum(float(r[1] or 0) * float(r[2] or 0) for r in mine) / qty if qty else None
-    except Exception:
-        cost = None
-    return {"qty": qty, "avg_cost": cost, "mkt_value": mv, "weight_pct": (mv / total * 100.0) if total else None,
-            "unrealized_pnl_pct": ((mv / (cost * qty)) - 1.0) * 100.0 if cost and qty and mv else None}
 
 
 def _margin_bridge(ctx: dict, structure: dict, table: dict) -> dict[str, Any] | None:

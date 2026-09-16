@@ -44,7 +44,7 @@ def _env_enabled(name: str, default: bool = False) -> bool:
 
 
 def _plan_name() -> str:
-    return (os.getenv("FMP_PLAN") or os.getenv("FMP_ENTITLEMENT") or "starter").strip().lower()
+    return (os.getenv("FMP_PLAN") or os.getenv("FMP_ENTITLEMENT") or "ultimate").strip().lower()
 
 
 def _record_error(
@@ -80,9 +80,10 @@ def _throttle() -> None:
 
 
 # The two segmentation endpoints answer 402 "Premium Query Parameter" for
-# every symbol on the current (Starter) plan; the daily driver refresh was
-# calling both per name for nothing (register items 2 and 19). They are off
-# unless the plan is upgraded and the flag set. Other endpoints 402 per
+# every symbol on the old Starter plan; the daily driver refresh was calling
+# both per name for nothing (register items 2 and 19). Dawo's production target
+# is now FMP Ultimate, so they are on by default and can be disabled with
+# FMP_PREMIUM_ENDPOINTS_ENABLED=0 if entitlement regresses. Other endpoints 402 per
 # SYMBOL (a non-US name, or a ticker that does not exist), so a 402 is
 # remembered per (path, symbol) for the life of the process and that pair is
 # not requested again; the same path still goes out for other symbols.
@@ -110,7 +111,7 @@ def _get(path: str, params: dict[str, Any] | None = None) -> Any:
         log.debug("fmp %s skipped: not on the current plan", clean)
         _record_error(
             "premium_endpoint_disabled",
-            "FMP premium endpoint is disabled locally; set FMP_PLAN=ultimate or FMP_PREMIUM_ENDPOINTS_ENABLED=1.",
+            "FMP premium endpoint is disabled locally; set FMP_PREMIUM_ENDPOINTS_ENABLED=1 or remove the override.",
             endpoint=clean,
             symbol=sym or None,
         )
@@ -421,6 +422,27 @@ def get_ratios(symbol: str, period: str = "annual", limit: int = 5) -> list[dict
     if not data or not isinstance(data, list):
         return None
     return data
+
+
+def get_income_statements(symbol: str, period: str = "annual", limit: int = 6) -> list[dict[str, Any]] | None:
+    data = _get("income-statement", {"symbol": symbol.upper(), "period": period, "limit": limit})
+    if isinstance(data, list) and data:
+        return data
+    return None
+
+
+def get_balance_sheet_statements(symbol: str, period: str = "annual", limit: int = 6) -> list[dict[str, Any]] | None:
+    data = _get("balance-sheet-statement", {"symbol": symbol.upper(), "period": period, "limit": limit})
+    if isinstance(data, list) and data:
+        return data
+    return None
+
+
+def get_cash_flow_statements(symbol: str, period: str = "annual", limit: int = 6) -> list[dict[str, Any]] | None:
+    data = _get("cash-flow-statement", {"symbol": symbol.upper(), "period": period, "limit": limit})
+    if isinstance(data, list) and data:
+        return data
+    return None
 
 
 # ── Institutional Holders ────────────────────────────────────────────────────

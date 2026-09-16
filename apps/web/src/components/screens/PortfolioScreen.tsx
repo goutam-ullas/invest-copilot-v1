@@ -1491,7 +1491,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           "DEMO - <hash>" account, so accounts.length is always 2 here.
           The multi-account switcher adds friction to a first-time
           user who's just trying to evaluate the product; in demo the
-          sample 8-stock portfolio IS the only thing that matters. */}
+	          sample 9-stock portfolio IS the only thing that matters. */}
       {accounts.length > 1 && !isDemoSession && (
         <div className="accountCardsDesktop" style={{ padding: "0 0 4px" }}>
           <AccountCards
@@ -2013,4 +2013,3 @@ function ConvictionLens({
     </span>
   );
 }
-

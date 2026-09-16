@@ -139,7 +139,9 @@ def frontier_from(ctx: dict, table: dict, sens: list[dict]) -> dict[str, Any]:
     eff = table.get("effective_structure") or {}
     trend = table.get("trend_paths") or {}
     axes = []
+    row_by_id: dict[str, dict] = {}
     for did, row, s in top:
+        row_by_id[did] = row
         unit = row.get("unit") or "pct"
         t0 = float((row.get("trend") or {}).get("path")[0])
         bar = (row.get("price_implied") or {}).get("value")
@@ -155,11 +157,19 @@ def frontier_from(ctx: dict, table: dict, sens: list[dict]) -> dict[str, Any]:
     b = axes[1] if len(axes) > 1 else None
     one_row = b is None
 
+    def path_for(did: str, level: float, unit: str) -> list[float | None]:
+        row = row_by_id.get(did) or {}
+        tp = (row.get("trend") or {}).get("path") or []
+        t0 = tp[0] if tp and tp[0] is not None else None
+        if t0 is not None and abs(float(level) - float(t0)) <= 1e-6:
+            return list(tp)
+        return fade_path(level, ctx, unit)
+
     def price(la: float, lb: float | None) -> float | None:
         paths = dict(trend)
-        paths[a["driver_id"]] = fade_path(la, ctx, a["unit"])
+        paths[a["driver_id"]] = path_for(a["driver_id"], la, a["unit"])
         if b is not None and lb is not None:
-            paths[b["driver_id"]] = fade_path(lb, ctx, b["unit"])
+            paths[b["driver_id"]] = path_for(b["driver_id"], lb, b["unit"])
         return price_drivers(ctx, eff, paths)
 
     cells: list[list[float | None]] = []

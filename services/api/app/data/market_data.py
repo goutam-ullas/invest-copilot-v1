@@ -12,7 +12,7 @@ from sqlalchemy import text
 
 from ..db import get_engine
 from ..integrations import finnhub, alphavantage, polygon, stooq, fmp
-from .exchange_registry import get_currency_for_symbol, get_exchange_info, is_international
+from .exchange_registry import fmp_supports_symbol, get_currency_for_symbol, get_exchange_info, is_international
 
 _HISTORY_CACHE: dict[str, dict[str, Any]] = {}
 _HISTORY_TTL_SECONDS = int((__import__("os").getenv("MARKET_HISTORY_TTL_SECONDS", "900") or "900"))
@@ -1154,11 +1154,7 @@ def fetch_price_snapshot(
                 "currency": stored.currency,
             })
             return stored
-        snapshot = (
-            _snapshot_from_fmp_quote(sym, intl_ccy)
-            if exchange and exchange.fmp_supported
-            else None
-        )
+        snapshot = _snapshot_from_fmp_quote(sym, intl_ccy) if fmp_supports_symbol(sym) else None
         if snapshot:
             _quote_cache_set(cache_key, {
                 "price": snapshot.price,
@@ -1379,16 +1375,18 @@ def fetch_daily_history_with_source(
     lookback_days: int = 400,
     region: str | None = None,
 ) -> tuple[list[dict[str, Any]], str | None]:
-    if not _region_allowed(region):
-        return [], None
     if lookback_days <= 0:
         return [], None
     sym = (symbol or "").strip().upper()
     if not sym:
         return [], None
+    exchange = get_exchange_info(sym) if is_international(sym) else None
+    if not _region_allowed(region) and not (exchange is not None and fmp_supports_symbol(sym)):
+        return [], None
     region_key = _normalize_region(region)
     providers = _provider_list(region=region)
-    exchange = get_exchange_info(sym) if is_international(sym) else None
+    if not providers and exchange is not None and fmp_supports_symbol(sym):
+        providers = ["fmp"]
     providers_key = ",".join(providers) if providers else "none"
     key = f"{region_key}:{sym}:D:{lookback_days}:{providers_key}"
     cached = _cache_get(key)
@@ -1436,7 +1434,7 @@ def fetch_daily_history_with_source(
                 rows = _history_from_polygon(sym, from_ts, to_ts)
             elif provider == "stooq":
                 rows = _history_from_stooq(sym, from_ts, to_ts)
-            elif provider == "fmp" and (exchange is None or exchange.fmp_supported):
+            elif provider == "fmp" and (exchange is None or fmp_supports_symbol(sym)):
                 rows = _history_from_fmp(sym, from_ts, to_ts)
             else:
                 rows = []
@@ -1507,11 +1505,7 @@ def sync_daily_history(
                 "from_store": True,
                 "international": True,
             }
-        snapshot = (
-            _snapshot_from_fmp_quote(sym, intl_ccy)
-            if exchange and exchange.fmp_supported
-            else None
-        )
+        snapshot = _snapshot_from_fmp_quote(sym, intl_ccy) if fmp_supports_symbol(sym) else None
         if snapshot:
             _upsert_history_rows(sym, region_key, "fmp", [{"ts": snapshot.asof_ts, "close": snapshot.price}])
             return {"ok": True, "rows": 1, "source": "fmp", "international": True}
@@ -1523,7 +1517,7 @@ def sync_daily_history(
                 "from_store": True,
                 "international": True,
             }
-        reason = "fmp_not_entitled" if exchange and not exchange.fmp_supported else "fmp_fetch_failed"
+        reason = "fmp_not_entitled" if exchange and not fmp_supports_symbol(sym) else "fmp_fetch_failed"
         return {"ok": False, "reason": reason, "rows": 0, "source": None}
 
     if not _region_allowed(region):

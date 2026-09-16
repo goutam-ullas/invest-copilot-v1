@@ -782,6 +782,182 @@ def _cagr(start: float, end: float, years: int) -> float | None:
     return (end / start) ** (1.0 / years) - 1.0
 
 
+def _has_any_company_facts(sym: str, conn) -> bool:
+    try:
+        row = _safe_execute(conn, "SELECT 1 FROM company_facts WHERE symbol = :sym LIMIT 1", {"sym": sym.upper()}).fetchone()
+        return bool(row)
+    except Exception:
+        return False
+
+
+def _extract_historical_from_fmp(symbol: str, conn) -> dict | None:
+    """Fallback for truncated company_facts copies.
+
+    FMP Ultimate's standardized statements are used only after the SEC/XBRL path
+    cannot find three annual revenue years but the database clearly has a partial
+    facts ingest for the symbol. That keeps synthetic empty DBs from making live
+    calls while repairing ADRs such as TSM whose stored facts are truncated.
+    """
+    sym = symbol.upper()
+    try:
+        from ..integrations import fmp
+        inc = fmp.get_income_statements(sym, limit=6) or []
+        bal = fmp.get_balance_sheet_statements(sym, limit=6) or []
+        cf = fmp.get_cash_flow_statements(sym, limit=6) or []
+    except Exception as e:
+        log.debug("_extract_historical_from_fmp(%s): %s", sym, e)
+        return None
+    by_bal = {str(r.get("date") or r.get("calendarYear") or "")[:10]: r for r in bal if isinstance(r, dict)}
+    by_cf = {str(r.get("date") or r.get("calendarYear") or "")[:10]: r for r in cf if isinstance(r, dict)}
+
+    def num(row: dict | None, *keys: str) -> float | None:
+        if not isinstance(row, dict):
+            return None
+        for k in keys:
+            v = row.get(k)
+            if v is None:
+                continue
+            try:
+                f = float(v)
+                if f == f:
+                    return f
+            except (TypeError, ValueError):
+                continue
+        return None
+
+    rows: list[dict] = []
+    for r in inc:
+        if not isinstance(r, dict):
+            continue
+        pe = str(r.get("date") or r.get("fiscalDateEnding") or r.get("calendarYear") or "")[:10]
+        if not pe:
+            continue
+        rev = num(r, "revenue", "reportedRevenue")
+        if not rev or rev <= 0:
+            continue
+        b = by_bal.get(pe) or by_bal.get(str(r.get("calendarYear") or ""))
+        c = by_cf.get(pe) or by_cf.get(str(r.get("calendarYear") or ""))
+        oi = num(r, "operatingIncome", "operatingIncomeLoss")
+        da = num(c, "depreciationAndAmortization", "depreciationAndAmortizationExpense") or num(r, "depreciationAndAmortization")
+        ebitda = num(r, "ebitda")
+        if ebitda is None and oi is not None:
+            ebitda = oi + abs(da or 0.0)
+        rows.append({
+            "period_end": pe,
+            "revenue": rev,
+            "ebitda": ebitda,
+            "operating_income": oi,
+            "da": abs(da) if da is not None else None,
+            "capex": abs(num(c, "capitalExpenditure", "capitalExpenditures") or 0.0),
+            "shares": num(r, "weightedAverageShsOutDil", "weightedAverageShsOut"),
+            "tax": abs(num(r, "incomeTaxExpense", "taxProvision") or 0.0),
+            "ebt": num(r, "incomeBeforeTax", "incomeBeforeTaxExpense"),
+            "cash_tax": abs(num(c, "incomeTaxesPaid", "cashPaidForIncomeTaxes") or 0.0),
+            "current_assets": num(b, "totalCurrentAssets"),
+            "current_liabilities": num(b, "totalCurrentLiabilities"),
+            "total_assets": num(b, "totalAssets"),
+            "equity": num(b, "totalStockholdersEquity", "totalEquity", "totalEquityGrossMinorityInterest"),
+            "debt": num(b, "totalDebt") or ((num(b, "shortTermDebt") or 0.0) + (num(b, "longTermDebt") or 0.0)),
+            "cash": num(b, "cashAndCashEquivalents", "cashAndShortTermInvestments") or 0.0,
+        })
+    rows = sorted(rows, key=lambda r: r["period_end"], reverse=True)[:5]
+    if len(rows) < 3:
+        return None
+    oldest = list(reversed(rows))
+    rev_values = [float(r["revenue"]) for r in oldest]
+    n_years = len(rev_values) - 1
+    rev_cagr = _cagr(rev_values[0], rev_values[-1], n_years)
+    growth = [(rev_values[i] - rev_values[i - 1]) / rev_values[i - 1] for i in range(1, len(rev_values)) if rev_values[i - 1] > 0]
+    rev_std_dev = ((sum((g - sum(growth) / len(growth)) ** 2 for g in growth) / len(growth)) ** 0.5) if len(growth) >= 2 else 0.05
+    margins = [float(r["ebitda"]) / float(r["revenue"]) for r in oldest if r.get("ebitda") is not None and r.get("revenue")]
+    if len(margins) >= 3:
+        weights = [1.0] * len(margins)
+        weights[-1] = 3.0
+        weights[-2] = 2.0
+        ebitda_margin_avg = sum(m * w for m, w in zip(margins, weights)) / sum(weights)
+    elif margins:
+        ebitda_margin_avg = sum(margins) / len(margins)
+    else:
+        ebitda_margin_avg = None
+    capex_pcts = [float(r["capex"]) / float(r["revenue"]) for r in oldest if r.get("capex") and r.get("revenue")]
+    latest = rows[0]
+    prior = rows[1] if len(rows) > 1 else None
+    tax_rate = _DEFAULT_TAX_RATE
+    if latest.get("ebt"):
+        t = float(latest.get("tax") or 0.0) / abs(float(latest["ebt"]))
+        if 0 < t < 0.60:
+            tax_rate = t
+    cash_tax_rate = None
+    cash_tax_rates = []
+    for r in rows[:3]:
+        if r.get("ebt") and abs(float(r["ebt"])) > 0 and r.get("cash_tax") is not None:
+            rate = float(r["cash_tax"]) / abs(float(r["ebt"]))
+            if 0.02 <= rate <= 0.45:
+                cash_tax_rates.append(rate)
+    if len(cash_tax_rates) >= 2:
+        cash_tax_rates.sort()
+        cash_tax_rate = cash_tax_rates[len(cash_tax_rates) // 2]
+    nwc_delta_pct = 0.02
+    if prior and latest.get("current_assets") is not None and latest.get("current_liabilities") is not None \
+            and prior.get("current_assets") is not None and prior.get("current_liabilities") is not None:
+        nwc_now = float(latest["current_assets"]) - float(latest["current_liabilities"])
+        nwc_prev = float(prior["current_assets"]) - float(prior["current_liabilities"])
+        nwc_delta_pct = _clamp((nwc_now - nwc_prev) / float(latest["revenue"]), -0.05, 0.10)
+    share_growth_annual = 0.0
+    if prior and latest.get("shares") and prior.get("shares"):
+        share_growth_annual = _clamp(float(latest["shares"]) / float(prior["shares"]) - 1.0, -0.05, 0.10)
+    shares_outstanding = latest.get("shares")
+    if not shares_outstanding:
+        try:
+            sr = _safe_execute(conn, """
+                SELECT price, market_cap FROM screen_results
+                WHERE symbol = :sym ORDER BY run_ts DESC LIMIT 1
+            """, {"sym": sym}).fetchone()
+            if sr and sr[0] and sr[1] and float(sr[0]) > 0:
+                shares_outstanding = float(sr[1]) / float(sr[0])
+        except Exception:
+            shares_outstanding = None
+    invested_capital = None
+    if latest.get("equity") is not None:
+        invested_capital = float(latest["equity"]) + float(latest.get("debt") or 0.0) - float(latest.get("cash") or 0.0)
+    elif latest.get("total_assets") is not None and latest.get("current_liabilities") is not None:
+        invested_capital = float(latest["total_assets"]) - float(latest["current_liabilities"])
+    hist_roic = None
+    if invested_capital and invested_capital > 0 and margins:
+        da_latest = float(latest.get("da") or 0.0)
+        ebit_latest = margins[-1] * float(latest["revenue"]) - da_latest
+        hist_roic = _clamp((ebit_latest * (1.0 - tax_rate)) / invested_capital, -1.0, 2.0)
+    return {
+        "latest_revenue": float(latest["revenue"]),
+        "rev_cagr_5y": rev_cagr,
+        "ebitda_margin_avg": ebitda_margin_avg,
+        "ebitda_margin_std_dev": ((sum((m - sum(margins) / len(margins)) ** 2 for m in margins) / len(margins)) ** 0.5) if len(margins) >= 2 else None,
+        "ebitda_margin_latest": margins[-1] if margins else None,
+        "ebitda_margin_trend": (margins[-1] - margins[0]) if len(margins) >= 2 else 0.0,
+        "oi_source_concept": "fmp:operatingIncome",
+        "oi_tier": "fmp_statement_fallback",
+        "oi_ebt_add_back_fired": False,
+        "capex_pct_rev_avg": sum(capex_pcts) / len(capex_pcts) if capex_pcts else 0.04,
+        "nwc_delta_approx": nwc_delta_pct,
+        "hist_roic": hist_roic,
+        "invested_capital": invested_capital,
+        "da_pct_rev": (float(latest.get("da") or 0.0) / float(latest["revenue"])) if latest.get("da") is not None else None,
+        "sector": _lookup_sector(sym, conn),
+        "effective_tax_rate": cash_tax_rate if (DCF_CASH_TAX_RATE_ENABLED and cash_tax_rate is not None) else tax_rate,
+        "book_tax_rate": tax_rate,
+        "cash_tax_rate": cash_tax_rate,
+        "share_growth_annual": share_growth_annual,
+        "filed_share_drift": share_growth_annual,
+        "ebitda_margin_max": max(margins) if margins else None,
+        "rev_std_dev": rev_std_dev,
+        "shares_outstanding": shares_outstanding,
+        "total_debt": float(latest.get("debt") or 0.0),
+        "cash_and_equivalents": float(latest.get("cash") or 0.0),
+        "years_available": n_years + 1,
+        "data_quality": "fmp_statement_fallback",
+    }
+
+
 def _extract_historical(symbol: str, conn, anchor_date: str | None = None) -> dict | None:
     """
     Extract up to 5 most recent annual FY data points from company_facts.
@@ -797,6 +973,10 @@ def _extract_historical(symbol: str, conn, anchor_date: str | None = None) -> di
     rev_series = _fetch_concept(sym, conn, _CONCEPT_MAP["revenue"],
                                 anchor_date=anchor_date, prefer_freshest=True)
     if len(rev_series) < 3:
+        if not rev_series and not anchor_date and _has_any_company_facts(sym, conn):
+            fmp_hist = _extract_historical_from_fmp(sym, conn)
+            if fmp_hist:
+                return fmp_hist
         return None
 
     # Reverse to oldest-first for CAGR computation

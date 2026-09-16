@@ -6,6 +6,7 @@ price routing, and FX conversion. No DB table needed; pure-Python registry.
 """
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 
@@ -22,7 +23,7 @@ class ExchangeInfo:
     timezone: str        # IANA timezone
     country: str         # Display country name
     region_code: str     # Internal region code for DB
-    fmp_supported: bool  # Whether the configured FMP Starter entitlement covers this exchange
+    fmp_supported: bool  # Exchange-level override; Ultimate/global support is resolved dynamically.
 
 
 EXCHANGE_REGISTRY: dict[str, ExchangeInfo] = {
@@ -136,6 +137,21 @@ def is_international(symbol: str) -> bool:
     """Return True if symbol has a known international exchange suffix."""
     _, suffix = parse_symbol(symbol)
     return suffix is not None and suffix in EXCHANGE_REGISTRY
+
+
+def fmp_global_market_data_enabled() -> bool:
+    raw = os.getenv("FMP_GLOBAL_MARKET_DATA_ENABLED")
+    if raw is not None:
+        return raw.strip().lower() in {"1", "true", "yes", "on"}
+    plan = (os.getenv("FMP_PLAN") or os.getenv("FMP_ENTITLEMENT") or "ultimate").strip().lower()
+    return plan in {"ultimate", "build", "enterprise"}
+
+
+def fmp_supports_symbol(symbol: str) -> bool:
+    info = get_exchange_info(symbol)
+    if info is None:
+        return True
+    return bool(info.fmp_supported or fmp_global_market_data_enabled())
 
 
 def get_exchange_info(symbol: str) -> ExchangeInfo | None:

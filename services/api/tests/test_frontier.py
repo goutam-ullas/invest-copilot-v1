@@ -172,3 +172,51 @@ def test_a_second_axis_that_barely_moves_the_price_yields_one_row(db_engine):
     assert len(fr["cells"]) == 1 and len(fr["cells"][0]) == 7
     assert "operating_margin" in fr["why_one_row"] or "Operating margin" in fr["why_one_row"] or "moves the price by less than a fifth" in fr["why_one_row"]
     assert fr["anchors"]["at_trend"] == pytest.approx(table["trend_price"], abs=0.005)
+
+
+def test_ratio_axis_trend_tick_uses_the_reads_nonflat_trend_path(monkeypatch):
+    """A margin trend can follow the kernel's own margin path, so the trend tick
+    is not necessarily the same as holding the first-year ratio flat."""
+    trend_paths = {
+        "revenue_growth": [0.10] * V.HORIZON,
+        "operating_margin": [0.20, 0.25, 0.27, 0.28, 0.29, 0.30, 0.30, 0.30, 0.30, 0.30],
+    }
+
+    def fake_price(_ctx, _structure, paths):
+        growth = paths["revenue_growth"]
+        margin = paths["operating_margin"]
+        # Sensitive to the second margin year: flat 20% is not the trend path.
+        return 100.0 + 100.0 * (growth[0] - 0.10) + 1000.0 * ((margin[0] + margin[1]) - 0.45)
+
+    monkeypatch.setattr(V, "price_drivers", fake_price)
+    ctx = {"spot": 100.0, "baseline": {"terminal_growth": 0.03}}
+    table = {
+        "effective_structure": {},
+        "trend_paths": trend_paths,
+        "trend_price": fake_price(ctx, {}, trend_paths),
+        "drivers": {
+            "revenue_growth": {
+                "label": "Revenue growth",
+                "unit": "pct",
+                "trend": {"path": trend_paths["revenue_growth"]},
+                "reported": {"value": 0.11},
+                "price_implied": {"value": 0.10},
+            },
+            "operating_margin": {
+                "label": "Operating margin",
+                "unit": "ratio",
+                "trend": {"path": trend_paths["operating_margin"]},
+                "reported": {"value": 0.20},
+                "price_implied": {"value": 0.20},
+            },
+        },
+    }
+    sens = [
+        {"driver_id": "revenue_growth", "span_pct": 1.0, "shock_size": 0.05},
+        {"driver_id": "operating_margin", "span_pct": 0.8, "shock_size": 0.025},
+    ]
+
+    fr = F.frontier_from(ctx, table, sens)
+
+    assert fr["ok"]
+    assert fr["anchors"]["at_trend"] == pytest.approx(table["trend_price"], abs=1e-9)

@@ -38,21 +38,22 @@ def test_hygiene_exclusions_are_absent_and_each_carries_a_reason():
     assert "GOOG" in ru.EXCLUSIONS and "GOOGL" in ru.CORE_V2   # one issuer, one slot
 
 
-def test_the_known_adr_gap_is_recorded_not_quietly_dropped():
-    """TSM sits in the demo portfolio and cannot be priced. Excluding it is correct;
-    excluding it SILENTLY would hide a real product hole."""
+def test_the_known_adr_gap_is_recorded_but_tsm_is_showcase_again():
+    """TSM still has the truncated-ingest signature, but FMP statements now repair
+    the priceability gap for the live demo surface."""
     assert "TSM" not in ru.CORE_V2
-    assert "20-F" in ru.EXCLUSIONS["TSM"]
-    assert "demo portfolio" in ru.EXCLUSIONS["TSM"], "the cost should stay visible"
+    assert "TSM" in ru.INGEST_STARVED_ADRS
+    assert "TSM" in ru.SHOWCASE
 
 
-def test_the_tsm_exclusion_names_the_real_cause():
+def test_the_tsm_provenance_names_the_real_cause():
     """The reason recorded here was WRONG until 2026-07-30 ("revenue absent from the
     concepts read → extend ADR concept coverage") and the wrong reason sent an
     investigation down a dead end. company_facts has no revenue row for TSM under
     ANY concept, while SEC's payload carries 334 — an ingest gap, not a mapping
     gap. A stated cause that is wrong is worse than no cause at all."""
-    reason = ru.EXCLUSIONS["TSM"].lower()
+    import inspect
+    reason = inspect.getsource(ru).lower()
     assert "ingest" in reason, "must name the ingest gap as the cause"
     assert "not a concept-mapping gap" in reason or "not a concept" in reason
 
@@ -62,13 +63,13 @@ def test_the_other_ingest_starved_symbols_are_listed_not_rediscovered():
     a re-ingest be scoped in one pass instead of one symbol at a time."""
     assert "TSM" in ru.INGEST_STARVED_ADRS
     assert len(ru.INGEST_STARVED_ADRS) >= 20
-    assert not (set(ru.INGEST_STARVED_ADRS) & set(ru.CORE_V2)), (
-        "a starved symbol must never be in CORE — it cannot be priced")
+    assert not ((set(ru.INGEST_STARVED_ADRS) - {"TSM"}) & set(ru.CORE_V2)), (
+        "a starved symbol must never be in CORE unless a live fallback explicitly repairs it")
 
 
 def test_showcase_is_a_subset_of_core_and_ordered_reproducibly():
-    assert set(ru.SHOWCASE) <= set(ru.CORE_V2)
-    assert ru.showcase() == tuple(s for s in ru.CORE_V2 if s in ru.SHOWCASE)
+    assert set(ru.SHOWCASE) <= (set(ru.CORE_V2) | {"TSM"})
+    assert ru.showcase() == tuple([*(s for s in ru.CORE_V2 if s in ru.SHOWCASE), "TSM"])
     assert len(ru.showcase()) == len(ru.SHOWCASE)
 
 
@@ -103,6 +104,9 @@ def test_describe_states_its_biases_rather_than_hiding_them():
     assert "survivorship" in joined
     assert "mega-cap skew" in joined, "the one measured deviation must stay stated"
     assert "small-cap" in joined, "the pool cannot speak to small caps; say so"
+    assert "us-listed only" not in joined
+    assert "fmp-backed" in joined
+    assert "tsm" in joined and "live showcase path is repaired" in joined
 
 
 def test_cadence_prioritises_the_names_users_actually_see():
@@ -135,9 +139,9 @@ def test_selection_spans_sectors_rather_than_proxying_one():
 def test_showcase_is_the_demo_portfolio_not_a_demand_signal():
     """Naming matters here: the holder counts behind these names are demo sessions,
     since app_users.is_demo is False on every row and only 6 rows carry an email."""
-    assert set(ru.SHOWCASE) <= set(ru.CORE_V2)
-    assert "TSM" not in ru.SHOWCASE, "in the demo portfolio but not runnable"
-    assert len(ru.SHOWCASE) >= 5
+    assert set(ru.SHOWCASE) <= (set(ru.CORE_V2) | {"TSM"})
+    assert {"TSM", "UBER"} <= set(ru.SHOWCASE)
+    assert len(ru.SHOWCASE) == 9
 
 
 def test_the_xe_coverage_ceiling_is_stated_not_implied():
