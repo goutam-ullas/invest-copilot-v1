@@ -66,6 +66,14 @@ def test_analyst_refresh_passes_region(client):
     assert mock.call_args.kwargs.get("region") == "in"
 
 
+def test_analyst_refresh_passes_force(client):
+    with patch("app.engines.analysis_eligibility.ensure_analysis_for_click") as mock:
+        mock.return_value = {"status": "pending", "enqueued": True, "forced": True}
+        r = client.post("/engines/analyst/refresh/TSM?force=1")
+    assert r.status_code == 200
+    assert mock.call_args.kwargs.get("force") is True
+
+
 def test_analyst_refresh_blocked_starter_quota(client):
     with patch("app.engines.analysis_eligibility.ensure_analysis_for_click") as mock:
         mock.return_value = {

@@ -811,7 +811,7 @@ export async function runAnalyst(topN: number | null = null, region?: string | n
 }
 
 /**
- * Trigger a fresh Lead Analyst run for `symbol`. Used by the symbol-hero
+ * Trigger a fresh symbol-engine run for `symbol`. Used by the symbol-hero
  * stale-verdict banner ("Re-analyze now"). Routes through
  * ensure_analysis_for_click so it shares quota / coverage / queue logic with
  * the click-to-trigger research path (and actually refreshes the
@@ -820,8 +820,11 @@ export async function runAnalyst(topN: number | null = null, region?: string | n
  *   {status: "pending", enqueued: true, run_id: "..."}
  *   {status: "blocked", reason: "starter_quota" | "enqueue_failed" | ...}
  */
-export async function triggerSymbolReanalysis(symbol: string, region?: string | null) {
-  const qs = region ? `?region=${encodeURIComponent(region)}` : "";
+export async function triggerSymbolReanalysis(symbol: string, region?: string | null, force = true) {
+  const params = new URLSearchParams();
+  if (region) params.set("region", region);
+  if (force) params.set("force", "1");
+  const qs = params.toString() ? `?${params.toString()}` : "";
   return fetchJson<{
     status: "ready" | "pending" | "blocked";
     cached?: boolean;

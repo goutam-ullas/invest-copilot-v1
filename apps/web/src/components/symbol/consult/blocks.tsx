@@ -412,9 +412,13 @@ export function FragileAssumptions({ c }: { c: DriverConsultation }) {
       {!v2 && cs?.story && <p style={{ ...body, marginTop: 8 }}>{cs.story}</p>}
       {v2 ? (
         (cs?.bear_weighting || cs?.bull_weighting) && (
-          <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 8, marginTop: 8 }}>
-            {cs.bear_weighting && <p style={body}><b>Bear weighting.</b> {labelIds(cs.bear_weighting, c)} <DriverChips ids={cs.bear_drivers} c={c} /></p>}
-            {cs.bull_weighting && <p style={body}><b>Bull weighting.</b> {labelIds(cs.bull_weighting, c)} <DriverChips ids={cs.bull_drivers} c={c} /></p>}
+          <div className="caseColumns" style={{ display: "grid", gap: 16, marginTop: 10 }}>
+            {cs.bear_weighting && (
+              <CaseColumnRich head="Bear case" text={cs.bear_weighting} tone="var(--tone-bad)" chipIds={cs.bear_drivers} c={c} />
+            )}
+            {cs.bull_weighting && (
+              <CaseColumnRich head="Bull case" text={cs.bull_weighting} tone="var(--tone-good)" chipIds={cs.bull_drivers} c={c} />
+            )}
           </div>
         )
       ) : (
@@ -439,8 +443,7 @@ export function FragileAssumptions({ c }: { c: DriverConsultation }) {
 
 /** One side of the case: a lead sentence in the primary ink, the rest in body. */
 function CaseColumn({ head, text, tone }: { head: string; text: string; tone: string }) {
-  const m = /^(.+?[.!?])(\s+[\s\S]*)?$/.exec(text.trim());
-  const lead = m ? m[1] : text, rest = m && m[2] ? m[2].trim() : "";
+  const { lead, rest } = splitCaseText(text);
   return (
     <div style={{ borderTop: `2px solid ${tone}`, paddingTop: 8 }}>
       <div style={{ ...eyebrow, color: tone }}>{head}</div>
@@ -448,6 +451,34 @@ function CaseColumn({ head, text, tone }: { head: string; text: string; tone: st
       {rest && <p style={{ ...body, margin: 0 }}>{rest}</p>}
     </div>
   );
+}
+
+function CaseColumnRich({ head, text, tone, chipIds, c }: {
+  head: string;
+  text: string;
+  tone: string;
+  chipIds?: string[];
+  c: DriverConsultation;
+}) {
+  const { lead, rest } = splitCaseText(text);
+  return (
+    <div style={{ borderTop: `2px solid ${tone}`, paddingTop: 8 }}>
+      <div style={{ ...eyebrow, color: tone }}>{head}</div>
+      <p style={{ ...body, fontWeight: 600, margin: "0 0 6px" }}>{labelIds(lead, c)}</p>
+      {rest && <p style={{ ...body, margin: 0 }}>{labelIds(rest, c)}</p>}
+      {chipIds && chipIds.length > 0 && (
+        <div style={{ marginTop: 6 }}>
+          <DriverChips ids={chipIds} c={c} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function splitCaseText(text: string): { lead: string; rest: string } {
+  const trimmed = text.trim();
+  const m = /^(.+?[.!?])(\s+[\s\S]*)?$/.exec(trimmed);
+  return { lead: m ? m[1] : trimmed, rest: m && m[2] ? m[2].trim() : "" };
 }
 
 // ── 4 · What do you believe ─────────────────────────────────────────────────

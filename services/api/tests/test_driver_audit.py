@@ -131,6 +131,54 @@ def test_street_gap_with_variant_bridge_is_not_gate_degrading(db_engine):
     assert not any(w["code"] == "street_gap_unexplained" for w in r["gate"]["warnings"])
 
 
+def test_street_scale_mismatch_is_not_explained_by_common_delta(db_engine):
+    with db_engine.begin() as c:
+        c.execute(text("""INSERT INTO company_facts
+                          (symbol, concept, unit, value, period_end, fy, fp, form)
+                          VALUES ('TSM', 'Revenues', 'USD', 90.0e9, '2025-12-31', 2025, 'FY', '20-F')"""))
+        for pe, rev in (("2026-12-31", 3_806_872_700_000.0), ("2027-12-31", 5_421_378_600_000.0)):
+            c.execute(text("""INSERT INTO consensus_estimates
+                              (symbol, region, period_type, period_end, rev_est_mean, eps_est_mean, num_analysts)
+                              VALUES ('TSM', 'us', 'annual', :pe, :rev, 0, 28)"""),
+                      {"pe": pe, "rev": rev})
+
+    read = {
+        "ok": True,
+        "symbol": "TSM",
+        "structure": {"version": 2, "status": "draft", "segments": [
+            {"id": "total", "weight": 1.0, "growth_expr": "total_revenue_growth",
+             "drivers": [{"id": "total_revenue_growth"}]},
+        ]},
+        "price": {
+            "spot": 413.75,
+            "at_trend": 54.50,
+            "stamp": {"hist": {"latest_revenue": 90.0e9}},
+            "street_total": {"path": [3_806_872_700_000.0, 5_421_378_600_000.0]},
+            "needs_common_growth_delta": {"value": 0.3832},
+        },
+        "drivers": {
+            "total_revenue_growth": {
+                "label": "Revenue growth",
+                "unit": "pct",
+                "reported": {"period_end": "2025-12-31", "value": 0.34},
+                "trend": {"path": [0.1276, 0.1307]},
+            },
+        },
+        "sensitivities": [],
+        "coverage": {"n_drivers": 1, "n_meeting": 1},
+    }
+    with db_engine.connect() as c:
+        r = A.audit(read, c, "us", observations={})
+
+    street = r["checks"]["street_reconciliation"]
+    assert street["classification"] == "scale_mismatch_suspected"
+    assert street["explained"] is False
+    assert r["gate"]["status"] == "degraded"
+    warnings = r["gate"]["warnings"]
+    assert any(w["code"] == "street_gap_unexplained" and w["root_cause"] == "consensus_currency_or_unit_mismatch" for w in warnings)
+    assert any(w["code"] == "kernel_gap_unexplained" for w in warnings)
+
+
 def test_a_path_far_above_the_street_is_the_operating_gap_not_the_kernel(db_engine):
     read = _read(mobility_growth=0.40)                     # carried forward, this runs far above consensus
     with db_engine.connect() as c:

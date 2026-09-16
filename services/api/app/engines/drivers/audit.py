@@ -37,6 +37,7 @@ from sqlalchemy import text
 log = logging.getLogger(__name__)
 
 STREET_BAND = 0.10                 # at-trend revenue vs consensus, either of the next two fiscal years
+STREET_SCALE_MISMATCH_RATIO = 5.0   # likely units/currency mismatch when one path is >5x the other
 KERNEL_GAP = 0.15                  # at-trend price vs spot
 BASELINE_SPOT_BAND = 0.15           # the model baseline is close enough to spot to explain a read gap
 MARGIN_EXPLANATION_PP = 0.02        # margin delta large enough to explain as a real expectation
@@ -468,16 +469,33 @@ def _street_reconciliation(read: dict, worst: dict[str, Any]) -> dict[str, Any]:
         did for did, row in drivers.items()
         if _num(((row or {}).get("price_implied") or {}).get("value")) is not None
     ]
-    bridge_available = bool(st_path) and bool(variant or _num(common.get("value")) is not None or sent_driver or priced)
+    at_trend = _num(worst.get("at_trend"))
+    street = _num(worst.get("street"))
+    scale_ratio = None
+    if at_trend and street and at_trend > 0 and street > 0:
+        scale_ratio = max(at_trend, street) / min(at_trend, street)
+    scale_mismatch = scale_ratio is not None and scale_ratio >= STREET_SCALE_MISMATCH_RATIO
+    driver_bridge_available = bool(variant or sent_driver or priced)
+    common_delta_available = _num(common.get("value")) is not None
+    bridge_available = bool(st_path) and driver_bridge_available and not scale_mismatch
+    if scale_mismatch:
+        classification = "scale_mismatch_suspected"
+    elif bridge_available:
+        classification = "variant_bridge_available"
+    elif bool(st_path) and common_delta_available:
+        classification = "common_delta_only"
+    else:
+        classification = "unexplained"
     top_variant = None
     if variant:
         did, row = max(variant.items(), key=lambda kv: abs(float(kv[1].get("delta") or 0.0)))
         top_variant = {"driver_id": did, "delta": round(float(row.get("delta") or 0.0), 4)}
     return {
-        "classification": "variant_bridge_available" if bridge_available else "unexplained",
+        "classification": classification,
         "fy": worst.get("fy"),
         "diff": worst.get("diff"),
         "street_total_available": bool(st_path),
+        "scale_ratio": round(scale_ratio, 4) if scale_ratio is not None else None,
         "common_growth_delta": _num(common.get("value")),
         "sentence_driver_id": sent_driver,
         "priced_driver_count": len(priced),
@@ -806,13 +824,18 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
                 street_recon = _street_reconciliation(read, worst)
                 checks["street_reconciliation"] = street_recon
                 if not street_recon.get("explained"):
+                    scale_mismatch = street_recon.get("classification") == "scale_mismatch_suspected"
                     flags.append({"code": "street_gap", "severity": "medium",
                                   "text": f"At trend the model's revenue for {worst['fy'][:4]} is {worst['diff']:+.0%} against the street's {worst['street'] / 1e9:.1f}bn ({worst['n']} analysts)."})
                     _add_gate_warning(gate, _gate_item(
                         "street_gap_unexplained",
                         f"The at-trend revenue path is {abs(worst['diff']):.0%} {direction} the street for {worst['fy'][:4]}.",
-                        root_cause="operating_path_consensus_reconciliation_gap",
-                        repair="reconcile driver trend assumptions to consensus revenue, or explicitly mark the read as a variant view with the diverging driver bridge",
+                        root_cause="consensus_currency_or_unit_mismatch" if scale_mismatch else "operating_path_consensus_reconciliation_gap",
+                        repair=(
+                            "normalize consensus revenue and the engine revenue path to the same currency and share line, then rerun the read"
+                            if scale_mismatch else
+                            "reconcile driver trend assumptions to consensus revenue, or explicitly mark the read as a variant view with the diverging driver bridge"
+                        ),
                     ))
         # 3. the shock -----------------------------------------------------------
         obs = observations or {}
@@ -864,6 +887,20 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
                     root_cause="valuation_kernel_gap_without_consensus_bridge",
                     repair="load a street revenue path, then rerun the kernel bridge before marking the read investor-ready",
                 ))
+            elif abs(gap) > KERNEL_GAP and checks.get("street") and not street_ok:
+                street_recon = checks.get("street_reconciliation") or {}
+                if isinstance(street_recon, dict) and not street_recon.get("explained") and recon.get("needs_operator"):
+                    flags.append({"code": "kernel_gap", "severity": "medium",
+                                  "text": (
+                                      f"At trend the model prices {gap:+.0%} against today's price while the street revenue bridge is unresolved; "
+                                      "the non-revenue valuation bridge also remains unexplained."
+                                  )})
+                    _add_gate_warning(gate, _gate_item(
+                        "kernel_gap_unexplained",
+                        f"At trend the model prices {gap:+.0%} against today's price, while the street revenue bridge is unresolved and the margin/rate/multiple bridge did not explain it.",
+                        root_cause=str(recon.get("classification") or "unexplained_after_reconciliation"),
+                        repair="after normalizing the street revenue bridge, complete the valuation kernel bridge: margin path, WACC, terminal multiple, cash conversion, tax, dilution, capex, and NWC",
+                    ))
         # 4b. kernel inputs the filings can check (register 73) ---------------------
         if ki:
             checks["kernel_inputs"] = ki

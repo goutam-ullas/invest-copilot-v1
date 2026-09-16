@@ -160,21 +160,24 @@ def ensure_analysis_for_click(
     user_id: str,
     symbol: str,
     region: str = "us",
+    *,
+    force: bool = False,
 ) -> dict[str, Any]:
     """Ensure research exists for (user_id, symbol).
 
     Phase 0 of the driver-model plan (2026-09-05), decision 1: the Lead
-    Analyst retires from the user path outright. A cache miss now enqueues a
+    Analyst retires from the user path outright. A cache miss, or an explicit
+    forced refresh, now enqueues a
     deterministic engine run (``run_symbol_batch`` with ``run_llm=False`` --
     zero LLM spend) that persists through the same path the nightly batch
     uses, so the row it writes is the row the symbol page reads.
 
     Policy:
       - IPO symbols (in ipo_calendar): route to IPO analyst pipeline.
-      - Pro users: no quota; enqueue if data is missing.
+      - Pro users: no quota; enqueue if data is missing or force=True.
       - Starter users: check daily 'research' quota; if blocked, return
-        without enqueueing. If allowed AND data is missing, increment the
-        counter and enqueue. Viewing previously-cached rows never counts.
+        without enqueueing. If allowed AND data is missing, or force=True,
+        increment the counter and enqueue. Viewing previously-cached rows never counts.
 
     Returns one of:
       {'status': 'ready',   'cached': True}              — data exists
@@ -192,15 +195,17 @@ def ensure_analysis_for_click(
     if _is_ipo_symbol(sym, region):
         return _ensure_ipo_analysis(user_id, sym, region)
 
-    # 1. Cache check — if Lead Analyst output already exists, no trigger needed.
+    # 1. Cache check — if the engine row already exists, no trigger needed.
     #    The function in analyst.py is `get_research`; the route module re-exports
     #    it as `get_analyst_research`. Use the original name here.
-    try:
-        from .analyst import get_research as _get_research
-        cached = _get_research(symbol=sym, region=region, user_id=user_id)
-    except Exception as e:
-        log.debug("ensure_analysis_for_click: cache check failed for %s: %s", sym, e)
-        cached = None
+    cached = None
+    if not force:
+        try:
+            from .analyst import get_research as _get_research
+            cached = _get_research(symbol=sym, region=region, user_id=user_id)
+        except Exception as e:
+            log.debug("ensure_analysis_for_click: cache check failed for %s: %s", sym, e)
+            cached = None
 
     # An engine row is the read. The hybrid depth pass (an LA-shaped row rooted
     # on the engine) and the Lead Analyst itself no longer run from a click.
@@ -237,16 +242,15 @@ def ensure_analysis_for_click(
     # 3. Enqueue the engine run. Reuses the durable-jobs queue pattern
     #    already used throughout routes/engines.py (e.g. /analyst/run-with-ideas).
     #
-    # 2026-05-22 fix — use the STATIC job_name "analyst.click" with the
-    # symbol carried on the payload. The previous dynamic naming
-    # (f"analyst.click.{sym}") meant that every (symbol) generated a
+    # Use a STATIC job_name with the symbol carried on the payload. The old
+    # dynamic naming pattern meant that every symbol generated a
     # distinct job_name, and the worker's claim_next filter
     # (`job_name IN (...handler_keys)`) listed only static names — so the
     # worker NEVER claimed these jobs (status='queued' forever). Under
     # the current production config DURABLE_QUEUE_INLINE_EXECUTION=0 the
     # inline-execution path is also disabled, so the route couldn't fall
     # back to in-process execution either. Result: every user click for
-    # a symbol whose Lead Analyst output was missing piled up an
+    # a symbol whose engine output was missing piled up an
     # orphaned queue row that the UI's "running analyses" badge polled
     # forever. The static job_name + handler registration in
     # workers/runner.py makes the worker claim + execute these jobs;
@@ -264,11 +268,16 @@ def ensure_analysis_for_click(
         _idem_kind = "xe"
 
         today_str = _dt.now(_tz.utc).strftime("%Y%m%d")
-        idem = f"{_idem_kind}:{user_id}:{sym}:{region}:{today_str}"
+        forced_minute = _dt.now(_tz.utc).strftime("%Y%m%d%H%M")
+        idem = (
+            f"xe-force:{user_id}:{sym}:{region}:{forced_minute}"
+            if force else
+            f"{_idem_kind}:{user_id}:{sym}:{region}:{today_str}"
+        )
         state = _queue.submit(
             job_name=_job_name,
             fn=_run,
-            payload={"user_id": user_id, "symbol": sym, "region": region},
+            payload={"user_id": user_id, "symbol": sym, "region": region, "force": bool(force)},
             max_attempts=2,
             idempotency_key=idem,
         )
@@ -276,8 +285,8 @@ def ensure_analysis_for_click(
         # 2026-05-20 Phase B — seed the analyst_run_progress row so the
         # frontend's /analyst/progress/{run_id} poll returns a 'queued'
         # state immediately, even before the worker thread starts. The
-        # Lead Analyst loop will flip it to 'running' on its first
-        # emit_stage call. Failure here is non-fatal — the LA can still
+        # symbol engine will flip it to 'running' on its first
+        # emit_stage call. Failure here is non-fatal — the engine can still
         # populate the row on first emit_stage thanks to defensive
         # upserts in analyst_progress.emit_stage.
         try:
@@ -311,6 +320,7 @@ def ensure_analysis_for_click(
             "status": "pending",
             "enqueued": True,
             "run_id": getattr(state, "run_id", None),
+            "forced": bool(force),
         }
     except Exception as e:
         log.exception("ensure_analysis_for_click: enqueue failed for %s/%s: %s",

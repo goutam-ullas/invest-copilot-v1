@@ -187,6 +187,32 @@ def test_click_returns_ready_on_cache_hit(db_engine, monkeypatch):
     assert result == {"status": "ready", "cached": True}
 
 
+def test_force_refresh_bypasses_cache_and_enqueues_current_engine(db_engine, monkeypatch):
+    """Explicit reanalysis should enqueue the symbol engine even when a cached read exists."""
+    monkeypatch.setattr("app.engines.analyst.get_research",
+                        lambda symbol, region, user_id: {"symbol": symbol, "thesis": "cached"})
+    monkeypatch.setattr("app.engines.billing.is_plan_at_least",
+                        lambda u, t: True)
+
+    submitted = {}
+    class _FakeState:
+        run_id = "run-force"
+    def _submit(*, job_name, fn, payload, max_attempts=2, idempotency_key=None):
+        submitted["job_name"] = job_name
+        submitted["payload"] = payload
+        submitted["idempotency_key"] = idempotency_key
+        return _FakeState()
+    monkeypatch.setattr("app.workers.durable_jobs.queue.submit", _submit)
+
+    from app.engines.analysis_eligibility import ensure_analysis_for_click
+    result = ensure_analysis_for_click("pro1", "TSM", force=True)
+    assert result["status"] == "pending"
+    assert result["forced"] is True
+    assert submitted["job_name"] == "xe.symbol"
+    assert submitted["payload"] == {"user_id": "pro1", "symbol": "TSM", "region": "us", "force": True}
+    assert submitted["idempotency_key"].startswith("xe-force:pro1:TSM:us:")
+
+
 def test_click_pro_enqueues_on_miss(db_engine, monkeypatch):
     """Pro user + no cached data → enqueue and return 'pending'."""
     monkeypatch.setattr("app.engines.analyst.get_research",
