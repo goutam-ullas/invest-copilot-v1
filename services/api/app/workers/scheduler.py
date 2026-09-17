@@ -3343,6 +3343,49 @@ def job_expectations_monitors():
         log.exception("scheduler: expectations_monitors failed: %s", e)
 
 
+def _analysis_quality_symbols() -> list[str]:
+    raw = getattr(settings, "ANALYSIS_QUALITY_BASELINE_SYMBOLS", "") or ""
+    return [s.strip().upper() for s in raw.split(",") if s.strip()]
+
+
+def job_analysis_quality_baseline():
+    """Daily product-read integrity baseline for the demo portfolio.
+
+    This runs the same driver-consultation path users see, persists the quality
+    snapshot, and lets the existing owner-only integrity message path fan out
+    Slack/email tasks for any repair the gate cannot complete itself.
+    """
+    if not getattr(settings, "ANALYSIS_QUALITY_BASELINE_ENABLED", True):
+        return {"ok": True, "skipped": True, "reason": "analysis_quality_baseline_disabled"}
+    log.info("scheduler: analysis_quality_baseline starting")
+    try:
+        from app.engines.drivers import forecast_ledger as FL
+        result = FL.run_quality_baseline(
+            _analysis_quality_symbols(),
+            region="us",
+            scope=getattr(settings, "ANALYSIS_QUALITY_BASELINE_SCOPE", "demo_portfolio"),
+            include_tsm=getattr(settings, "ANALYSIS_QUALITY_BASELINE_INCLUDE_TSM", False),
+            persist=True,
+        )
+        metrics = result.get("metrics") or {}
+        summary = {
+            "run_id": result.get("run_id"),
+            "symbols": metrics.get("symbols"),
+            "gate": metrics.get("gate"),
+            "polish": metrics.get("polish"),
+            "warnings": metrics.get("warnings"),
+            "blockers": metrics.get("blockers"),
+        }
+        if result.get("ok"):
+            log.info("scheduler: analysis_quality_baseline done: %s", summary)
+        else:
+            log.warning("scheduler: analysis_quality_baseline needs attention: %s", summary)
+        return result
+    except Exception as e:
+        log.exception("scheduler: analysis_quality_baseline failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
 def job_options_archive():
     """Top up the OPRA options put/call panel (options_day_signals) with the last few weeks of Polygon flat-file
     day-aggs, so the options-flow pod's forward track keeps accumulating at ZERO cost (Databento deep history is
@@ -4266,6 +4309,19 @@ def start_scheduler():
         replace_existing=True,
         max_instances=1,
         coalesce=True,
+    )
+    # Product-read integrity baseline — daily pass over the public demo
+    # portfolio using the exact consultation path the UI renders. If a read
+    # degrades and self-repair cannot finish, owner-only Slack/email messages
+    # carry the root cause and operator task.
+    sched.add_job(
+        job_analysis_quality_baseline,
+        CronTrigger(hour=7, minute=5),
+        id="analysis_quality_baseline",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=3600,
     )
     # Daily funnel-channel snapshot (shadow mode) — records which channel(s)
     # surface each symbol so per-channel realized returns are measurable even

@@ -21,6 +21,8 @@ from .read_ledger import TOLERANCE, _next_print
 
 log = logging.getLogger(__name__)
 
+DEFAULT_QUALITY_BASELINE_SYMBOLS = ["AAPL", "MSFT", "NVDA", "GOOGL", "META", "AMZN", "AVGO", "UBER"]
+
 
 def _num(v: Any) -> float | None:
     try:
@@ -456,6 +458,47 @@ def persist_quality_baseline(conn, baseline: dict[str, Any]) -> str | None:
         except Exception:
             pass
         return None
+
+
+def run_quality_baseline(
+    symbols: list[str] | None = None,
+    *,
+    region: str = "us",
+    scope: str = "demo_portfolio",
+    include_tsm: bool = False,
+    persist: bool = True,
+) -> dict[str, Any]:
+    """Run the UI-equivalent read baseline and persist the snapshot.
+
+    This is the operational wrapper behind both the manual script and the
+    scheduler. Keeping it here prevents the baseline from becoming a one-off
+    script that looks trustworthy but never runs.
+    """
+    from app.db import get_engine
+    from app.engines.drivers.consultation import consult
+
+    selected = [str(s or "").strip().upper() for s in (symbols or DEFAULT_QUALITY_BASELINE_SYMBOLS)]
+    selected = [s for s in selected if s]
+    if include_tsm and "TSM" not in selected:
+        selected.append("TSM")
+
+    reads: list[dict[str, Any]] = []
+    with get_engine().connect() as conn:
+        for sym in selected:
+            try:
+                read = consult(sym, region, conn=conn, persist=persist, _sanitize_audit=False)
+                reads.append(read if isinstance(read, dict) else {"symbol": sym, "ok": False})
+            except Exception as e:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                reads.append({"symbol": sym, "ok": False, "error": str(e)[:200]})
+        baseline = build_quality_baseline(reads, scope=scope, region=region)
+        baseline["ledger"] = ledger_counts(conn, region)
+        if persist:
+            baseline["run_id"] = persist_quality_baseline(conn, baseline)
+    return baseline
 
 
 def ledger_counts(conn, region: str = "us") -> dict[str, Any]:

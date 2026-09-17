@@ -658,6 +658,13 @@ class Settings:
     INTEGRITY_OPERATOR_USER_ID: str = os.getenv("INTEGRITY_OPERATOR_USER_ID", "")
     INTEGRITY_OPERATOR_EMAIL: str = os.getenv("INTEGRITY_OPERATOR_EMAIL", os.getenv("FEEDBACK_TO_EMAIL", "contact@example.com"))
     INTEGRITY_OPERATOR_EMAIL_ENABLED: bool = os.getenv("INTEGRITY_OPERATOR_EMAIL_ENABLED", "1").lower() in ("1", "true", "yes")
+    ANALYSIS_QUALITY_BASELINE_ENABLED: bool = os.getenv("ANALYSIS_QUALITY_BASELINE_ENABLED", "1").lower() in {"1", "true", "yes"}
+    ANALYSIS_QUALITY_BASELINE_SCOPE: str = os.getenv("ANALYSIS_QUALITY_BASELINE_SCOPE", "demo_portfolio")
+    ANALYSIS_QUALITY_BASELINE_SYMBOLS: str = os.getenv(
+        "ANALYSIS_QUALITY_BASELINE_SYMBOLS",
+        "AAPL,MSFT,NVDA,GOOGL,META,AMZN,AVGO,UBER",
+    )
+    ANALYSIS_QUALITY_BASELINE_INCLUDE_TSM: bool = os.getenv("ANALYSIS_QUALITY_BASELINE_INCLUDE_TSM", "0").lower() in {"1", "true", "yes"}
 
     # Coverage slots: total symbols analyzed per user (holdings + opportunities)
     COVERAGE_CAP_STARTER: int = int(os.getenv("COVERAGE_CAP_STARTER", "30"))

@@ -111,3 +111,106 @@ def test_quality_baseline_persists_snapshot(tmp_path):
     metrics = json.loads(stored[1])
     assert metrics["gate"]["pass"] == 1
     assert metrics["polish"]["showcase"] == 1
+
+
+def test_run_quality_baseline_uses_ui_consult_path_and_persists(tmp_path, monkeypatch):
+    from app.migrations.runner import run_migrations
+    import app.db as db
+    from app.engines.drivers import consultation
+
+    eng = create_engine(f"sqlite:///{tmp_path / 't.db'}")
+    run_migrations(engine=eng)
+    calls: list[tuple[str, bool]] = []
+
+    def fake_consult(symbol, region, *, conn=None, persist=True, _sanitize_audit=True, **_kw):  # noqa: ANN001
+        calls.append((symbol, persist))
+        read = _read()
+        read["symbol"] = symbol
+        return read
+
+    monkeypatch.setattr(db, "get_engine", lambda: eng)
+    monkeypatch.setattr(consultation, "consult", fake_consult)
+
+    out = FL.run_quality_baseline(["ACME"], scope="demo_portfolio", persist=True)
+    with eng.connect() as conn:
+        snapshots = conn.execute(text("SELECT COUNT(*) FROM analysis_quality_baselines")).scalar()
+
+    assert out["ok"] is True
+    assert out["run_id"]
+    assert out["symbols"] == ["ACME"]
+    assert calls == [("ACME", True)]
+    assert snapshots == 1
+
+
+def test_run_quality_baseline_no_persist_skips_snapshot(tmp_path, monkeypatch):
+    from app.migrations.runner import run_migrations
+    import app.db as db
+    from app.engines.drivers import consultation
+
+    eng = create_engine(f"sqlite:///{tmp_path / 't.db'}")
+    run_migrations(engine=eng)
+
+    monkeypatch.setattr(db, "get_engine", lambda: eng)
+    monkeypatch.setattr(consultation, "consult", lambda symbol, region, **_kw: {**_read(), "symbol": symbol})
+
+    out = FL.run_quality_baseline(["ACME"], persist=False)
+    with eng.connect() as conn:
+        snapshots = conn.execute(text("SELECT COUNT(*) FROM analysis_quality_baselines")).scalar()
+
+    assert out["ok"] is True
+    assert "run_id" not in out
+    assert snapshots == 0
+
+
+def test_analysis_quality_baseline_job_is_scheduled():
+    import inspect
+    from app.workers import scheduler
+
+    src = inspect.getsource(scheduler.start_scheduler)
+    assert "job_analysis_quality_baseline" in src
+    assert 'id="analysis_quality_baseline"' in src
+
+
+def test_analysis_quality_baseline_job_calls_shared_runner(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.workers import scheduler
+    from app.engines.drivers import forecast_ledger as ledger
+
+    calls: list[dict] = []
+
+    monkeypatch.setattr(scheduler, "settings", SimpleNamespace(
+        ANALYSIS_QUALITY_BASELINE_ENABLED=True,
+        ANALYSIS_QUALITY_BASELINE_SYMBOLS="NVDA,UBER",
+        ANALYSIS_QUALITY_BASELINE_SCOPE="demo_portfolio",
+        ANALYSIS_QUALITY_BASELINE_INCLUDE_TSM=False,
+    ))
+
+    def fake_run(symbols, **kwargs):  # noqa: ANN001
+        calls.append({"symbols": symbols, **kwargs})
+        return {"ok": True, "metrics": {"symbols": len(symbols), "gate": {"pass": len(symbols)}}}
+
+    monkeypatch.setattr(ledger, "run_quality_baseline", fake_run)
+
+    out = scheduler.job_analysis_quality_baseline()
+
+    assert out["ok"] is True
+    assert calls == [{
+        "symbols": ["NVDA", "UBER"],
+        "region": "us",
+        "scope": "demo_portfolio",
+        "include_tsm": False,
+        "persist": True,
+    }]
+
+
+def test_analysis_quality_baseline_job_respects_gate(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.workers import scheduler
+
+    monkeypatch.setattr(scheduler, "settings", SimpleNamespace(
+        ANALYSIS_QUALITY_BASELINE_ENABLED=False,
+    ))
+    out = scheduler.job_analysis_quality_baseline()
+    assert out == {"ok": True, "skipped": True, "reason": "analysis_quality_baseline_disabled"}
