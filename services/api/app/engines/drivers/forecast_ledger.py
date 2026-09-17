@@ -517,6 +517,49 @@ def _counter(items: Iterable[Any]) -> dict[str, int]:
     return dict(sorted(Counter(str(x) for x in items if x is not None).items()))
 
 
+def _operator_attention(read: dict[str, Any], region: str) -> dict[str, Any]:
+    """Pure preview of owner-only repair/operator status for baseline rollups."""
+    audit = read.get("audit") if isinstance(read, dict) else None
+    if not isinstance(audit, dict):
+        return {}
+    symbol = str(read.get("symbol") or "").upper()
+    version_raw = ((read.get("structure") or {}).get("version"))
+    try:
+        version = int(version_raw)
+    except (TypeError, ValueError):
+        return {}
+    try:
+        from . import operator_messages as OM
+
+        built = OM._build(symbol, region, version, audit)  # pure: no DB write, no fanout
+    except Exception as e:
+        log.debug("operator attention preview failed for %s: %s", symbol, e)
+        return {}
+    if not built:
+        return {}
+    payload = built.get("payload") or {}
+    tasks = [
+        {
+            "provider": t.get("provider"),
+            "action": t.get("action"),
+            "severity": t.get("severity"),
+            "source": t.get("source"),
+        }
+        for t in (payload.get("operator_tasks") or [])
+        if isinstance(t, dict)
+    ]
+    return {
+        "status": payload.get("status"),
+        "severity": payload.get("severity"),
+        "gate_status": payload.get("gate_status"),
+        "codes": payload.get("codes") or [],
+        "driver_ids": payload.get("driver_ids") or [],
+        "repair_statuses": payload.get("repair_statuses") or [],
+        "operator_tasks": tasks,
+        "dedup_key": payload.get("dedup_key"),
+    }
+
+
 def build_quality_baseline(reads: list[dict[str, Any]], *, scope: str, region: str = "us") -> dict[str, Any]:
     """Summarize a batch of UI-equivalent reads into a repeatable baseline."""
     rows: list[dict[str, Any]] = []
@@ -525,6 +568,7 @@ def build_quality_baseline(reads: list[dict[str, Any]], *, scope: str, region: s
         gate = audit.get("gate") or {}
         polish = audit.get("polish") or ((audit.get("checks") or {}).get("polish") or {})
         flags = audit.get("flags") or []
+        attention = _operator_attention(read, region)
         rows.append({
             "symbol": read.get("symbol"),
             "ok": bool(read.get("ok")),
@@ -536,7 +580,15 @@ def build_quality_baseline(reads: list[dict[str, Any]], *, scope: str, region: s
             "high_flags": [f.get("code") for f in flags if isinstance(f, dict) and f.get("severity") == "high"],
             "medium_flags": [f.get("code") for f in flags if isinstance(f, dict) and f.get("severity") == "medium"],
             "coverage": (read.get("coverage") or {}).get("share_with_4_quarterly"),
+            "operator_attention": attention or None,
         })
+    attention_rows = [r["operator_attention"] for r in rows if isinstance(r.get("operator_attention"), dict)]
+    task_rows = [
+        t
+        for attention in attention_rows
+        for t in (attention.get("operator_tasks") or [])
+        if isinstance(t, dict)
+    ]
     metrics = {
         "symbols": len(rows),
         "ok": sum(1 for r in rows if r["ok"]),
@@ -547,6 +599,14 @@ def build_quality_baseline(reads: list[dict[str, Any]], *, scope: str, region: s
         "warnings": _counter(c for r in rows for c in r["warnings"]),
         "high_flags": _counter(c for r in rows for c in r["high_flags"]),
         "medium_flags": _counter(c for r in rows for c in r["medium_flags"]),
+        "operator_attention": {
+            "symbols": len(attention_rows),
+            "status": _counter(a.get("status") for a in attention_rows),
+            "severity": _counter(a.get("severity") for a in attention_rows),
+            "repair_statuses": _counter(s for a in attention_rows for s in (a.get("repair_statuses") or [])),
+            "task_providers": _counter(t.get("provider") for t in task_rows),
+            "task_sources": _counter(t.get("source") for t in task_rows),
+        },
     }
     return {
         "ok": metrics["failed"] == 0 and metrics["gate"].get("blocked", 0) == 0,

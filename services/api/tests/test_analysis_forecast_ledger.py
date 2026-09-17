@@ -43,6 +43,49 @@ def _read() -> dict:
     }
 
 
+def _read_needing_operator_attention() -> dict:
+    read = _read()
+    read["symbol"] = "UBER"
+    read["structure"]["version"] = 5
+    read["audit"] = {
+        "flags": [{"code": "kernel_gap", "severity": "high", "text": "x"}],
+        "n_high": 1,
+        "n_medium": 1,
+        "audited_at": "2026-09-17T10:00:00+00:00",
+        "gate": {
+            "status": "degraded",
+            "checked_at": "2026-09-17T10:00:00+00:00",
+            "warnings": [{
+                "code": "kernel_gap_unexplained",
+                "text": "At trend the model price is far from spot while revenue is near consensus.",
+                "root_cause": "valuation_kernel_discounting_or_cash_conversion_gap",
+                "repair": "bridge WACC, terminal multiple, cash conversion, tax, dilution, and margin bridge inputs",
+            }],
+        },
+        "repair": {
+            "ok": True,
+            "changed": False,
+            "actions": [{
+                "kind": "refresh_driver_kpis",
+                "after": {
+                    "transcript_stats": {"errors": [{
+                        "provider": "Financial Modeling Prep",
+                        "source": "transcript",
+                        "status_code": 402,
+                        "endpoint": "earning-call-transcript",
+                        "message": "Premium Query Parameter; FMP Ultimate transcript access required.",
+                    }]},
+                },
+            }],
+            "unfixed": [{
+                "code": "kernel_gap_unexplained",
+                "repair_status": "kernel_reconciliation_required",
+            }],
+        },
+    }
+    return read
+
+
 def test_forecast_ledger_records_idempotent_rows_and_benchmark_status(tmp_path):
     from app.migrations.runner import run_migrations
 
@@ -149,6 +192,21 @@ def test_quality_baseline_persists_snapshot(tmp_path):
     metrics = json.loads(stored[1])
     assert metrics["gate"]["pass"] == 1
     assert metrics["polish"]["showcase"] == 1
+
+
+def test_quality_baseline_rolls_up_operator_attention():
+    baseline = FL.build_quality_baseline([_read(), _read_needing_operator_attention()], scope="demo_portfolio")
+    metrics = baseline["metrics"]
+    rows = {r["symbol"]: r for r in baseline["rows"]}
+
+    assert metrics["operator_attention"]["symbols"] == 1
+    assert metrics["operator_attention"]["status"] == {"manual_repair_required": 1}
+    assert metrics["operator_attention"]["severity"] == {"high": 1}
+    assert metrics["operator_attention"]["repair_statuses"] == {"kernel_reconciliation_required": 1}
+    assert metrics["operator_attention"]["task_providers"]["Financial Modeling Prep"] == 1
+    assert metrics["operator_attention"]["task_providers"]["Dawo valuation kernel"] == 1
+    assert rows["ACME"]["operator_attention"] is None
+    assert rows["UBER"]["operator_attention"]["codes"] == ["kernel_gap_unexplained"]
 
 
 def test_run_quality_baseline_uses_ui_consult_path_and_persists(tmp_path, monkeypatch):

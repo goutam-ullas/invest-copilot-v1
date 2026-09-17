@@ -3416,6 +3416,7 @@ def job_analysis_quality_baseline():
             "polish": metrics.get("polish"),
             "warnings": metrics.get("warnings"),
             "blockers": metrics.get("blockers"),
+            "operator_attention": metrics.get("operator_attention"),
         }
         if result.get("ok"):
             log.info("scheduler: analysis_quality_baseline done: %s", summary)
