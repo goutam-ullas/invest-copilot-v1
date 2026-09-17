@@ -22,6 +22,8 @@ jobs:
       - name: Run API tests
         env:
           NEON_CONN_STR: "sqlite:///./ci.db"
+          ENABLE_AUTH: "false"
+          REQUIRE_USER_LOGIN: "false"
           OPENAI_API_KEY: "test-openai-key"
           ANTHROPIC_API_KEY: "test-anthropic-key"
           SERVICE_API_KEY: "test-service-key"
