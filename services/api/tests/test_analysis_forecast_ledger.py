@@ -96,6 +96,44 @@ def test_forecast_ledger_scores_next_print_only_after_prior_period(tmp_path):
     assert any(r[0] == "driver_trend_forecast" and r[1] == "pending" for r in rows)
 
 
+def test_score_pending_forecasts_sweeps_symbols_and_reports_accuracy(tmp_path):
+    from app.migrations.runner import run_migrations
+
+    eng = create_engine(f"sqlite:///{tmp_path / 't.db'}")
+    run_migrations(engine=eng)
+    with eng.connect() as conn:
+        FL.record_read_forecasts(conn, _read(), issued_on="2026-09-17")
+        other = _read()
+        other["symbol"] = "BETA"
+        other["drivers"]["revenue_growth"]["trend"]["path"] = [0.20]
+        other["drivers"]["revenue_growth"]["price_implied"]["value"] = 0.19
+        FL.record_read_forecasts(conn, other, issued_on="2026-09-17")
+        with conn.begin_nested():
+            conn.execute(text("""
+                INSERT INTO driver_kpi_observations
+                  (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote)
+                VALUES
+                  ('ACME', 'us', 'revenue_growth', '2026-09-30', 'quarterly', 0.18, 'pct', 'filing', 'acme-q', 'next'),
+                  ('BETA', 'us', 'revenue_growth', '2026-09-30', 'quarterly', 0.17, 'pct', 'filing', 'beta-q', 'next')
+            """))
+        conn.commit()
+
+        out = FL.score_pending_forecasts(conn, region="us")
+        report = FL.accuracy_report(conn, region="us", min_sample=1)
+
+    assert out["ok"] is True
+    assert out["symbols_checked"] == 2
+    assert out["resolved"] == 4
+    assert out["by_symbol"] == {"ACME": 2, "BETA": 2}
+    assert report["ok"] is True
+    assert report["resolved"] == 4
+    trend = [r for r in report["by_forecast"] if r["forecast_type"] == "driver_trend_forecast"][0]
+    assert trend["n"] == 2
+    assert trend["sufficient_sample"] is True
+    assert trend["mae"] == 0.045
+    assert report["largest_driver_errors"][0]["driver_id"] == "revenue_growth"
+
+
 def test_quality_baseline_persists_snapshot(tmp_path):
     from app.migrations.runner import run_migrations
 
@@ -169,6 +207,67 @@ def test_analysis_quality_baseline_job_is_scheduled():
     src = inspect.getsource(scheduler.start_scheduler)
     assert "job_analysis_quality_baseline" in src
     assert 'id="analysis_quality_baseline"' in src
+
+
+def test_analysis_forecast_resolution_job_is_scheduled():
+    import inspect
+    from app.workers import scheduler
+
+    src = inspect.getsource(scheduler.start_scheduler)
+    assert "job_analysis_forecast_resolution" in src
+    assert 'id="analysis_forecast_resolution"' in src
+
+
+def test_analysis_forecast_resolution_job_calls_shared_runner(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from app.migrations.runner import run_migrations
+    import app.db as db
+    from app.workers import scheduler
+
+    eng = create_engine(f"sqlite:///{tmp_path / 't.db'}")
+    run_migrations(engine=eng)
+    calls: list[dict] = []
+
+    monkeypatch.setattr(scheduler, "settings", SimpleNamespace(
+        ANALYSIS_FORECAST_RESOLUTION_ENABLED=True,
+        ANALYSIS_FORECAST_RESOLUTION_MAX_SYMBOLS=17,
+        ANALYSIS_FORECAST_ACCURACY_MIN_SAMPLE=3,
+    ))
+    monkeypatch.setattr(db, "get_engine", lambda: eng)
+
+    from app.engines.drivers import forecast_ledger as ledger
+
+    def fake_score(conn, **kwargs):  # noqa: ANN001
+        calls.append({"fn": "score", **kwargs})
+        return {"ok": True, "resolved": 2, "symbols_checked": 1, "ledger": {"ok": True}}
+
+    def fake_report(conn, **kwargs):  # noqa: ANN001
+        calls.append({"fn": "report", **kwargs})
+        return {"ok": True, "resolved": 2, "by_forecast": [], "largest_driver_errors": []}
+
+    monkeypatch.setattr(ledger, "score_pending_forecasts", fake_score)
+    monkeypatch.setattr(ledger, "accuracy_report", fake_report)
+
+    out = scheduler.job_analysis_forecast_resolution()
+
+    assert out["ok"] is True
+    assert calls == [
+        {"fn": "score", "region": "us", "limit_symbols": 17},
+        {"fn": "report", "region": "us", "min_sample": 3},
+    ]
+
+
+def test_analysis_forecast_resolution_job_respects_gate(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.workers import scheduler
+
+    monkeypatch.setattr(scheduler, "settings", SimpleNamespace(
+        ANALYSIS_FORECAST_RESOLUTION_ENABLED=False,
+    ))
+    out = scheduler.job_analysis_forecast_resolution()
+    assert out == {"ok": True, "skipped": True, "reason": "analysis_forecast_resolution_disabled"}
 
 
 def test_analysis_quality_baseline_job_calls_shared_runner(monkeypatch):

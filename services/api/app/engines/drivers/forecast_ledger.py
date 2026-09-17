@@ -370,6 +370,149 @@ def score_symbol_forecasts(conn, symbol: str, region: str = "us") -> int:
     return n
 
 
+def score_pending_forecasts(
+    conn=None,
+    *,
+    region: str = "us",
+    symbols: list[str] | None = None,
+    limit_symbols: int | None = None,
+) -> dict[str, Any]:
+    """Resolve all currently checkable one-period forecasts.
+
+    The consultation path scores the symbol it just touched. This sweep closes
+    the operational gap: when new KPI observations arrive overnight, old
+    forecasts mature even if nobody opens the symbol page that day.
+    """
+    owns = conn is None
+    if owns:
+        from app.db import get_engine
+        conn = get_engine().connect()
+    try:
+        if symbols is None:
+            rows = conn.execute(text("""
+                SELECT DISTINCT symbol
+                FROM analysis_forecast_ledger
+                WHERE region = :r AND status = 'pending' AND horizon_idx = 1
+                  AND forecast_type IN ('driver_trend_forecast', 'price_requirement')
+                ORDER BY symbol
+            """), {"r": region}).fetchall()
+            selected = [str(r[0]).upper() for r in rows if r[0]]
+        else:
+            selected = sorted({str(s or "").strip().upper() for s in symbols if str(s or "").strip()})
+        if limit_symbols is not None and limit_symbols > 0:
+            selected = selected[: int(limit_symbols)]
+        by_symbol: dict[str, int] = {}
+        total = 0
+        for sym in selected:
+            n = score_symbol_forecasts(conn, sym, region)
+            if n:
+                by_symbol[sym] = n
+                total += n
+        return {
+            "ok": True,
+            "region": region,
+            "symbols_checked": len(selected),
+            "resolved": total,
+            "by_symbol": by_symbol,
+            "ledger": ledger_counts(conn, region),
+        }
+    except Exception as e:
+        log.warning("score pending analysis forecasts failed: %s", e)
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return {"ok": False, "error": str(e)[:200]}
+    finally:
+        if owns and conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
+def _round(v: Any, places: int = 4) -> float | None:
+    n = _num(v)
+    return round(n, places) if n is not None else None
+
+
+def _rate(num: int, den: int) -> float | None:
+    return round(float(num) / float(den), 4) if den else None
+
+
+def accuracy_report(conn, *, region: str = "us", min_sample: int = 5, driver_limit: int = 12) -> dict[str, Any]:
+    """Summarize resolved driver-read forecasts for calibration review."""
+    try:
+        headline_rows = conn.execute(text("""
+            SELECT forecast_type, source, COUNT(*) AS n,
+                   AVG(abs_error) AS mae,
+                   AVG(error_value) AS bias,
+                   SUM(CASE WHEN outcome = 'above' THEN 1 ELSE 0 END) AS n_above,
+                   SUM(CASE WHEN outcome = 'below' THEN 1 ELSE 0 END) AS n_below,
+                   SUM(CASE WHEN outcome = 'at' THEN 1 ELSE 0 END) AS n_at
+            FROM analysis_forecast_ledger
+            WHERE region = :r AND status = 'resolved'
+            GROUP BY forecast_type, source
+            ORDER BY forecast_type, source
+        """), {"r": region}).fetchall()
+        by_forecast: list[dict[str, Any]] = []
+        resolved_total = 0
+        for ftype, source, n, mae, bias, above, below, at in headline_rows:
+            count = int(n or 0)
+            resolved_total += count
+            by_forecast.append({
+                "forecast_type": ftype,
+                "source": source,
+                "n": count,
+                "sufficient_sample": count >= min_sample,
+                "mae": _round(mae),
+                "bias": _round(bias),
+                "above_rate": _rate(int(above or 0), count),
+                "below_rate": _rate(int(below or 0), count),
+                "at_rate": _rate(int(at or 0), count),
+            })
+
+        driver_rows = conn.execute(text("""
+            SELECT driver_id, MAX(driver_label) AS label, forecast_type, source,
+                   COUNT(*) AS n, AVG(abs_error) AS mae, AVG(error_value) AS bias,
+                   SUM(CASE WHEN outcome = 'above' THEN 1 ELSE 0 END) AS n_above,
+                   SUM(CASE WHEN outcome = 'below' THEN 1 ELSE 0 END) AS n_below
+            FROM analysis_forecast_ledger
+            WHERE region = :r AND status = 'resolved'
+            GROUP BY driver_id, forecast_type, source
+            HAVING COUNT(*) >= :min_sample
+            ORDER BY AVG(abs_error) DESC, COUNT(*) DESC
+            LIMIT :lim
+        """), {"r": region, "min_sample": int(min_sample), "lim": int(driver_limit)}).fetchall()
+        drivers = [{
+            "driver_id": did,
+            "label": label or did,
+            "forecast_type": ftype,
+            "source": source,
+            "n": int(n or 0),
+            "mae": _round(mae),
+            "bias": _round(bias),
+            "above_rate": _rate(int(above or 0), int(n or 0)),
+            "below_rate": _rate(int(below or 0), int(n or 0)),
+        } for did, label, ftype, source, n, mae, bias, above, below in driver_rows]
+
+        return {
+            "ok": True,
+            "region": region,
+            "min_sample": int(min_sample),
+            "resolved": resolved_total,
+            "by_forecast": by_forecast,
+            "largest_driver_errors": drivers,
+        }
+    except Exception as e:
+        log.warning("analysis forecast accuracy report failed: %s", e)
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return {"ok": False, "error": str(e)[:200]}
+
+
 def _counter(items: Iterable[Any]) -> dict[str, int]:
     return dict(sorted(Counter(str(x) for x in items if x is not None).items()))
 

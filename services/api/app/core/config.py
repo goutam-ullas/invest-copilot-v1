@@ -665,6 +665,9 @@ class Settings:
         "AAPL,MSFT,NVDA,GOOGL,META,AMZN,AVGO,UBER",
     )
     ANALYSIS_QUALITY_BASELINE_INCLUDE_TSM: bool = os.getenv("ANALYSIS_QUALITY_BASELINE_INCLUDE_TSM", "0").lower() in {"1", "true", "yes"}
+    ANALYSIS_FORECAST_RESOLUTION_ENABLED: bool = os.getenv("ANALYSIS_FORECAST_RESOLUTION_ENABLED", "1").lower() in {"1", "true", "yes"}
+    ANALYSIS_FORECAST_RESOLUTION_MAX_SYMBOLS: int = int(os.getenv("ANALYSIS_FORECAST_RESOLUTION_MAX_SYMBOLS", "250"))
+    ANALYSIS_FORECAST_ACCURACY_MIN_SAMPLE: int = int(os.getenv("ANALYSIS_FORECAST_ACCURACY_MIN_SAMPLE", "5"))
 
     # Coverage slots: total symbols analyzed per user (holdings + opportunities)
     COVERAGE_CAP_STARTER: int = int(os.getenv("COVERAGE_CAP_STARTER", "30"))

@@ -3348,6 +3348,47 @@ def _analysis_quality_symbols() -> list[str]:
     return [s.strip().upper() for s in raw.split(",") if s.strip()]
 
 
+def job_analysis_forecast_resolution():
+    """Daily resolver for the analysis forecast ledger.
+
+    New driver observations can arrive without a user opening the read. This
+    sweep resolves matured trend and price-requirement rows and logs the
+    calibration summary that tells us which drivers/sources are drifting.
+    """
+    if not getattr(settings, "ANALYSIS_FORECAST_RESOLUTION_ENABLED", True):
+        return {"ok": True, "skipped": True, "reason": "analysis_forecast_resolution_disabled"}
+    log.info("scheduler: analysis_forecast_resolution starting")
+    try:
+        from app.db import get_engine
+        from app.engines.drivers import forecast_ledger as FL
+        with get_engine().connect() as conn:
+            result = FL.score_pending_forecasts(
+                conn,
+                region="us",
+                limit_symbols=getattr(settings, "ANALYSIS_FORECAST_RESOLUTION_MAX_SYMBOLS", 250),
+            )
+            report = FL.accuracy_report(
+                conn,
+                region="us",
+                min_sample=getattr(settings, "ANALYSIS_FORECAST_ACCURACY_MIN_SAMPLE", 5),
+            )
+        summary = {
+            "resolved": result.get("resolved"),
+            "symbols_checked": result.get("symbols_checked"),
+            "ledger": result.get("ledger"),
+            "accuracy": {
+                "resolved": report.get("resolved"),
+                "by_forecast": report.get("by_forecast"),
+                "largest_driver_errors": report.get("largest_driver_errors"),
+            } if report.get("ok") else report,
+        }
+        log.info("scheduler: analysis_forecast_resolution done: %s", summary)
+        return {**result, "accuracy": report}
+    except Exception as e:
+        log.exception("scheduler: analysis_forecast_resolution failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
 def job_analysis_quality_baseline():
     """Daily product-read integrity baseline for the demo portfolio.
 
@@ -4309,6 +4350,18 @@ def start_scheduler():
         replace_existing=True,
         max_instances=1,
         coalesce=True,
+    )
+    # Analysis forecast ledger — resolve matured read-level trend and
+    # price-requirement claims so calibration keeps moving even when a symbol
+    # was not opened that day.
+    sched.add_job(
+        job_analysis_forecast_resolution,
+        CronTrigger(hour=7, minute=0),
+        id="analysis_forecast_resolution",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=3600,
     )
     # Product-read integrity baseline — daily pass over the public demo
     # portfolio using the exact consultation path the UI renders. If a read
