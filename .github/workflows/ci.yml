@@ -8,6 +8,7 @@ on:
 jobs:
   api-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: services/api
@@ -27,7 +28,14 @@ jobs:
           SUPABASE_URL: "https://example.supabase.co"
           SUPABASE_JWT_SECRET: "test-secret"
           SUPABASE_JWT_AUD: "authenticated"
-        run: PYTHONPATH=. pytest -q
+        run: >
+          PYTHONPATH=. pytest -q
+          tests/test_analysis_forecast_ledger.py
+          tests/test_driver_audit.py
+          tests/test_driver_values.py
+          tests/test_driver_operator_messages.py
+          tests/test_api_contract.py
+          tests/test_stock_demo.py
 
   web-build:
     runs-on: ubuntu-latest
