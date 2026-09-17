@@ -7650,7 +7650,7 @@ html { scroll-behavior: smooth; }
    and spilled past viewport edges on iPhone. Worse, the banner duplicated
    information already covered by:
      - TopNav DEMO badge + "Sign up free" + "Exit demo" buttons
-     - The blue DemoWelcomeBanner card directly below (on first visit)
+     - The persistent demo tour entry points in the app chrome
    Mobile fix: drop the text + the duplicate exit + duplicate signup;
    keep only what TopNav doesn't already surface — the "Start 30-day
    Pro trial" CTA and the "Send feedback" link. Banner stays a thin
@@ -9268,7 +9268,7 @@ html { scroll-behavior: smooth; }
   }
   .oppLensRow::-webkit-scrollbar { display: none; }
 }
-/* Demo welcome banner: trim the verbose suffix on mobile so the banner is one
+/* Demo banner: trim the verbose suffix on mobile so the banner is one
    tight line ("Sample 9-stock portfolio.") instead of wrapping to two. */
 @media (max-width: 600px) {
   .demoBannerExtra { display: none; }

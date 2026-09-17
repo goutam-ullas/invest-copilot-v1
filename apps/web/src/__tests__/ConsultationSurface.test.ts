@@ -32,6 +32,14 @@ describe("the consultation blocks", () => {
       expect(blocks).not.toContain(w);
     }
   });
+  it("presents v2 bull and bear weighting as colored side-by-side case columns", () => {
+    expect(blocks).toContain('data-testid="case-weighting-columns"');
+    expect(blocks).toContain('className="caseColumns"');
+    expect(blocks).toMatch(/cs\.bear_weighting[\s\S]*<CaseColumn head="Bear case"[\s\S]*tone="var\(--tone-bad\)"/);
+    expect(blocks).toMatch(/cs\.bull_weighting[\s\S]*<CaseColumn head="Bull case"[\s\S]*tone="var\(--tone-good\)"/);
+    expect(blocks).not.toContain("<b>Bear weighting.</b>");
+    expect(blocks).not.toContain("<b>Bull weighting.</b>");
+  });
 });
 
 describe("the symbol page", () => {

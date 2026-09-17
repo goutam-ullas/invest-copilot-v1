@@ -10,7 +10,6 @@ import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { Icon } from "@/components/ui/Icon";
 
 import type { ViewId } from "@/components/views/ViewSelector";
-import { VIEW_TITLES } from "@/components/views/viewTitles";
 
 type Props = {
   screen: Screen;
@@ -33,22 +32,6 @@ type Props = {
   boardSymbol?: string | null;
   onCloseBoard?: () => void;
 };
-
-const NAV_ITEMS: { key: Screen; label: string }[] = [
-  // 2026-06-14 — "Today" restored as the first nav entry: the de-gamified
-  // daily surface (morning brief + "what changed in your world" insights
-  // feed). Was hidden 2026-05-20 pending the streak/movers-framing rework.
-  { key: "updates", label: "Today" },
-  // 2026-05-19 — Portfolio + Analysis merged into a single unified
-  // diagnostic surface. Analysis content (Performance / Exposure /
-  // Risk / Findings) now lives inside Portfolio. `#analysis` aliases
-  // to `#portfolio` in hashRoute for legacy URLs.
-  { key: "portfolio", label: "Portfolio" },
-  // 2026-05-19 — Opportunities promoted from buried sub-sections in
-  // 2026-08-24 — Opportunities retired with the ideas feed. What remains in
-  // this shell is the portfolio and the per-holding research read; the
-  // transition flow has its own shell at /plan.
-];
 
 export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImportCsv, onConnectBroker, onSetGoal, onOpenDemoTour, metrics, rightView, onChangeView, boardSymbol, onCloseBoard, onMobileMenu, onMobileHome }: Props) {
   const { email, planTier, isDemoSession, endDemoSession } = useAuth();
@@ -156,9 +139,8 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
           <>
             {/* Phase D1 iteration 6 — persistent demo-tour re-entry.
                 Stays available throughout the demo session so users
-                who dismissed the welcome banner can re-open the
-                tour modal anytime. Sized + styled to match the
-                Exit-demo button next to it. */}
+                can re-open the tour modal anytime. Sized + styled to
+                match the Exit-demo button next to it. */}
             {onOpenDemoTour && (
               <button
                 type="button"
@@ -242,89 +224,5 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
         )}
       </div>
     </header>
-  );
-}
-
-// Inline view selector for the TopBar — labels from the canonical VIEW_TITLES map.
-const VIEW_OPTIONS: { id: ViewId; label: string }[] =
-  (["portfolio", "positions", "ideas", "ipo", "sectors", "saved"] as const)
-    .map((id) => ({ id, label: VIEW_TITLES[id] }));
-
-function ViewSelectorInline({ activeView, onChangeView, boardSymbol, onCloseBoard }: {
-  activeView: ViewId;
-  onChangeView: (v: ViewId) => void;
-  boardSymbol?: string | null;
-  onCloseBoard?: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open]);
-
-  const viewLabel = activeView === "board" && boardSymbol ? boardSymbol : VIEW_OPTIONS.find(v => v.id === activeView)?.label || activeView;
-
-  return (
-    <div ref={ref} style={{ position: "relative", marginRight: 8 }}>
-      <button
-        type="button"
-        onClick={() => setOpen(p => !p)}
-        style={{
-          display: "flex", alignItems: "center", gap: 3,
-          padding: "2px 8px", background: "transparent",
-          border: "1px solid var(--border-soft, var(--border))",
-          borderRadius: 4, fontSize: "0.68rem", fontWeight: 600,
-          color: "var(--text-2)", cursor: "pointer", fontFamily: "inherit",
-        }}
-      >
-        {viewLabel} <span style={{ fontSize: "0.56rem", color: "var(--muted)" }}>▾</span>
-      </button>
-      {open && (
-        <div style={{
-          position: "absolute", top: "100%", right: 0, marginTop: 4,
-          background: "var(--card)", border: "1px solid var(--border)",
-          borderRadius: 8, boxShadow: "var(--elev-3, 0 8px 24px rgba(0,0,0,0.3))",
-          zIndex: 99999, minWidth: 150, padding: "4px 0",
-        }}>
-          {VIEW_OPTIONS.map(v => (
-            <button key={v.id} type="button"
-              onClick={() => { onChangeView(v.id); setOpen(false); }}
-              style={{
-                display: "block", width: "100%", padding: "6px 14px",
-                background: activeView === v.id ? "var(--accent-bg)" : "transparent",
-                border: "none", fontSize: "0.74rem",
-                fontWeight: activeView === v.id ? 600 : 400,
-                color: activeView === v.id ? "var(--accent)" : "var(--text)",
-                cursor: "pointer", fontFamily: "inherit", textAlign: "left",
-              }}
-            >{v.label}</button>
-          ))}
-          {boardSymbol && (
-            <div style={{ display: "flex", alignItems: "center", borderTop: "1px solid var(--border)" }}>
-              <button type="button"
-                onClick={() => { onChangeView("board"); setOpen(false); }}
-                style={{
-                  flex: 1, padding: "6px 14px", background: activeView === "board" ? "var(--accent-bg)" : "transparent",
-                  border: "none", fontSize: "0.74rem", fontWeight: 600,
-                  color: activeView === "board" ? "var(--accent)" : "var(--text)",
-                  cursor: "pointer", fontFamily: "inherit", textAlign: "left",
-                }}
-              >Board: {boardSymbol}</button>
-              <button type="button"
-                onClick={() => { onCloseBoard?.(); setOpen(false); }}
-                style={{ background: "transparent", border: "none", color: "var(--muted)", cursor: "pointer", padding: "4px 8px", fontSize: "0.68rem" }}
-                title="Close board"
-              >✕</button>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
   );
 }

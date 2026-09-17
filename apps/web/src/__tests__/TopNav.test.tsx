@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { TopNav } from '@/components/layout/TopNav'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 // Mock AuthProvider
 vi.mock('@/providers/AuthProvider', () => ({
@@ -10,6 +12,18 @@ vi.mock('@/providers/AuthProvider', () => ({
 // Mock supabase
 vi.mock('@/lib/supabase', () => ({
   supabase: { auth: { signOut: vi.fn() } },
+}))
+
+vi.mock('@/components/notifications/RunningAnalysesBadge', () => ({
+  RunningAnalysesBadge: () => null,
+}))
+
+vi.mock('@/components/notifications/NotificationBell', () => ({
+  NotificationBell: () => null,
+}))
+
+vi.mock('@/components/layout/WorkspaceSwitcher', () => ({
+  WorkspaceSwitcher: () => null,
 }))
 
 describe('TopNav', () => {
@@ -28,12 +42,12 @@ describe('TopNav', () => {
     expect(screen.getByText('Dawo')).toBeInTheDocument()
   })
 
-  it('renders the two nav items', () => {
+  it('keeps product navigation out of the compact top bar', () => {
     render(<TopNav {...defaultProps} />)
-    expect(screen.getByText('Portfolio')).toBeInTheDocument()
-    expect(screen.getByText('Opportunities')).toBeInTheDocument()
-    // 2026-05-31 — Research tab retired.
+    expect(screen.queryByText('Opportunities')).not.toBeInTheDocument()
     expect(screen.queryByText('Research')).not.toBeInTheDocument()
+    expect(screen.queryByText('Sectors')).not.toBeInTheDocument()
+    expect(screen.queryByText('IPOs')).not.toBeInTheDocument()
   })
 
   it('shows PRO badge for pro tier', () => {
@@ -47,15 +61,6 @@ describe('TopNav', () => {
     fireEvent.click(screen.getByText('Dawo'))
     expect(onNavigate).toHaveBeenCalledWith('portfolio')
   })
-
-  it('navigates to opportunities on click', () => {
-    const onNavigate = vi.fn()
-    render(<TopNav {...defaultProps} onNavigate={onNavigate} />)
-    fireEvent.click(screen.getByText('Opportunities'))
-    expect(onNavigate).toHaveBeenCalledWith('opportunities')
-  })
-
-  // 2026-05-31 — Research tab retired (folded into Portfolio + Opportunities).
 
   it('shows action buttons when handlers provided', () => {
     render(<TopNav {...defaultProps} />)
@@ -83,5 +88,11 @@ describe('TopNav', () => {
     render(<TopNav {...defaultProps} onImportCsv={onImportCsv} />)
     fireEvent.click(screen.getByText('Import'))
     expect(onImportCsv).toHaveBeenCalledOnce()
+  })
+
+  it('does not carry the retired inline view selector', () => {
+    const src = readFileSync(join(__dirname, '..', 'components', 'layout', 'TopNav.tsx'), 'utf8')
+    expect(src).not.toContain('ViewSelectorInline')
+    expect(src).not.toContain('VIEW_OPTIONS')
   })
 })

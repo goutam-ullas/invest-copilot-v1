@@ -4,7 +4,7 @@
  * WelcomeCard — unified first-run surface for new authenticated users.
  *
  * 2026-05-17. Replaces:
- *   - DemoWelcomeBanner role for non-demo users
+ *   - the old first-run banner role for non-demo users
  *   - OnboardingChecklist 3-item list in CopilotPanel
  *   - SAMPLE banner with the "you're exploring sample data" indicator
  *   - FirstRunTour 3-step coachmark overlay
@@ -19,7 +19,7 @@
  *     ○ Connect a broker               [Connect →]
  *
  * Behaviour:
- *   - Hidden in demo session (the existing DemoWelcomeBanner covers that).
+ *   - Hidden in demo session (demo tour entry points live in the app chrome).
  *   - Hidden when all 3 actions complete.
  *   - Hidden permanently when user clicks the ✕ dismiss button
  *     (localStorage `dawo_welcome_hidden_{userId}` = "1").

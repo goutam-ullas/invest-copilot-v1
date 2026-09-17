@@ -84,4 +84,21 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
       expect(src).not.toContain('window.location.href = "/"');
     }
   });
+
+  it("keeps the mobile drawer on the current product spine", () => {
+    const drawer = SRC.slice(SRC.indexOf('className="mobileMenuSheetBrand"'));
+    expect(drawer).toContain('railNavigate("portfolio")');
+    expect(drawer).toContain('railNavigate("strategy")');
+    expect(drawer).toContain('railNavigate("opportunities")');
+    expect(drawer).toContain('railNavigate("updates")');
+    expect(drawer).toMatch(/>\s*Plan\s*<\/button>/);
+    expect(drawer).toMatch(/>\s*Research\s*<\/button>/);
+    expect(drawer).not.toContain(">Opportunities</button>");
+    expect(SRC).toContain("Ask about research…");
+    expect(SRC).not.toContain("Ask about ideas…");
+  });
+
+  it("does not mount the retired demo popup", () => {
+    expect(SRC).not.toContain("DemoWelcomeBanner");
+  });
 });

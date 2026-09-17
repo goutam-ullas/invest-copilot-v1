@@ -412,9 +412,17 @@ export function FragileAssumptions({ c }: { c: DriverConsultation }) {
       {!v2 && cs?.story && <p style={{ ...body, marginTop: 8 }}>{cs.story}</p>}
       {v2 ? (
         (cs?.bear_weighting || cs?.bull_weighting) && (
-          <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 8, marginTop: 8 }}>
-            {cs.bear_weighting && <p style={body}><b>Bear weighting.</b> {labelIds(cs.bear_weighting, c)} <DriverChips ids={cs.bear_drivers} c={c} /></p>}
-            {cs.bull_weighting && <p style={body}><b>Bull weighting.</b> {labelIds(cs.bull_weighting, c)} <DriverChips ids={cs.bull_drivers} c={c} /></p>}
+          <div className="caseColumns" data-testid="case-weighting-columns" style={{ display: "grid", gap: 16, marginTop: 10 }}>
+            {cs.bear_weighting && (
+              <CaseColumn head="Bear case" text={labelIds(cs.bear_weighting, c)} tone="var(--tone-bad)">
+                <DriverChips ids={cs.bear_drivers} c={c} />
+              </CaseColumn>
+            )}
+            {cs.bull_weighting && (
+              <CaseColumn head="Bull case" text={labelIds(cs.bull_weighting, c)} tone="var(--tone-good)">
+                <DriverChips ids={cs.bull_drivers} c={c} />
+              </CaseColumn>
+            )}
           </div>
         )
       ) : (
@@ -438,7 +446,7 @@ export function FragileAssumptions({ c }: { c: DriverConsultation }) {
 }
 
 /** One side of the case: a lead sentence in the primary ink, the rest in body. */
-function CaseColumn({ head, text, tone }: { head: string; text: string; tone: string }) {
+function CaseColumn({ head, text, tone, children }: { head: string; text: string; tone: string; children?: React.ReactNode }) {
   const m = /^(.+?[.!?])(\s+[\s\S]*)?$/.exec(text.trim());
   const lead = m ? m[1] : text, rest = m && m[2] ? m[2].trim() : "";
   return (
@@ -446,6 +454,7 @@ function CaseColumn({ head, text, tone }: { head: string; text: string; tone: st
       <div style={{ ...eyebrow, color: tone }}>{head}</div>
       <p style={{ ...body, fontWeight: 600, margin: "0 0 6px" }}>{lead}</p>
       {rest && <p style={{ ...body, margin: 0 }}>{rest}</p>}
+      {children && <div style={{ marginTop: 8 }}>{children}</div>}
     </div>
   );
 }

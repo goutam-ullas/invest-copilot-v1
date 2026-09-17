@@ -13,7 +13,7 @@ type Props = {
 
 // Labels from the canonical VIEW_TITLES map (single source of truth).
 const VIEWS: { id: ViewId; label: string }[] =
-  (["portfolio", "positions", "ideas", "ipo", "saved"] as const)
+  (["portfolio", "plan", "ideas", "updates"] as const)
     .map((id) => ({ id, label: VIEW_TITLES[id] }));
 
 function viewLabel(id: ViewId, boardSymbol?: string | null): string {

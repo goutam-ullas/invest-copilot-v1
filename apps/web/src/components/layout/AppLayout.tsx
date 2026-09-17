@@ -32,7 +32,6 @@ import { portfolioImportCsv, portfolioReview, portfolioPositions, portfolioXray,
 import { useAuth } from "@/providers/AuthProvider";
 import { trackEvent } from "@/providers/PostHogProvider";
 import { supabase } from "@/lib/supabase";
-import { DemoWelcomeBanner } from "@/components/onboarding/DemoWelcomeBanner";
 import { BrokerTrustGate, connectWithTrust } from "@/components/onboarding/BrokerTrustGate";
 import { DemoTourModal, type DemoIntroAction } from "@/components/onboarding/DemoTourModal";
 import { DemoTourStopModal } from "@/components/onboarding/DemoTourStopModal";
@@ -194,8 +193,7 @@ export function AppLayout() {
   // pass-1 "collapsed rail unless pinned" state is gone; the divider is the
   // one control, and it is the user's.
   // Phase D1 iteration 6 (2026-05-15) — demo tour modal state lifted
-  // to AppLayout so both the one-shot DemoWelcomeBanner and the
-  // persistent "?" button in TopNav can open the same modal.
+  // to AppLayout so persistent tour entries can open the same modal.
   const [demoTourOpen, setDemoTourOpen] = useState(false);
   // Phase D2 (2026-05-15) — deeper-tour state. After the user picks
   // a path in the welcome modal (research/chat/analysis), a
@@ -914,10 +912,9 @@ export function AppLayout() {
   }, [isDemoSession, startBrokerRedirect, email]);
 
   // MVP M2 — the OnboardingConvictionFlow is the PRIMARY onboarding ask. When
-  // it's eligible/active for this (demo/sample) user, the older demo-onboarding
-  // surfaces — DemoWelcomeBanner + the ~90s DemoFeedbackIntercept pulse-check —
-  // would compete with it ("start here" vs "start here"). Suppress them while
-  // the conviction flow is live so exactly ONE onboarding ask shows.
+  // it's eligible/active for this (demo/sample) user, the older demo feedback
+  // pulse would compete with it ("start here" vs "start here"). Suppress that
+  // pulse while the conviction flow is live so exactly ONE onboarding ask shows.
   //
   // Mirrors the orchestrator's eligibility (OnboardingConvictionFlow): rd on +
   // an active backend session (demo OR a sample-loaded real account) + holdings
@@ -961,7 +958,6 @@ export function AppLayout() {
     />
   ) : (
     <>
-      <DemoWelcomeBanner isDemo={isDemoSession && !onboardingConvictionEligible} onOpenTour={() => setDemoTourOpen(true)} />
       {/* Restored 2026-08-25 alongside the board branch. Mobile is screen-driven
           (desktop is rightView-driven), so without this the whole mobile content
           column was blank, not just the symbol brief. `markets` is not restored
@@ -1305,9 +1301,8 @@ export function AppLayout() {
       )}
 
       {/* Phase D1 iteration 6 (2026-05-15) — Demo tour modal.
-          Lifted to AppLayout so both the one-shot welcome banner and
-          the persistent "?" button in TopNav can open the same
-          surface. Action dispatch (open research / chat / analysis)
+          Lifted to AppLayout so persistent tour controls can open the
+          same surface. Action dispatch (open research / chat / analysis)
           also lives here so the modal stays a pure presentation
           component. */}
       {demoTourOpen && (
@@ -1523,21 +1518,26 @@ export function AppLayout() {
                   New chat
                 </button>
                 <div className="mobileMenuSheetDivider" />
-                <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); navigate("updates"); if (chatDrawerOpen) toggleChatDrawer(); }}>
-                  <Icon name="today" size={18} strokeWidth={1.5} />
-                  Today
-                </button>
-                <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); navigate("portfolio"); changeView("portfolio"); if (chatDrawerOpen) toggleChatDrawer(); }}>
+                <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); railNavigate("portfolio"); if (chatDrawerOpen) toggleChatDrawer(); }}>
                   <Icon name="portfolio" size={18} strokeWidth={1.5} />
                   Portfolio
                 </button>
-                {/* Macro Desk (rd): Deploy (the activation wedge, lead it) —
-                    Markets (the READ front page) is demoted to last (after IPOs,
-                    below) to mirror the desktop rail order. Both replace the old
-                    Sectors + Market backdrop items (below), which fold into
-                    Markets under the redesign. */}
+                <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); railNavigate("strategy"); if (chatDrawerOpen) toggleChatDrawer(); }}>
+                  <Icon name="goal" size={18} strokeWidth={1.5} />
+                  Plan
+                </button>
+                <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); railNavigate("opportunities"); if (chatDrawerOpen) toggleChatDrawer(); }}>
+                  <Icon name="ideas" size={18} strokeWidth={1.5} />
+                  Research
+                </button>
+                <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); railNavigate("updates"); if (chatDrawerOpen) toggleChatDrawer(); }}>
+                  <Icon name="today" size={18} strokeWidth={1.5} />
+                  Today
+                </button>
+                {/* Deploy remains a direct mobile shortcut while the desktop rail
+                    keeps it folded into the planning path. */}
                 {rd && (
-                  <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); navigate("deploy"); if (chatDrawerOpen) toggleChatDrawer(); }}>
+                  <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); railNavigate("deploy"); if (chatDrawerOpen) toggleChatDrawer(); }}>
                     <Icon name="deploy" size={18} strokeWidth={1.5} />
                     Deploy
                   </button>
@@ -1611,7 +1611,7 @@ export function AppLayout() {
           <span className="mobileAskDockText">
             {screen === "updates" ? "Ask about today…"
               : screen === "portfolio" ? (rightView === "positions" ? "Ask about your positions…" : "Ask about your portfolio…")
-              : screen === "opportunities" ? "Ask about ideas…"
+              : screen === "opportunities" ? "Ask about research…"
               : screen === "deploy" ? "Ask about deploying…"
               : screen === "strategy" ? "Ask about this mix…"
               : "Ask Dawo…"}

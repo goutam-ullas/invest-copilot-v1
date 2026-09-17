@@ -1,13 +1,11 @@
 "use client";
 
 /**
- * DemoTourModal — extracted from DemoWelcomeBanner as part of Phase D1
- * iteration 6 (2026-05-15). The modal is now reusable from two
- * entry points:
+ * DemoTourModal — Phase D1 iteration 6 (2026-05-15). The modal is reusable
+ * from persistent demo-tour entry points:
  *
- *   1. The first-session DemoWelcomeBanner's "Show me around" CTA
- *   2. The persistent "?" button in TopNav (demo mode only) so users
- *      who dismissed the banner can re-open the tour anytime
+ *   1. The desktop rail / mobile menu tour action
+ *   2. The compact TopNav tour action in demo mode
  *
  * Both entry points share the same modal + actions; the difference is
  * just which CTA opens it.

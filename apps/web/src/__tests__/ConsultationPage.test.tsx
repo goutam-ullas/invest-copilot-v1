@@ -110,7 +110,9 @@ describe("ConsultationPage states", () => {
     };
     render(<ConsultationPage symbol="ACME" initial={withCase} />);
     expect(screen.getByText(/Seats must keep compounding/)).toBeTruthy();
-    expect(screen.getByText(/Bear weighting\./)).toBeTruthy();
+    expect(screen.getByTestId("case-weighting-columns")).toBeTruthy();
+    expect(screen.getByText("Bear case")).toBeTruthy();
+    expect(screen.getByText("Bull case")).toBeTruthy();
     expect(screen.getByText(/A bear leans on revenue growth and the bundle/)).toBeTruthy();   // ids read as labels
     expect(screen.getByText(/the seat count in the next release/)).toBeTruthy();
     expect(screen.getByText(/What the price believes\./)).toBeTruthy();
