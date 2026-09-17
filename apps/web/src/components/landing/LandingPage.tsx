@@ -14,6 +14,11 @@ import { BuildBar, CompareBars, Swatch } from "@/components/charts/Bars";
 // BETA_ALL_FREE=0 on the API in the same change, or they part company again.
 const PRICING_V2 = process.env.NEXT_PUBLIC_PRICING_V2 !== "0";
 
+const HERO_EYEBROW = "Investment research that shows its work";
+const HERO_HEADLINE = "Know what you own, what the price assumes, and what to do next.";
+const HERO_SUBCOPY =
+  "Dawo turns your portfolio and any ticker into a sourced read: true exposure, market-implied growth, the evidence behind each driver, and a tax-aware path from today's holdings to the plan you meant to build.";
+
 // ─── The "plan half" demo data ───────────────────────────────────────────────
 // One illustrative $420k portfolio runs through all three sections below, so
 // the numbers stay consistent when a reader adds them up: a 41.5% all-in stake
@@ -163,15 +168,9 @@ export function LandingPage() {
       <section className="landingSection landingHero">
         <div className="landingHeroGrid">
           <div className="landingHeroCopy">
-            <h1 className="landingH1 landingH1Lean">
-              Investment research that{" "}
-              <span style={{ color: "var(--accent)" }}>shows its work</span>.
-            </h1>
-            <p className="landingSub">
-              Dawo turns your portfolio and any ticker into a sourced read: true
-              exposure, market-implied growth, the evidence behind each driver,
-              and a tax-aware path from today&apos;s holdings to the plan you meant to build.
-            </p>
+            <div className="landingHeroEyebrow">{HERO_EYEBROW}</div>
+            <h1 className="landingH1 landingH1Lean">{HERO_HEADLINE}</h1>
+            <p className="landingSub">{HERO_SUBCOPY}</p>
             <div className="landingHeroProofs" aria-label="What Dawo checks">
               <span>Back-solves market expectations</span>
               <span>Looks through funds and grants</span>

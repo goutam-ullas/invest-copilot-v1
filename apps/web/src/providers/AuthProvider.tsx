@@ -124,9 +124,7 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
       duration_ms: durationMs,
       duration_sec: durationMs ? Math.round(durationMs / 1000) : null,
     });
-    localStorage.removeItem("dawo_demo_token");
-    localStorage.removeItem("dawo_demo_user_id");
-    sessionStorage.removeItem("dawo_demo_active");
+    clearDemoAuth();
     // Clear chat state from demo
     try {
       Object.keys(localStorage)

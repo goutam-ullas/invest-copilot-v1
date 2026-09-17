@@ -283,7 +283,7 @@ export function AppLayout() {
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         endDemoSession();
-        window.location.href = "/";
+        window.location.replace("/");
       }
     };
     window.addEventListener("keydown", handler);
@@ -1571,7 +1571,17 @@ export function AppLayout() {
               <div className="mobileMenuSheetAccount">
                 <span className="mobileMenuSheetAccountAvatar">{(email[0] || "D").toUpperCase()}</span>
                 <span className="mobileMenuSheetAccountEmail">{email}</span>
-                {!isDemoSession && (
+                {isDemoSession ? (
+                  <button
+                    type="button"
+                    className="mobileMenuSheetSignout"
+                    onClick={() => {
+                      setMobileMoreOpen(false);
+                      endDemoSession();
+                      window.location.replace("/");
+                    }}
+                  >Exit demo</button>
+                ) : (
                   <button
                     type="button"
                     className="mobileMenuSheetSignout"

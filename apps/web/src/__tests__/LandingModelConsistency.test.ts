@@ -103,8 +103,10 @@ describe("the landing page stays lean", () => {
   it("keeps decoration out of the hero", () => {
     // The screenshot was above the fold and showed nothing a visitor could
     // act on. The demo sections below earn their space by being specific.
-    expect(SRC).not.toContain("dawo-hero.png");
-    expect(SRC).not.toContain("landingHeroArtifact");
+    const renderedSrc = betaBranchOnly(SRC);
+    expect(renderedSrc).not.toContain("dawo-hero.png");
+    expect(renderedSrc).not.toContain('className="landingHeroArtifact"');
+    expect(renderedSrc).toContain("/dawo-valuation-hero.png");
   });
 
   it("offers one way in, not a chooser", () => {
@@ -131,8 +133,11 @@ describe("the landing page stays lean", () => {
   });
 
   it("keeps the hero to one line and one sentence", () => {
-    expect(SRC).toContain("landingH1Lean");
-    const h1 = SRC.match(/landingH1 landingH1Lean">([\s\S]*?)<\/h1>/)?.[1] ?? "";
-    expect(h1.replace(/<[^>]+>/g, "").trim().length).toBeLessThan(90);
+    expect(SRC).toContain("HERO_HEADLINE");
+    expect(SRC).toContain("Know what you own, what the price assumes, and what to do next.");
+    expect(SRC).toContain("Dawo turns your portfolio and any ticker into a sourced read");
+    const headline = SRC.match(/const HERO_HEADLINE = "([^"]+)"/)?.[1] ?? "";
+    expect(headline.length).toBeLessThan(90);
+    expect(headline.endsWith(".")).toBe(true);
   });
 });

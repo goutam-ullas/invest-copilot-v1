@@ -24,6 +24,18 @@ const SRC = readFileSync(
   join(__dirname, "..", "components", "layout", "AppLayout.tsx"),
   "utf8",
 );
+const TOP_NAV_SRC = readFileSync(
+  join(__dirname, "..", "components", "layout", "TopNav.tsx"),
+  "utf8",
+);
+const APP_RAIL_SRC = readFileSync(
+  join(__dirname, "..", "components", "layout", "AppRail.tsx"),
+  "utf8",
+);
+const AUTH_PROVIDER_SRC = readFileSync(
+  join(__dirname, "..", "providers", "AuthProvider.tsx"),
+  "utf8",
+);
 
 /** Right-panel views the app can actually reach (rail, hash, or navigate). */
 const REACHABLE_VIEWS = [
@@ -62,5 +74,14 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     // An unreferenced const is valid TypeScript and dead UI.
     const uses = SRC.match(/canvasDefaultScreen/g) ?? [];
     expect(uses.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("exits demo by clearing cached demo auth and replacing the demo URL", () => {
+    expect(AUTH_PROVIDER_SRC).toContain("clearDemoAuth();");
+    expect(SRC).toContain(">Exit demo</button>");
+    for (const src of [SRC, TOP_NAV_SRC, APP_RAIL_SRC]) {
+      expect(src).toContain('window.location.replace("/")');
+      expect(src).not.toContain('window.location.href = "/"');
+    }
   });
 });
