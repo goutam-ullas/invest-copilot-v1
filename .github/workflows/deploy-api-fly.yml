@@ -50,6 +50,21 @@ jobs:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: flyctl scale count app=2 worker=2 scheduler=1 --app api-morning-silence-6501
 
+      - name: Ensure scheduler is running
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          stopped_ids="$(
+            flyctl machines list --app api-morning-silence-6501 --json |
+            python -c 'import json,sys; data=json.load(sys.stdin); print(" ".join(m["id"] for m in data if (m.get("config",{}).get("env",{}).get("FLY_PROCESS_GROUP") == "scheduler" and m.get("state") != "started")))'
+          )"
+          if [ -n "$stopped_ids" ]; then
+            flyctl machine start $stopped_ids --app api-morning-silence-6501
+          fi
+          flyctl machines list --app api-morning-silence-6501 --json |
+            python -c 'import json,sys; data=json.load(sys.stdin); ok=any(m.get("config",{}).get("env",{}).get("FLY_PROCESS_GROUP") == "scheduler" and m.get("state") == "started" for m in data); sys.exit(0 if ok else 1)'
+
       - name: Post-deploy production gates
         if: env.HAS_NEON_CONN == 'yes'
         env:
