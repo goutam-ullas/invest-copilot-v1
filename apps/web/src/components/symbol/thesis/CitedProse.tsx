@@ -515,22 +515,27 @@ function CiteMarker({
       onMouseEnter={() => { cancelClose(); setOpen(true); }}
       onMouseLeave={() => { cancelClose(); closeTimer.current = setTimeout(() => setOpen(false), 140); }}
     >
-      {ids.map((id, i) => (
-        <React.Fragment key={id}>
-          {i > 0 && <span style={{ color: "var(--muted)" }}>,</span>}
-          <a
-            href={`#${anchorId(symbol, id)}`}
-            onClick={(e) => onCiteClick(e, id)}
-            style={{
-              color: "var(--accent, #4ea1d3)",
-              textDecoration: "none",
-              padding: "0 2px",
-            }}
-          >
-            {id}
-          </a>
-        </React.Fragment>
-      ))}
+      {ids.map((id, i) => {
+        const c = citations.get(id);
+        const label = c?.label || c?.source_line || c?.source_name || kindLabel(c?.kind);
+        return (
+          <React.Fragment key={id}>
+            {i > 0 && <span style={{ color: "var(--muted)" }}>,</span>}
+            <a
+              href={`#${anchorId(symbol, id)}`}
+              onClick={(e) => onCiteClick(e, id)}
+              title={label || undefined}
+              style={{
+                color: "var(--accent, #4ea1d3)",
+                textDecoration: "none",
+                padding: "0 2px",
+              }}
+            >
+              {id}
+            </a>
+          </React.Fragment>
+        );
+      })}
       {open && cited.length > 0 && (
         <span
           role="tooltip"

@@ -3,9 +3,9 @@
  *
  * Supported hash forms:
  *   `#portfolio`            → { screen: "portfolio" }
- *   `#analysis`             → { screen: "analysis" }
- *   `#research`             → { screen: "research" }
- *   `#strategy`             → { screen: "analysis" }  (legacy alias)
+ *   `#analysis`             → { screen: "portfolio" }  (legacy alias)
+ *   `#research`             → { screen: "opportunities" }  (legacy alias)
+ *   `#strategy`             → { screen: "strategy" }
  *   `#symbol/AAPL`          → { symbol: "AAPL" }
  *   `` (empty) / anything   → { screen: "portfolio" }
  *

@@ -82,9 +82,9 @@ describe('CopilotPanel', () => {
     vi.clearAllMocks()
   })
 
-  it('renders "Ask Dawo" header', () => {
+  it('renders the portfolio empty state', () => {
     render(<CopilotPanel {...defaultProps} />)
-    expect(screen.getByText('Ask Dawo')).toBeInTheDocument()
+    expect(screen.getAllByText('Upload your portfolio').length).toBeGreaterThan(0)
   })
 
   it('renders input area for messages', () => {
@@ -95,20 +95,22 @@ describe('CopilotPanel', () => {
 
   it('shows empty state prompt when no messages', () => {
     render(<CopilotPanel {...defaultProps} />)
-    expect(screen.getByText(/Ask Dawo anything about your portfolio/i)).toBeInTheDocument()
+    expect(screen.getByText('Try a sample portfolio')).toBeInTheDocument()
+    expect(screen.getByText('Research a stock')).toBeInTheDocument()
   })
 
-  it('renders close button', () => {
+  it('sends a prompt from an empty-state card', () => {
     render(<CopilotPanel {...defaultProps} />)
-    const closeBtn = screen.getByLabelText('Close')
-    expect(closeBtn).toBeInTheDocument()
-    fireEvent.click(closeBtn)
-    expect(defaultProps.onClose).toHaveBeenCalled()
+    fireEvent.click(screen.getByText('Research a stock'))
+    expect(mockSendMessage).toHaveBeenCalledWith(
+      'Give me a deep dive on NVDA. Is the valuation justified?',
+      expect.objectContaining({ screen: 'portfolio' }),
+    )
   })
 
-  it('renders new chat button', () => {
+  it('keeps conversation controls out of the panel chrome', () => {
     render(<CopilotPanel {...defaultProps} />)
-    const newChatBtn = screen.getByLabelText('New chat')
-    expect(newChatBtn).toBeInTheDocument()
+    expect(screen.queryByLabelText('New chat')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Close')).not.toBeInTheDocument()
   })
 })

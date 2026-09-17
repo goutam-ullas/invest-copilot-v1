@@ -18,6 +18,20 @@ vi.mock('@/components/symbol/SymbolCard', () => ({
   ),
 }))
 
+vi.mock('@/components/symbol/SymbolPage', () => ({
+  SymbolPage: ({ symbol, holdingData, context, onClose, onAskDawo, onRefresh, onCompare }: any) => (
+    <div data-testid="symbol-page">
+      <span data-testid="sp-symbol">{symbol}</span>
+      <span data-testid="sp-holding">{holdingData ? JSON.stringify(holdingData) : 'no-holding'}</span>
+      <span data-testid="sp-context">{context ? JSON.stringify(context) : 'no-context'}</span>
+      <button onClick={onClose} data-testid="sp-close">close</button>
+      <button onClick={() => onAskDawo?.('ping')} data-testid="sp-askdawo">ask</button>
+      <button onClick={() => onRefresh?.()} data-testid="sp-refresh">refresh</button>
+      <button onClick={() => onCompare?.(['AAPL', 'MSFT'])} data-testid="sp-compare">compare</button>
+    </div>
+  ),
+}))
+
 // ErrorBoundary passes children through so we can assert on SymbolCard output.
 vi.mock('@/components/shared/ErrorBoundary', () => ({
   ErrorBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -26,6 +40,7 @@ vi.mock('@/components/shared/ErrorBoundary', () => ({
 describe('SymbolDetailScreen', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    window.history.replaceState({}, '', '/')
   })
 
   function baseSelection(overrides: Partial<any> = {}) {
@@ -38,28 +53,16 @@ describe('SymbolDetailScreen', () => {
     }
   }
 
-  it('renders the back button with the Portfolio label by default', () => {
+  it('renders SymbolPage by default', () => {
     render(<SymbolDetailScreen selection={baseSelection()} onBack={() => {}} />)
-    expect(screen.getByRole('button', { name: /back to portfolio/i })).toBeInTheDocument()
+    expect(screen.getByTestId('symbol-page')).toBeInTheDocument()
   })
 
-  it('labels the back button with Analysis when returnTo.screen is analysis', () => {
-    const sel = baseSelection({ returnTo: { screen: 'analysis', scrollY: 0 } })
+  it('renders legacy SymbolCard when ?legacy=1 is present', () => {
+    window.history.replaceState({}, '', '/?legacy=1')
+    const sel = baseSelection()
     render(<SymbolDetailScreen selection={sel} onBack={() => {}} />)
-    expect(screen.getByRole('button', { name: /back to analysis/i })).toBeInTheDocument()
-  })
-
-  it('labels the back button with Research when returnTo.screen is research', () => {
-    const sel = baseSelection({ returnTo: { screen: 'research', scrollY: 0 } })
-    render(<SymbolDetailScreen selection={sel} onBack={() => {}} />)
-    expect(screen.getByRole('button', { name: /back to research/i })).toBeInTheDocument()
-  })
-
-  it('fires onBack when the back button is clicked', () => {
-    const onBack = vi.fn()
-    render(<SymbolDetailScreen selection={baseSelection()} onBack={onBack} />)
-    fireEvent.click(screen.getByRole('button', { name: /back to portfolio/i }))
-    expect(onBack).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('symbol-card')).toBeInTheDocument()
   })
 
   it('fires onBack when Escape is pressed', () => {
@@ -69,46 +72,48 @@ describe('SymbolDetailScreen', () => {
     expect(onBack).toHaveBeenCalledTimes(1)
   })
 
-  it('delegates SymbolCard.onClose to onBack so downstream delete flows exit cleanly', () => {
+  it('delegates SymbolPage.onClose to onBack so downstream delete flows exit cleanly', () => {
     const onBack = vi.fn()
     render(<SymbolDetailScreen selection={baseSelection()} onBack={onBack} />)
-    fireEvent.click(screen.getByTestId('sc-close'))
+    fireEvent.click(screen.getByTestId('sp-close'))
     expect(onBack).toHaveBeenCalledTimes(1)
   })
 
-  it('forwards symbol, holdingData, and context to SymbolCard', () => {
+  it('forwards symbol, holdingData, and context to SymbolPage', () => {
     const sel = baseSelection({
       symbol: 'MSFT',
       holdingData: { qty: 100, avg_cost: 150 },
       context: { source: 'ideas', reasoning: 'because' },
     })
     render(<SymbolDetailScreen selection={sel} onBack={() => {}} />)
-    expect(screen.getByTestId('sc-symbol')).toHaveTextContent('MSFT')
-    expect(screen.getByTestId('sc-holding')).toHaveTextContent('"qty":100')
-    expect(screen.getByTestId('sc-context')).toHaveTextContent('ideas')
+    expect(screen.getByTestId('sp-symbol')).toHaveTextContent('MSFT')
+    expect(screen.getByTestId('sp-holding')).toHaveTextContent('"qty":100')
+    expect(screen.getByTestId('sp-context')).toHaveTextContent('ideas')
   })
 
-  it('forwards onAskDawo and onRefresh to SymbolCard', () => {
+  it('forwards onAskDawo, onRefresh, and onCompare to SymbolPage', () => {
     const onAskDawo = vi.fn()
     const onRefresh = vi.fn()
+    const onCompare = vi.fn()
     render(
       <SymbolDetailScreen
         selection={baseSelection()}
         onBack={() => {}}
         onAskDawo={onAskDawo}
         onRefresh={onRefresh}
+        onCompare={onCompare}
       />
     )
-    fireEvent.click(screen.getByTestId('sc-askdawo'))
-    fireEvent.click(screen.getByTestId('sc-refresh'))
+    fireEvent.click(screen.getByTestId('sp-askdawo'))
+    fireEvent.click(screen.getByTestId('sp-refresh'))
+    fireEvent.click(screen.getByTestId('sp-compare'))
     expect(onAskDawo).toHaveBeenCalledWith('ping')
     expect(onRefresh).toHaveBeenCalledTimes(1)
+    expect(onCompare).toHaveBeenCalledWith(['AAPL', 'MSFT'])
   })
 
-  it('renders the symbol ticker in the back bar', () => {
+  it('renders the symbol ticker', () => {
     render(<SymbolDetailScreen selection={baseSelection({ symbol: 'TSLA' })} onBack={() => {}} />)
-    // Ticker appears in both the back bar and the stubbed SymbolCard (via
-    // data-testid), so use getAllByText to tolerate both.
     expect(screen.getAllByText('TSLA').length).toBeGreaterThan(0)
   })
 })

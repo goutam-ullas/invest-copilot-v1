@@ -38,9 +38,10 @@ describe('parseHash', () => {
     expect(parseHash('opportunities')).toMatchObject({ screen: 'opportunities', symbol: null })
   })
 
-  it('maps legacy strategy hash to analysis', () => {
-    expect(parseHash('strategy')).toEqual({ screen: 'analysis', symbol: null })
-    expect(parseHash('#strategy')).toEqual({ screen: 'analysis', symbol: null })
+  it('maps plan/strategy hashes to the current Plan screen', () => {
+    expect(parseHash('strategy')).toMatchObject({ screen: 'strategy', symbol: null })
+    expect(parseHash('#strategy')).toMatchObject({ screen: 'strategy', symbol: null })
+    expect(parseHash('#plan')).toMatchObject({ screen: 'strategy', symbol: null })
   })
 
   it('extracts a ticker from #symbol/AAPL and uppercases it', () => {

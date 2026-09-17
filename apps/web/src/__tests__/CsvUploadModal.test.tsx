@@ -13,32 +13,35 @@ describe('CsvUploadModal', () => {
 
   it('renders modal with title', () => {
     render(<CsvUploadModal {...defaultProps} />)
-    expect(screen.getByText('Import from CSV')).toBeInTheDocument()
+    expect(screen.getByText('Import portfolio')).toBeInTheDocument()
   })
 
   it('shows holdings and transactions tabs', () => {
     render(<CsvUploadModal {...defaultProps} />)
     expect(screen.getByText('Holdings')).toBeInTheDocument()
-    expect(screen.getByText('Transaction History')).toBeInTheDocument()
+    expect(screen.getByText('Transactions')).toBeInTheDocument()
   })
 
-  it('shows import mode selector with Merge, Replace, Append', () => {
+  it('shows import mode selector inside advanced options', () => {
     render(<CsvUploadModal {...defaultProps} />)
+    expect(screen.queryByText('Merge')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('Advanced options ▾'))
     expect(screen.getByText('Merge')).toBeInTheDocument()
     expect(screen.getByText('Replace')).toBeInTheDocument()
     expect(screen.getByText('Append')).toBeInTheDocument()
   })
 
-  it('hides advisor-only modes for non-advisor tier', () => {
-    render(<CsvUploadModal {...defaultProps} planTier="pro" />)
-    expect(screen.queryByText('New account')).not.toBeInTheDocument()
-    expect(screen.queryByText('Existing account')).not.toBeInTheDocument()
+  it('shows primary portfolio targeting for starter users', () => {
+    render(<CsvUploadModal {...defaultProps} planTier="starter" />)
+    fireEvent.click(screen.getByText('Advanced options ▾'))
+    expect(screen.getByText('My Portfolio')).toBeInTheDocument()
   })
 
-  it('shows advisor-only modes for advisor tier', () => {
-    render(<CsvUploadModal {...defaultProps} planTier="advisor" />)
-    expect(screen.getByText('New account')).toBeInTheDocument()
-    expect(screen.getByText('Existing account')).toBeInTheDocument()
+  it('shows account picker choices for advisor tier', () => {
+    render(<CsvUploadModal {...defaultProps} planTier="advisor" accounts={['primary', 'client-a']} />)
+    expect(screen.getByText('My Portfolio (primary)')).toBeInTheDocument()
+    expect(screen.getByText('client-a')).toBeInTheDocument()
+    expect(screen.getByText('+ Create new account')).toBeInTheDocument()
   })
 
   it('calls onClose when close button clicked', () => {
@@ -51,23 +54,22 @@ describe('CsvUploadModal', () => {
 
   it('switches between file and paste modes', () => {
     render(<CsvUploadModal {...defaultProps} />)
-    // Look for paste mode button
-    const pasteBtn = screen.getByText('Paste CSV')
+    const pasteBtn = screen.getByText('Paste holdings')
     fireEvent.click(pasteBtn)
-    // Should show a textarea for pasting
     const textarea = document.querySelector('textarea')
     expect(textarea).not.toBeNull()
   })
 
-  it('shows template download button', () => {
+  it('shows template download button inside format details', () => {
     render(<CsvUploadModal {...defaultProps} />)
-    expect(screen.getByText(/template/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Show format details ▾'))
+    expect(screen.getByText('↓ Download template CSV')).toBeInTheDocument()
   })
 
   it('switches to transactions tab', () => {
     render(<CsvUploadModal {...defaultProps} />)
-    fireEvent.click(screen.getByText('Transaction History'))
-    // Should still show the import area
-    expect(screen.getByText(/template/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Transactions'))
+    expect(screen.getByText(/trade history/i)).toBeInTheDocument()
+    expect(screen.getByText('Paste CSV')).toBeInTheDocument()
   })
 })

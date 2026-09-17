@@ -21,6 +21,12 @@ jobs:
       - name: Run API tests
         env:
           NEON_CONN_STR: "sqlite:///./ci.db"
+          OPENAI_API_KEY: "test-openai-key"
+          ANTHROPIC_API_KEY: "test-anthropic-key"
+          SERVICE_API_KEY: "test-service-key"
+          SUPABASE_URL: "https://example.supabase.co"
+          SUPABASE_JWT_SECRET: "test-secret"
+          SUPABASE_JWT_AUD: "authenticated"
         run: PYTHONPATH=. pytest -q
 
   web-build:
@@ -38,6 +44,10 @@ jobs:
       - name: Install web deps
         run: npm ci
       - name: Run frontend tests
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co"
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-key"
+          NEXT_PUBLIC_API_URL: "http://localhost:8080"
         run: npm run test
       - name: Lint (non-blocking)
         run: npm run lint || true

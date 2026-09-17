@@ -162,7 +162,7 @@ export function ActionsPanel({ positions, totalValue, attentionItems, missingSec
               </div>
             )}
             {executionPlan.length === 0 ? (
-              <p className="actionsSectionDesc">No trades in your plan yet. Add trades from the Simulate tab.</p>
+              <p className="actionsSectionDesc">No trades in your plan yet. Add an action from a recommendation when you're ready.</p>
             ) : (
               <>
                 <p className="actionsSectionDesc">Your pending trade plan:</p>

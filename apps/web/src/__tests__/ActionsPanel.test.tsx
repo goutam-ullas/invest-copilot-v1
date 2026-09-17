@@ -37,12 +37,10 @@ describe('ActionsPanel', () => {
     expect(screen.getByText('Actions')).toBeInTheDocument()
   })
 
-  it('shows section tabs', () => {
+  it('shows current section tabs', () => {
     render(<ActionsPanel {...defaultProps} />)
-    expect(screen.getByText('Recommended')).toBeInTheDocument()
-    expect(screen.getByText('Simulate')).toBeInTheDocument()
-    expect(screen.getByText('Screen')).toBeInTheDocument()
-    expect(screen.getByText('Plan')).toBeInTheDocument()
+    const tabs = Array.from(document.querySelectorAll('.actionsTabBtn')).map((el) => el.textContent)
+    expect(tabs).toEqual(['Recommended', 'Plan'])
   })
 
   it('shows upload prompt when no positions and data loaded', () => {
@@ -64,26 +62,19 @@ describe('ActionsPanel', () => {
     expect(screen.getByText('High concentration risk')).toBeInTheDocument()
   })
 
-  it('switches to Simulate tab and shows top holdings', () => {
-    const positions = [
-      { symbol: 'AAPL', mkt_value: 5000 },
-      { symbol: 'MSFT', mkt_value: 3000 },
-    ]
-    render(<ActionsPanel {...defaultProps} positions={positions} totalValue={8000} attentionItems={[]} />)
-    // Use tab button specifically to avoid matching "Simulate" buttons on attention cards
+  it('switches to the Plan tab', () => {
+    render(<ActionsPanel {...defaultProps} />)
     const tabBtn = document.querySelector('.actionsTabBtn:nth-child(2)')
     expect(tabBtn).not.toBeNull()
     fireEvent.click(tabBtn!)
-    expect(screen.getByText('AAPL')).toBeInTheDocument()
-    expect(screen.getByText('MSFT')).toBeInTheDocument()
+    expect(screen.getByText("No trades in your plan yet. Add an action from a recommendation when you're ready.")).toBeInTheDocument()
   })
 
-  it('switches to Screen tab and shows preset screens', () => {
+  it('does not render the retired Simulate and Screen tabs', () => {
     render(<ActionsPanel {...defaultProps} />)
-    fireEvent.click(screen.getByText('Screen'))
-    expect(screen.getByText('Defensive Dividends')).toBeInTheDocument()
-    expect(screen.getByText('Growth at Fair Price')).toBeInTheDocument()
-    expect(screen.getByText('Quality Value')).toBeInTheDocument()
+    const tabs = Array.from(document.querySelectorAll('.actionsTabBtn')).map((el) => el.textContent)
+    expect(tabs).not.toContain('Simulate')
+    expect(tabs).not.toContain('Screen')
   })
 
   it('sends message when Explore button clicked on attention item', () => {
@@ -107,7 +98,7 @@ describe('ActionsPanel', () => {
   it('shows empty plan message', () => {
     render(<ActionsPanel {...defaultProps} />)
     fireEvent.click(screen.getByText('Plan'))
-    expect(screen.getByText('No trades in your plan yet. Add trades from the Simulate tab.')).toBeInTheDocument()
+    expect(screen.getByText("No trades in your plan yet. Add an action from a recommendation when you're ready.")).toBeInTheDocument()
   })
 
   it('derives concentration flags from positions when no attention items', () => {
