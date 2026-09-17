@@ -132,10 +132,14 @@ describe("the landing page stays lean", () => {
     }
   });
 
-  it("keeps the hero to one line and one sentence", () => {
+  it("keeps the hero headline unpilled and weighted toward showing its work", () => {
     expect(SRC).toContain("HERO_HEADLINE");
+    expect(SRC).toContain("Investment research that shows its work.");
     expect(SRC).toContain("Know what you own, what the price assumes, and what to do next.");
     expect(SRC).toContain("Dawo turns your portfolio and any ticker into a sourced read");
+    expect(SRC).toContain("landingHeroHeadlinePrimary");
+    expect(SRC).toContain("landingHeroHeadlineSecondary");
+    expect(SRC).not.toContain("landingHeroEyebrow");
     const headline = SRC.match(/const HERO_HEADLINE = "([^"]+)"/)?.[1] ?? "";
     expect(headline.length).toBeLessThan(90);
     expect(headline.endsWith(".")).toBe(true);

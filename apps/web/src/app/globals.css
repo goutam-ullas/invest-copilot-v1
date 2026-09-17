@@ -587,6 +587,20 @@ html { scroll-behavior: smooth; }
      stranding a single word without shrinking the block. */
   text-wrap: pretty;
 }
+.landingHeroHeadlinePrimary,
+.landingHeroHeadlineSecondary {
+  display: block;
+  letter-spacing: 0;
+}
+.landingHeroHeadlineSecondary {
+  max-width: 15em;
+  margin-top: 10px;
+  color: var(--text-2);
+  font-size: clamp(1.28rem, 2.2vw, 1.82rem);
+  font-weight: 520;
+  line-height: 1.22;
+  text-wrap: pretty;
+}
 .landingSubLean {
   /* Display type tolerates long lines, running text does not. 68ch is the
      top of the comfortable measure — do not track the hero width up. */
@@ -1414,21 +1428,6 @@ html { scroll-behavior: smooth; }
 }
 .landingHeroGrid .landingCtas { justify-content: flex-start; }
 .landingHeroCopy { min-width: 0; }
-.landingHeroEyebrow {
-  display: inline-flex;
-  align-items: center;
-  min-height: 28px;
-  padding: 5px 10px;
-  margin-bottom: 18px;
-  border-radius: 999px;
-  border: 1px solid var(--border-soft);
-  background: rgba(var(--card-rgb), 0.74);
-  color: var(--accent-text);
-  font-size: 0.72rem;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
 .landingHeroProofs {
   display: grid;
   gap: 8px;
@@ -1634,7 +1633,6 @@ html { scroll-behavior: smooth; }
     margin-right: auto;
   }
   .landingHeroGrid .landingCtas { justify-content: center; }
-  .landingHeroEyebrow { margin-left: auto; margin-right: auto; }
   .landingHeroProofs {
     max-width: 34rem;
     margin-left: auto;

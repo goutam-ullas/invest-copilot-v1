@@ -14,8 +14,8 @@ import { BuildBar, CompareBars, Swatch } from "@/components/charts/Bars";
 // BETA_ALL_FREE=0 on the API in the same change, or they part company again.
 const PRICING_V2 = process.env.NEXT_PUBLIC_PRICING_V2 !== "0";
 
-const HERO_EYEBROW = "Investment research that shows its work";
-const HERO_HEADLINE = "Know what you own, what the price assumes, and what to do next.";
+const HERO_HEADLINE = "Investment research that shows its work.";
+const HERO_PROMISE = "Know what you own, what the price assumes, and what to do next.";
 const HERO_SUBCOPY =
   "Dawo turns your portfolio and any ticker into a sourced read: true exposure, market-implied growth, the evidence behind each driver, and a tax-aware path from today's holdings to the plan you meant to build.";
 
@@ -168,8 +168,10 @@ export function LandingPage() {
       <section className="landingSection landingHero">
         <div className="landingHeroGrid">
           <div className="landingHeroCopy">
-            <div className="landingHeroEyebrow">{HERO_EYEBROW}</div>
-            <h1 className="landingH1 landingH1Lean">{HERO_HEADLINE}</h1>
+            <h1 className="landingH1 landingH1Lean">
+              <span className="landingHeroHeadlinePrimary">{HERO_HEADLINE}</span>
+              <span className="landingHeroHeadlineSecondary">{HERO_PROMISE}</span>
+            </h1>
             <p className="landingSub">{HERO_SUBCOPY}</p>
             <div className="landingHeroProofs" aria-label="What Dawo checks">
               <span>Back-solves market expectations</span>
