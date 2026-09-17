@@ -2,19 +2,16 @@
  * Home — the conversation-first landing (Claude-style).
  *
  * The app opens here: a warm serif greeting, the Dawo wordmark, a one-line
- * "Today" pulse (tap → the Today brief), a prominent rounded composer, and a
- * few quick-action chips. Submitting the composer or tapping a chip opens the
- * full conversation at /chat. Everything else (Today, Portfolio, Opportunities,
- * Settings) lives one tap away in the drawer.
+ * "Today" pulse (tap → the Today brief), and a few quick-action chips. The
+ * persistent app composer lives at the bottom of the shell.
  */
-import { useState } from "react";
-import { View, Text, Pressable, ScrollView, KeyboardAvoidingView, Platform, StyleSheet } from "react-native";
+import { View, Text, Pressable, ScrollView, StyleSheet } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
 import { getMorningBrief } from "@dawo/core";
 import { fontSize, radius, space, type ThemeTokens } from "@dawo/tokens";
-import { Screen, Txt, Composer, useTheme } from "../../ui";
+import { Screen, Txt, useTheme } from "../../ui";
 import { useAuth } from "../../auth/AuthProvider";
 
 const QUICK_CHIPS = [
@@ -49,7 +46,6 @@ export default function HomeScreen() {
   const t = useTheme();
   const router = useRouter();
   const { session } = useAuth();
-  const [input, setInput] = useState("");
 
   // Shared query key with today.tsx → dedupes, no extra network.
   const briefQ = useQuery({ queryKey: ["brief", "morning"], queryFn: () => getMorningBrief() });
@@ -67,97 +63,102 @@ export default function HomeScreen() {
   const go = (text: string) => {
     const q = text.trim();
     if (!q) return;
-    setInput("");
     router.push(`/chat?ask=${encodeURIComponent(q)}`);
   };
 
   return (
     <Screen edges={[]}>
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        keyboardVerticalOffset={Platform.OS === "ios" ? 64 : 0}
+      <ScrollView
+        contentContainerStyle={{
+          flexGrow: 1,
+          justifyContent: "center",
+          paddingHorizontal: space.lg,
+          paddingVertical: space.xxl,
+        }}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
-        <ScrollView
-          contentContainerStyle={{
-            flexGrow: 1,
-            justifyContent: "center",
-            paddingHorizontal: space.lg,
-            paddingVertical: space.xxl,
-          }}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Wordmark + greeting */}
-          <View style={{ alignItems: "center", marginBottom: space.lg }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: space.md }}>
-              <Ionicons name="sparkles" size={22} color={t.accentText} />
-              <Txt variant="title" weight="700" serif>Dawo</Txt>
-            </View>
-            <Txt
-              serif
-              style={{ fontSize: fontSize.display, lineHeight: fontSize.display * 1.2, textAlign: "center" }}
-            >
-              {greeting}
-            </Txt>
+        {/* Wordmark + greeting */}
+        <View style={{ alignItems: "center", marginBottom: space.lg }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: space.md }}>
+            <Ionicons name="sparkles" size={22} color={t.accentText} />
+            <Txt variant="title" weight="700" serif>Dawo</Txt>
           </View>
+          <Txt
+            serif
+            style={{ fontSize: fontSize.display, lineHeight: fontSize.display * 1.2, textAlign: "center" }}
+          >
+            {greeting}
+          </Txt>
+        </View>
 
-          {/* Dawo's authored read of the day (above the pulse pill) */}
-          {briefUsable && brief?.narrative?.headline ? (
-            <Txt
-              variant="small"
-              tone="muted"
-              numberOfLines={2}
-              style={{ textAlign: "center", marginBottom: space.sm, paddingHorizontal: space.sm }}
-            >
-              {brief.narrative.headline}
-            </Txt>
-          ) : null}
+        {/* Dawo's authored read of the day (above the pulse pill) */}
+        {briefUsable && brief?.narrative?.headline ? (
+          <Txt
+            variant="small"
+            tone="muted"
+            numberOfLines={2}
+            style={{ textAlign: "center", marginBottom: space.sm, paddingHorizontal: space.sm }}
+          >
+            {brief.narrative.headline}
+          </Txt>
+        ) : null}
 
-          {/* One-line Today pulse — tap → the Today brief */}
-          {briefUsable ? (
+        {/* One-line Today pulse — tap → the Today brief */}
+        {briefUsable ? (
+          <Pressable
+            onPress={() => router.push("/today")}
+            accessibilityRole="button"
+            accessibilityLabel="Open Today"
+            style={({ pressed }) => ({
+              flexDirection: "row", alignItems: "center", gap: 8,
+              alignSelf: "center", maxWidth: "100%",
+              paddingVertical: 8, paddingHorizontal: 14, marginBottom: space.lg,
+              borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth,
+              borderColor: t.borderSoft, backgroundColor: t.card,
+              opacity: pressed ? 0.6 : 1,
+            })}
+          >
+            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: pulseTone(t, brief?.pulse) }} />
+            <Text style={{ flexShrink: 1, fontSize: fontSize.small, color: t.text }} numberOfLines={1}>
+              <Text style={{ fontWeight: "700" }}>{PULSE_LABEL[brief?.pulse ?? ""] ?? "Today"}</Text>
+              {mover ? (
+                <Text style={{ color: t.muted }}>
+                  {"  ·  "}
+                  <Text style={{ color: t.text, fontWeight: "600" }}>{mover.symbol}</Text>
+                  <Text style={{ color: (mover.change_pct ?? 0) >= 0 ? t.toneGood : t.toneBad, fontWeight: "700" }}>
+                    {" " + pct(mover.change_pct ?? 0)}
+                  </Text>
+                </Text>
+              ) : null}
+              {atRisk > 0 ? <Text style={{ color: t.muted }}>{`  ·  ${atRisk} to review`}</Text> : null}
+            </Text>
+            <Ionicons name="chevron-forward" size={14} color={t.muted} />
+          </Pressable>
+        ) : null}
+
+        <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: space.sm }}>
+          {QUICK_CHIPS.map((chip) => (
             <Pressable
-              onPress={() => router.push("/today")}
+              key={chip}
+              onPress={() => go(chip)}
               accessibilityRole="button"
-              accessibilityLabel="Open Today"
+              accessibilityLabel={chip}
               style={({ pressed }) => ({
-                flexDirection: "row", alignItems: "center", gap: 8,
-                alignSelf: "center", maxWidth: "100%",
-                paddingVertical: 8, paddingHorizontal: 14, marginBottom: space.lg,
-                borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth,
-                borderColor: t.borderSoft, backgroundColor: t.card,
+                backgroundColor: t.card,
+                borderColor: t.border,
+                borderWidth: StyleSheet.hairlineWidth,
+                borderRadius: radius.pill,
+                paddingHorizontal: 14,
+                paddingVertical: 9,
                 opacity: pressed ? 0.6 : 1,
               })}
             >
-              <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: pulseTone(t, brief?.pulse) }} />
-              <Text style={{ flexShrink: 1, fontSize: fontSize.small, color: t.text }} numberOfLines={1}>
-                <Text style={{ fontWeight: "700" }}>{PULSE_LABEL[brief?.pulse ?? ""] ?? "Today"}</Text>
-                {mover ? (
-                  <Text style={{ color: t.muted }}>
-                    {"  ·  "}
-                    <Text style={{ color: t.text, fontWeight: "600" }}>{mover.symbol}</Text>
-                    <Text style={{ color: (mover.change_pct ?? 0) >= 0 ? t.toneGood : t.toneBad, fontWeight: "700" }}>
-                      {" " + pct(mover.change_pct ?? 0)}
-                    </Text>
-                  </Text>
-                ) : null}
-                {atRisk > 0 ? <Text style={{ color: t.muted }}>{`  ·  ${atRisk} to review`}</Text> : null}
-              </Text>
-              <Ionicons name="chevron-forward" size={14} color={t.muted} />
+              <Txt variant="small" weight="600">{chip}</Txt>
             </Pressable>
-          ) : null}
-
-          {/* Composer + quick chips */}
-          <Composer
-            value={input}
-            onChangeText={setInput}
-            onSubmit={go}
-            placeholder="Ask about your portfolio, a stock, or a what-if…"
-            chips={QUICK_CHIPS}
-            onChipPress={go}
-          />
-        </ScrollView>
-      </KeyboardAvoidingView>
+          ))}
+        </View>
+      </ScrollView>
     </Screen>
   );
 }

@@ -13,6 +13,7 @@ import {
   ActivityIndicator,
   StyleSheet,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { fontSize, radius, space } from "@dawo/tokens";
 import {
@@ -144,6 +145,7 @@ const MSGS_KEY = (id: string) => `dawo_chat_msgs_${id}`;
 
 export default function ChatScreen() {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { ask, symbol, session: sessionParam } = useLocalSearchParams<{ ask?: string; symbol?: string; session?: string }>();
   const activeSymbol = typeof symbol === "string" && symbol ? symbol.toUpperCase() : null;
@@ -563,7 +565,11 @@ export default function ChatScreen() {
           onSubmit={send}
           sending={streaming}
           placeholder="Ask Dawo…"
-          style={{ paddingHorizontal: space.md, paddingTop: space.xs, paddingBottom: space.lg }}
+          style={{
+            paddingHorizontal: space.md,
+            paddingTop: space.xs,
+            paddingBottom: Math.max(insets.bottom, space.lg),
+          }}
         />
       </KeyboardAvoidingView>
 

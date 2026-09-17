@@ -21,6 +21,8 @@ import { ThemeProvider, useTheme } from "../theme/ThemeProvider";
 import { installMobileAdapter } from "../platform/adapter";
 import { AuthProvider, useAuth } from "../auth/AuthProvider";
 import { ToastProvider } from "../ui/Toast";
+import { ComposerInsetProvider } from "../ui/ComposerInset";
+import { GlobalChatComposer } from "../ui/GlobalChatComposer";
 
 installMobileAdapter();
 
@@ -83,27 +85,32 @@ function RootStack() {
       notification: t.accent,
     },
   };
+  const routeRoot = segments[0];
+  const showGlobalComposer = !!session && routeRoot !== "login" && routeRoot !== "chat";
 
   return (
     <NavThemeProvider value={navTheme}>
-      <StatusBar style={t.name === "dark" ? "light" : "dark"} />
-      <Stack
-        screenOptions={{
-          headerStyle: { backgroundColor: t.bg },
-          headerTitleStyle: { color: t.text },
-          headerTintColor: t.accentText,
-          contentStyle: { backgroundColor: t.bg },
-        }}
-      >
-        <Stack.Screen name="login" options={{ headerShown: false }} />
-        <Stack.Screen name="(drawer)" options={{ headerShown: false }} />
-        <Stack.Screen name="chat" options={{ presentation: "modal", headerShown: false }} />
-        <Stack.Screen name="symbol/[ticker]" options={{ title: "" }} />
-        <Stack.Screen name="holding/[symbol]" options={{ presentation: "modal", title: "" }} />
-        <Stack.Screen name="notifications" options={{ title: "Updates" }} />
-        <Stack.Screen name="allocate" options={{ title: "Put cash to work" }} />
-        <Stack.Screen name="goals" options={{ title: "Goals" }} />
-      </Stack>
+      <View style={{ flex: 1 }}>
+        <StatusBar style={t.name === "dark" ? "light" : "dark"} />
+        <Stack
+          screenOptions={{
+            headerStyle: { backgroundColor: t.bg },
+            headerTitleStyle: { color: t.text },
+            headerTintColor: t.accentText,
+            contentStyle: { backgroundColor: t.bg },
+          }}
+        >
+          <Stack.Screen name="login" options={{ headerShown: false }} />
+          <Stack.Screen name="(drawer)" options={{ headerShown: false }} />
+          <Stack.Screen name="chat" options={{ presentation: "modal", headerShown: false }} />
+          <Stack.Screen name="symbol/[ticker]" options={{ title: "" }} />
+          <Stack.Screen name="holding/[symbol]" options={{ presentation: "modal", title: "" }} />
+          <Stack.Screen name="notifications" options={{ title: "Updates" }} />
+          <Stack.Screen name="allocate" options={{ title: "Put cash to work" }} />
+          <Stack.Screen name="goals" options={{ title: "Goals" }} />
+        </Stack>
+        <GlobalChatComposer visible={showGlobalComposer} />
+      </View>
     </NavThemeProvider>
   );
 }
@@ -119,7 +126,9 @@ export default function RootLayout() {
           <ThemeProvider>
             <ToastProvider>
               <AuthProvider>
-                <RootStack />
+                <ComposerInsetProvider>
+                  <RootStack />
+                </ComposerInsetProvider>
               </AuthProvider>
             </ToastProvider>
           </ThemeProvider>

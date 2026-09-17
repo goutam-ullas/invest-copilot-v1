@@ -21,6 +21,7 @@ import {
 import { SafeAreaView, type Edge } from "react-native-safe-area-context";
 import { fontSize, radius, space, type ThemeTokens } from "@dawo/tokens";
 import { useTheme } from "../theme/ThemeProvider";
+import { useComposerBottomInset } from "./ComposerInset";
 
 type Tone = "good" | "warn" | "bad" | "info" | "accent" | "muted";
 
@@ -218,8 +219,16 @@ export function Screen({
   style?: StyleProp<ViewStyle>;
 }) {
   const t = useTheme();
+  const composerBottomInset = useComposerBottomInset();
   return (
-    <SafeAreaView edges={edges} style={[{ flex: 1, backgroundColor: t.bg }, style]}>
+    <SafeAreaView
+      edges={edges}
+      style={[
+        { flex: 1, backgroundColor: t.bg },
+        style,
+        composerBottomInset > 0 ? { paddingBottom: composerBottomInset } : null,
+      ]}
+    >
       {children}
     </SafeAreaView>
   );

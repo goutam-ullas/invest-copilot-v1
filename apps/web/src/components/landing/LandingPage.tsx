@@ -301,13 +301,16 @@ export function LandingPage() {
 
           <div className="landingHeroVisual">
             <div className="landingHeroFrame">
-              <img
-                src="/dawo-valuation-hero.png"
-                alt="Dawo product screen showing the growth assumptions today's NVDA price needs to justify, with evidence by business driver."
-                width="1800"
-                height="911"
-                className="landingHeroImg"
-              />
+              <picture className="landingHeroPicture">
+                <source media="(max-width: 700px)" srcSet="/dawo-valuation-hero-mobile.png" />
+                <img
+                  src="/dawo-valuation-hero.png"
+                  alt="Dawo product screen showing the growth assumptions today's NVDA price needs to justify, with evidence by business driver."
+                  width="1800"
+                  height="911"
+                  className="landingHeroImg"
+                />
+              </picture>
               <div className="landingHeroCallouts" aria-hidden="true">
                 <span>Market-implied growth</span>
                 <span>Evidence trail</span>

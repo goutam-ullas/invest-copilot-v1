@@ -20,3 +20,4 @@ export { SwipeAction } from "./SwipeAction";
 export { FilterSheet } from "./FilterSheet";
 export { ToastProvider, useToast } from "./Toast";
 export { Composer } from "./Composer";
+export { ComposerInsetProvider, useComposerBottomInset } from "./ComposerInset";

@@ -1465,6 +1465,9 @@ html { scroll-behavior: smooth; }
   background: var(--card2);
   box-shadow: var(--elev-3);
 }
+.landingHeroPicture {
+  display: block;
+}
 .landingHeroImg {
   display: block;
   width: 100%;
@@ -1854,24 +1857,17 @@ html { scroll-behavior: smooth; }
     display: none;
   }
   .landingHeroFrame {
-    margin-left: -4px;
-    margin-right: -4px;
-    border-radius: 12px;
+    margin-left: -8px;
+    margin-right: -8px;
+    border-radius: 14px;
   }
   .landingHeroImg {
-    width: 170%;
+    width: 100%;
     max-width: none;
-    transform: translateX(-31%);
+    transform: none;
   }
   .landingHeroCallouts {
-    left: 10px;
-    right: 10px;
-    bottom: 10px;
-  }
-  .landingHeroCallouts span {
-    min-height: 28px;
-    padding: 5px 8px;
-    font-size: 0.68rem;
+    display: none;
   }
   .landingHeroArtifactCaption {
     font-size: 0.72rem;
