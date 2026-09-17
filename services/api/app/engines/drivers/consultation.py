@@ -453,6 +453,14 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
                 except Exception as e:
                     log.warning("consult(%s): critic failed: %s", sym, e)
             out["audit"]["critic"] = CR.latest(conn, sym, region, row["version"])
+            if persist:
+                try:
+                    from . import forecast_ledger as FL
+                    FL.record_read_forecasts(conn, out, region)
+                    FL.score_symbol_forecasts(conn, sym, region)
+                except Exception as e:
+                    log.warning("consult(%s): forecast ledger failed: %s", sym, e)
+                    conn.rollback()
             if _sanitize_audit:
                 out["audit"] = _public_audit(out.get("audit"))
         except Exception as e:

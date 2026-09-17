@@ -1576,6 +1576,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="v20260915_0287",
         module="app.migrations.versions.v20260915_0288_driver_integrity_slack",
     ),
+    Migration(
+        revision="v20260917_0289",
+        down_revision="v20260915_0288",
+        module="app.migrations.versions.v20260917_0289_analysis_forecast_ledger",
+    ),
 ]
 
 
