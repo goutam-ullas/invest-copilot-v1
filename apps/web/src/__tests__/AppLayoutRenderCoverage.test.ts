@@ -40,6 +40,10 @@ const AUTH_LOADER_SRC = readFileSync(
   join(__dirname, "..", "components", "AuthenticatedAppLoader.tsx"),
   "utf8",
 );
+const AUTH_APP_SRC = readFileSync(
+  join(__dirname, "..", "components", "AuthenticatedApp.tsx"),
+  "utf8",
+);
 const GLOBALS_SRC = readFileSync(
   join(__dirname, "..", "app", "globals.css"),
   "utf8",
@@ -111,10 +115,24 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
   });
 
   it("hides the server-rendered landing page while the authenticated app is active", () => {
-    expect(AUTH_LOADER_SRC).toContain('document.body.classList.add("dawo-app-active")');
-    expect(AUTH_LOADER_SRC).toContain('document.body.classList.remove("dawo-app-active")');
+    expect(AUTH_LOADER_SRC).not.toContain('document.body.classList.add("dawo-app-active")');
+    expect(AUTH_APP_SRC).toContain('document.body.classList.add("dawo-app-active")');
+    expect(AUTH_APP_SRC).toContain('document.body.classList.remove("dawo-app-active")');
+    expect(AUTH_APP_SRC).toContain("if (!showApp) return;");
     expect(GLOBALS_SRC).toContain("body.dawo-app-active .landing");
     expect(GLOBALS_SRC).toContain("display: none !important");
+  });
+
+  it("does not let portfolio routing clobber an open symbol board", () => {
+    expect(SRC).toContain('screen === "portfolio" && !selectedSymbol && !boardSymbol && !compareSyms');
+    expect(SRC).toContain("[screen, selectedSymbol, boardSymbol, compareSyms, panelDispatch, rd]");
+  });
+
+  it("keeps the mobile ask dock available on symbol and compare reads", () => {
+    const dock = SRC.slice(SRC.indexOf('className="mobileAskDock"'));
+    expect(dock).toContain('selectedSymbol ? `Ask about ${selectedSymbol.symbol}…`');
+    expect(dock).toContain('compareSyms ? `Ask about ${compareSyms.join(" vs. ")}…`');
+    expect(SRC).not.toContain("!selectedSymbol && !compareSyms && (");
   });
 
   it("explicit screen navigation clears stale symbol boards", () => {

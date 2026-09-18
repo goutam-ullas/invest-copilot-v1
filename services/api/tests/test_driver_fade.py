@@ -90,3 +90,16 @@ def test_the_sentence_says_how_long_the_print_must_hold():
     read["drivers"]["dc"]["price_implied"]["duration"] = {"years": 0.0, "basis": "already prices above"}
     s0 = X.sentence(read)
     assert "Fading from now, the last print of +117% would already carry the model above today's price." in s0["text"]
+
+
+def test_the_sentence_names_sensitivity_moves_without_good_bad_labels():
+    from app.engines.drivers import expectations as X
+    read = {"symbol": "MSFT", "sensitivities": [{"driver_id": "cloud", "shock_size": 0.05, "price_up": 401, "price_down": 337}],
+            "price": {"spot": 360.0, "at_trend": 390.0},
+            "drivers": {"cloud": {"label": "Server products and cloud services revenue", "unit": "pct",
+                                  "reported": {"value": 0.17, "period_end": "2026-06-30"},
+                                  "trend": {"path": [0.17, 0.14, 0.12]},
+                                  "price_implied": {"value": -0.21}, "consensus": {"path": [None] * 3}}}}
+    s = X.sentence(read)
+    assert "5-point move lower" in s["sub"]
+    assert "miss" not in s["sub"] and "beat" not in s["sub"]

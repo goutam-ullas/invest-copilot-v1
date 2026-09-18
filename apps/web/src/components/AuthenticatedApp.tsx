@@ -36,11 +36,17 @@ function AuthGate() {
   const isAuthenticated = ready && (!!email || isDemoSession);
   const showApp = isAuthenticated;
 
-  // Lock body scroll when app is visible so landing page underneath can't be scrolled
+  // Lock body scroll and hide the server-rendered landing only once the real
+  // app is ready. The loader may see an auth/demo signal before AuthGate can
+  // prove the session; hiding the landing there produced a blank page.
   useEffect(() => {
     if (!showApp) return;
     document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = ""; };
+    document.body.classList.add("dawo-app-active");
+    return () => {
+      document.body.style.overflow = "";
+      document.body.classList.remove("dawo-app-active");
+    };
   }, [showApp]);
 
   if (!showApp) return null;

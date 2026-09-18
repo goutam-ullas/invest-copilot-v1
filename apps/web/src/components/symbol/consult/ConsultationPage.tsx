@@ -93,13 +93,39 @@ function plausibilityCopy(row: DriverRow | null | undefined, driverId: string | 
   return `${label} sits inside the recent regime: ${needText} versus trend ${trendText} and last print ${lastText}.`;
 }
 
+function driverLabels(c: DriverConsultation): Array<[string, string]> {
+  const m = new Map<string, string>();
+  for (const [id, row] of Object.entries(c.drivers || {})) {
+    if (!id.startsWith("__")) m.set(id, row?.label || humanize(id));
+  }
+  for (const r of c.expectations?.ruler || []) if (r.driver_id) m.set(r.driver_id, r.label || humanize(r.driver_id));
+  for (const f of c.fragile || []) if (f.driver_id) m.set(f.driver_id, f.label || humanize(f.driver_id));
+  return [...m.entries()].sort((a, b) => b[0].length - a[0].length);
+}
+
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function labelDriverIds(text: string | null | undefined, c: DriverConsultation): string {
+  let out = text || "";
+  for (const [id, label] of driverLabels(c)) {
+    out = out.replace(new RegExp(`\\b${escapeRe(id)}\\b`, "gi"), label);
+  }
+  return out;
+}
+
 function evidenceCopy(row: DriverRow | null | undefined): string {
   const ev = row?.evidence_implied;
   if (!ev) return "No tagged claim balance yet.";
-  if (ev.pending) return "Claims are still being tagged, so the evidence balance is not ready to lean on.";
-  if (!ev.lean) return "No tagged claims yet; the arithmetic is visible but the evidence balance is not.";
   const f = Number(ev.for || 0);
   const a = Number(ev.against || 0);
+  if (ev.lean) {
+    const counts = f || a ? ` (${f} for${a ? `, ${a} against` : ""})` : "";
+    return `Tagged evidence leans ${ev.lean}${counts}${ev.pending ? "; more claims are still being tagged" : ""}.`;
+  }
+  if (ev.pending) return "Claims are still being tagged, so the evidence balance is not ready to lean on.";
+  if (!ev.lean) return "No tagged claims yet; the arithmetic is visible but the evidence balance is not.";
   const counts = f || a ? ` (${f} for${a ? `, ${a} against` : ""})` : "";
   return `Tagged evidence leans ${ev.lean}${counts}.`;
 }
@@ -107,12 +133,37 @@ function evidenceCopy(row: DriverRow | null | undefined): string {
 function watchCopy(c: DriverConsultation, driverId: string | null, row: DriverRow | null | undefined): string {
   if (driverId) {
     const authored = (c.case?.watch || []).find((w) => w.driver_id === driverId);
-    if (authored?.observable) return `Next check: ${authored.observable}${authored.why ? ` — ${authored.why}` : ""}.`;
+    if (authored?.observable) {
+      const observable = labelDriverIds(authored.observable, c);
+      const why = labelDriverIds(authored.why, c);
+      return `Next check: ${observable}${why ? ` — ${why}` : ""}.`;
+    }
     const watch = (c.watches || []).find((w) => w.driver_id === driverId);
-    if (watch?.summary) return `Next check: ${watch.summary}.`;
+    if (watch?.summary) return `Next check: ${labelDriverIds(watch.summary, c)}.`;
   }
   const label = row?.label || (driverId ? humanize(driverId) : "the lead driver");
   return `Next check: the next ${label} print against the bar above.`;
+}
+
+function qualityCopy(c: DriverConsultation): string | null {
+  const gate = c.audit?.gate;
+  if (gate?.status === "blocked") {
+    const first = gate.blockers?.[0]?.text;
+    return `Held for repair${first ? `: ${first}` : " by the integrity gate"}.`;
+  }
+  if (gate?.status === "degraded") {
+    const first = gate.warnings?.[0]?.text || c.audit?.flags?.find((f) => f.severity === "high" || f.severity === "medium")?.text;
+    return `Needs repair${first ? `: ${first}` : " before this read is investor-ready"}.`;
+  }
+  const st = c.structure?.status;
+  if (st === "fallback") return "Needs authored structure: the read is using the fallback revenue-growth and margin model.";
+  if (st === "draft") return "Needs structure review: the model-authored driver map passes the identity check but has not been human-reviewed.";
+  if ((c.audit?.n_high || 0) > 0) {
+    const first = c.audit?.flags?.find((f) => f.severity === "high")?.text;
+    return `Needs repair${first ? `: ${first}` : " on a serious audit flag"}.`;
+  }
+  if (c.price?.extreme?.note) return `Model range: ${c.price.extreme.note}.`;
+  return null;
 }
 
 function positionCopy(symbol: string, holding?: HoldingSnapshot | null): string {
@@ -125,8 +176,10 @@ function positionCopy(symbol: string, holding?: HoldingSnapshot | null): string 
 function ExecutiveReadSummary({ c, holding, symbol }: { c: DriverConsultation; holding?: HoldingSnapshot | null; symbol: string }) {
   const driverId = executiveDriverId(c);
   const row = driverId ? c.drivers?.[driverId] : null;
+  const quality = qualityCopy(c);
   const items = [
     { label: "Market bar", text: marketBarCopy(c, driverId) },
+    ...(quality ? [{ label: "Read quality", text: quality }] : []),
     { label: "Plausibility", text: plausibilityCopy(row, driverId) },
     { label: "Evidence", text: evidenceCopy(row) },
     { label: "Next check", text: watchCopy(c, driverId, row) },

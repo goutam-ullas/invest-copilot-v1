@@ -158,8 +158,11 @@ def sentence(read: dict) -> dict[str, Any]:
     if s and s.get("price_down") is not None and s.get("price_up") is not None and s.get("shock_size"):
         pts = float(s["shock_size"]) * 100
         pts_s = f"{pts:.1f}".rstrip("0").rstrip(".")           # 5, 20.3 — never 20.3408
-        sub = (f"A {pts_s}-point miss on that line prices the model at ${float(s['price_down']):,.0f}; "
-               f"a {pts_s}-point beat, ${float(s['price_up']):,.0f}.")
+        # Say the direction of the assumption, not "miss/beat". A lower value is
+        # bad for revenue but good for some cost lines, and inverted kernels can
+        # make loaded labels read as arithmetic errors.
+        sub = (f"A {pts_s}-point move lower on that line prices the model at ${float(s['price_down']):,.0f}; "
+               f"a {pts_s}-point move higher, ${float(s['price_up']):,.0f}.")
     return {"text": text, "sub": sub,
             "parts": {"driver_id": did, "label": label, "unit": unit, "bar": bar, "trend": t0, "last_print": last, "duration_years": dur.get("years"),
                       "last_print_period": str(period)[:10] if period else None, "vs_trend": vs_trend, "vs_print": vs_print,

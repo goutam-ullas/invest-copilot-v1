@@ -56,6 +56,7 @@ describe("ConsultationPage states", () => {
     expect(screen.getByTestId("executive-read")).toBeTruthy();
     expect(screen.getByText("What matters first")).toBeTruthy();
     expect(screen.getByText("Market bar")).toBeTruthy();
+    expect(screen.getByText("Read quality")).toBeTruthy();
     expect(screen.getByText("Plausibility")).toBeTruthy();
     expect(screen.getByText(/Revenue growth is near the recent regime/)).toBeTruthy();
     expect(screen.getByText(/ACME is not currently held here/)).toBeTruthy();
@@ -109,6 +110,21 @@ describe("ConsultationPage states", () => {
     expect(screen.getByText(/counterparty\/ecosystem/)).toBeTruthy();
     expect(screen.getByText(/The filings and calls lean/)).toBeTruthy();
     expect(screen.queryByText(/revenue direction: raised/)).toBeNull();      // a broadcast guidance is not "the claim behind" one driver
+  });
+  it("the executive summary preserves tagged evidence even while more claims are pending", () => {
+    render(<ConsultationPage symbol="ACME" initial={{
+      ...base,
+      drivers: { ...base.drivers!, revenue_growth: row("Revenue growth", { evidence_implied: { lean: "higher", for: 3, against: 1, pending: 2 } }) },
+    }} />);
+    expect(screen.getByText(/Tagged evidence leans higher \(3 for, 1 against\); more claims are still being tagged/)).toBeTruthy();
+  });
+  it("the executive watch line renders driver ids as labels", () => {
+    render(<ConsultationPage symbol="ACME" initial={{
+      ...base,
+      case: { version: 2, watch: [{ driver_id: "revenue_growth", observable: "revenue_growth in the next release", why: "revenue_growth decides the read" }] },
+    }} />);
+    expect(screen.getAllByText(/Next check: Revenue growth in the next release/).length).toBeGreaterThan(0);
+    expect(screen.getByTestId("executive-read").textContent).not.toContain("revenue_growth");
   });
   it("case v2 renders the mechanism under its fragile driver, the two weightings, and what to watch", () => {
     const withCase: DriverConsultation = {
