@@ -36,6 +36,14 @@ const AUTH_PROVIDER_SRC = readFileSync(
   join(__dirname, "..", "providers", "AuthProvider.tsx"),
   "utf8",
 );
+const AUTH_LOADER_SRC = readFileSync(
+  join(__dirname, "..", "components", "AuthenticatedAppLoader.tsx"),
+  "utf8",
+);
+const GLOBALS_SRC = readFileSync(
+  join(__dirname, "..", "app", "globals.css"),
+  "utf8",
+);
 
 /** Right-panel views the app can actually reach (rail, hash, or navigate). */
 const REACHABLE_VIEWS = [
@@ -100,5 +108,24 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
 
   it("does not mount the retired demo popup", () => {
     expect(SRC).not.toContain("DemoWelcomeBanner");
+  });
+
+  it("hides the server-rendered landing page while the authenticated app is active", () => {
+    expect(AUTH_LOADER_SRC).toContain('document.body.classList.add("dawo-app-active")');
+    expect(AUTH_LOADER_SRC).toContain('document.body.classList.remove("dawo-app-active")');
+    expect(GLOBALS_SRC).toContain("body.dawo-app-active .landing");
+    expect(GLOBALS_SRC).toContain("display: none !important");
+  });
+
+  it("explicit screen navigation clears stale symbol boards", () => {
+    const hashHandler = SRC.slice(SRC.indexOf("const onHash = () =>"), SRC.indexOf('window.addEventListener("hashchange"'));
+    expect(hashHandler).toContain("setBoardSymbol(null);");
+    expect(hashHandler).toContain("setBoardContext(null);");
+    expect(hashHandler).toContain("rightViewForScreen(s)");
+
+    const navigateBlock = SRC.slice(SRC.indexOf("const navigate = useCallback"), SRC.indexOf("// C1"));
+    expect(navigateBlock).toContain("setBoardSymbol(null);");
+    expect(navigateBlock).toContain("setBoardContext(null);");
+    expect(navigateBlock).toContain('panelDispatch({ action: "clear_focus" })');
   });
 });

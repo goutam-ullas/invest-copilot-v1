@@ -51,6 +51,15 @@ describe("ConsultationPage states", () => {
     expect(screen.getByText(/Nothing pressing on this name/)).toBeTruthy();
     expect(screen.getByText(/every priced growth driver has to run/)).toBeTruthy();
   });
+  it("opens with an executive read before the table", () => {
+    render(<ConsultationPage symbol="ACME" initial={base} />);
+    expect(screen.getByTestId("executive-read")).toBeTruthy();
+    expect(screen.getByText("What matters first")).toBeTruthy();
+    expect(screen.getByText("Market bar")).toBeTruthy();
+    expect(screen.getByText("Plausibility")).toBeTruthy();
+    expect(screen.getByText(/Revenue growth is near the recent regime/)).toBeTruthy();
+    expect(screen.getByText(/ACME is not currently held here/)).toBeTruthy();
+  });
   it("unreviewed structure is labelled", () => {
     render(<ConsultationPage symbol="ACME" initial={base} />);
     expect(screen.getByText(/Unreviewed structure/)).toBeTruthy();
@@ -89,12 +98,15 @@ describe("ConsultationPage states", () => {
       evidence: { revenue_growth: { lean: "lower", basis: "2 claims against, 1 for", for: 1, against: 2, unclear: 0,
                                     claims: [{ claim_id: "c1", polarity: "lower", tier: "B", source: "risk_factors", text: "Rivals cut price", confidence: 0.8 },
                                              { claim_id: "c2", polarity: "higher", tier: "A", source: "opportunities", text: "New market opens", confidence: 0.9 },
+                                             { claim_id: "x", polarity: "lower", tier: "A", source: "cross_entity", text: "A large customer shifts spend", confidence: 0.8 },
                                              { claim_id: "g", polarity: "higher", tier: "B", source: "transcript", text: "revenue direction: raised", broadcast: true }] } },
     };
     render(<ConsultationPage symbol="ACME" initial={withEvidence} />);
     expect(screen.getByText(/↓ lower/)).toBeTruthy();
     expect(screen.getByText("1 for, 2 against")).toBeTruthy();
     expect(screen.getByText(/Rivals cut price/)).toBeTruthy();
+    expect(screen.getByText(/Ecosystem signal: A large customer shifts spend/)).toBeTruthy();
+    expect(screen.getByText(/counterparty\/ecosystem/)).toBeTruthy();
     expect(screen.getByText(/The filings and calls lean/)).toBeTruthy();
     expect(screen.queryByText(/revenue direction: raised/)).toBeNull();      // a broadcast guidance is not "the claim behind" one driver
   });
@@ -106,7 +118,7 @@ describe("ConsultationPage states", () => {
               bear_weighting: "A bear leans on revenue_growth and the bundle.", bear_drivers: ["revenue_growth"],
               bull_weighting: "A bull leans on margin holding.", bull_drivers: ["operating_margin"],
               watch: [{ driver_id: "revenue_growth", observable: "the seat count in the next release", why: "it settles the bundle question" }],
-              variant_perception: "The price believes seats compound faster than the trend shows." },
+              variant_perception: "The price believes seats compound faster than the trend shows.", stale: true },
     };
     render(<ConsultationPage symbol="ACME" initial={withCase} />);
     expect(screen.getByText(/Seats must keep compounding/)).toBeTruthy();
@@ -114,9 +126,10 @@ describe("ConsultationPage states", () => {
     expect(screen.getByText("Bear case")).toBeTruthy();
     expect(screen.getByText("Bull case")).toBeTruthy();
     expect(screen.getByText(/A bear leans on revenue growth and the bundle/)).toBeTruthy();   // ids read as labels
-    expect(screen.getByText(/the seat count in the next release/)).toBeTruthy();
+    expect(screen.getAllByText(/the seat count in the next release/).length).toBeGreaterThan(0);
     expect(screen.getByText(/What the price believes\./)).toBeTruthy();
     expect(screen.queryByText(/Case v1/)).toBeNull();
+    expect(screen.queryByText(/earlier read/)).toBeNull();
   });
   it("case v1 is labelled as such and shows no v2 fields", () => {
     render(<ConsultationPage symbol="ACME" initial={{ ...base, case: { story: "v1 story", bear_mechanism: "old bear" } }} />);

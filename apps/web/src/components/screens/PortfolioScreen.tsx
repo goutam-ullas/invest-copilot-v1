@@ -1676,6 +1676,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 : "Risk analytics require sufficient price history."}
           />
         </div>
+        <p style={{ margin: "8px 0 0", color: "var(--muted)", fontSize: "var(--fs-app-small, 0.82rem)", lineHeight: 1.45 }}>
+          Risk method: VaR and correlation use daily close history from the risk engine; when that is unavailable, Dawo falls back to one-year annualized volatility and drawdown from portfolio x-ray.
+        </p>
         {/* CTA plan 2b — the Health scorecard was a dead-end (read six tiles,
             no next move). Mount the same Ask/Challenge footer the diagnostic
             sections use, with a portfolio-health-level prompt. rd-gated;

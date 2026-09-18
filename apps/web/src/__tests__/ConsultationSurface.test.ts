@@ -39,6 +39,7 @@ describe("the consultation blocks", () => {
     expect(blocks).toMatch(/cs\.bull_weighting[\s\S]*<CaseColumn head="Bull case"[\s\S]*tone="var\(--tone-good\)"/);
     expect(blocks).not.toContain("<b>Bear weighting.</b>");
     expect(blocks).not.toContain("<b>Bull weighting.</b>");
+    expect(blocks).not.toContain("Written for an earlier read");
   });
 });
 

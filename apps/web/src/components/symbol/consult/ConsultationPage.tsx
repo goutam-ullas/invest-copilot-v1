@@ -8,10 +8,11 @@
  */
 import React, { useCallback, useEffect, useState } from "react";
 import { getDriverConsultation, getDriverFrontier, getDriverHistory, repriceDrivers, recordExaminedConviction } from "@/lib/client";
-import type { DriverConsultation, DriverReprice, FrontierResponse, BarHistory } from "@/lib/types";
+import type { DriverConsultation, DriverReprice, FrontierResponse, BarHistory, DriverRow } from "@/lib/types";
 import type { HoldingSnapshot } from "@/lib/signals";
 import { LoadingState } from "@/components/shared/LoadingState";
 import { useAuth } from "@/providers/AuthProvider";
+import { fmtLevel, fmtPct, humanize } from "./format";
 
 /** Rates typed into the landing page's hero table, carried into the You
  *  column when the visitor follows "record it in the demo". */
@@ -34,6 +35,123 @@ function takeHeroValues(symbol: string): Record<string, number> | null {
 }
 import { OccasionLede, FilingsBlock, DriverTable, FragileAssumptions, YourViewEditor, WatchPanel, RecordOnThisName, ModelCard, Block } from "./blocks";
 import { ExpectationsBlocks } from "./expectations";
+
+function finite(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+function executiveDriverId(c: DriverConsultation): string | null {
+  const explicit = c.expectations?.sentence?.parts?.driver_id;
+  if (explicit && c.drivers?.[explicit]) return explicit;
+  const ranked = [...(c.sensitivities || [])]
+    .filter((s) => s.driver_id && c.drivers?.[s.driver_id] && !s.driver_id.startsWith("__"))
+    .sort((a, b) => (b.span_pct ?? 0) - (a.span_pct ?? 0));
+  return ranked[0]?.driver_id ?? Object.keys(c.drivers || {}).find((id) => !id.startsWith("__")) ?? null;
+}
+
+function marketBarCopy(c: DriverConsultation, driverId: string | null): string {
+  const sentence = c.expectations?.sentence?.text;
+  if (sentence) return sentence;
+  const row = driverId ? c.drivers?.[driverId] : null;
+  if (!row) return "Dawo can price the model, but no single driver clearly carries the read.";
+  const need = finite(row.price_implied?.value);
+  const trend = finite(row.trend?.path?.[0]);
+  return need != null
+    ? `${row.label || humanize(driverId || "")}: today's price needs ${fmtLevel(need, row.unit)} versus trend ${fmtLevel(trend, row.unit)}.`
+    : `${row.label || humanize(driverId || "")}: this line cannot reproduce today's price on its own.`;
+}
+
+function plausibilityCopy(row: DriverRow | null | undefined, driverId: string | null): string {
+  if (!row || !driverId) return "No dominant priced driver is available yet, so the read should be treated as incomplete.";
+  const need = finite(row.price_implied?.value);
+  const trend = finite(row.trend?.path?.[0]);
+  const last = finite(row.reported?.value);
+  const label = row.label || humanize(driverId);
+  if (need == null) return `${label} cannot carry today's price alone; the useful question is which combination of drivers would.`;
+  const refs = [trend, last].filter((v): v is number => v != null);
+  if (!refs.length) return `${label} has a price-implied bar, but not enough observed history to judge whether that bar is demanding.`;
+  const high = Math.max(...refs);
+  const low = Math.min(...refs);
+  const isRate = row.unit === "pct" || row.unit === "ratio";
+  const tight = isRate ? 0.03 : Math.abs(high || 1) * 0.08;
+  const stretch = isRate ? (row.unit === "ratio" ? 0.1 : 0.2) : Math.abs(high || 1) * 0.25;
+  const needText = fmtLevel(need, row.unit);
+  const trendText = fmtLevel(trend, row.unit);
+  const lastText = fmtLevel(last, row.unit);
+  if (need < low - tight) {
+    return `${label} is not being asked to accelerate: the bar is ${needText}, below trend (${trendText}) and last print (${lastText}).`;
+  }
+  if (need <= high + tight) {
+    return `${label} is near the recent regime: the bar is ${needText} versus trend ${trendText} and last print ${lastText}.`;
+  }
+  if (need > high + stretch) {
+    return `${label} is the stretch: the bar is ${needText}, well above both trend (${trendText}) and last print (${lastText}).`;
+  }
+  if (need > high + tight) {
+    return `${label} has to beat the recent regime: ${needText} versus trend ${trendText} and last print ${lastText}.`;
+  }
+  return `${label} sits inside the recent regime: ${needText} versus trend ${trendText} and last print ${lastText}.`;
+}
+
+function evidenceCopy(row: DriverRow | null | undefined): string {
+  const ev = row?.evidence_implied;
+  if (!ev) return "No tagged claim balance yet.";
+  if (ev.pending) return "Claims are still being tagged, so the evidence balance is not ready to lean on.";
+  if (!ev.lean) return "No tagged claims yet; the arithmetic is visible but the evidence balance is not.";
+  const f = Number(ev.for || 0);
+  const a = Number(ev.against || 0);
+  const counts = f || a ? ` (${f} for${a ? `, ${a} against` : ""})` : "";
+  return `Tagged evidence leans ${ev.lean}${counts}.`;
+}
+
+function watchCopy(c: DriverConsultation, driverId: string | null, row: DriverRow | null | undefined): string {
+  if (driverId) {
+    const authored = (c.case?.watch || []).find((w) => w.driver_id === driverId);
+    if (authored?.observable) return `Next check: ${authored.observable}${authored.why ? ` — ${authored.why}` : ""}.`;
+    const watch = (c.watches || []).find((w) => w.driver_id === driverId);
+    if (watch?.summary) return `Next check: ${watch.summary}.`;
+  }
+  const label = row?.label || (driverId ? humanize(driverId) : "the lead driver");
+  return `Next check: the next ${label} print against the bar above.`;
+}
+
+function positionCopy(symbol: string, holding?: HoldingSnapshot | null): string {
+  if (!holding?.qty) return `${symbol} is not currently held here; read it as a watchlist name.`;
+  const weight = holding.weight_pct != null ? `${Number(holding.weight_pct).toFixed(1)}% of portfolio` : "a held position";
+  const pnl = holding.unrealized_pnl_pct != null ? `, ${fmtPct(Number(holding.unrealized_pnl_pct) / 100, 0)} on cost` : "";
+  return `${symbol} is ${weight}${pnl}; use your own driver values below to decide whether the position still matches the plan.`;
+}
+
+function ExecutiveReadSummary({ c, holding, symbol }: { c: DriverConsultation; holding?: HoldingSnapshot | null; symbol: string }) {
+  const driverId = executiveDriverId(c);
+  const row = driverId ? c.drivers?.[driverId] : null;
+  const items = [
+    { label: "Market bar", text: marketBarCopy(c, driverId) },
+    { label: "Plausibility", text: plausibilityCopy(row, driverId) },
+    { label: "Evidence", text: evidenceCopy(row) },
+    { label: "Next check", text: watchCopy(c, driverId, row) },
+    { label: "Position", text: positionCopy(symbol, holding) },
+  ];
+  return (
+    <section data-testid="executive-read" aria-label="What matters first"
+             style={{ padding: "4px 0 2px", display: "grid", gap: 8 }}>
+      <div style={{ fontSize: "0.7rem", letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--text-2, var(--muted))", fontWeight: 700 }}>
+        What matters first
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 8 }}>
+        {items.map((item) => (
+          <div key={item.label}
+               style={{ border: "1px solid var(--border-soft, rgba(255,255,255,0.08))", borderRadius: 8, padding: "9px 10px", background: "var(--card2, transparent)" }}>
+            <div style={{ fontSize: "0.68rem", color: "var(--text-2, var(--muted))", textTransform: "uppercase", letterSpacing: "0.05em", fontWeight: 700, marginBottom: 4 }}>
+              {item.label}
+            </div>
+            <div style={{ fontSize: "var(--fs-app-small, 0.85rem)", color: "var(--text)", lineHeight: 1.45 }}>{item.text}</div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 export function ConsultationPage({ symbol, holding, region = "us", initial, children }: {
   symbol: string; holding?: HoldingSnapshot | null; region?: string;
@@ -205,6 +323,7 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
         </p>
       )}
       <OccasionLede occasion={c.occasion ?? null} holding={held} capture={c.capture ?? null} />
+      <ExecutiveReadSummary c={c} holding={held} symbol={symbol} />
       {/* What the Price Needs (release 1): the sentence, the ruler, the path and
           the yardsticks are the front door; the driver table folds beneath as
           "the numbers". Both read the same values. */}

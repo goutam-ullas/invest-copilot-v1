@@ -407,6 +407,10 @@ html { scroll-behavior: smooth; }
   background-size: 24px 24px;
 }
 
+body.dawo-app-active .landing {
+  display: none !important;
+}
+
 /* Floating sticky header — a glass pill that detaches from the edges and
    sticks below the top on scroll. No bottom separator (it floats over content). */
 .landingNav {

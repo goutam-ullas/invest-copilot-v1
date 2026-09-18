@@ -110,6 +110,15 @@ function buildPortfolioOverview(holdings: any[]): Record<string, any> | null {
 // Set NEXT_PUBLIC_MOBILE_CHAT_HOME=0 to revert to the 5-tab bottom bar.
 const MOBILE_CHAT_HOME = process.env.NEXT_PUBLIC_MOBILE_CHAT_HOME !== "0";
 
+function rightViewForScreen(s: Screen): ViewId | undefined {
+  return s === "strategy" ? "plan"
+    : s === "updates" ? "updates"
+    : s === "portfolio" ? "portfolio"
+    : s === "opportunities" ? "ideas"
+    : s === "deploy" ? "deploy"
+    : undefined;
+}
+
 export function AppLayout() {
   // 2026-06-14 — Default landing is the "Today" surface, not Portfolio.
   // A specific hash (#portfolio, #symbol/…) is still honoured; only a
@@ -594,7 +603,14 @@ export function AppLayout() {
         );
       } else {
         setSelectedSymbol(null);
-        if (s) setScreen(s);
+        setBoardSymbol(null);
+        setBoardContext(null);
+        panelDispatch({ action: "clear_focus" });
+        if (s) {
+          setScreen(s);
+          const v = rightViewForScreen(s);
+          if (v) setRightView(v);
+        }
       }
     };
     window.addEventListener("hashchange", onHash);
@@ -644,11 +660,11 @@ export function AppLayout() {
     // #portfolio deep-links / browser-nav (and initial load): mirror into the
     // desktop right-panel view too. Previously the mirror handled only
     // updates/deploy, so a hash nav from Today to #portfolio left the desktop
-    // still showing Today until the rail was clicked. Functional updater so we
-    // NEVER steal an open symbol board (rightView "board") or no-op a view
-    // that's already "portfolio".
+    // still showing Today until the rail was clicked. Explicit screen navigation
+    // now clears an open board before this effect runs, so portfolio means
+    // portfolio here.
     if (screen === "portfolio") {
-      setRightView(prev => (prev === "board" || prev === "portfolio") ? prev : "portfolio");
+      setRightView("portfolio");
     }
     // Deploy wedge — drop any stashed chat-trigger amount once we leave the
     // deploy surface, so a later MANUAL visit (rail / #deploy deep-link) starts
@@ -815,13 +831,16 @@ export function AppLayout() {
     setSlideOver(null);
     setSelectedSymbol(null);
     setCompareSyms(null);
+    setBoardSymbol(null);
+    setBoardContext(null);
+    panelDispatch({ action: "clear_focus" });
     if (s === "portfolio") {
       history.replaceState(null, "", window.location.pathname);
     } else {
       suppressHashSyncRef.current = true;
       window.location.hash = s;
     }
-  }, [screen, isDemoSession]);
+  }, [screen, isDemoSession, panelDispatch]);
 
   // C1 — personalized center-stage landing. A user with NO real connected
   // portfolio is a prosumer researcher: land them on the Research feed (the
@@ -878,11 +897,7 @@ export function AppLayout() {
   // only moves `screen`, so the desktop view wouldn't change. Map screen→view.
   const railNavigate = useCallback((s: Screen) => {
     navigate(s);
-    const v: ViewId | undefined =
-      s === "strategy" ? "plan"
-        : s === "updates" ? "updates" : s === "portfolio" ? "portfolio"
-        : s === "opportunities" ? "ideas" : s === "deploy" ? "deploy"
-        : undefined;
+    const v = rightViewForScreen(s);
     if (v) changeView(v);
   }, [navigate, changeView]);
 

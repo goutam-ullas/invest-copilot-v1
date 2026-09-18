@@ -55,6 +55,13 @@ export default function AuthenticatedAppLoader() {
       window.location.href = "/demo";
     }
   }, []);
+  useEffect(() => {
+    if (!maybeAuthed) return;
+    document.body.classList.add("dawo-app-active");
+    return () => {
+      document.body.classList.remove("dawo-app-active");
+    };
+  }, [maybeAuthed]);
   if (!maybeAuthed) return null;
   return <AuthenticatedApp />;
 }

@@ -341,7 +341,10 @@ function EvidenceLean({ ev }: { ev?: DriverRow["evidence_implied"] | null }) {
 /** The claims behind one driver, for the fragile block. */
 function ClaimsBehind({ c, driverId }: { c: DriverConsultation; driverId: string }) {
   const e = c.evidence?.[driverId];
-  const claims = (e?.claims || []).filter((k) => !k.broadcast).slice(0, 3);
+  const claims = (e?.claims || [])
+    .filter((k) => !k.broadcast)
+    .sort((a, b) => Number(claimIsEcosystem(a)) - Number(claimIsEcosystem(b)))
+    .slice(0, 3);
   if (!e || claims.length === 0) return null;
   return (
     <ul style={{ margin: "4px 0 0 0", paddingLeft: 16, ...muted }}>
@@ -350,11 +353,22 @@ function ClaimsBehind({ c, driverId }: { c: DriverConsultation; driverId: string
           <span style={{ color: k.polarity === "higher" ? "var(--tone-good, #4ade80)" : k.polarity === "lower" ? "var(--tone-bad, #f87171)" : "var(--muted)" }}>
             {k.polarity === "higher" ? "↑" : k.polarity === "lower" ? "↓" : "·"}
           </span>{" "}
-          {k.text}{k.source ? <span style={{ opacity: 0.7 }}> · {k.source.replace(/_/g, " ")}{k.tier ? ` · tier ${k.tier}` : ""}</span> : null}
+          {claimIsEcosystem(k) ? "Ecosystem signal: " : ""}{k.text}
+          {k.source ? <span style={{ opacity: 0.7 }}> · {claimSourceLabel(k.source)}{k.tier ? ` · tier ${k.tier}` : ""}</span> : null}
         </li>
       ))}
     </ul>
   );
+}
+
+function claimIsEcosystem(k: { source?: string | null }): boolean {
+  return (k.source || "") === "cross_entity";
+}
+
+function claimSourceLabel(source?: string | null): string {
+  if (!source) return "";
+  if (source === "cross_entity") return "counterparty/ecosystem";
+  return source.replace(/_/g, " ");
 }
 
 // ── 3 · Where it breaks ─────────────────────────────────────────────────────
@@ -365,7 +379,8 @@ function labelIds(text: string | null | undefined, c: DriverConsultation): strin
   let out = text;
   for (const id of ids) {
     const label = c.drivers?.[id]?.label || humanize(id);
-    out = out.replace(new RegExp(`\\b${id}\\b`, "g"), label.toLowerCase());
+    const proseLabel = /[A-Z]{2,}|\d/.test(label) ? label : label.toLowerCase();
+    out = out.replace(new RegExp(`\\b${id}\\b`, "g"), proseLabel);
   }
   return out;
 }
@@ -438,7 +453,6 @@ export function FragileAssumptions({ c }: { c: DriverConsultation }) {
       {cs && (
         <p style={{ ...muted, marginTop: 8, fontSize: "0.72rem" }}>
           {v2 ? "The case reads the driver table; every number above is the engine's." : "Case v1: written from the price-implied path, not yet from the driver table."}
-          {cs.stale ? " Written for an earlier read of this name; the numbers above are current." : ""}
         </p>
       )}
     </Block>
