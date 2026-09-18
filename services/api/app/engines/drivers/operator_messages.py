@@ -28,6 +28,13 @@ OPERATOR_WARNING_CODES = {
     "street_gap_unexplained",
     "forecast_calibration_bias",
     "provider_contradiction",
+    "usefulness_case_misses_top_driver",
+    "usefulness_missing_case",
+    "usefulness_missing_sensitivity_map",
+    "usefulness_missing_watch",
+    "usefulness_top_driver_hidden",
+    "usefulness_top_driver_unsupported",
+    "usefulness_unbalanced_case",
 }
 
 
@@ -261,6 +268,30 @@ def _operator_tasks(repair: dict[str, Any] | None, items: list[dict[str, Any]] |
             "Compare FMP, filings/segments, transcript, and XBRL values for the conflicting driver print; admit one source and quarantine the rest.",
             reason="Two or more providers disagree on a material driver value used by the read.",
             source="provider cross-check",
+        ))
+    if "watch_template_rebuild_required" in blob or "usefulness_missing_watch" in item_codes:
+        tasks.append(_task(
+            "Dawo watch engine",
+            "Generate a watch condition for the largest valuation driver and attach the observable to the read.",
+            reason="The read has clean math but does not tell the investor what next print would confirm or break the top assumption.",
+            source="driver watches",
+            severity="medium",
+        ))
+    if "case_rebuild_required" in blob or item_codes & {"usefulness_missing_case", "usefulness_unbalanced_case", "usefulness_case_misses_top_driver"}:
+        tasks.append(_task(
+            "Dawo case engine",
+            "Refresh the cached two-sided case from the current read pack and tie bear/bull weightings to the top driver.",
+            reason="The read lacks a balanced bull/bear explanation for the load-bearing valuation driver.",
+            source="driver case cache",
+            severity="medium",
+        ))
+    if "decision_surface_rebuild_required" in blob or item_codes & {"usefulness_missing_sensitivity_map", "usefulness_top_driver_hidden", "usefulness_top_driver_unsupported"}:
+        tasks.append(_task(
+            "Dawo read composer",
+            "Rebuild the price-needs sentence, fragility map, and support tags around the largest measured valuation driver.",
+            reason="The read passes arithmetic checks but hides or undersupports the assumption that moves valuation most.",
+            source="decision surface",
+            severity="medium",
         ))
     seen: set[tuple[str, str]] = set()
     out: list[dict[str, Any]] = []

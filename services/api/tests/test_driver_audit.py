@@ -50,6 +50,39 @@ def _read(at_trend=56.16, spot=71.67, mobility_growth=0.183):
             "coverage": {"n_drivers": 4, "n_meeting": 1}}
 
 
+def _investor_useful_read():
+    read = _read()
+    read["structure"]["status"] = "active"
+    read["structure"]["reviewed_by"] = "reviewer"
+    read["structure"]["collapsed"] = []
+    read["coverage"] = {"n_drivers": 4, "n_meeting": 4}
+    for did, row in read["drivers"].items():
+        row["reported"]["period_end"] = "2026-06-30"
+        row["definition"] = {
+            "text": f"{row.get('label') or did} source-defined driver.",
+            "denominator": "source basis",
+        }
+    read["drivers"]["mobility_growth"]["price_implied"] = {"value": 0.18, "price_at": 71.67}
+    read["sensitivities"] = [{
+        "driver_id": "mobility_growth",
+        "span_pct": 0.50,
+        "price_up": 80.0,
+        "price_down": 60.0,
+    }]
+    read["expectations"] = {"sentence": {"parts": {"driver_id": "mobility_growth"}}}
+    read["fragile"] = [{"driver_id": "mobility_growth", "reason": "largest dependency"}]
+    read["watches"] = [{"driver_id": "mobility_growth", "observable": "next segment revenue print"}]
+    read["evidence"] = {"mobility_growth": {"n": 2, "for": 1, "against": 1}}
+    read["case"] = {
+        "story": "The argument turns on mobility_growth.",
+        "bear_mechanism": "The bear case rests on mobility_growth slowing.",
+        "base_mechanism": "The base case keeps mobility_growth near trend.",
+        "bull_mechanism": "The bull case rests on mobility_growth improving.",
+        "drivers": ["mobility_growth"],
+    }
+    return read
+
+
 def test_the_audit_names_the_uber_defects(db_engine):
     obs = {"operating_margin": [{"value": v} for v in [-0.5, -0.4, -0.3, -0.2, -0.1, 0.0, 0.05, 0.08, 0.10, 0.11, 0.12, 0.12, 0.13, 0.13, 0.13, 0.13]]}
     with db_engine.connect() as c:
@@ -316,6 +349,37 @@ def test_dominant_sensitivity_passes_when_the_read_explains_it():
     assert not any(w["code"] == "fragile_single_driver" for w in gate["warnings"])
 
 
+def test_usefulness_gate_degrades_clean_read_that_hides_the_top_driver(db_engine):
+    read = _investor_useful_read()
+    read["expectations"] = {"sentence": {"parts": {"driver_id": "delivery_growth"}}}
+    read["fragile"] = []
+    read["watches"] = []
+    read["case"] = {}
+
+    with db_engine.connect() as c:
+        out = A.audit(read, c, "us", observations={})
+
+    codes = {w["code"] for w in out["gate"]["warnings"]}
+    assert out["gate"]["status"] == "degraded"
+    assert {
+        "usefulness_top_driver_hidden",
+        "usefulness_missing_watch",
+        "usefulness_missing_case",
+    } <= codes
+    useful = out["checks"]["analysis_usefulness"]
+    assert useful["top_driver_id"] == "mobility_growth"
+    assert useful["top_decision_driver"]["front_surface"] is False
+
+
+def test_usefulness_gate_passes_when_top_driver_is_actionable(db_engine):
+    with db_engine.connect() as c:
+        out = A.audit(_investor_useful_read(), c, "us", observations={})
+
+    assert out["gate"]["status"] == "pass"
+    assert out["checks"]["analysis_usefulness"]["top_decision_driver"]["watch"] is True
+    assert not any(w["code"].startswith("usefulness_") for w in out["gate"]["warnings"])
+
+
 def test_street_gap_with_variant_bridge_is_not_gate_degrading(db_engine):
     read = _read(mobility_growth=0.40)
     read["price"]["street_total"] = {"path": [0.12, 0.10], "basis": "street revenue estimates"}
@@ -353,20 +417,12 @@ def test_intentional_segment_carrier_is_a_check_not_a_medium_flag(db_engine):
 
 
 def test_showcase_grade_requires_no_user_facing_defect_mediums(db_engine):
-    read = _read()
-    read["structure"]["status"] = "active"
-    read["structure"]["reviewed_by"] = "reviewer"
+    read = _investor_useful_read()
     read["structure"]["collapsed"] = ["mobility"]
     read["structure"]["segments"][0] = {"id": "mobility", "weight": 0.57, "growth_expr": "mobility_growth",
                                         "drivers": [{"id": "mobility_growth", "unit": "pct", "kind": "growth",
                                                      "history_source": "company_segments"}]}
     read["drivers"]["mobility_growth"]["reported"]["n_observations"] = 6
-    read["drivers"]["mobility_growth"]["reported"]["period_end"] = "2026-06-30"
-    read["drivers"]["mobility_growth"]["definition"] = {"text": "segment revenue growth", "denominator": "prior-period segment revenue"}
-    read["coverage"] = {"n_drivers": 4, "n_meeting": 4}
-    read["sensitivities"] = [{"driver_id": "mobility_growth", "span_pct": 0.50, "price_up": 80.0, "price_down": 60.0}]
-    read["expectations"] = {"sentence": {"parts": {"driver_id": "mobility_growth"}}}
-    read["fragile"] = [{"driver_id": "mobility_growth"}]
     with db_engine.connect() as c:
         r = A.audit(read, c, "us", observations={})
     assert r["gate"]["status"] == "pass"

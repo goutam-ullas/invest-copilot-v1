@@ -123,6 +123,52 @@ def _calibration_bias_audit() -> dict:
     }
 
 
+def _usefulness_audit() -> dict:
+    return {
+        "flags": [{"code": "usefulness_missing_watch", "severity": "medium", "text": "x"}],
+        "n_high": 0,
+        "n_medium": 1,
+        "audited_at": "2026-09-18T10:00:00+00:00",
+        "gate": {
+            "status": "degraded",
+            "checked_at": "2026-09-18T10:00:00+00:00",
+            "warnings": [
+                {
+                    "code": "usefulness_missing_watch",
+                    "driver_id": "mobility_growth",
+                    "text": "Mobility revenue: the read does not give a next-print watch.",
+                    "root_cause": "no_next_print_watch_for_top_driver",
+                    "repair": "generate a watch condition",
+                },
+                {
+                    "code": "usefulness_missing_case",
+                    "driver_id": "mobility_growth",
+                    "text": "The active read has no cached two-sided case.",
+                    "root_cause": "missing_or_stale_driver_case",
+                    "repair": "generate or refresh the driver case cache",
+                },
+                {
+                    "code": "usefulness_top_driver_hidden",
+                    "driver_id": "mobility_growth",
+                    "text": "Mobility revenue: the largest valuation sensitivity is not prominent.",
+                    "root_cause": "top_sensitivity_driver_not_prominent",
+                    "repair": "rebuild the price-needs sentence or fragility map",
+                },
+            ],
+        },
+        "repair": {
+            "ok": True,
+            "changed": False,
+            "actions": [],
+            "unfixed": [
+                {"code": "usefulness_missing_watch", "driver_id": "mobility_growth", "repair_status": "watch_template_rebuild_required"},
+                {"code": "usefulness_missing_case", "driver_id": "mobility_growth", "repair_status": "case_rebuild_required"},
+                {"code": "usefulness_top_driver_hidden", "driver_id": "mobility_growth", "repair_status": "decision_surface_rebuild_required"},
+            ],
+        },
+    }
+
+
 def test_unresolved_integrity_failure_creates_deduped_owner_message(db_engine, monkeypatch):
     monkeypatch.setattr(OM, "_send_operator_notification", lambda payload: False)
     monkeypatch.setattr(OM, "_send_operator_slack", lambda payload, gate, repair, dedup_key: False)
@@ -180,6 +226,23 @@ def test_calibration_bias_creates_calibration_operator_task(db_engine, monkeypat
     assert status == "manual_repair_required"
     assert payload["codes"] == ["forecast_calibration_bias"]
     assert any(t["provider"] == "Dawo calibration loop" for t in payload["operator_tasks"])
+
+
+def test_usefulness_failures_create_actionable_operator_tasks(db_engine, monkeypatch):
+    monkeypatch.setattr(OM, "_send_operator_notification", lambda payload: False)
+    monkeypatch.setattr(OM, "_send_operator_slack", lambda payload, gate, repair, dedup_key: False)
+    monkeypatch.setattr(OM, "_send_operator_email", lambda payload, gate, repair, dedup_key: False)
+    with db_engine.connect() as conn:
+        out = OM.record(conn, "UBER", "us", 8, _usefulness_audit())
+        row = conn.execute(text("SELECT status, severity, payload_json FROM driver_integrity_messages")).fetchone()
+
+    assert out and out["ok"] is True and out["status"] == "manual_repair_required"
+    status, severity, payload_json = row
+    payload = json.loads(payload_json) if isinstance(payload_json, str) else payload_json
+    assert status == "manual_repair_required"
+    assert severity == "medium"
+    providers = {t["provider"] for t in payload["operator_tasks"]}
+    assert {"Dawo watch engine", "Dawo case engine", "Dawo read composer"} <= providers
 
 
 def test_new_symbol_diagnosis_resolves_superseded_open_message(db_engine, monkeypatch):

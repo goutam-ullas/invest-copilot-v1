@@ -24,6 +24,7 @@ Codes (closed vocabulary, so patterns across names can be counted):
   churn            more than three structure versions stored inside a week
   kernel_inputs    a kernel input the filings contradict: the cash tax rate, the share count's drift
   provider_conflict two providers disagree materially on the driver print the read is using
+  usefulness_*     the read is mathematically clean but not yet decision-useful
 """
 from __future__ import annotations
 
@@ -55,6 +56,7 @@ MATERIAL_DIRECTION_TOLERANCE = 0.005  # ignore tiny clamp/noise inversions in se
 RATIO_UPPER_BOUND = 1.0             # margins / cost ratios / tax rates are fractions
 DOMINANT_SENSITIVITY_SHARE = 0.60
 MATERIAL_SENSITIVITY_SHARE = 0.05
+USEFULNESS_TOP_DRIVER_SHARE = 0.35
 DEFECT_MEDIUM_CODES = {"collapsed", "stale_print", "thin_prints", "broken_shock", "unpriceable"}
 ANALYTICAL_BRIDGE_CODES = {"kernel_gap", "street_gap"}
 
@@ -473,6 +475,190 @@ def _dominant_sensitivity_context(read: dict, driver_id: str | None, share: floa
     }
 
 
+def _case_driver_ids(value: Any) -> set[str]:
+    out: set[str] = set()
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if k in {"driver_id", "id"} and isinstance(v, str) and v:
+                out.add(v)
+            else:
+                out.update(_case_driver_ids(v))
+    elif isinstance(value, list):
+        for item in value:
+            if isinstance(item, str) and item:
+                out.add(item)
+            else:
+                out.update(_case_driver_ids(item))
+    return out
+
+
+def _case_mentions_driver(read: dict, driver_id: str) -> bool:
+    case = read.get("case") or {}
+    if not isinstance(case, dict):
+        return False
+    if driver_id in _case_driver_ids(case):
+        return True
+    row = (read.get("drivers") or {}).get(driver_id) or {}
+    label = str(row.get("label") or "").strip().lower()
+    needles = [driver_id.lower()]
+    if label:
+        needles.append(label)
+    try:
+        blob = json.dumps(case, default=str).lower()
+    except Exception:
+        blob = str(case).lower()
+    return any(n and n in blob for n in needles)
+
+
+def _case_quality(read: dict, top_driver_id: str | None = None) -> dict[str, Any]:
+    case = read.get("case") or {}
+    if not isinstance(case, dict) or not case:
+        return {
+            "has_case": False,
+            "has_bear": False,
+            "has_bull": False,
+            "has_variant": False,
+            "mentions_top_driver": False,
+            "driver_ids": [],
+        }
+    driver_ids = sorted(_case_driver_ids(case))
+    has_bear = bool(case.get("bear_weighting") or case.get("bear_mechanism") or case.get("bear_drivers"))
+    has_bull = bool(case.get("bull_weighting") or case.get("bull_mechanism") or case.get("bull_drivers"))
+    has_variant = bool(case.get("variant_perception") or case.get("street_where_we_differ") or case.get("street_driving_assumption"))
+    mentions_top = bool(top_driver_id and _case_mentions_driver(read, top_driver_id))
+    return {
+        "has_case": True,
+        "has_bear": has_bear,
+        "has_bull": has_bull,
+        "has_variant": has_variant,
+        "mentions_top_driver": mentions_top,
+        "driver_ids": driver_ids[:12],
+    }
+
+
+def _decision_surface_context(read: dict, driver_id: str, share: float) -> dict[str, Any]:
+    base = _dominant_sensitivity_context(read, driver_id, share)
+    did = str(driver_id or "")
+    sentence_driver = (((read.get("expectations") or {}).get("sentence") or {}).get("parts") or {}).get("driver_id")
+    fragile_hit = any((f or {}).get("driver_id") == did for f in (read.get("fragile") or []) if isinstance(f, dict))
+    watch_hit = any((w or {}).get("driver_id") == did for w in (read.get("watches") or []) if isinstance(w, dict))
+    evidence_hit = _has_evidence_for_driver(read, did)
+    case_hit = _case_mentions_driver(read, did)
+    explained_by = list(base.get("explained_by") or [])
+    if case_hit:
+        explained_by.append("two_sided_case")
+    front = sentence_driver == did or fragile_hit
+    support = evidence_hit or watch_hit or case_hit
+    return {
+        **base,
+        "explained": bool(front and support),
+        "explained_by": explained_by,
+        "front_surface": bool(front),
+        "support_surface": bool(support),
+        "watch": bool(watch_hit),
+        "case": bool(case_hit),
+    }
+
+
+def _analysis_usefulness_gate(read: dict, sensitivity_shares: dict[str, float] | None = None) -> dict[str, Any]:
+    """Decision-usefulness checks for reads that already satisfy hard math.
+
+    This gate is deliberately deterministic. It does not ask a model whether a
+    read feels useful; it checks whether the load-bearing valuation driver is
+    visible in the surfaces an investor actually uses: the headline sentence,
+    fragility map, evidence, watch list, and two-sided case.
+    """
+    checks: dict[str, Any] = {"evaluated": False}
+    warnings: list[dict[str, Any]] = []
+    structure = read.get("structure") or {}
+    if structure.get("status") != "active":
+        checks["reason"] = "inactive_structure"
+        return {"status": "pass", "warnings": warnings, "checks": checks}
+
+    shares = sensitivity_shares or _sensitivity_shares(read.get("sensitivities") or [])
+    if not shares:
+        checks.update({"evaluated": True, "reason": "no_sensitivity_spans"})
+        warnings.append(_gate_item(
+            "usefulness_missing_sensitivity_map",
+            "The active read has no valuation sensitivity map, so it cannot identify the load-bearing assumption.",
+            root_cause="missing_or_unmeasured_sensitivity_surface",
+            repair="rerun sensitivity measurement and rebuild the read around the largest measured price driver",
+        ))
+        return {"status": "degraded", "warnings": warnings, "checks": checks}
+
+    top_id, top_share = max(shares.items(), key=lambda kv: kv[1])
+    top_id = str(top_id)
+    top_share = float(top_share or 0.0)
+    checks.update({"evaluated": True, "top_driver_id": top_id, "top_driver_share": round(top_share, 4)})
+    if top_share < USEFULNESS_TOP_DRIVER_SHARE:
+        checks["reason"] = "no_driver_carries_enough_sensitivity_for_usefulness_gate"
+        return {"status": "pass", "warnings": warnings, "checks": checks}
+
+    row = (read.get("drivers") or {}).get(top_id) or {}
+    label = row.get("label") or top_id
+    surface = _decision_surface_context(read, top_id, top_share)
+    case_quality = _case_quality(read, top_id)
+    checks["top_decision_driver"] = surface
+    checks["case_quality"] = case_quality
+
+    if not surface.get("front_surface"):
+        warnings.append(_gate_item(
+            "usefulness_top_driver_hidden",
+            f"{label}: the largest valuation sensitivity is not prominent in the price-needs sentence or fragility map.",
+            driver_id=top_id,
+            root_cause="top_sensitivity_driver_not_prominent",
+            repair="rebuild the read so the price-needs sentence or fragility map names the largest measured valuation driver",
+        ))
+    elif not surface.get("support_surface"):
+        warnings.append(_gate_item(
+            "usefulness_top_driver_unsupported",
+            f"{label}: the largest valuation sensitivity is prominent, but not tied to evidence, watches, or the two-sided case.",
+            driver_id=top_id,
+            root_cause="top_sensitivity_driver_lacks_decision_support",
+            repair="attach tagged evidence, a watch condition, or bull/bear case support to the largest valuation driver",
+        ))
+
+    if not surface.get("watch"):
+        warnings.append(_gate_item(
+            "usefulness_missing_watch",
+            f"{label}: the read does not give a next-print watch for the largest valuation driver.",
+            driver_id=top_id,
+            root_cause="no_next_print_watch_for_top_driver",
+            repair="generate a watch condition that says which observable would confirm or break the top driver assumption",
+        ))
+
+    if not case_quality.get("has_case"):
+        warnings.append(_gate_item(
+            "usefulness_missing_case",
+            "The active read has no cached two-sided case, so it cannot explain the bear and bull weightings behind the numbers.",
+            driver_id=top_id,
+            root_cause="missing_or_stale_driver_case",
+            repair="generate or refresh the driver case cache from the current read pack",
+        ))
+    elif not (case_quality.get("has_bear") and case_quality.get("has_bull")):
+        warnings.append(_gate_item(
+            "usefulness_unbalanced_case",
+            "The active read's case is missing either the bear or bull weighting.",
+            driver_id=top_id,
+            root_cause="case_not_two_sided",
+            repair="regenerate the case with explicit bear and bull driver weightings from the current read pack",
+        ))
+    elif top_share >= DOMINANT_SENSITIVITY_SHARE and not case_quality.get("mentions_top_driver"):
+        warnings.append(_gate_item(
+            "usefulness_case_misses_top_driver",
+            f"{label}: the two-sided case does not reference the dominant valuation driver.",
+            driver_id=top_id,
+            root_cause="case_not_tied_to_top_sensitivity_driver",
+            repair="regenerate the case so the bear and bull weightings explicitly discuss the dominant driver",
+        ))
+
+    return {
+        "status": "degraded" if warnings else "pass",
+        "warnings": warnings,
+        "checks": checks,
+    }
+
+
 def _street_reconciliation(read: dict, worst: dict[str, Any]) -> dict[str, Any]:
     """Classify an operating path that differs from consensus revenue.
 
@@ -826,6 +1012,11 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
     try:
         gate = _analysis_integrity_gate(read)
         sensitivity_shares = _sensitivity_shares(read.get("sensitivities") or [])
+        usefulness = _analysis_usefulness_gate(read, sensitivity_shares)
+        gate.setdefault("checks", {})["analysis_usefulness"] = usefulness.get("checks") or {}
+        checks["analysis_usefulness"] = usefulness.get("checks") or {}
+        for w in usefulness.get("warnings") or []:
+            _add_gate_warning(gate, w)
         # 1. freshness -------------------------------------------------------
         newest = _newest_reported_period(conn, sym)
         checks["newest_reported_period"] = newest

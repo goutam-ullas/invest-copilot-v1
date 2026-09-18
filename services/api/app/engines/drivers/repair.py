@@ -290,6 +290,12 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
                 status = "provider_reconciliation_required"
             elif code == "material_definition_missing":
                 status = "driver_definition_rebuild_required"
+            elif code == "usefulness_missing_watch":
+                status = "watch_template_rebuild_required"
+            elif code in {"usefulness_missing_case", "usefulness_unbalanced_case", "usefulness_case_misses_top_driver"}:
+                status = "case_rebuild_required"
+            elif code in {"usefulness_missing_sensitivity_map", "usefulness_top_driver_hidden", "usefulness_top_driver_unsupported"}:
+                status = "decision_surface_rebuild_required"
             else:
                 status = "no_deterministic_repair"
             unfixed.append({**w, "repair_status": status})
