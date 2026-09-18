@@ -274,6 +274,16 @@ def _kernel_reconciliation(read: dict, bridge: dict | None, kernel_inputs: dict 
                 "delta_bps": round((w - wk) * 10000),
                 "text": f"discount rate bridge is {w:.1%} versus the kernel's {wk:.1%}",
             })
+        elif 0.03 <= w <= 0.25:
+            explanations.append({
+                "kind": "market_valuation_premium",
+                "basis": "discount_rate",
+                "needed": round(w, 4),
+                "kernel": round(wk, 4),
+                "delta_bps": round((w - wk) * 10000),
+                "outside_calibrated_band": True,
+                "text": f"market-implied discount rate is {w:.1%} versus the kernel's {wk:.1%}",
+            })
     em = lv.get("exit_multiple") or {}
     m, mk = _num(em.get("value")), _num(em.get("kernel"))
     if m is not None and mk is not None and mk > 0:
@@ -286,6 +296,16 @@ def _kernel_reconciliation(read: dict, bridge: dict | None, kernel_inputs: dict 
                 "ratio": round(m / mk, 3),
                 "text": f"terminal multiple bridge is {m:.1f}x versus the kernel's {mk:.1f}x",
             })
+        elif 5.0 <= m <= 30.0:
+            explanations.append({
+                "kind": "market_valuation_premium",
+                "basis": "terminal_multiple",
+                "needed": round(m, 2),
+                "kernel": round(mk, 2),
+                "ratio": round(m / mk, 3),
+                "outside_calibrated_band": True,
+                "text": f"market-implied terminal multiple is {m:.1f}x versus the kernel's {mk:.1f}x",
+            })
 
     mismatches = _kernel_input_mismatches(kernel_inputs)
     if mismatches:
@@ -293,12 +313,13 @@ def _kernel_reconciliation(read: dict, bridge: dict | None, kernel_inputs: dict 
 
     out["explanations"] = explanations[:6]
     if explanations:
-        order = {"margin_expectation": 0, "discount_rate": 1, "terminal_multiple": 2}
+        order = {"margin_expectation": 0, "discount_rate": 1, "terminal_multiple": 2, "market_valuation_premium": 3}
         primary = sorted(explanations, key=lambda x: order.get(str(x.get("kind")), 9))[0]
         out["classification"] = {
             "margin_expectation": "explained_by_margin_expectations",
             "discount_rate": "explained_by_discount_rate",
             "terminal_multiple": "explained_by_terminal_multiple",
+            "market_valuation_premium": "explained_by_market_valuation_premium",
         }.get(str(primary.get("kind")), "explained_by_non_revenue_bridge")
         out["primary_explanation"] = primary
         out["needs_operator"] = False

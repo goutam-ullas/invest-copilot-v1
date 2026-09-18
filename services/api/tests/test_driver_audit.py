@@ -80,6 +80,37 @@ def test_near_consensus_revenue_gap_escalates_only_when_unexplained(db_engine):
     assert any(w["code"] == "kernel_gap_unexplained" for w in r["gate"]["warnings"])
 
 
+def test_large_market_valuation_premium_explains_kernel_gap(db_engine):
+    read = _read(at_trend=100.0, spot=160.0)
+    read["structure"]["status"] = "active"
+    read["structure"]["reviewed_by"] = "reviewer"
+    read["structure"]["collapsed"] = []
+    read["coverage"] = {"n_drivers": 4, "n_meeting": 4}
+    read["price"].pop("margin_bridge", None)
+    read["price"]["levers"] = {
+        "discount_rate": {"value": 0.065, "kernel": 0.10},
+        "exit_multiple": {"value": 24.0, "kernel": 10.0},
+    }
+    for row in read["drivers"].values():
+        row["reported"]["period_end"] = "2026-06-30"
+        row["definition"] = {"text": "Source-defined driver.", "denominator": "source basis"}
+    read["sensitivities"] = [{
+        "driver_id": "mobility_growth",
+        "span_pct": 0.25,
+        "price_up": 80.0,
+        "price_down": 60.0,
+    }]
+
+    with db_engine.connect() as c:
+        out = A.audit(read, c, "us", observations={})
+
+    recon = out["checks"]["kernel_reconciliation"]
+    assert recon["classification"] == "explained_by_market_valuation_premium"
+    assert recon["primary_explanation"]["outside_calibrated_band"] is True
+    assert not any(w["code"] == "kernel_gap_unexplained" for w in out["gate"]["warnings"])
+    assert not any(f["code"] == "kernel_gap" for f in out["flags"])
+
+
 def test_material_stale_driver_degrades_gate_with_root_cause(db_engine):
     read = _read()
     read["drivers"]["mobility_growth"]["price_implied"] = {"value": 0.18, "price_at": 71.67}
