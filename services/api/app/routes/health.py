@@ -42,6 +42,30 @@ def debug_db():
     return {"connection": dict(row), "public_tables_found": [dict(t) for t in tables]}
 
 
+@router.get("/analysis-operator", dependencies=[Depends(require_api_key)])
+def analysis_operator_health(
+    scope: str = "demo_portfolio",
+    region: str = "us",
+    symbols: str | None = None,
+):
+    """Owner-only analysis integrity status.
+
+    This endpoint intentionally reports repair diagnostics and operator tasks
+    that are not shown to end users.
+    """
+    selected = [s.strip().upper() for s in (symbols or "").split(",") if s.strip()]
+    engine = get_engine()
+    with engine.connect() as conn:
+        from ..engines.drivers import forecast_ledger as FL
+
+        return FL.operator_health_report(
+            conn,
+            region=region,
+            scope=scope,
+            symbols=selected or None,
+        )
+
+
 @router.get("/freshness")
 def data_freshness():
     """Per-source data freshness across all tracked symbols.

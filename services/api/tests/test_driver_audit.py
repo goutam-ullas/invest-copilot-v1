@@ -149,6 +149,43 @@ def test_resolved_forecast_bias_degrades_material_driver_readiness(db_engine):
     assert any(f["code"] == "forecast_bias" and f["severity"] == "medium" for f in out["flags"])
 
 
+def test_provider_contradiction_degrades_material_driver_readiness(db_engine):
+    with db_engine.begin() as c:
+        c.execute(text("""
+            INSERT INTO driver_kpi_observations
+              (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote)
+            VALUES
+              ('UBER', 'us', 'mobility_growth', '2026-06-30', 'quarterly', 0.180, 'pct', 'fmp', 'fmp:segments', 'FMP segment value'),
+              ('UBER', 'us', 'mobility_growth', '2026-06-30', 'quarterly', 0.260, 'pct', 'xbrl', 'xbrl:segment', 'XBRL segment value')
+        """))
+    read = _read()
+    read["structure"]["status"] = "active"
+    read["structure"]["reviewed_by"] = "reviewer"
+    read["structure"]["collapsed"] = []
+    read["coverage"] = {"n_drivers": 4, "n_meeting": 4}
+    read["drivers"]["mobility_growth"]["reported"]["period_end"] = "2026-06-30"
+    read["drivers"]["mobility_growth"]["reported"]["value"] = 0.18
+    read["drivers"]["mobility_growth"]["definition"] = {
+        "text": "Year-over-year segment revenue growth.",
+        "denominator": "prior-period segment revenue",
+    }
+    read["drivers"]["mobility_growth"]["price_implied"] = {"value": 0.18, "price_at": 71.67}
+    read["sensitivities"] = [{
+        "driver_id": "mobility_growth",
+        "span_pct": 0.25,
+        "price_up": 80.0,
+        "price_down": 60.0,
+    }]
+
+    with db_engine.connect() as c:
+        out = A.audit(read, c, "us", observations={})
+
+    assert out["gate"]["status"] == "degraded"
+    assert out["checks"]["provider_integrity"][0]["driver_id"] == "mobility_growth"
+    assert any(w["code"] == "provider_contradiction" for w in out["gate"]["warnings"])
+    assert any(f["code"] == "provider_conflict" and f["severity"] == "high" for f in out["flags"])
+
+
 def test_immaterial_stale_print_is_visible_but_not_gate_degrading(db_engine):
     read = _read()
     read["drivers"]["delivery_growth"]["price_implied"] = {"value": 1.20, "price_at": 71.67}
@@ -324,6 +361,34 @@ def test_integrity_gate_ignores_tiny_direction_noise(db_engine):
     with db_engine.connect() as c:
         out = A.audit(read, c, "us", observations={})
     assert not any(b["code"] == "math_direction_inverted" for b in out["gate"]["blockers"])
+
+
+def test_integrity_gate_does_not_block_immaterial_direction_inversion(db_engine):
+    read = _read(at_trend=56.0, spot=72.63)
+    read["structure"]["status"] = "active"
+    read["structure"]["reviewed_by"] = "reviewer"
+    read["sensitivities"] = [
+        {
+            "driver_id": "operating_margin",
+            "shock_size": 0.05,
+            "shock_basis": "archetype default",
+            "price_up": 80.0,
+            "price_down": 40.0,
+            "span_pct": 0.98,
+        },
+        {
+            "driver_id": "delivery_growth",
+            "shock_size": 0.05,
+            "shock_basis": "archetype default",
+            "price_up": 35.0,
+            "price_down": 37.0,
+            "span_pct": 0.02,
+        },
+    ]
+    with db_engine.connect() as c:
+        out = A.audit(read, c, "us", observations={})
+    assert not any(b["code"] == "math_direction_inverted" for b in out["gate"]["blockers"])
+    assert out["checks"]["analysis_integrity"]["immaterial_direction_inversions"][0]["driver_id"] == "delivery_growth"
 
 
 def test_integrity_gate_blocks_price_needed_that_does_not_reproduce_spot(db_engine):

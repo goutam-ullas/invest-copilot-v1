@@ -23,6 +23,7 @@ Codes (closed vocabulary, so patterns across names can be counted):
   thin_prints      fewer than half the drivers have four quarterly prints with provenance
   churn            more than three structure versions stored inside a week
   kernel_inputs    a kernel input the filings contradict: the cash tax rate, the share count's drift
+  provider_conflict two providers disagree materially on the driver print the read is using
 """
 from __future__ import annotations
 
@@ -630,6 +631,21 @@ def _forecast_calibration_for_driver(conn, symbol: str, region: str, driver_id: 
     return FL.trend_calibration_for_driver(conn, symbol, region, driver_id, min_sample=FORECAST_BIAS_MIN_SAMPLE)
 
 
+def _provider_conflicts_for_symbol(conn, symbol: str, region: str) -> list[dict[str, Any]]:
+    try:
+        from . import forecast_ledger as FL
+
+        report = FL.provider_integrity_report(conn, region=region, symbols=[symbol], conflict_limit=120)
+        return [c for c in (report.get("conflicts") or []) if isinstance(c, dict)]
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        log.debug("provider integrity report failed for %s: %s", symbol, e)
+        return []
+
+
 def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
     """Hard invariants for showing an investor-grade read.
 
@@ -701,22 +717,39 @@ def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
         if ref_price and abs(up - down) / ref_price <= MATERIAL_DIRECTION_TOLERANCE:
             continue
         direction = _driver_direction(did, row)
+        share = sensitivity_shares.get(did, 0.0)
+        raw_span = _num(s.get("span_pct")) or 0.0
+        def _direction_item(text: str, repair: str) -> dict[str, Any]:
+            return _gate_item(
+                "math_direction_inverted",
+                text,
+                driver_id=did,
+                root_cause="driver_sign_or_expression_mismatch",
+                repair=repair,
+            )
+        inverted_item = None
         if direction > 0 and up < down:
-            blockers.append(_gate_item(
-                "math_direction_inverted",
+            inverted_item = _direction_item(
                 f"{row.get('label') or did}: raising the driver lowers the model price in the sensitivity run.",
-                driver_id=did,
-                root_cause="driver_sign_or_expression_mismatch",
-                repair="rewrite the structure expression so margin-like drivers increase the priced margin",
-            ))
+                "rewrite the structure expression so margin-like drivers increase the priced margin",
+            )
         elif direction < 0 and up > down:
-            blockers.append(_gate_item(
-                "math_direction_inverted",
+            inverted_item = _direction_item(
                 f"{row.get('label') or did}: raising a cost-like driver increases the model price in the sensitivity run.",
-                driver_id=did,
-                root_cause="driver_sign_or_expression_mismatch",
-                repair="rewrite the structure expression so cost-like drivers reduce the priced margin",
-            ))
+                "rewrite the structure expression so cost-like drivers reduce the priced margin",
+            )
+        if inverted_item and raw_span >= MATERIAL_SENSITIVITY_SHARE:
+            blockers.append(inverted_item)
+        elif inverted_item:
+            checks.setdefault("immaterial_direction_inversions", []).append({
+                "driver_id": did,
+                "label": row.get("label") or did,
+                "sensitivity_share": round(share, 4),
+                "span_pct": round(raw_span, 4),
+                "price_up": up,
+                "price_down": down,
+                "text": inverted_item["text"],
+            })
 
     spans = [(s.get("driver_id"), _num(s.get("span_pct")) or 0.0) for s in sensitivities]
     total_span = sum(v for _, v in spans if v > 0)
@@ -831,6 +864,41 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
                     driver_id=did,
                     root_cause="resolved_forecast_error_bias",
                     repair="recalibrate the driver's trend/fade prior or source mapping, then rerun the read baseline",
+                ))
+        # 1c. provider contradictions ----------------------------------------
+        provider_conflicts = _provider_conflicts_for_symbol(conn, sym, region)
+        for conflict in provider_conflicts:
+            did = str(conflict.get("driver_id") or "")
+            row = drivers.get(did) or {}
+            reported_pe = str(((row.get("reported") or {}).get("period_end") or ""))[:10]
+            conflict_pe = str(conflict.get("period_end") or "")[:10]
+            if not did or not row or not reported_pe or conflict_pe != reported_pe:
+                continue
+            share = sensitivity_shares.get(did, 0.0)
+            material = _material_driver(row, share)
+            detail = {
+                **conflict,
+                "label": row.get("label") or did,
+                "material": material,
+                "sensitivity_share": round(share, 4),
+            }
+            checks.setdefault("provider_integrity", []).append(detail)
+            flags.append({
+                "code": "provider_conflict",
+                "severity": "high" if material else "medium",
+                "driver_id": did,
+                "text": (
+                    f"{row.get('label') or did}: providers disagree on the {conflict_pe} print "
+                    f"by {float(conflict.get('spread') or 0.0):.1%}."
+                ),
+            })
+            if material:
+                _add_gate_warning(gate, _gate_item(
+                    "provider_contradiction",
+                    f"{row.get('label') or did}: provider values disagree materially on the print used by the read.",
+                    driver_id=did,
+                    root_cause="provider_data_disagreement",
+                    repair="reconcile FMP, filings/segments, transcript, and XBRL observations; publish only the admitted source and quarantine the conflicting row",
                 ))
         # 2. the street --------------------------------------------------------
         cons = _consensus_by_fy(conn, sym, region)

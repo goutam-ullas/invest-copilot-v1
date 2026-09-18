@@ -3389,6 +3389,42 @@ def job_analysis_forecast_resolution():
         return {"ok": False, "error": str(e)}
 
 
+def job_analysis_replay_backfill():
+    """Daily historical replay for driver-trend calibration.
+
+    The live read ledger is forward-only. This companion job expands the
+    calibration sample by replaying prior driver KPI histories and writing
+    resolved, explicitly replay-marked rows into the same analysis ledger.
+    """
+    if not getattr(settings, "ANALYSIS_REPLAY_BACKFILL_ENABLED", True):
+        return {"ok": True, "skipped": True, "reason": "analysis_replay_backfill_disabled"}
+    log.info("scheduler: analysis_replay_backfill starting")
+    try:
+        from app.db import get_engine
+        from app.engines.drivers import forecast_ledger as FL
+        with get_engine().connect() as conn:
+            result = FL.run_historical_replay(
+                conn,
+                region="us",
+                symbols=_analysis_quality_symbols(),
+                min_prior=getattr(settings, "ANALYSIS_REPLAY_BACKFILL_MIN_PRIOR", 4),
+                max_rows=getattr(settings, "ANALYSIS_REPLAY_BACKFILL_MAX_ROWS", 5000),
+                persist=True,
+                accuracy_min_sample=getattr(settings, "ANALYSIS_FORECAST_ACCURACY_MIN_SAMPLE", 5),
+            )
+        summary = {
+            "generated": result.get("generated"),
+            "inserted": result.get("inserted"),
+            "by_symbol": result.get("by_symbol"),
+            "ledger": result.get("ledger"),
+        }
+        log.info("scheduler: analysis_replay_backfill done: %s", summary)
+        return result
+    except Exception as e:
+        log.exception("scheduler: analysis_replay_backfill failed: %s", e)
+        return {"ok": False, "error": str(e)}
+
+
 def job_analysis_quality_baseline():
     """Daily product-read integrity baseline for the demo portfolio.
 
@@ -4359,6 +4395,18 @@ def start_scheduler():
         job_analysis_forecast_resolution,
         CronTrigger(hour=7, minute=0),
         id="analysis_forecast_resolution",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=3600,
+    )
+    # Historical replay — backfills resolved driver-trend examples from KPI
+    # history so the calibration gate has sample size before live forecasts
+    # naturally mature.
+    sched.add_job(
+        job_analysis_replay_backfill,
+        CronTrigger(hour=7, minute=2),
+        id="analysis_replay_backfill",
         replace_existing=True,
         max_instances=1,
         coalesce=True,

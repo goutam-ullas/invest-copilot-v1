@@ -177,6 +177,69 @@ def test_score_pending_forecasts_sweeps_symbols_and_reports_accuracy(tmp_path):
     assert report["largest_driver_errors"][0]["driver_id"] == "revenue_growth"
 
 
+def test_historical_replay_backfills_resolved_trend_rows(tmp_path):
+    from app.migrations.runner import run_migrations
+
+    eng = create_engine(f"sqlite:///{tmp_path / 't.db'}")
+    run_migrations(engine=eng)
+    with eng.connect() as conn:
+        with conn.begin_nested():
+            for pe, value in (
+                ("2025-03-31", 0.10),
+                ("2025-06-30", 0.12),
+                ("2025-09-30", 0.13),
+                ("2025-12-31", 0.14),
+                ("2026-03-31", 0.16),
+            ):
+                conn.execute(text("""
+                    INSERT INTO driver_kpi_observations
+                      (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote)
+                    VALUES
+                      ('ACME', 'us', 'revenue_growth', :pe, 'quarterly', :value, 'pct', 'filing', :pe, 'print')
+                """), {"pe": pe, "value": value})
+        conn.commit()
+
+        dry = FL.run_historical_replay(conn, region="us", symbols=["ACME"], min_prior=3, persist=False)
+        out = FL.run_historical_replay(conn, region="us", symbols=["ACME"], min_prior=3, persist=True, accuracy_min_sample=1)
+        repeat = FL.run_historical_replay(conn, region="us", symbols=["ACME"], min_prior=3, persist=True, accuracy_min_sample=1)
+        rows = conn.execute(text("""
+            SELECT surface, status, forecast_type, source, COUNT(*)
+            FROM analysis_forecast_ledger
+            WHERE symbol = 'ACME'
+            GROUP BY surface, status, forecast_type, source
+        """)).fetchall()
+
+    assert dry["generated"] == 2 and dry["inserted"] == 0
+    assert out["generated"] == 2 and out["inserted"] == 2
+    assert repeat["generated"] == 2 and repeat["inserted"] == 0
+    assert rows == [("driver_history_replay", "resolved", "driver_trend_forecast", "trend", 2)]
+    assert out["accuracy"]["resolved"] == 2
+
+
+def test_provider_integrity_report_detects_same_period_conflicts(tmp_path):
+    from app.migrations.runner import run_migrations
+
+    eng = create_engine(f"sqlite:///{tmp_path / 't.db'}")
+    run_migrations(engine=eng)
+    with eng.connect() as conn:
+        with conn.begin_nested():
+            conn.execute(text("""
+                INSERT INTO driver_kpi_observations
+                  (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote)
+                VALUES
+                  ('ACME', 'us', 'revenue_growth', '2026-03-31', 'quarterly', 0.10, 'pct', 'fmp', 'fmp-row', 'fmp'),
+                  ('ACME', 'us', 'revenue_growth', '2026-03-31', 'quarterly', 0.20, 'pct', 'xbrl', 'xbrl-row', 'xbrl')
+            """))
+        conn.commit()
+        out = FL.provider_integrity_report(conn, region="us", symbols=["ACME"])
+
+    assert out["ok"] is False
+    assert out["conflict_count"] == 1
+    assert out["conflicts"][0]["driver_id"] == "revenue_growth"
+    assert out["conflicts"][0]["low"]["source"] == "fmp"
+    assert out["conflicts"][0]["high"]["source"] == "xbrl"
+
+
 def test_quality_baseline_persists_snapshot(tmp_path):
     from app.migrations.runner import run_migrations
 
@@ -207,6 +270,39 @@ def test_quality_baseline_rolls_up_operator_attention():
     assert metrics["operator_attention"]["task_providers"]["Dawo valuation kernel"] == 1
     assert rows["ACME"]["operator_attention"] is None
     assert rows["UBER"]["operator_attention"]["codes"] == ["kernel_gap_unexplained"]
+
+
+def test_operator_attention_has_tasks_without_repair_object():
+    read = _read_needing_operator_attention()
+    read["audit"].pop("repair", None)
+    baseline = FL.build_quality_baseline([read], scope="demo_portfolio")
+    attention = baseline["rows"][0]["operator_attention"]
+
+    assert attention["status"] == "readiness_attention_required"
+    assert any(t["provider"] == "Dawo valuation kernel" for t in attention["operator_tasks"])
+    assert baseline["metrics"]["operator_attention"]["task_providers"]["Dawo valuation kernel"] == 1
+
+
+def test_operator_health_report_rolls_up_baseline_messages_and_provider_checks(tmp_path, monkeypatch):
+    from app.migrations.runner import run_migrations
+    from app.engines.drivers import operator_messages as OM
+
+    eng = create_engine(f"sqlite:///{tmp_path / 't.db'}")
+    run_migrations(engine=eng)
+    monkeypatch.setattr(OM, "_send_operator_notification", lambda payload: False)
+    monkeypatch.setattr(OM, "_send_operator_slack", lambda payload, gate, repair, dedup_key: False)
+    monkeypatch.setattr(OM, "_send_operator_email", lambda payload, gate, repair, dedup_key: False)
+    baseline = FL.build_quality_baseline([_read_needing_operator_attention()], scope="demo_portfolio")
+    with eng.connect() as conn:
+        FL.persist_quality_baseline(conn, baseline)
+        OM.record(conn, "UBER", "us", 5, _read_needing_operator_attention()["audit"])
+        out = FL.operator_health_report(conn, region="us", scope="demo_portfolio")
+
+    assert out["ok"] is True
+    assert out["degraded"][0]["symbol"] == "UBER"
+    assert out["open_messages"][0]["symbol"] == "UBER"
+    assert out["ledger"]["ok"] is True
+    assert out["provider_integrity"]["ok"] is True
 
 
 def test_run_quality_baseline_uses_ui_consult_path_and_persists(tmp_path, monkeypatch):
@@ -276,6 +372,15 @@ def test_analysis_forecast_resolution_job_is_scheduled():
     assert 'id="analysis_forecast_resolution"' in src
 
 
+def test_analysis_replay_backfill_job_is_scheduled():
+    import inspect
+    from app.workers import scheduler
+
+    src = inspect.getsource(scheduler.start_scheduler)
+    assert "job_analysis_replay_backfill" in src
+    assert 'id="analysis_replay_backfill"' in src
+
+
 def test_analysis_forecast_resolution_job_calls_shared_runner(monkeypatch, tmp_path):
     from types import SimpleNamespace
 
@@ -314,6 +419,47 @@ def test_analysis_forecast_resolution_job_calls_shared_runner(monkeypatch, tmp_p
         {"fn": "score", "region": "us", "limit_symbols": 17},
         {"fn": "report", "region": "us", "min_sample": 3},
     ]
+
+
+def test_analysis_replay_backfill_job_calls_shared_runner(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from app.migrations.runner import run_migrations
+    import app.db as db
+    from app.workers import scheduler
+
+    eng = create_engine(f"sqlite:///{tmp_path / 't.db'}")
+    run_migrations(engine=eng)
+    calls: list[dict] = []
+
+    monkeypatch.setattr(scheduler, "settings", SimpleNamespace(
+        ANALYSIS_REPLAY_BACKFILL_ENABLED=True,
+        ANALYSIS_REPLAY_BACKFILL_MAX_ROWS=123,
+        ANALYSIS_REPLAY_BACKFILL_MIN_PRIOR=3,
+        ANALYSIS_FORECAST_ACCURACY_MIN_SAMPLE=2,
+        ANALYSIS_QUALITY_BASELINE_SYMBOLS="NVDA,UBER",
+    ))
+    monkeypatch.setattr(db, "get_engine", lambda: eng)
+
+    from app.engines.drivers import forecast_ledger as ledger
+
+    def fake_replay(conn, **kwargs):  # noqa: ANN001
+        calls.append(kwargs)
+        return {"ok": True, "generated": 5, "inserted": 4, "by_symbol": {"NVDA": 4}, "ledger": {"ok": True}}
+
+    monkeypatch.setattr(ledger, "run_historical_replay", fake_replay)
+
+    out = scheduler.job_analysis_replay_backfill()
+
+    assert out["ok"] is True
+    assert calls == [{
+        "region": "us",
+        "symbols": ["NVDA", "UBER"],
+        "min_prior": 3,
+        "max_rows": 123,
+        "persist": True,
+        "accuracy_min_sample": 2,
+    }]
 
 
 def test_analysis_forecast_resolution_job_respects_gate(monkeypatch):

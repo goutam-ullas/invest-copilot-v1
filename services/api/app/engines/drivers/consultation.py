@@ -308,6 +308,7 @@ _ACTIONABLE_GATE_WARNING_CODES = {
     "kernel_gap_unexplained",
     "street_gap_unexplained",
     "forecast_calibration_bias",
+    "provider_contradiction",
 }
 
 

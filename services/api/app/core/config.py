@@ -668,6 +668,9 @@ class Settings:
     ANALYSIS_FORECAST_RESOLUTION_ENABLED: bool = os.getenv("ANALYSIS_FORECAST_RESOLUTION_ENABLED", "1").lower() in {"1", "true", "yes"}
     ANALYSIS_FORECAST_RESOLUTION_MAX_SYMBOLS: int = int(os.getenv("ANALYSIS_FORECAST_RESOLUTION_MAX_SYMBOLS", "250"))
     ANALYSIS_FORECAST_ACCURACY_MIN_SAMPLE: int = int(os.getenv("ANALYSIS_FORECAST_ACCURACY_MIN_SAMPLE", "5"))
+    ANALYSIS_REPLAY_BACKFILL_ENABLED: bool = os.getenv("ANALYSIS_REPLAY_BACKFILL_ENABLED", "1").lower() in {"1", "true", "yes"}
+    ANALYSIS_REPLAY_BACKFILL_MAX_ROWS: int = int(os.getenv("ANALYSIS_REPLAY_BACKFILL_MAX_ROWS", "5000"))
+    ANALYSIS_REPLAY_BACKFILL_MIN_PRIOR: int = int(os.getenv("ANALYSIS_REPLAY_BACKFILL_MIN_PRIOR", "4"))
 
     # Coverage slots: total symbols analyzed per user (holdings + opportunities)
     COVERAGE_CAP_STARTER: int = int(os.getenv("COVERAGE_CAP_STARTER", "30"))

@@ -27,6 +27,7 @@ OPERATOR_WARNING_CODES = {
     "kernel_gap_unexplained",
     "street_gap_unexplained",
     "forecast_calibration_bias",
+    "provider_contradiction",
 }
 
 
@@ -86,10 +87,10 @@ def _task(provider: str, action: str, *, reason: str, source: str | None = None,
     }.items() if v}
 
 
-def _operator_tasks(repair: dict[str, Any] | None) -> list[dict[str, Any]]:
-    if not isinstance(repair, dict):
-        return []
-    blob = json.dumps(repair, default=str).lower()
+def _operator_tasks(repair: dict[str, Any] | None, items: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    blob = json.dumps(repair if isinstance(repair, dict) else {}, default=str).lower()
+    item_codes = {str(i.get("code") or "") for i in (items or []) if isinstance(i, dict)}
+    item_blob = json.dumps(items or [], default=str).lower()
     tasks: list[dict[str, Any]] = []
     if "anthropic" in blob and "credit balance is too low" in blob:
         tasks.append(_task(
@@ -195,26 +196,40 @@ def _operator_tasks(repair: dict[str, Any] | None) -> list[dict[str, Any]]:
             source="watch series",
             severity="medium",
         ))
-    if "kernel_reconciliation_required" in blob:
+    if "kernel_reconciliation_required" in blob or "kernel_gap_unexplained" in item_codes:
         tasks.append(_task(
             "Dawo valuation kernel",
             "Complete the non-revenue valuation bridge: margin path, WACC, terminal multiple, cash conversion, tax, dilution, capex, and NWC.",
             reason="Revenue path is near consensus, but the audit could not explain the price gap through margin, rate, multiple, or filing-checked inputs.",
             source="valuation kernel",
         ))
-    if "consensus_reconciliation_required" in blob:
+    if "consensus_reconciliation_required" in blob or "street_gap_unexplained" in item_codes:
         tasks.append(_task(
             "Dawo driver model",
             "Reconcile the trend revenue path to street revenue or mark the read explicitly as a variant view.",
             reason="At-trend revenue path diverges from consensus beyond the gate band.",
             source="driver trends vs consensus",
         ))
-    if "calibration_rebuild_required" in blob or "forecast_calibration_bias" in blob:
+    if "calibration_rebuild_required" in blob or "forecast_calibration_bias" in blob or "forecast_calibration_bias" in item_codes:
         tasks.append(_task(
             "Dawo calibration loop",
             "Refit the driver's trend/fade prior or source mapping, then rerun the analysis quality baseline.",
             reason="Resolved forecast history shows a repeat bias in the current trend forecast source.",
             source="analysis forecast ledger",
+        ))
+    if "stale_material_driver" in item_codes and "source_refresh_failed" not in blob:
+        tasks.append(_task(
+            "Dawo data refresh",
+            "Rerun driver KPI refresh for stale material drivers; if still stale, inspect segment, filing, transcript, and XBRL source mapping.",
+            reason="A material driver is behind the newest reported period used by the read.",
+            source="driver KPI observations",
+        ))
+    if "provider_contradiction" in item_codes or "provider_data_disagreement" in item_blob:
+        tasks.append(_task(
+            "Dawo data reconciliation",
+            "Compare FMP, filings/segments, transcript, and XBRL values for the conflicting driver print; admit one source and quarantine the rest.",
+            reason="Two or more providers disagree on a material driver value used by the read.",
+            source="provider cross-check",
         ))
     seen: set[tuple[str, str]] = set()
     out: list[dict[str, Any]] = []
@@ -244,7 +259,7 @@ def _build(symbol: str, region: str, structure_version: int, audit: dict[str, An
         for u in unresolved
         if isinstance(u, dict) and u.get("repair_status")
     })
-    operator_tasks = _operator_tasks(repair)
+    operator_tasks = _operator_tasks(repair, items + unresolved)
     status = _status(items, repair, gate_status)
     pieces = [", ".join(codes)]
     if drivers:

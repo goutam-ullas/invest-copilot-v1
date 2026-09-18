@@ -283,6 +283,8 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
                 status = "consensus_reconciliation_required"
             elif code == "forecast_calibration_bias":
                 status = "calibration_rebuild_required"
+            elif code == "provider_contradiction":
+                status = "provider_reconciliation_required"
             elif code == "material_definition_missing":
                 status = "driver_definition_rebuild_required"
             else:
