@@ -29,6 +29,12 @@ log = logging.getLogger(__name__)
 HORIZON = 10          # paths carry their last value, so 10 covers the DCF's 5- or 10-year projection
 TREND_HALF_LIFE = 3.0  # years for a growth driver to fade halfway to the long-run rate
 DEFAULTS = {"pct": 0.04, "ratio": None}   # long-run growth when a driver has no history; ratios hold
+FORECAST_CALIBRATION_MIN_SAMPLE = 5
+FORECAST_CALIBRATION_SHRINKAGE = 0.50
+FORECAST_CALIBRATION_GROWTH_THRESHOLD = 0.04
+FORECAST_CALIBRATION_RATIO_THRESHOLD = 0.02
+FORECAST_CALIBRATION_GROWTH_CAP = 0.04
+FORECAST_CALIBRATION_RATIO_CAP = 0.02
 
 _MARGIN_DEFS = {
     "operating_margin": "GAAP operating income divided by revenue; this is the default filed margin basis.",
@@ -437,6 +443,91 @@ def hold_then_fade(level: float, years: float, ctx: dict) -> list[float]:
     return out
 
 
+def _forecast_bias_threshold(driver: dict) -> float:
+    return FORECAST_CALIBRATION_RATIO_THRESHOLD if (driver.get("unit") or "") == "ratio" else FORECAST_CALIBRATION_GROWTH_THRESHOLD
+
+
+def _forecast_bias_cap(driver: dict) -> float:
+    return FORECAST_CALIBRATION_RATIO_CAP if (driver.get("unit") or "") == "ratio" else FORECAST_CALIBRATION_GROWTH_CAP
+
+
+def _apply_forecast_bias_adjustment(
+    symbol: str,
+    conn,
+    region: str,
+    driver: dict,
+    path: list[float | None],
+    basis: dict,
+    ctx: dict,
+) -> tuple[list[float | None], dict]:
+    """Conservatively feed resolved trend-forecast errors into the next trend.
+
+    This is deliberately smaller than the observed error: apply half the bias,
+    cap it, and fade growth adjustments back toward zero. The gate still
+    reports the full bias; the model only consumes a bounded correction.
+    """
+    did = str(driver.get("id") or "")
+    if not did or not path or all(v is None for v in path):
+        return path, basis
+    try:
+        from . import forecast_ledger as FL
+
+        cal = FL.trend_calibration_for_driver(
+            conn,
+            symbol,
+            region,
+            did,
+            min_sample=FORECAST_CALIBRATION_MIN_SAMPLE,
+        )
+    except Exception as e:
+        log.debug("trend calibration adjustment %s/%s: %s", symbol, did, e)
+        return path, basis
+    if not cal:
+        return path, basis
+    bias = float(cal.get("bias") or 0.0)
+    threshold = _forecast_bias_threshold(driver)
+    if abs(bias) < threshold:
+        return path, basis
+    cap = _forecast_bias_cap(driver)
+    applied = max(-cap, min(cap, bias * FORECAST_CALIBRATION_SHRINKAGE))
+    if abs(applied) < 1e-9:
+        return path, basis
+
+    unit = driver.get("unit") or "pct"
+    adjusted: list[float | None] = []
+    if unit == "ratio":
+        adjusted = [None if v is None else max(0.0, min(1.0, float(v) + applied)) for v in path]
+        decay_word = "applied across the ratio path"
+    else:
+        start = next((float(v) for v in path if v is not None), None)
+        if start is None:
+            return path, basis
+        half_life = float(basis.get("half_life") or _half_life(start, ctx)[0] or TREND_HALF_LIFE)
+        lo, hi = growth_bounds(ctx)
+        adjusted = [
+            None if v is None else max(lo, min(hi, float(v) + applied * (0.5 ** (i / half_life))))
+            for i, v in enumerate(path)
+        ]
+        decay_word = f"fading on a {half_life:.1f}-year half-life"
+
+    out_basis = dict(basis)
+    out_basis["basis"] = (
+        f"{basis.get('basis') or 'trend path'}; adjusted {applied:+.1%} at year one "
+        f"for resolved trend forecast bias ({bias:+.1%} average error over {cal['n']} resolved observations), {decay_word}"
+    )
+    out_basis["forecast_calibration"] = {
+        "scope": cal.get("scope"),
+        "n": cal.get("n"),
+        "bias": cal.get("bias"),
+        "mae": cal.get("mae"),
+        "applied": round(applied, 4),
+        "shrinkage": FORECAST_CALIBRATION_SHRINKAGE,
+        "cap": cap,
+        "threshold": threshold,
+    }
+    return adjusted, out_basis
+
+
 def consensus_growth(symbol: str, conn, ctx: dict) -> tuple[list[float | None], dict]:
     """Total revenue growth from the street's annual revenue estimates, chained
     from the latest reported revenue. Only the total structure can use it."""
@@ -506,6 +597,7 @@ def build_table(symbol: str, conn, structure: dict, ctx: dict, region: str = "us
             d_obs = stmt or d_obs
         rep_v, rep_b = reported_value(d_obs)
         tp, tb = trend_path(d, d_obs, ctx, segment_hint=hint)
+        tp, tb = _apply_forecast_bias_adjustment(symbol, conn, region, d, tp, tb, ctx)
         trend[did] = tp
         definition = _definition_for_driver(d, structure)
         table[did] = {"label": humanize_label(d.get("label"), did), "unit": d.get("unit") or "pct", "kind": d.get("kind"),

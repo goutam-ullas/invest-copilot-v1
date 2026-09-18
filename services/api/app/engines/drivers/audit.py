@@ -625,53 +625,9 @@ def _forecast_bias_threshold(row: dict) -> float:
 
 
 def _forecast_calibration_for_driver(conn, symbol: str, region: str, driver_id: str) -> dict[str, Any] | None:
-    """Resolved forecast-ledger performance for the driver trend source.
+    from . import forecast_ledger as FL
 
-    Prefer same-symbol history; fall back to the same driver id across symbols
-    only after the sample is large enough. This keeps the gate point-in-time:
-    it consumes only rows whose actual print has already resolved.
-    """
-    base_sql = """
-        SELECT COUNT(*) AS n,
-               AVG(error_value) AS bias,
-               AVG(abs_error) AS mae,
-               SUM(CASE WHEN outcome = 'above' THEN 1 ELSE 0 END) AS n_above,
-               SUM(CASE WHEN outcome = 'below' THEN 1 ELSE 0 END) AS n_below,
-               MIN(resolved_at) AS first_resolved_at,
-               MAX(resolved_at) AS last_resolved_at
-        FROM analysis_forecast_ledger
-        WHERE region = :r
-          AND status = 'resolved'
-          AND forecast_type = 'driver_trend_forecast'
-          AND source = 'trend'
-          AND driver_id = :d
-          AND error_value IS NOT NULL
-          AND abs_error IS NOT NULL
-    """
-    scopes = [
-        ("symbol_driver", base_sql + " AND symbol = :s", {"s": symbol.upper(), "r": region, "d": driver_id}),
-        ("driver_global", base_sql, {"r": region, "d": driver_id}),
-    ]
-    for scope, sql, params in scopes:
-        rows = _q(conn, sql, **params)
-        if not rows:
-            continue
-        n, bias, mae, above, below, first_resolved, last_resolved = rows[0]
-        count = int(n or 0)
-        if count < FORECAST_BIAS_MIN_SAMPLE:
-            continue
-        return {
-            "driver_id": driver_id,
-            "scope": scope,
-            "n": count,
-            "bias": round(float(bias or 0.0), 4),
-            "mae": round(float(mae or 0.0), 4),
-            "above_rate": round(float(above or 0) / count, 4) if count else None,
-            "below_rate": round(float(below or 0) / count, 4) if count else None,
-            "first_resolved_at": str(first_resolved) if first_resolved else None,
-            "last_resolved_at": str(last_resolved) if last_resolved else None,
-        }
-    return None
+    return FL.trend_calibration_for_driver(conn, symbol, region, driver_id, min_sample=FORECAST_BIAS_MIN_SAMPLE)
 
 
 def _analysis_integrity_gate(read: dict) -> dict[str, Any]:

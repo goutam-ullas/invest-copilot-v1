@@ -103,6 +103,49 @@ def test_trend_fades_growth_and_holds_ratios():
     assert path == [0.0] * V.HORIZON and basis.get("unobserved")
 
 
+def test_resolved_forecast_bias_adjusts_future_trend_path(db_engine):
+    with db_engine.begin() as c:
+        for i in range(5):
+            actual = 0.18 + i * 0.002
+            pred = 0.10 + i * 0.002
+            c.execute(text("""
+                INSERT INTO analysis_forecast_ledger
+                  (symbol, region, issued_on, issued_at, surface, structure_version, driver_id,
+                   forecast_type, source, horizon_idx, value, unit, status, outcome,
+                   actual_value, actual_period, error_value, abs_error, resolved_at, digest)
+                VALUES
+                  ('ACME', 'us', :issued, :issued, 'driver_consultation', 3, 'revenue_growth',
+                   'driver_trend_forecast', 'trend', 1, :pred, 'pct', 'resolved', 'above',
+                   :actual, '2026-06-30', :err, :abs_err, '2026-07-15T00:00:00+00:00', :digest)
+            """), {
+                "issued": f"2026-0{i + 1}-15",
+                "pred": pred,
+                "actual": actual,
+                "err": actual - pred,
+                "abs_err": abs(actual - pred),
+                "digest": f"values-forecast-bias-{i}",
+            })
+    with db_engine.connect() as c:
+        path, basis = V._apply_forecast_bias_adjustment(
+            "ACME",
+            c,
+            "us",
+            {"id": "revenue_growth", "unit": "pct"},
+            [0.10] * V.HORIZON,
+            {"basis": "base trend", "half_life": 2.0},
+            _ctx(),
+        )
+
+    # Observed +8pp bias is shrunk by 50% and capped at +4pp in year one,
+    # then faded rather than permanently lifting the long-run rate.
+    assert path[0] == pytest.approx(0.14)
+    assert path[1] == pytest.approx(0.10 + 0.04 * (0.5 ** 0.5))
+    assert path[-1] < path[1]
+    assert basis["forecast_calibration"]["bias"] == pytest.approx(0.08)
+    assert basis["forecast_calibration"]["applied"] == pytest.approx(0.04)
+    assert "resolved trend forecast bias" in basis["basis"]
+
+
 @pytest.fixture
 def db_engine(tmp_path):
     from app.migrations.runner import run_migrations

@@ -513,6 +513,71 @@ def accuracy_report(conn, *, region: str = "us", min_sample: int = 5, driver_lim
         return {"ok": False, "error": str(e)[:200]}
 
 
+def trend_calibration_for_driver(
+    conn,
+    symbol: str,
+    region: str,
+    driver_id: str,
+    *,
+    min_sample: int = 5,
+) -> dict[str, Any] | None:
+    """Resolved trend-forecast performance for one driver.
+
+    Same-symbol history is the strongest evidence. If that is still too thin,
+    fall back to the same driver id across symbols. Rows are already resolved,
+    so this is a point-in-time calibration signal, not a look-ahead estimate.
+    """
+    base_sql = """
+        SELECT COUNT(*) AS n,
+               AVG(error_value) AS bias,
+               AVG(abs_error) AS mae,
+               SUM(CASE WHEN outcome = 'above' THEN 1 ELSE 0 END) AS n_above,
+               SUM(CASE WHEN outcome = 'below' THEN 1 ELSE 0 END) AS n_below,
+               MIN(resolved_at) AS first_resolved_at,
+               MAX(resolved_at) AS last_resolved_at
+        FROM analysis_forecast_ledger
+        WHERE region = :r
+          AND status = 'resolved'
+          AND forecast_type = 'driver_trend_forecast'
+          AND source = 'trend'
+          AND driver_id = :d
+          AND error_value IS NOT NULL
+          AND abs_error IS NOT NULL
+    """
+    scopes = [
+        ("symbol_driver", base_sql + " AND symbol = :s", {"s": str(symbol or "").upper(), "r": region, "d": driver_id}),
+        ("driver_global", base_sql, {"r": region, "d": driver_id}),
+    ]
+    for scope, sql, params in scopes:
+        try:
+            row = conn.execute(text(sql), params).fetchone()
+        except Exception as e:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            log.debug("trend calibration query failed for %s/%s: %s", symbol, driver_id, e)
+            return None
+        if not row:
+            continue
+        n, bias, mae, above, below, first_resolved, last_resolved = row
+        count = int(n or 0)
+        if count < int(min_sample):
+            continue
+        return {
+            "driver_id": driver_id,
+            "scope": scope,
+            "n": count,
+            "bias": round(float(bias or 0.0), 4),
+            "mae": round(float(mae or 0.0), 4),
+            "above_rate": round(float(above or 0) / count, 4) if count else None,
+            "below_rate": round(float(below or 0) / count, 4) if count else None,
+            "first_resolved_at": str(first_resolved) if first_resolved else None,
+            "last_resolved_at": str(last_resolved) if last_resolved else None,
+        }
+    return None
+
+
 def _counter(items: Iterable[Any]) -> dict[str, int]:
     return dict(sorted(Counter(str(x) for x in items if x is not None).items()))
 
