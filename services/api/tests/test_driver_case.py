@@ -92,6 +92,18 @@ def test_generate_is_guarded_and_never_raises(monkeypatch):
     assert C.generate(pack, model="m")["reason"] == "everything_rejected"
 
 
+def test_deterministic_case_covers_two_sides_and_focus_driver_without_llm():
+    pack = C.build_pack(_consultation())
+    r = C.deterministic_case(pack, focus_driver_id="cloud_seats")
+    assert r["ok"] is True
+    assert r["model"] == "deterministic_case_bridge"
+    assert r["case_id"] == C.case_id_for(pack)
+    assert "cloud_seats" in C.render_text(r)
+    assert r["bear_drivers"][0] == "cloud_seats"
+    assert r["bull_drivers"][0] == "cloud_seats"
+    assert r["watch"][0]["driver_id"] == "cloud_seats"
+
+
 @pytest.fixture
 def db_engine(tmp_path):
     from app.migrations.runner import run_migrations

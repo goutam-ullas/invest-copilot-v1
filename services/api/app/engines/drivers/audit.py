@@ -348,7 +348,10 @@ def _kernel_inputs(conn, read: dict) -> dict | None:
                                        'IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments',
                                        'CommonStockSharesOutstanding', 'WeightedAverageNumberOfDilutedSharesOutstanding')
                        GROUP BY concept, period_end ORDER BY period_end DESC""", s=sym)
-    paid: dict[str, float] = {}; pretax: dict[str, float] = {}; shares: dict[str, float] = {}
+    paid: dict[str, float] = {}
+    pretax: dict[str, float] = {}
+    period_shares: dict[str, float] = {}
+    diluted_shares: dict[str, float] = {}
     for concept, pe, v in rows:
         pe = str(pe)[:10]
         if v is None:
@@ -358,30 +361,28 @@ def _kernel_inputs(conn, read: dict) -> dict | None:
         elif concept.startswith("IncomeLossFromContinuingOperationsBeforeIncomeTaxes"):
             pretax[pe] = float(v)
         elif concept == "CommonStockSharesOutstanding":
-            shares[pe] = float(v)
+            period_shares[pe] = float(v)
         elif concept == "WeightedAverageNumberOfDilutedSharesOutstanding":
-            shares.setdefault(pe, float(v))
+            diluted_shares[pe] = float(v)
     years = sorted(set(paid) & set(pretax), reverse=True)[:3]
     rates = [paid[y] / pretax[y] for y in years if pretax[y] > 0]
     if rates:
         out["cash_tax_rate"] = round(st.median(rates), 4)
         out["cash_tax_years"] = years
         out["kernel_tax_rate"] = base.get("effective_tax_rate")
-    sy = sorted(shares, reverse=True)[:4]
-    if len(sy) >= 2:
-        # year-on-year changes; a step of more than 40% is a split the facts did not
-        # restate (NVDA and AVGO 10:1 in 2024) and is not dilution
-        steps = []
-        for newer, older in zip(sy, sy[1:]):
-            if shares[older] > 0:
-                span = max(0.5, (date.fromisoformat(newer) - date.fromisoformat(older)).days / 365.25)
-                chg = (shares[newer] / shares[older]) ** (1 / span) - 1.0
-                if abs(chg) <= 0.40:
-                    steps.append(chg)
-        if steps:
-            out["share_count_annual_change"] = round(st.median(steps), 4)
-            out["share_count_years"] = [sy[len(steps)] if len(steps) < len(sy) else sy[-1], sy[0]]
+    try:
+        from ..forward_model import _filed_share_drift
+        series = sorted(period_shares.items(), reverse=True)
+        share_drift = _filed_share_drift(series) if len(series) >= 3 else None
+        if share_drift is None:
+            series = sorted(diluted_shares.items(), reverse=True)
+            share_drift = _filed_share_drift(series)
+        if share_drift is not None and series:
+            out["share_count_annual_change"] = round(float(share_drift), 4)
+            out["share_count_years"] = [series[min(3, len(series)) - 1][0], series[0][0]]
             out["kernel_dilution_annual"] = base.get("share_dilution_annual")
+    except Exception:
+        pass
     return out or None
 
 
@@ -1217,14 +1218,16 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
                         repair="complete the non-revenue bridge: margin path, WACC, terminal multiple, cash conversion, tax, dilution, capex, and NWC until the price gap is explained or closed",
                     ))
             elif abs(gap) > KERNEL_GAP and not checks.get("street"):
-                flags.append({"code": "kernel_gap", "severity": "medium",
-                              "text": f"At trend the model prices {gap:+.0%} against today's price; no street path is on file to say whether the gap is operating or kernel."})
-                _add_gate_warning(gate, _gate_item(
-                    "kernel_gap_unexplained",
-                    f"At trend the model prices {gap:+.0%} against today's price, but no street path is on file to localize the gap.",
-                    root_cause="valuation_kernel_gap_without_consensus_bridge",
-                    repair="load a street revenue path, then rerun the kernel bridge before marking the read investor-ready",
-                ))
+                explained = not recon.get("needs_operator")
+                if not explained:
+                    flags.append({"code": "kernel_gap", "severity": "medium",
+                                  "text": f"At trend the model prices {gap:+.0%} against today's price; no street path is on file to say whether the gap is operating or kernel."})
+                    _add_gate_warning(gate, _gate_item(
+                        "kernel_gap_unexplained",
+                        f"At trend the model prices {gap:+.0%} against today's price, but no street path is on file to localize the gap.",
+                        root_cause="valuation_kernel_gap_without_consensus_bridge",
+                        repair="load a street revenue path, then rerun the kernel bridge before marking the read investor-ready",
+                    ))
         # 4b. kernel inputs the filings can check (register 73) ---------------------
         if ki:
             checks["kernel_inputs"] = ki

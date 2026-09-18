@@ -130,24 +130,11 @@ def test_repair_creates_driver_specific_watch_for_usefulness_gap(db_engine):
     assert evaluated["conditions"][0]["last_print"]["period"] == "2026-06-30"
 
 
-def test_repair_refreshes_case_cache_for_usefulness_gap(db_engine, monkeypatch):
+def test_repair_refreshes_case_cache_for_usefulness_gap_without_llm(db_engine, monkeypatch):
     from app.engines.drivers import case as C
 
     def fake_generate(pack, model=None):  # noqa: ANN001
-        return {
-            "ok": True,
-            "version": 2,
-            "case_id": C.case_id_for(pack),
-            "story": "The case turns on total_growth.",
-            "bear_weighting": "A bear leans on total_growth.",
-            "bear_drivers": ["total_growth"],
-            "bull_weighting": "A bull leans on total_growth.",
-            "bull_drivers": ["total_growth"],
-            "watch": [{"driver_id": "total_growth", "observable": "the next print"}],
-            "variant_perception": "The price rests on total_growth.",
-            "model": "test",
-            "guard_log": [],
-        }
+        raise AssertionError("case repair should not spend model credits")
 
     monkeypatch.setattr(C, "generate", fake_generate)
     with db_engine.connect() as conn:
@@ -159,28 +146,20 @@ def test_repair_refreshes_case_cache_for_usefulness_gap(db_engine, monkeypatch):
     assert out["ok"] is True and out["changed"] is True
     assert out["actions"][0]["kind"] == "refresh_driver_case"
     assert out["actions"][0]["after"]["ok"] is True
+    assert out["actions"][0]["after"]["deterministic"] is True
+    assert payload["model"] == "deterministic_case_bridge"
     assert payload["bear_drivers"] == ["total_growth"]
 
 
-def test_repair_diagnoses_anthropic_credit_failure_for_case_gap(db_engine, monkeypatch):
-    from app.engines.drivers import case as C
+def test_case_credit_diagnosis_still_names_anthropic():
+    out = R._llm_provider_diagnosis({
+        "ok": False,
+        "reason": "llm_unavailable",
+        "error": "Error code: 400 - Your credit balance is too low to access the Anthropic API.",
+    })
 
-    def fake_generate(pack, model=None):  # noqa: ANN001
-        return {
-            "ok": False,
-            "reason": "llm_unavailable",
-            "error": "Error code: 400 - Your credit balance is too low to access the Anthropic API.",
-        }
-
-    monkeypatch.setattr(C, "generate", fake_generate)
-    with db_engine.connect() as conn:
-        store_structure(conn, "UBER", "us", _structure("adjusted_ebitda_margin"), status="active", identity={"ok": True}, authored_by="test")
-        out = R.repair_read("UBER", "us", _degraded_warning("usefulness_missing_case"), conn)
-
-    assert out["ok"] is True and out["changed"] is False
-    assert out["actions"][0]["kind"] == "refresh_driver_case"
-    assert out["actions"][0]["after"]["provider"] == "Anthropic"
-    assert out["unfixed"][0]["repair_status"] == "anthropic_credits_required"
+    assert out["provider"] == "Anthropic"
+    assert out["repair_status"] == "anthropic_credits_required"
 
 
 def test_repair_quarantines_invalid_provider_observation_rows(db_engine):
@@ -217,3 +196,30 @@ def test_repair_quarantines_invalid_provider_observation_rows(db_engine):
     action = next(a for a in out["actions"] if a["kind"] == "quarantine_invalid_provider_observations")
     assert action["after"]["deleted"] == 1
     assert [r[0] for r in rows] == ["good"]
+
+
+def test_provider_quarantine_rejects_total_revenue_number_before_driver_label():
+    driver = {
+        "id": "more_personal_computing_growth",
+        "label": "More Personal Computing revenue growth",
+        "unit": "pct",
+        "kind": "growth",
+    }
+    quote = (
+        "Revenue increased $50.1 billion or 18% driven by growth in Microsoft Cloud. "
+        "More Personal Computing revenue decreased $2.9 billion or 3%."
+    )
+
+    assert R._bad_observation_reason(driver, 0.18, "pct", "filing", quote) == "reported_number_not_local_to_driver"
+
+
+def test_provider_quarantine_rejects_margin_quote_as_revenue_growth():
+    driver = {
+        "id": "infrastructure_software_growth",
+        "label": "Infrastructure software revenue growth",
+        "unit": "pct",
+        "kind": "growth",
+    }
+    quote = "Infrastructure Software gross margin was 69% of revenue for the fiscal quarter."
+
+    assert R._bad_observation_reason(driver, 0.69, "pct", "filing", quote) == "quote_states_margin_not_revenue_growth"

@@ -227,6 +227,49 @@ def test_deterministic_release_parser_captures_split_revenue_table_row(db_engine
     assert "5,245" in got[0]["quote"]
 
 
+def test_deterministic_release_parser_captures_net_sales_table_rows(db_engine):
+    _facts(db_engine, "AMZN")
+    structure = {
+        "segments": [
+            {"id": "online_stores", "label": "Online stores", "weight": 0.4,
+             "drivers": [{"id": "online_stores_growth", "label": "Online Stores net sales growth",
+                          "unit": "pct", "kind": "growth", "history_source": "company_segments",
+                          "segment": "online_stores"}], "growth_expr": "online_stores_growth"},
+            {"id": "third_party_seller_services", "label": "Third-party seller services", "weight": 0.4,
+             "drivers": [{"id": "third_party_seller_services_growth", "label": "Third-Party Seller Services net sales growth",
+                          "unit": "pct", "kind": "growth", "history_source": "company_segments",
+                          "segment": "third_party_seller_services"}], "growth_expr": "third_party_seller_services_growth"},
+            {"id": "subscription_services", "label": "Subscription services", "weight": 0.2,
+             "drivers": [{"id": "subscription_services_growth", "label": "Subscription Services net sales growth",
+                          "unit": "pct", "kind": "growth", "history_source": "company_segments",
+                          "segment": "subscription_services"}], "growth_expr": "subscription_services_growth"},
+        ],
+        "margin_drivers": [],
+    }
+    doc = {
+        "date": "2025-07-25",
+        "ref": "release-q2",
+        "content": (
+            "Supplemental Financial Information\n"
+            "Net Sales\n"
+            "Online stores (1) | $ | 57,407 | | $ | 61,485 | | 15 | %\n"
+            "Online stores -- Y/Y growth, excluding F/X | 6 | % | 15 | % | N/A\n"
+            "Third-party seller services (3) | $ | 36,512 | | $ | 46,780 | | 16 | %\n"
+            "Subscription services (5) | $ | 11,715 | | $ | 13,730 | | 12 | %\n"
+            + ("filler " * 100)
+        ),
+    }
+    with db_engine.connect() as c:
+        rows, stats = O.extract_from_documents("AMZN", c, structure, [doc], source="press_release",
+                                               call=lambda *a, **k: {"observations": []}, model="m")
+
+    by_driver = {r["driver_id"]: r for r in rows}
+    assert by_driver["online_stores_growth"]["value"] == pytest.approx(0.15)
+    assert by_driver["third_party_seller_services_growth"]["value"] == pytest.approx(0.16)
+    assert by_driver["subscription_services_growth"]["value"] == pytest.approx(0.12)
+    assert stats["deterministic_admitted"] == 3
+
+
 def test_quarterly_table_row_rejects_ytd_percentage_when_multiple_rates_appear():
     drivers = {"semiconductor_solutions_growth": {"unit": "pct", "kind": "growth", "label": "Semiconductor solutions growth"}}
     quote = "Semiconductor solutions $ 15,009 $ 8,408 $ 6,601 79 % $ 27,524 $ 16,620 $ 10,904 66 %"

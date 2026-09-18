@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from .values import HORIZON, fade_path, price_drivers
+from .values import HORIZON, _definition_for_driver, fade_path, price_drivers
 
 log = logging.getLogger(__name__)
 
@@ -263,8 +263,11 @@ def solve_all(ctx: dict, structure: dict, table: dict) -> dict[str, dict]:
         res = solve_driver(ctx, eff, trend, d, float(spot))
         t0 = (trend.get(carrier) or [None])[0]
         seg_label = next((sg.get("label") for sg in (structure.get("segments") or []) if sg.get("id") == seg_id), None) or seg_id.replace("_", " ")
-        table["drivers"][carrier] = {"label": f"{seg_label} revenue growth", "unit": "pct", "kind": "growth",
+        carrier_driver = {"id": carrier, "label": f"{seg_label} revenue growth", "unit": "pct", "kind": "growth",
+                          "segment": seg_id, "history_source": "company_segments"}
+        table["drivers"][carrier] = {"label": carrier_driver["label"], "unit": "pct", "kind": "growth",
                                      "segment": seg_id, "history_source": "company_segments", "carrier": True,
+                                     "definition": _definition_for_driver(carrier_driver, structure),
                                      "reported": {"value": t0, "basis": c.get("basis")},
                                      "trend": {"path": trend.get(carrier), "basis": c.get("basis")},
                                      "consensus": {"path": [None] * len(trend.get(carrier) or []), "basis": "-"},

@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from app.engines.drivers import audit as A
+from app.engines.drivers import inversion as I
 from app.engines.drivers import repair as R
 from app.engines.drivers import values as V
 
@@ -140,6 +141,37 @@ def test_large_market_valuation_premium_explains_kernel_gap(db_engine):
     recon = out["checks"]["kernel_reconciliation"]
     assert recon["classification"] == "explained_by_market_valuation_premium"
     assert recon["primary_explanation"]["outside_calibrated_band"] is True
+    assert not any(w["code"] == "kernel_gap_unexplained" for w in out["gate"]["warnings"])
+    assert not any(f["code"] == "kernel_gap" for f in out["flags"])
+
+
+def test_reconciled_kernel_gap_without_street_path_does_not_degrade_gate(db_engine, monkeypatch):
+    read = _read(at_trend=100.0, spot=160.0)
+    read["structure"]["status"] = "active"
+    read["structure"]["reviewed_by"] = "reviewer"
+    read["structure"]["collapsed"] = []
+    read["coverage"] = {"n_drivers": 4, "n_meeting": 4}
+    read["price"].pop("margin_bridge", None)
+    read["price"]["levers"] = {
+        "discount_rate": {"value": 0.065, "kernel": 0.10},
+        "exit_multiple": {"value": 24.0, "kernel": 10.0},
+    }
+    for row in read["drivers"].values():
+        row["reported"]["period_end"] = "2026-06-30"
+        row["definition"] = {"text": "Source-defined driver.", "denominator": "source basis"}
+    read["sensitivities"] = [{
+        "driver_id": "mobility_growth",
+        "span_pct": 0.25,
+        "price_up": 80.0,
+        "price_down": 60.0,
+    }]
+    monkeypatch.setattr(A, "_consensus_by_fy", lambda *a, **k: {})
+
+    with db_engine.connect() as c:
+        out = A.audit(read, c, "us", observations={})
+
+    assert out["checks"]["kernel_reconciliation"]["classification"] == "explained_by_market_valuation_premium"
+    assert "street" not in out["checks"]
     assert not any(w["code"] == "kernel_gap_unexplained" for w in out["gate"]["warnings"])
     assert not any(f["code"] == "kernel_gap" for f in out["flags"])
 
@@ -683,3 +715,24 @@ def test_growth_drivers_get_source_basis_definitions():
     definition = V._definition_for_driver(d, {"margin_basis": "operating_margin"})
     assert definition["denominator"] == "prior-period company-reported KPI level"
     assert "Delivery gross bookings" in definition["text"]
+
+
+def test_carried_segment_growth_rows_get_source_basis_definitions(monkeypatch):
+    monkeypatch.setattr(I, "solve_driver", lambda *a, **k: {"value": 0.12, "basis": "solved"})
+    monkeypatch.setattr(I, "solve_common_delta", lambda *a, **k: {"value": 0.0, "basis": "test"})
+    structure = {
+        "segments": [{"id": "family", "label": "Family of Apps", "drivers": [], "growth_expr": "family_growth"}],
+        "margin_basis": "operating_margin",
+    }
+    table = {
+        "drivers": {},
+        "trend_paths": {"family_growth": [0.11]},
+        "effective_structure": structure,
+        "carried": {"family": {"carrier": "family_growth", "basis": "company segment table"}},
+    }
+
+    I.solve_all({"spot": 100.0}, structure, table)
+    definition = table["drivers"]["family_growth"]["definition"]
+
+    assert definition["denominator"] == "prior-period segment revenue"
+    assert "Family of Apps revenue" in definition["text"]

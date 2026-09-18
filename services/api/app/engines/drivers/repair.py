@@ -231,18 +231,19 @@ def _ensure_driver_watch(symbol: str, region: str, read: dict, conn, driver_id: 
     }
 
 
-def _refresh_driver_case(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
+def _refresh_driver_case(symbol: str, region: str, read: dict, conn, *, focus_driver_id: str | None = None) -> dict[str, Any]:
     from . import case as C
 
     pack = C.build_pack(read)
-    res = C.generate(pack)
+    res = C.deterministic_case(pack, focus_driver_id=focus_driver_id)
     stored = False
     if res.get("ok"):
         stored = C.store(conn, symbol, region, int(((read.get("structure") or {}).get("version")) or 0), res)
-    after = {k: res.get(k) for k in ("reason", "case_id", "model", "leaks_caught", "error") if k in res}
+    after = {k: res.get(k) for k in ("reason", "case_id", "model", "leaks_caught", "error", "repair_reason") if k in res}
     after["ok"] = bool(res.get("ok") and stored)
     if res.get("ok"):
         after["generated"] = True
+        after["deterministic"] = res.get("model") == "deterministic_case_bridge"
         after["stored"] = stored
     else:
         after.update(_llm_provider_diagnosis(res))
@@ -261,6 +262,53 @@ def _driver_by_id(structure: dict, read: dict, driver_id: str) -> dict:
 
 
 _NEGATIVE_GROWTH = re.compile(r"\b(decreased|declined|down|fell|dropped|lower)\b", re.I)
+_MARGIN_METRIC = re.compile(r"\b(gross margin|operating margin|ebitda margin|margin was|margin of|gross profit|operating income|income from operations)\b", re.I)
+_LOCALITY_GENERIC = {"growth", "revenue", "revenues", "change", "rate", "ratio", "margin", "the", "and", "of", "in", "per",
+                     "total", "net", "annual", "quarterly", "year", "operating", "gross", "services", "products"}
+
+
+def _driver_anchor_position(driver: dict, quote_norm: str) -> int | None:
+    try:
+        from . import observations as O
+
+        phrases = [
+            str(driver.get("stated_as") or ""),
+            str(driver.get("label") or ""),
+            str(driver.get("id") or "").replace("_", " "),
+        ]
+        for phrase in phrases:
+            p = O._norm(phrase)
+            if p and p in quote_norm:
+                return quote_norm.find(p)
+        words: list[str] = []
+        for phrase in phrases:
+            for word in re.split(r"[^a-z0-9]+", phrase.lower()):
+                if len(word) > 2 and word not in _LOCALITY_GENERIC and word not in words:
+                    words.append(word)
+        positions = [quote_norm.find(w) for w in words if quote_norm.find(w) >= 0]
+        if len(positions) >= min(2, len(words)) and positions:
+            return min(positions)
+    except Exception:
+        return None
+    return None
+
+
+def _reported_number_position(value: float | None, unit: str | None, quote_norm: str) -> int | None:
+    if value is None:
+        return None
+    try:
+        from . import observations as O
+
+        for tok in O._number_tokens(float(value), unit or "pct"):
+            n = O._norm(tok)
+            if not n:
+                continue
+            pos = quote_norm.find(n)
+            if pos >= 0:
+                return pos
+    except Exception:
+        return None
+    return None
 
 
 def _bad_observation_reason(driver: dict, value: float | None, unit: str | None, source: str | None, quote: str | None) -> str | None:
@@ -272,8 +320,24 @@ def _bad_observation_reason(driver: dict, value: float | None, unit: str | None,
         try:
             from . import observations as O
 
-            if not O._states_the_quantity(driver, O._norm(q)):  # deterministic row-level repair; validator owns the rule
+            qn = O._norm(q)
+            if not O._states_the_quantity(driver, qn):  # deterministic row-level repair; validator owns the rule
                 return "quote_not_specific_to_driver"
+            kind = str(driver.get("kind") or "growth").lower()
+            u = unit or driver.get("unit") or "pct"
+            if u == "pct" and kind == "growth":
+                if (
+                    "revenue" in label.lower()
+                    and _MARGIN_METRIC.search(q)
+                    and not re.search(r"\brevenue (increased|grew|rose|decreased|declined|fell|was up|was down)\b", qn)
+                ):
+                    return "quote_states_margin_not_revenue_growth"
+                num_pos = _reported_number_position(value, u, qn)
+                anchor_pos = _driver_anchor_position(driver, qn)
+                if num_pos is not None and anchor_pos is not None and num_pos + 4 < anchor_pos:
+                    head = qn[:anchor_pos]
+                    if re.search(r"\brevenue (increased|grew|rose|decreased|declined|fell|was)\b", head):
+                        return "reported_number_not_local_to_driver"
         except Exception:
             pass
         try:
@@ -432,7 +496,8 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
 
         case_items = [x for x in warnings if isinstance(x, dict) and x.get("code") in CASE_USEFULNESS_WARNING_CODES]
         if case_items:
-            action = _refresh_driver_case(sym, region, read, conn)
+            focus_driver_id = next((str(x.get("driver_id")) for x in case_items if x.get("driver_id")), None)
+            action = _refresh_driver_case(sym, region, read, conn, focus_driver_id=focus_driver_id)
             actions.append(action)
             if (action.get("after") or {}).get("ok"):
                 handled_warning_codes.update(CASE_USEFULNESS_WARNING_CODES)

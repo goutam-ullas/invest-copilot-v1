@@ -56,12 +56,15 @@ DCF_SECTOR_EXIT_MULTIPLE_ENABLED = _v2_flag("DCF_SECTOR_EXIT_MULTIPLE_ENABLED")
 #   DCF_MARGIN_CEILING_FROM_HISTORY  the EBITDA-margin ceiling at the filer's own
 #                                best year plus five points (floor 60%, cap 85%)
 #                                instead of a flat 60% for every name
-def _own_flag(name: str) -> bool:
-    return os.getenv(name, "").lower() in ("1", "true", "yes")
+def _own_flag(name: str, *, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return str(raw).lower() in ("1", "true", "yes")
 
 
-DCF_CASH_TAX_RATE_ENABLED = _own_flag("DCF_CASH_TAX_RATE")
-DCF_FILED_DILUTION_ENABLED = _own_flag("DCF_FILED_DILUTION")
+DCF_CASH_TAX_RATE_ENABLED = _own_flag("DCF_CASH_TAX_RATE", default=True)
+DCF_FILED_DILUTION_ENABLED = _own_flag("DCF_FILED_DILUTION", default=True)
 DCF_MARGIN_CEILING_FROM_HISTORY_ENABLED = _own_flag("DCF_MARGIN_CEILING_FROM_HISTORY")
 _MARGIN_CEILING_DEFAULT = 0.60
 

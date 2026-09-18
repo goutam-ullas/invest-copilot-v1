@@ -6,6 +6,17 @@ import pytest
 from app.engines import forward_model as FM
 
 
+def test_filing_checked_kernel_inputs_default_on_with_explicit_opt_out(monkeypatch):
+    monkeypatch.delenv("DCF_CASH_TAX_RATE", raising=False)
+    monkeypatch.delenv("DCF_FILED_DILUTION", raising=False)
+    assert FM._own_flag("DCF_CASH_TAX_RATE", default=True) is True
+    assert FM._own_flag("DCF_FILED_DILUTION", default=True) is True
+    monkeypatch.setenv("DCF_CASH_TAX_RATE", "0")
+    monkeypatch.setenv("DCF_FILED_DILUTION", "false")
+    assert FM._own_flag("DCF_CASH_TAX_RATE", default=True) is False
+    assert FM._own_flag("DCF_FILED_DILUTION", default=True) is False
+
+
 def test_cash_tax_rate_is_the_median_of_the_last_three_paid_years_with_loss_years_skipped():
     paid = [("2025-12-31", 350.0), ("2024-12-31", 400.0), ("2023-12-31", 300.0), ("2022-12-31", 900.0)]
     ebt = [("2025-12-31", 7000.0), ("2024-12-31", 6000.0), ("2023-12-31", 5000.0), ("2022-12-31", 1000.0)]

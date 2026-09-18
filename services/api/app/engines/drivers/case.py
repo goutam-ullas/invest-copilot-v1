@@ -247,6 +247,114 @@ def generate(pack: dict, *, model: str | None = None) -> dict[str, Any]:
             "guard_log": glog, "leaks_caught": len(glog), "model": mdl, "case_id": case_id_for(pack)}
 
 
+def _label_for(pack: dict, driver_id: str) -> str:
+    row = next((r for r in (pack.get("drivers") or []) if r.get("driver_id") == driver_id), None) or {}
+    return str(row.get("label") or driver_id).strip() or driver_id
+
+
+def _choose_focus_driver(pack: dict, focus_driver_id: str | None = None) -> str | None:
+    rows = [r for r in (pack.get("drivers") or []) if r.get("driver_id")]
+    ids = {str(r.get("driver_id")) for r in rows}
+    if focus_driver_id and focus_driver_id in ids:
+        return str(focus_driver_id)
+    for item in pack.get("fragile") or []:
+        did = str((item or {}).get("driver_id") or "")
+        if did in ids:
+            return did
+    ranked = sorted(
+        rows,
+        key=lambda r: abs(float(r.get("price_move_for_1sd") or 0.0)),
+        reverse=True,
+    )
+    return str((ranked[0] if ranked else {}).get("driver_id") or "") or None
+
+
+def _support_driver_ids(pack: dict, focus: str | None, limit: int = 3) -> list[str]:
+    ids: list[str] = []
+    if focus:
+        ids.append(focus)
+    for item in pack.get("fragile") or []:
+        did = str((item or {}).get("driver_id") or "")
+        if did and did not in ids:
+            ids.append(did)
+    rows = sorted(
+        [r for r in (pack.get("drivers") or []) if r.get("driver_id")],
+        key=lambda r: abs(float(r.get("price_move_for_1sd") or 0.0)),
+        reverse=True,
+    )
+    for row in rows:
+        did = str(row.get("driver_id") or "")
+        if did and did not in ids:
+            ids.append(did)
+    return ids[:limit]
+
+
+def deterministic_case(pack: dict, *, focus_driver_id: str | None = None,
+                       reason: str = "integrity_repair") -> dict[str, Any]:
+    """A no-credit bridge case for integrity repair.
+
+    This is deliberately narrower than the LLM-authored case. It does not add
+    sourced color or new facts; it makes the load-bearing driver explicit across
+    the same case fields the product surfaces, so a missing or stale cache does
+    not force a paid model call before the read can be evaluated.
+    """
+    focus = _choose_focus_driver(pack, focus_driver_id)
+    if not focus:
+        return {"ok": False, "reason": "no_driver_vocabulary"}
+    support = _support_driver_ids(pack, focus)
+    focus_label = _label_for(pack, focus)
+    other = [d for d in support if d != focus]
+    other_text = ", ".join(other) if other else "the remaining drivers"
+    case = {
+        "ok": True,
+        "version": 2,
+        "story": (
+            f"The argument turns on {focus}: whether {focus_label} can follow the path the model is testing. "
+            f"The rest of the table matters because it either confirms that path or offsets it through {other_text}."
+        ),
+        "fragile": [
+            {
+                "driver_id": did,
+                "mechanism": (
+                    f"{did} has to move in a way that is consistent with the read's priced operating path."
+                ),
+                "what_the_claims_say": (
+                    f"The sourced evidence attached to {did} should be read as the support or pressure on that path."
+                ),
+            }
+            for did in support
+        ],
+        "bear_weighting": (
+            f"A careful bear starts with {focus}, because that driver carries the clearest decision load in this read. "
+            f"The bear then checks {other_text} for confirmation that pressure on {focus} is not being offset elsewhere."
+        ),
+        "bear_drivers": support,
+        "bull_weighting": (
+            f"A careful bull also starts with {focus}, because improvement there is the cleanest way for the read to clear "
+            f"the market-implied hurdle. The bull treats {other_text} as durability checks rather than separate theses."
+        ),
+        "bull_drivers": support,
+        "watch": [
+            {
+                "driver_id": focus,
+                "observable": f"the next sourced print for {focus}",
+                "why": f"it directly tests whether {focus} is moving toward or away from the priced path",
+            }
+        ],
+        "variant_perception": (
+            f"What the price believes is mostly a view on {focus}: whether the evidence supports the priced path, "
+            f"or whether {focus_label} fades back toward its own trend."
+        ),
+        "abstained": False,
+        "guard_log": [],
+        "leaks_caught": 0,
+        "model": "deterministic_case_bridge",
+        "case_id": case_id_for(pack),
+        "repair_reason": reason,
+    }
+    return case
+
+
 # ── cache ──────────────────────────────────────────────────────────────────
 
 def fetch(conn, symbol: str, region: str, case_id: str) -> dict | None:

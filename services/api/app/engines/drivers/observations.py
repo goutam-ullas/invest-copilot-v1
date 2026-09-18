@@ -644,6 +644,7 @@ def deterministic_release_observations(symbol: str, drivers: dict[str, dict], tr
         phrases = [
             str(d.get("stated_as") or "").strip(),
             str(d.get("label") or "").replace(" growth", "").strip(),
+            str(d.get("label") or "").replace(" net sales growth", "").replace(" growth", "").strip(),
             str(d.get("_segment_label") or "").strip(),
         ]
         phrases = [p for p in phrases if len(p) >= 4]
@@ -657,7 +658,7 @@ def deterministic_release_observations(symbol: str, drivers: dict[str, dict], tr
             if not any(_norm(p) and _norm(p) in q for p in phrases):
                 continue
             context = "\n".join(lines[max(0, idx - 10):idx + 1]).lower()
-            in_revenue_table = context.rfind("revenue") > context.rfind("gross bookings")
+            in_revenue_table = max(context.rfind("revenue"), context.rfind("net sales")) > context.rfind("gross bookings")
             if in_revenue_table and "%" in candidate:
                 pcts = re.findall(r"([+-]?\d+(?:\.\d+)?)\s*(?:\|\s*)?%", candidate)
                 if pcts:
