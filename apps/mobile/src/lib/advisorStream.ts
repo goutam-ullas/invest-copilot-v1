@@ -62,7 +62,7 @@ export function streamAdvisorMessage(
 
       if (!res.ok || !res.body) {
         if (res.status === 429) {
-          handlers.onError("You've hit today's chat limit. Pro is free during beta.");
+          handlers.onError("You've hit today's chat limit. Beta access is free.");
           return;
         }
         handlers.onError(`Advisor stream error ${res.status}`);

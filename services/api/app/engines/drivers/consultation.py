@@ -153,10 +153,10 @@ def _user_context(symbol: str, region: str, conn, user_id: str | None) -> dict[s
         record = driver_scores(conn, user_id, symbol, region)
     except Exception as e:
         log.debug("consult: record unavailable: %s", e)
-    return {"occasion": occasion, "capture": capture, "record": record, "position": _position(conn, user_id, symbol)}
+    return {"occasion": occasion, "capture": capture, "record": record, "position": _position(conn, user_id, symbol, region)}
 
 
-def _position(conn, user_id: str, symbol: str) -> dict | None:
+def _position(conn, user_id: str, symbol: str, region: str = "us") -> dict | None:
     """The user's position in this name, from the read itself: the page must
     not depend on how it was opened for the one fact that changes its
     wording (hold vs watch) and its consequence block."""

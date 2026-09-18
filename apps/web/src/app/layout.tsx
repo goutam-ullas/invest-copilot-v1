@@ -30,7 +30,7 @@ const schibsted = Schibsted_Grotesk({
 const REDESIGN_ON = process.env.NEXT_PUBLIC_REDESIGN !== "0";
 
 const SITE_URL = "https://www.dawo.ai";
-const DESCRIPTION = "Know what you actually own \u2014 unvested shares and fund overlap included \u2014 decide what your portfolio should be, and see what the move would cost in tax. Plus a two-sided read on any stock you hold or are considering, with every number traced to a dated source. Research, not advice.";
+const DESCRIPTION = "Investment research that shows its work for concentrated, taxable portfolios: what you actually own, what the price assumes, the evidence behind each driver, and what a move would cost in tax. Research, not advice.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -93,11 +93,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               applicationCategory: "FinanceApplication",
               operatingSystem: "Web",
               offers: [
-                { "@type": "Offer", name: "Starter", price: "0", priceCurrency: "USD" },
-                { "@type": "Offer", name: "Pro", price: "19", priceCurrency: "USD" },
+                { "@type": "Offer", name: "Beta", price: "0", priceCurrency: "USD" },
               ],
               description:
-                "Investment research and portfolio strategy with a verifiable evidence trail",
+                "Investment research that shows its work for concentrated, taxable portfolios",
             }),
           }}
         />

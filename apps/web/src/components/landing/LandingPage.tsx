@@ -15,9 +15,9 @@ import { BuildBar, CompareBars, Swatch } from "@/components/charts/Bars";
 const PRICING_V2 = process.env.NEXT_PUBLIC_PRICING_V2 !== "0";
 
 const HERO_HEADLINE = "Investment research that shows its work.";
-const HERO_PROMISE = "Know what you own, what the price assumes, and what to do next.";
+const HERO_PROMISE = "For concentrated portfolios where every move has tax consequences.";
 const HERO_SUBCOPY =
-  "Dawo turns your portfolio and any ticker into a sourced read: true exposure, market-implied growth, the evidence behind each driver, and a tax-aware path from today's holdings to the plan you meant to build.";
+  "Dawo turns your portfolio and any ticker into a sourced decision read: true exposure, market-implied growth, the evidence behind each driver, and a tax-aware path from today's holdings to the plan you meant to build.";
 
 // ─── The "plan half" demo data ───────────────────────────────────────────────
 // One illustrative $420k portfolio runs through all three sections below, so
@@ -210,7 +210,7 @@ export function LandingPage() {
         {/* The trust strip: three facts, one line each, where a logo bar would go. */}
         <ul className="landingTrustStrip" aria-label="how Dawo works">
           {[
-            ["Every number is a print.", "Dated, from the filing, one click to its sentence. No model writes a number."],
+            ["Inputs are sourced; model outputs are labeled.", "Reported data is dated from filings, calls and market feeds. Price-needs and scenarios are Dawo math, shown separately."],
             ["Read-only by design.", "Dawo can see your positions. It can never place a trade or move money."],
             ["Never used to train AI.", "Your portfolio produces your analysis and nothing else. No ads, no data sales."],
           ].map(([lead, rest]) => (

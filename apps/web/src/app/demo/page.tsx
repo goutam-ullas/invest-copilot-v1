@@ -9,7 +9,7 @@ import { useRouter } from "next/navigation";
  * This exists so "Try demo" can be a real <a href="/demo"> link
  * that works with right-click → open in new tab and no-JS fallback.
  */
-/** The demo portfolio is seeded and fixed; NVDA is the read the landing page spotlights. */
+/** The demo portfolio is seeded and fixed; the default entry is portfolio-first. */
 const DEMO_LANDING_SYMBOL = "NVDA";
 
 function DemoLoader() {
@@ -23,15 +23,23 @@ function DemoLoader() {
 
     startDemoSession().then((ok) => {
       if (ok) {
-        // Land on the read the landing page spotlights. The landing page shows
-        // that name's driver table and
-        // says "see it live"; arriving anywhere else breaks the sentence.
-        // The Plan tab it used to land on carries open defects (register
-        // 34-38) and is not what the page promised. The flag tells the
-        // onboarding flow the visitor is already on the read, so it skips
-        // its "biggest open question" modal and waits for the capture.
-        try { sessionStorage.setItem("dawo_demo_landed_on_read", "1"); } catch { /* ignore */ }
-        router.replace(`/#symbol/${DEMO_LANDING_SYMBOL}`);
+        // Default demo entry is portfolio-first: the product starts from what
+        // the sample portfolio owns, then drills into the ticker read because
+        // it matters to that portfolio. The only exception is the landing
+        // page's live driver table, where a visitor explicitly typed values
+        // and clicked "record it in the demo"; preserve that intent and carry
+        // those values into the NVDA read.
+        let route = "/#portfolio";
+        try {
+          if (sessionStorage.getItem("dawo_demo_you")) {
+            sessionStorage.setItem("dawo_demo_landed_on_read", "1");
+            route = `/#symbol/${DEMO_LANDING_SYMBOL}`;
+          } else {
+            sessionStorage.setItem("dawo_demo_landed_on_portfolio", "1");
+            sessionStorage.removeItem("dawo_demo_landed_on_read");
+          }
+        } catch { /* ignore */ }
+        router.replace(route);
       } else {
         router.replace("/login");
       }

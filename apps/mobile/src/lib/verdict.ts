@@ -1,5 +1,5 @@
 /**
- * Re-export verdict-lens + compact formatters from @dawo/core.
+ * Re-export model-gap labels + compact formatters from @dawo/core.
  * Previously duplicated here; now shared via the core package.
  */
 export { viewTone, money, pctRatio, pctValue, pnlTone } from "@dawo/core";

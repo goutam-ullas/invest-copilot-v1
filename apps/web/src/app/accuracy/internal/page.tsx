@@ -273,7 +273,7 @@ type ExtValResult = {
 
 // External validation metric definitions for display
 const EXT_VAL_METRICS = [
-  { key: "consensus_agreement", title: "Consensus Agreement", desc: "Percentage of Dawo's Undervalued/Overvalued/Fair assessments that agree with sell-side analyst consensus.", industry: "60-80% agreement is healthy. 100% = adds no value.", format: "pct" },
+  { key: "consensus_agreement", title: "Consensus Agreement", desc: "Percentage of Dawo's Model-above/Model-below/Near-model assessments that agree with sell-side analyst consensus.", industry: "60-80% agreement is healthy. 100% = adds no value.", format: "pct" },
   { key: "price_target_alignment", title: "Price Target Alignment", desc: "Do Dawo and Wall Street agree on which stocks are worth more vs less? Rank correlation measures ordering agreement across all valuations.", industry: "Rank correlation > 0.70 = strong agreement on relative value.", format: "price_target" },
   { key: "implied_multiple_reasonableness", title: "Multiple Reasonableness", desc: "Percentage of valuations with implied forward P/E within normal sector ranges.", industry: "Lie & Lie (2002): < 5% outlier rate expected.", format: "outlier" },
   { key: "internal_consistency", title: "Signal Consistency", desc: "How often Dawo's internal quality, valuation, and risk scores agree with the final assessment.", industry: "Gneiting & Raftery (2007): concordance > 85% expected.", format: "pct" },
@@ -746,7 +746,7 @@ export default function BenchmarksPage() {
             </span>
           </div>
           <p style={{ fontSize: "0.9rem", color: "#a1a1aa", lineHeight: 1.7, marginBottom: 24, maxWidth: 700 }}>
-            Are Dawo&apos;s Undervalued / Overvalued / Fair assessments reasonable? We cross-reference every
+            Are Dawo&apos;s model-gap assessments reasonable? We cross-reference every
             valuation against sell-side consensus, price targets, and internal signal consistency.
           </p>
 

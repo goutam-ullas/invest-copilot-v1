@@ -12,7 +12,7 @@
 import React, { useEffect, useState } from "react";
 
 const ALT =
-  "Dawo in action — a research run: verdict, valuation with simulated outcomes, sell-side consensus, and a feed of ranked opportunities.";
+  "Dawo in action — a sourced research read with valuation math, simulated outcomes, sell-side consensus, and research candidates.";
 
 export function HeroVideo({ src, poster }: { src: string; poster: string }) {
   const [play, setPlay] = useState(false);

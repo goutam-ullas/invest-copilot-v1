@@ -15,20 +15,20 @@ import { ActionsCard } from "../../components/ActionsCard";
 import { money, pctValue, pnlTone } from "../../lib/verdict";
 
 type SortKey = "value" | "pnl" | "upside" | "weight" | "alpha";
-type VerdictFilter = "all" | "positive" | "neutral" | "negative";
+type ReadFilter = "all" | "positive" | "neutral" | "negative";
 
 const SORT_OPTIONS: { key: SortKey; label: string }[] = [
   { key: "value", label: "Value" },
   { key: "pnl", label: "P&L" },
-  { key: "upside", label: "Upside" },
+  { key: "upside", label: "Price gap" },
   { key: "weight", label: "Weight" },
 ];
 
-const VERDICT_SEGMENTS = [
+const READ_SEGMENTS = [
   { key: "all" as const, label: "All" },
-  { key: "positive" as const, label: "Positive" },
-  { key: "neutral" as const, label: "Neutral" },
-  { key: "negative" as const, label: "Negative" },
+  { key: "positive" as const, label: "Higher" },
+  { key: "neutral" as const, label: "Mixed" },
+  { key: "negative" as const, label: "Lower" },
 ];
 
 export default function PortfolioScreen() {
@@ -39,7 +39,7 @@ export default function PortfolioScreen() {
 
   const [searchQ, setSearchQ] = useState("");
   const [sortBy, setSortBy] = useState<SortKey>("value");
-  const [verdictFilter, setVerdictFilter] = useState<VerdictFilter>("all");
+  const [readFilter, setReadFilter] = useState<ReadFilter>("all");
   const [accountId, setAccountId] = useState<string | null>(null);
 
   const accountsQ = useQuery({
@@ -72,11 +72,11 @@ export default function PortfolioScreen() {
         (h.sector ?? "").toUpperCase().includes(q)
       );
     }
-    if (verdictFilter !== "all") {
+    if (readFilter !== "all") {
       list = list.filter(h => {
         const v = (h.analyst_view_raw ?? "").toUpperCase();
-        if (verdictFilter === "positive") return v === "POSITIVE";
-        if (verdictFilter === "negative") return v === "NEGATIVE";
+        if (readFilter === "positive") return v === "POSITIVE";
+        if (readFilter === "negative") return v === "NEGATIVE";
         return v !== "POSITIVE" && v !== "NEGATIVE";
       });
     }
@@ -88,7 +88,7 @@ export default function PortfolioScreen() {
         default: return (b.mkt_value ?? 0) - (a.mkt_value ?? 0);
       }
     });
-  }, [allHoldings, searchQ, sortBy, verdictFilter]);
+  }, [allHoldings, searchQ, sortBy, readFilter]);
 
   const riskQ = useQuery({
     queryKey: ["portfolio", "risk-analytics", accountId ?? "all"],
@@ -183,7 +183,7 @@ export default function PortfolioScreen() {
             <Stat t={t} label="Covered" value={`${diag.covered}/${diag.count}`} />
             <Stat
               t={t}
-              label="Verdict mix"
+              label="Read mix"
               value={`${diag.positive}+ / ${diag.negative}−`}
             />
             <Stat
@@ -220,17 +220,17 @@ export default function PortfolioScreen() {
           </Section>
         ) : null}
 
-        {/* Actions / recommendations */}
+        {/* Decision paths */}
         {allHoldings.length > 0 ? (
-          <Section title="Actions">
+          <Section title="Decision paths">
             <ActionsCard accountId={accountId} />
             <Pressable onPress={() => router.push("/allocate")} style={{ marginTop: space.sm }}>
               <Card>
                 <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                   <View style={{ flex: 1, minWidth: 0 }}>
-                    <Txt variant="small" weight="700">Put new money to work</Txt>
+                    <Txt variant="small" weight="700">Plan the next dollar</Txt>
                     <Txt variant="caption" tone="muted" style={{ marginTop: 2 }}>
-                      Adding cash? See where it best improves your balance.
+                      See where a move best improves balance before you add more exposure.
                     </Txt>
                   </View>
                   <Txt variant="caption" tone="accent" weight="700">Plan →</Txt>
@@ -264,7 +264,7 @@ export default function PortfolioScreen() {
               <Txt weight="700" style={{ marginBottom: 4 }}>No holdings yet</Txt>
               <Txt tone="muted" variant="small" style={{ marginBottom: 10 }}>
                 Import a CSV (symbol, quantity, avg cost) to populate your holdings — they&apos;ll
-                appear here with Dawo&apos;s verdict and conviction. You can also connect a broker on the web.
+                appear here with sourced reads, driver math, and portfolio context. You can also connect a broker on the web.
               </Txt>
               <ImportPortfolioButton onImported={onRefresh} />
             </Card>
@@ -277,9 +277,9 @@ export default function PortfolioScreen() {
               />
               <View style={{ marginTop: space.sm }}>
                 <SegmentedControl
-                  segments={VERDICT_SEGMENTS}
-                  selected={verdictFilter}
-                  onSelect={setVerdictFilter as (k: string) => void}
+                  segments={READ_SEGMENTS}
+                  selected={readFilter}
+                  onSelect={setReadFilter as (k: string) => void}
                 />
               </View>
               <View style={{ flexDirection: "row", gap: space.sm, marginTop: space.sm }}>

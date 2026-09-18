@@ -43,6 +43,8 @@ import { trackEvent } from "@/providers/PostHogProvider";
 const SESSION_SYMBOL_KEY = "dawo_onboarding_symbol";
 /** Set by /demo when it lands the visitor on a symbol read directly. */
 const LANDED_ON_READ_KEY = "dawo_demo_landed_on_read";
+/** Set by /demo when it lands the visitor on the portfolio-first demo. */
+const LANDED_ON_PORTFOLIO_KEY = "dawo_demo_landed_on_portfolio";
 
 /** The symbol the demo landed on, when it landed on a read. */
 function landedOnRead(): string | null {
@@ -52,6 +54,14 @@ function landedOnRead(): string | null {
     return m ? m[1].toUpperCase() : null;
   } catch {
     return null;
+  }
+}
+
+function landedOnPortfolio(): boolean {
+  try {
+    return sessionStorage.getItem(LANDED_ON_PORTFOLIO_KEY) === "1";
+  } catch {
+    return false;
   }
 }
 
@@ -131,6 +141,15 @@ export function OnboardingConvictionFlow({
       }
       if (cancelled || !chosen) {
         startedRef.current = false; // allow a later retry once holdings settle
+        return;
+      }
+      // The portfolio-first demo owns the first screen now. Do not stack the
+      // old first-conviction modal on top of the portfolio decision strip.
+      if (landedOnPortfolio()) {
+        try { sessionStorage.removeItem(LANDED_ON_PORTFOLIO_KEY); } catch { /* ignore */ }
+        try { localStorage.setItem(doneKey(userId), "1"); } catch { /* ignore */ }
+        try { trackEvent("onboarding_open_question_suppressed", { source: "demo_landed_on_portfolio", holdings: holdings.length }); } catch { /* ignore */ }
+        setStep("idle");
         return;
       }
       // The demo landed on the read already: the landing page did the

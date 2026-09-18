@@ -18,9 +18,10 @@ describe("the methodology page", () => {
     expect(PAGE).toContain("The engine&apos;s forward track");
     expect(PAGE).not.toContain("Every verdict is scored");
   });
-  it("says no model writes a number and that the read carries no verdict", () => {
+  it("separates sourced inputs from model outputs and carries no verdict", () => {
     const low = READ.toLowerCase();
-    expect(low).toContain("no model writes a number");
+    expect(low).toContain("reported figures in the table");
+    expect(low).toContain("model outputs rather than reported prints");
     expect(low).toContain("no verdict");
     for (const w of ["fair-value", "price target", "bear/base/bull"]) expect(low).not.toContain(w);
   });

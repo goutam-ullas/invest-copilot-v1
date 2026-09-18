@@ -6,9 +6,9 @@ import { Card, Txt, Pill } from "../ui";
 
 function viewTone(view?: string | null): { tone: "good" | "warn" | "bad"; label: string } {
   const v = (view ?? "").toLowerCase();
-  if (v.includes("pos") || v.includes("under") || v.includes("buy")) return { tone: "good", label: "Undervalued" };
-  if (v.includes("neg") || v.includes("over") || v.includes("sell")) return { tone: "bad", label: "Overvalued" };
-  return { tone: "warn", label: "Fair value" };
+  if (v.includes("pos") || v.includes("under") || v.includes("buy")) return { tone: "good", label: "Model above" };
+  if (v.includes("neg") || v.includes("over") || v.includes("sell")) return { tone: "bad", label: "Model below" };
+  return { tone: "warn", label: "Near model" };
 }
 
 /** Strip the "- Common Stock" / "Inc." noise the web cleanCompanyName trims. */

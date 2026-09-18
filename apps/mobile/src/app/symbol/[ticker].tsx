@@ -266,7 +266,7 @@ function OverviewTab({
         <Txt tone="muted" variant="small">
           {error
             ? `Request failed — ${String((errorObj as Error)?.message ?? "error")}.`
-            : "Dawo hasn't published a verdict for this symbol yet."}
+            : "Dawo does not have a sourced read for this symbol yet."}
         </Txt>
       </Card>
     );
@@ -274,11 +274,11 @@ function OverviewTab({
 
   return (
     <>
-      <Section title="Verdict">
+      <Section title="Model gap">
         <Card>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
             <View>
-              <Txt variant="caption" tone="muted">Conviction</Txt>
+              <Txt variant="caption" tone="muted">Evidence confidence</Txt>
               <Txt variant="title" weight="800">{r.conviction ?? "—"}</Txt>
             </View>
             {typeof rr === "number" ? (
@@ -288,7 +288,7 @@ function OverviewTab({
               </View>
             ) : null}
             <View style={{ alignItems: "flex-end" }}>
-              <Txt variant="caption" tone="muted">Upside</Txt>
+              <Txt variant="caption" tone="muted">Price gap</Txt>
               <Txt variant="title" weight="800" tone={typeof upside === "number" && upside >= 0 ? "good" : "bad"}>
                 {pct(upside)}
               </Txt>
@@ -886,8 +886,8 @@ function ConsensusCard({ symbol, dawoUpside }: { symbol: string; dawoUpside?: nu
         </View>
         {typeof dawoUpside === "number" && streetUpside != null ? (
           <Txt variant="caption" tone="muted" style={{ marginTop: 8 }}>
-            Dawo sees <Txt variant="caption" weight="800" tone={dawoUpside >= 0 ? "good" : "bad"}>{pct(dawoUpside)}</Txt>
-            {" vs the Street's "}
+            Dawo model gap <Txt variant="caption" weight="800" tone={dawoUpside >= 0 ? "good" : "bad"}>{pct(dawoUpside)}</Txt>
+            {" vs Street target gap "}
             <Txt variant="caption" weight="800" tone={streetUpside >= 0 ? "good" : "bad"}>{pct(streetUpside)}</Txt>.
           </Txt>
         ) : null}
@@ -929,7 +929,7 @@ function ScenarioDistribution({ stress, theme }: { stress: any; theme: ReturnTyp
       ) : null}
       {expected != null ? <KeyVal label="Expected value" value={money(expected)} /> : null}
       {cur != null ? <KeyVal label="Current price" value={money(cur)} /> : null}
-      {typeof up === "number" ? <KeyVal label="Upside to expected" value={pct(up)} /> : null}
+      {typeof up === "number" ? <KeyVal label="Price gap to expected" value={pct(up)} /> : null}
       {typeof down === "number" ? <KeyVal label="Downside risk" value={pct(down)} /> : null}
     </View>
   );
@@ -1022,7 +1022,7 @@ function SegmentMix({ segments, theme }: { segments: any[]; theme: ReturnType<ty
   );
 }
 
-/* ── Progressive-disclosure card: verdict line always visible, detail on tap ── */
+/* ── Progressive-disclosure card: summary line always visible, detail on tap ── */
 function Collapsible({
   title, summary, children, defaultOpen = false,
 }: { title?: string; summary?: ReactNode; children: ReactNode; defaultOpen?: boolean }) {
@@ -1119,7 +1119,7 @@ function InsiderActivity({ symbol, theme }: { symbol: string; theme: ReturnType<
         <Card style={{ borderColor: t.accentBorder }}>
           <Txt variant="small" weight="800" style={{ marginBottom: 4 }}>Pro feature</Txt>
           <Txt variant="caption" tone="muted" style={{ marginBottom: 10 }}>
-            See exec &amp; director buying/selling — a read on management conviction.
+            See exec &amp; director buying/selling — a read on management alignment.
           </Txt>
           <Button title="Upgrade" onPress={() => Linking.openURL("https://dawo.ai/#upgrade")} />
         </Card>

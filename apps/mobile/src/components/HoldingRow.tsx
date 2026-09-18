@@ -1,7 +1,7 @@
 /**
- * One holding rendered through the verdict/conviction lens (P4).
+ * One holding rendered through the portfolio-read lens.
  * Tapping opens the Holding Detail + Actions modal. Mirrors the web's PortfolioSummaryCard row:
- * symbol + verdict pill, sector · weight · conviction, market value + P&L + upside.
+ * symbol + model-gap pill, sector · weight · confidence, market value + P&L + price gap.
  */
 import { View, Pressable, StyleSheet } from "react-native";
 import { useRouter } from "expo-router";
@@ -30,7 +30,7 @@ export function HoldingRow({ h }: { h: EnrichedHolding }) {
         gap: 6,
       })}
     >
-      {/* Row 1 — symbol + verdict */}
+      {/* Row 1 — symbol + model-gap read */}
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1 }}>
           <Txt variant="label" weight="800">{h.symbol}</Txt>
@@ -43,14 +43,14 @@ export function HoldingRow({ h }: { h: EnrichedHolding }) {
         )}
       </View>
 
-      {/* Row 2 — sector · weight · conviction */}
+      {/* Row 2 — sector · weight · confidence */}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         {h.sector ? <Txt variant="caption" tone="muted" numberOfLines={1}>{h.sector}</Txt> : null}
         {typeof h.current_weight === "number" ? (
           <Txt variant="caption" tone="muted">· {h.current_weight.toFixed(1)}% wt</Txt>
         ) : null}
         {typeof h.conviction === "number" ? (
-          <Txt variant="caption" tone="muted">· conviction {h.conviction}</Txt>
+          <Txt variant="caption" tone="muted">· confidence {h.conviction}</Txt>
         ) : null}
       </View>
 
@@ -67,7 +67,7 @@ export function HoldingRow({ h }: { h: EnrichedHolding }) {
           </Txt>
         </View>
         <View style={{ alignItems: "flex-end" }}>
-          <Txt variant="caption" tone="muted">Upside</Txt>
+          <Txt variant="caption" tone="muted">Price gap</Txt>
           <Txt weight="700" tone={pnlTone(h.upside_pct)}>
             {pctRatio(h.upside_pct)}
           </Txt>

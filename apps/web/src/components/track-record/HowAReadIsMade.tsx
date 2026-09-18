@@ -3,10 +3,10 @@
 /**
  * How a read is made — the opening of the methodology page since the symbol
  * page serves the driver-model consultation (2026-09). The landing trust
- * section links here with "every number is a print, not an opinion"; this
- * is where that claim is spelled out. The Lead Analyst process and the
- * verdict track record follow under their own heading as the engine's
- * internal forward track, which a visitor no longer sees on a symbol page.
+ * section links here with the distinction that sourced inputs and model
+ * outputs are visibly separated. The Lead Analyst process and the verdict
+ * track record follow under their own heading as the engine's internal
+ * forward track, which a visitor no longer sees on a symbol page.
  */
 import React from "react";
 
@@ -37,15 +37,16 @@ export function HowAReadIsMade() {
         </p>
       </div>
       <div>
-        <h2 style={h2}>2. Every number is a print</h2>
+        <h2 style={h2}>2. Inputs are sourced; model outputs are labeled</h2>
         <p style={p}>
-          The figures in the table come from three places, in order of trust: the XBRL statements the
-          company files, the segment tables in its annual report, and the sentences in its releases and
-          filings. A smaller model copies the sentence that states a figure; the figure is admitted only
-          if the sentence is verbatim in the document, contains that exact number, is not guidance, and
-          describes the driver it is filed under. A quarter-over-quarter figure is refused for a growth
-          driver. Shares of a segment come from the annual report&apos;s product table or a stated dollar
-          level, never from the model. No model writes a number that reaches the page.
+          Reported figures in the table come from three places, in order of trust: the XBRL statements
+          the company files, the segment tables in its annual report, and the sentences in its releases
+          and filings. A smaller model copies the sentence that states a figure; the figure is admitted
+          only if the sentence is verbatim in the document, contains that exact number, is not guidance,
+          and describes the driver it is filed under. A quarter-over-quarter figure is refused for a
+          growth driver. Shares of a segment come from the annual report&apos;s product table or a stated
+          dollar level, never from the model. Price-needs, scenario prices and trend paths are Dawo
+          calculations, so the page labels them as model outputs rather than reported prints.
         </p>
       </div>
       <div>

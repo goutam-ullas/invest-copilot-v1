@@ -2,7 +2,7 @@
  * The six designed states of the consultation render, and each says what it is.
  */
 import React from "react";
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 
 vi.mock("@/lib/client", () => ({
   getDriverConsultation: vi.fn(),
@@ -21,6 +21,10 @@ let authDemo = false;
 vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => ({ isDemoSession: authDemo }) }));
 import { ConsultationPage } from "@/components/symbol/consult/ConsultationPage";
 import type { DriverConsultation } from "@/lib/types";
+
+afterEach(() => {
+  authDemo = false;
+});
 
 const row = (label: string, over: Record<string, unknown> = {}) => ({
   label, unit: "pct", kind: "growth", segment: "total", history_source: "xbrl",
@@ -54,12 +58,34 @@ describe("ConsultationPage states", () => {
   it("opens with an executive read before the table", () => {
     render(<ConsultationPage symbol="ACME" initial={base} />);
     expect(screen.getByTestId("executive-read")).toBeTruthy();
+    expect(screen.getByTestId("decision-paths")).toBeTruthy();
     expect(screen.getByText("What matters first")).toBeTruthy();
+    expect(screen.getByText("Decision paths")).toBeTruthy();
     expect(screen.getByText("Market bar")).toBeTruthy();
     expect(screen.getByText("Read quality")).toBeTruthy();
     expect(screen.getByText("Plausibility")).toBeTruthy();
     expect(screen.getByText(/Revenue growth is near the recent regime/)).toBeTruthy();
     expect(screen.getByText(/ACME is not currently held here/)).toBeTruthy();
+    expect(screen.getByText("Watch it")).toBeTruthy();
+    expect(screen.getByText("Set the trigger")).toBeTruthy();
+  });
+  it("demo reads do not contradict the portfolio while position context is loading", () => {
+    authDemo = true;
+    render(<ConsultationPage symbol="ACME" initial={base} />);
+    expect(screen.queryByText(/ACME is not currently held here/)).toBeNull();
+    expect(screen.getByText(/ACME position context is still loading for the demo portfolio/)).toBeTruthy();
+    expect(screen.getByText("Watch it")).toBeTruthy();
+  });
+  it("held names show portfolio consequence before the table", () => {
+    render(<ConsultationPage
+      symbol="ACME"
+      initial={base}
+      holding={{ symbol: "ACME", qty: 10, weight_pct: 17.5, unrealized_pnl_pct: 31.2 } as any}
+    />);
+    expect(screen.getByText(/ACME is 17.5% of portfolio/)).toBeTruthy();
+    expect(screen.getByText("Hold it")).toBeTruthy();
+    expect(screen.getByText(/current 17.5% exposure/)).toBeTruthy();
+    expect(screen.getByText(/tax lots, concentration and replacement exposure/)).toBeTruthy();
   });
   it("unreviewed structure is labelled", () => {
     render(<ConsultationPage symbol="ACME" initial={base} />);

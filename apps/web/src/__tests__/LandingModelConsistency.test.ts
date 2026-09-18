@@ -22,6 +22,11 @@ const SRC = readFileSync(
   "utf8",
 );
 
+const DEMO_SRC = readFileSync(
+  join(__dirname, "..", "app", "demo", "page.tsx"),
+  "utf8",
+);
+
 /** The nav and mobile menu live here; they link into LandingPage's sections. */
 const INTERACTIVE = readFileSync(
   join(__dirname, "..", "components", "landing", "LandingInteractive.tsx"),
@@ -135,13 +140,22 @@ describe("the landing page stays lean", () => {
   it("keeps the hero headline unpilled and weighted toward showing its work", () => {
     expect(SRC).toContain("HERO_HEADLINE");
     expect(SRC).toContain("Investment research that shows its work.");
-    expect(SRC).toContain("Know what you own, what the price assumes, and what to do next.");
-    expect(SRC).toContain("Dawo turns your portfolio and any ticker into a sourced read");
+    expect(SRC).toContain("For concentrated portfolios where every move has tax consequences.");
+    expect(SRC).toContain("Dawo turns your portfolio and any ticker into a sourced decision read");
+    expect(SRC).toContain("Inputs are sourced; model outputs are labeled.");
+    expect(betaBranchOnly(SRC)).not.toContain("Every number is a print.");
     expect(SRC).toContain("landingHeroHeadlinePrimary");
     expect(SRC).toContain("landingHeroHeadlineSecondary");
     expect(SRC).not.toContain("landingHeroEyebrow");
     const headline = SRC.match(/const HERO_HEADLINE = "([^"]+)"/)?.[1] ?? "";
     expect(headline.length).toBeLessThan(90);
     expect(headline.endsWith(".")).toBe(true);
+  });
+
+  it("starts the live demo from portfolio truth unless the visitor typed driver values first", () => {
+    expect(DEMO_SRC).toContain('let route = "/#portfolio"');
+    expect(DEMO_SRC).toContain('sessionStorage.setItem("dawo_demo_landed_on_portfolio", "1")');
+    expect(DEMO_SRC).toContain('sessionStorage.getItem("dawo_demo_you")');
+    expect(DEMO_SRC).toContain('route = `/#symbol/${DEMO_LANDING_SYMBOL}`');
   });
 });

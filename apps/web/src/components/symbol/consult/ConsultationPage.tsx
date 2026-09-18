@@ -166,14 +166,18 @@ function qualityCopy(c: DriverConsultation): string | null {
   return null;
 }
 
-function positionCopy(symbol: string, holding?: HoldingSnapshot | null): string {
-  if (!holding?.qty) return `${symbol} is not currently held here; read it as a watchlist name.`;
+function positionCopy(symbol: string, holding?: HoldingSnapshot | null, isDemo = false): string {
+  if (!holding?.qty) {
+    return isDemo
+      ? `${symbol} position context is still loading for the demo portfolio; open the portfolio view to see the live weight.`
+      : `${symbol} is not currently held here; read it as a watchlist name.`;
+  }
   const weight = holding.weight_pct != null ? `${Number(holding.weight_pct).toFixed(1)}% of portfolio` : "a held position";
   const pnl = holding.unrealized_pnl_pct != null ? `, ${fmtPct(Number(holding.unrealized_pnl_pct) / 100, 0)} on cost` : "";
   return `${symbol} is ${weight}${pnl}; use your own driver values below to decide whether the position still matches the plan.`;
 }
 
-function ExecutiveReadSummary({ c, holding, symbol }: { c: DriverConsultation; holding?: HoldingSnapshot | null; symbol: string }) {
+function ExecutiveReadSummary({ c, holding, symbol, isDemo = false }: { c: DriverConsultation; holding?: HoldingSnapshot | null; symbol: string; isDemo?: boolean }) {
   const driverId = executiveDriverId(c);
   const row = driverId ? c.drivers?.[driverId] : null;
   const quality = qualityCopy(c);
@@ -183,7 +187,7 @@ function ExecutiveReadSummary({ c, holding, symbol }: { c: DriverConsultation; h
     { label: "Plausibility", text: plausibilityCopy(row, driverId) },
     { label: "Evidence", text: evidenceCopy(row) },
     { label: "Next check", text: watchCopy(c, driverId, row) },
-    { label: "Position", text: positionCopy(symbol, holding) },
+    { label: "Position", text: positionCopy(symbol, holding, isDemo) },
   ];
   return (
     <section data-testid="executive-read" aria-label="What matters first"
@@ -202,6 +206,62 @@ function ExecutiveReadSummary({ c, holding, symbol }: { c: DriverConsultation; h
           </div>
         ))}
       </div>
+    </section>
+  );
+}
+
+function DecisionPaths({ c, holding, symbol }: { c: DriverConsultation; holding?: HoldingSnapshot | null; symbol: string }) {
+  const driverId = executiveDriverId(c);
+  const row = driverId ? c.drivers?.[driverId] : null;
+  const label = row?.label || (driverId ? humanize(driverId) : "the lead driver");
+  const held = !!holding?.qty;
+  const weight = holding?.weight_pct != null ? `${Number(holding.weight_pct).toFixed(1)}%` : null;
+  const paths = [
+    {
+      key: "hold",
+      title: held ? "Hold it" : "Watch it",
+      body: held
+        ? `Keep the current ${weight ? `${weight} ` : ""}exposure if your own driver values still reprice near or above today.`
+        : "Keep it on the watchlist until you have a driver view worth recording.",
+    },
+    {
+      key: "trim",
+      title: "Trim it",
+      body: held
+        ? "Before changing size, check the portfolio path so tax lots, concentration and replacement exposure are visible."
+        : "If this is a prospective buy, trimming means choosing not to add capital until the bar is easier to underwrite.",
+    },
+    {
+      key: "add",
+      title: "Add to it",
+      body: "Only makes sense if your assumptions reprice above today and the extra exposure still fits the portfolio plan.",
+    },
+    {
+      key: "watch",
+      title: "Set the trigger",
+      body: `Make the next ${label} print the condition that brings this read back to Today.`,
+    },
+  ];
+  return (
+    <section data-testid="decision-paths" aria-label="Decision paths"
+             style={{ display: "grid", gap: 8, padding: "4px 0 2px" }}>
+      <div style={{ fontSize: "0.7rem", letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--text-2, var(--muted))", fontWeight: 700 }}>
+        Decision paths
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 8 }}>
+        {paths.map((p) => (
+          <div key={p.key}
+               style={{ border: "1px solid var(--border-soft, rgba(255,255,255,0.08))", borderRadius: 8, padding: "9px 10px", background: "var(--card2, transparent)" }}>
+            <div style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text)", marginBottom: 4 }}>{p.title}</div>
+            <div style={{ fontSize: "var(--fs-app-small, 0.82rem)", color: "var(--text-2, var(--muted))", lineHeight: 1.45 }}>{p.body}</div>
+          </div>
+        ))}
+      </div>
+      <p style={{ margin: 0, fontSize: "0.78rem", color: "var(--muted)", lineHeight: 1.45 }}>
+        {held
+          ? `These are research paths for your ${symbol} position, not orders. Dawo shows the math; you decide whether any path matches your plan.`
+          : `These are research paths for ${symbol}, not orders. Record a view only if you want Dawo to watch the next print.`}
+      </p>
     </section>
   );
 }
@@ -339,7 +399,7 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
         {isDemoSession && (
           <p data-testid="demo-strip" style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
             <span>
-              The demo portfolio position{held?.weight_pct != null ? `, ${Number(held.weight_pct).toFixed(0)}% of it` : ""}. Yours runs on your own holdings.
+              {held?.qty ? "The demo portfolio position" : "The demo portfolio read"}{held?.weight_pct != null ? `, ${Number(held.weight_pct).toFixed(0)}% of it` : ""}. Yours runs on your own holdings.
             </span>
             <a href="/#portfolio" style={{ color: "var(--accent-text)", fontWeight: 600 }}>The demo portfolio →</a>
           </p>
@@ -370,13 +430,14 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
       {isDemoSession && (
         <p data-testid="demo-strip" style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
           <span>
-            The demo portfolio position{held?.weight_pct != null ? `, ${Number(held.weight_pct).toFixed(0)}% of it` : ""}. Yours runs on your own holdings.
+            {held?.qty ? "The demo portfolio position" : "The demo portfolio read"}{held?.weight_pct != null ? `, ${Number(held.weight_pct).toFixed(0)}% of it` : ""}. Yours runs on your own holdings.
           </span>
           <a href="/#portfolio" style={{ color: "var(--accent-text)", fontWeight: 600 }}>The demo portfolio →</a>
         </p>
       )}
       <OccasionLede occasion={c.occasion ?? null} holding={held} capture={c.capture ?? null} />
-      <ExecutiveReadSummary c={c} holding={held} symbol={symbol} />
+      <ExecutiveReadSummary c={c} holding={held} symbol={symbol} isDemo={isDemoSession} />
+      <DecisionPaths c={c} holding={held} symbol={symbol} />
       {/* What the Price Needs (release 1): the sentence, the ruler, the path and
           the yardsticks are the front door; the driver table folds beneath as
           "the numbers". Both read the same values. */}

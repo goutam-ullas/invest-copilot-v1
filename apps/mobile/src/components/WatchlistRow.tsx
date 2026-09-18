@@ -1,5 +1,5 @@
 /**
- * One saved (watchlist) symbol through the verdict lens, with a remove
+ * One saved (watchlist) symbol through the model-gap read, with a remove
  * affordance. Tap opens the symbol deep-dive. Mirrors the web Opportunities
  * "Saved" segment. Phase: mobile parity v2.
  */
@@ -57,7 +57,7 @@ export function WatchlistRow({ item, onRemoved }: { item: WatchlistItem; onRemov
         {typeof item.day_change_pct === "number" ? (
           <Txt variant="caption" tone={pnlTone(item.day_change_pct)}>{pctValue(item.day_change_pct)}</Txt>
         ) : null}
-        {typeof item.conviction === "number" ? <Txt variant="caption" tone="muted">· conviction {item.conviction}</Txt> : null}
+        {typeof item.conviction === "number" ? <Txt variant="caption" tone="muted">· confidence {item.conviction}</Txt> : null}
       </View>
       {item.notes ? <Txt variant="caption" tone="muted" numberOfLines={2}>{item.notes}</Txt> : null}
     </Pressable>

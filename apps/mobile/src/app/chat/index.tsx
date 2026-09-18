@@ -659,8 +659,8 @@ function EmptyState({
           </Txt>
           <Txt tone="muted" variant="small" style={{ textAlign: "center" }}>
             {activeSymbol
-              ? `Get a deep-dive verdict, valuation, or risk analysis on ${activeSymbol}.`
-              : "Ask about your holdings, a verdict, or a what-if scenario."}
+              ? `Get a sourced read, valuation math, or risk analysis on ${activeSymbol}.`
+              : "Ask about your holdings, a ticker read, or a what-if scenario."}
           </Txt>
         </View>
       )}

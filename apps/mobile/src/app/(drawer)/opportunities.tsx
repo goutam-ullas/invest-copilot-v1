@@ -18,11 +18,11 @@ import { WatchlistRow } from "../../components/WatchlistRow";
 type Tab = "ideas" | "screen";
 type OnlySegment = "saved" | "sectors" | "ipos" | "macro";
 
-// The Ideas surface keeps the screener inline as a second tab. Saved / IPOs /
+// The Research surface keeps the screener inline as a second tab. Saved / IPOs /
 // Sectors / Market backdrop are now their own drawer menu items — separate
 // routes rendered via <OpportunitiesView only="…" /> (no in-view tabs).
 const TABS = [
-  { key: "ideas" as const, label: "Ideas" },
+  { key: "ideas" as const, label: "Research" },
   { key: "screen" as const, label: "Screen" },
 ];
 
@@ -33,7 +33,7 @@ export function OpportunitiesView({ only }: { only?: OnlySegment }) {
   const [tab, setTab] = useState<Tab>("ideas");
   const [search, setSearch] = useState("");
 
-  // Ideas feed (current analyst_research POSITIVE pool) — same source as the
+  // Research feed (current analyst_research POSITIVE pool) — same source as the
   // Today strip. The Saved / Sectors / IPOs / Market-backdrop queries only run
   // on their own dedicated routes (each its own drawer menu item).
   const ideas = useQuery({ queryKey: ["opportunities", "ideas"], queryFn: () => opportunities(20), enabled: !locked });
@@ -172,7 +172,7 @@ export function OpportunitiesView({ only }: { only?: OnlySegment }) {
   );
 }
 
-// The "opportunities" route is the Ideas surface.
+// The "opportunities" route is the Research surface.
 export default function OpportunitiesScreen() {
   return <OpportunitiesView />;
 }
@@ -182,18 +182,18 @@ function IdeasTab({ ideas, loading, error, theme }: { ideas: any[]; loading: boo
     return (
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <ActivityIndicator color={theme.accent} />
-        <Txt tone="muted" variant="small">Loading ideas…</Txt>
+        <Txt tone="muted" variant="small">Loading research…</Txt>
       </View>
     );
   }
   if (error) {
-    return <Card><Txt tone="bad" weight="700">Couldn't load ideas</Txt></Card>;
+    return <Card><Txt tone="bad" weight="700">Couldn't load research</Txt></Card>;
   }
   if (ideas.length === 0) {
     return (
       <Card>
         <Txt tone="muted" variant="small">
-          No fresh ideas right now — Dawo surfaces new ones as coverage refreshes.
+          No fresh research candidates right now — Dawo refreshes this as coverage updates.
         </Txt>
       </Card>
     );

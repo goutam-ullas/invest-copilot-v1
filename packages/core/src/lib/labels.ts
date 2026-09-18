@@ -2,9 +2,9 @@
  * Analytical labels for portfolio intelligence.
  *
  * View path (analyst valuation assessment — research output, all tiers):
- *   POSITIVE   →  "Undervalued"
- *   NEUTRAL    →  "Fair value"
- *   NEGATIVE   →  "Overvalued"
+ *   POSITIVE   →  "Model above"
+ *   NEUTRAL    →  "Near model"
+ *   NEGATIVE   →  "Model below"
  *
  * Action path (strategy trades — Advisor-tier surfaces only):
  *   BUY / BUY MORE / ADD →  "Buy"
@@ -14,8 +14,8 @@
  *   SWAP                 →  "Alternative"
  *
  * 2026-05-18 (Path C) — the view path emits research vocabulary
- * (Undervalued/Fair value/Overvalued) so the analyst-verdict surfaces
- * read as research output instead of personalized buy/sell calls. The
+ * (Model above/Near model/Model below) so the analyst surfaces
+ * read as model-gap research instead of personalized buy/sell calls. The
  * Lead Analyst already produces POSITIVE/NEUTRAL/NEGATIVE valuation
  * assessments; this restores parity with the underlying model. Action
  * verbs remain on the action path, which only renders inside
@@ -37,9 +37,9 @@ export function analyticalLabel(
   if (a === "HOLD") return "Hold";
 
   // View-based (from analyst rankings — valuation assessment, research)
-  if (v === "POSITIVE") return "Undervalued";
-  if (v === "NEGATIVE") return "Overvalued";
-  if (v === "NEUTRAL") return "Fair value";
+  if (v === "POSITIVE") return "Model above";
+  if (v === "NEGATIVE") return "Model below";
+  if (v === "NEUTRAL") return "Near model";
 
   return "";
 }
@@ -48,13 +48,13 @@ export function analyticalClass(label: string): string {
   switch (label) {
     case "Buy":
     case "Opportunity":
-    case "Undervalued":
+    case "Model above":
       return "verdictPositive";
     case "Sell":
-    case "Overvalued":
+    case "Model below":
       return "verdictNegative";
     case "Hold":
-    case "Fair value":
+    case "Near model":
       return "verdictNeutral";
     case "Alternative":
       return "verdictAlternative";

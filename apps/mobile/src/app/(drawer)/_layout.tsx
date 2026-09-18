@@ -3,8 +3,8 @@
  *
  * The app opens on the conversation home (the `index` route — greeting +
  * composer). The burger opens a clean slide-in menu: the Dawo wordmark, New
- * chat, recent conversations, then the surfaces (Today · Portfolio ·
- * Opportunities · Settings), with the account pinned at the bottom. The top
+ * chat, recent conversations, then the surfaces (Portfolio · Plan ·
+ * Research · Today · Settings), with the account pinned at the bottom. The top
  * bar carries the section title (center) + the notification bell + the ✦
  * shortcut to /chat on the right.
  */
@@ -23,14 +23,11 @@ import { useAuth } from "../../auth/AuthProvider";
 // SDK 56's expo-router forbids importing @react-navigation/drawer directly, so the
 // menu is rendered from the props the Drawer passes (navigation + state) — no RN-nav
 // import. NAV_ITEMS mirrors the Drawer.Screen routes below. Monochrome Ionicons outlines.
-const NAV_ITEMS: { name: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { name: "today", label: "Today", icon: "today-outline" },
+const NAV_ITEMS: { name: string; label: string; icon: keyof typeof Ionicons.glyphMap; href?: string }[] = [
   { name: "portfolio", label: "Portfolio", icon: "briefcase-outline" },
-  { name: "opportunities", label: "Ideas", icon: "bulb-outline" },
-  { name: "saved", label: "Saved", icon: "bookmark-outline" },
-  { name: "ipos", label: "IPOs", icon: "rocket-outline" },
-  { name: "sectors", label: "Sectors", icon: "pie-chart-outline" },
-  { name: "market", label: "Market backdrop", icon: "pulse-outline" },
+  { name: "plan", label: "Plan", icon: "map-outline", href: "/allocate" },
+  { name: "opportunities", label: "Research", icon: "search-outline" },
+  { name: "today", label: "Today", icon: "today-outline" },
   { name: "settings", label: "Settings", icon: "settings-outline" },
 ];
 
@@ -92,7 +89,7 @@ function DrawerContent(props: any) {
           <Ionicons name="sparkles" size={18} color={t.accentText} />
           <Txt variant="title" weight="700" serif>Dawo</Txt>
         </View>
-        <Txt variant="caption" tone="muted" style={{ marginTop: 2 }}>Research, not advice</Txt>
+        <Txt variant="caption" tone="muted" style={{ marginTop: 2 }}>Investment research that shows its work</Txt>
       </Pressable>
 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 8 }}>
@@ -142,7 +139,11 @@ function DrawerContent(props: any) {
           return (
             <Pressable
               key={it.name}
-              onPress={() => props.navigation.navigate(it.name)}
+              onPress={() => {
+                props.navigation.closeDrawer?.();
+                if (it.href) router.push(it.href as any);
+                else props.navigation.navigate(it.name);
+              }}
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
               style={{
@@ -204,7 +205,7 @@ export default function DrawerLayout() {
       <Drawer.Screen name="index" options={{ title: "" }} />
       <Drawer.Screen name="today" options={{ title: "Today" }} />
       <Drawer.Screen name="portfolio" options={{ title: "Portfolio" }} />
-      <Drawer.Screen name="opportunities" options={{ title: "Ideas" }} />
+      <Drawer.Screen name="opportunities" options={{ title: "Research" }} />
       <Drawer.Screen name="saved" options={{ title: "Saved" }} />
       <Drawer.Screen name="ipos" options={{ title: "IPOs" }} />
       <Drawer.Screen name="sectors" options={{ title: "Sectors" }} />

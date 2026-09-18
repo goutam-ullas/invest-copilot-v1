@@ -65,8 +65,8 @@ export default function LoginScreen() {
             </Txt>
             <Txt variant="body" tone="muted">
               {mode === "signin"
-                ? "Sign in to your portfolio intelligence."
-                : "Create your account — Pro is free during beta."}
+                ? "Sign in to investment research that shows its work."
+                : "Create your account — beta is free."}
             </Txt>
           </View>
 

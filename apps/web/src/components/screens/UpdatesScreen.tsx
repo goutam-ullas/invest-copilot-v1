@@ -8,7 +8,7 @@
  * and from the mobile Pulse tab (which now navigates here rather than
  * opening the DailyBriefCard artifact).
  *
- * Layout (2026-06-14): morning brief → "Ideas worth a look" (channel-diverse)
+ * Layout (2026-06-14): morning brief → "Research worth a look" (channel-diverse)
  * → "What changed" (a high-urgency "Needs attention" lead, then the rest
  * grouped by category — Thesis & quality / Earnings & analyst / Filings &
  * events / Price & market / Portfolio & goals — replacing the old date
@@ -352,8 +352,8 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
         </div>
       )}
 
-      {/* Ideas worth a look — promoted ABOVE "What changed" (2026-06-14):
-          opportunities are half the daily purpose. Channel-diverse pick — the
+      {/* Research worth a look — promoted ABOVE "What changed" (2026-06-14):
+          research candidates are half the daily purpose. Channel-diverse pick — the
           top overall + the top of each other channel — so you see a variety of
           why-now, not one flavour. Full ranked feed lives at #opportunities. */}
       {(() => {
@@ -378,7 +378,7 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
           <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border-soft, var(--border))" }}>
             <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 8 }}>
               <span className="rd-sechead" style={{ fontSize: "0.6rem", fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)" }}>
-                Ideas worth a look
+                Research worth a look
               </span>
               <button
                 onClick={() => { window.location.hash = "opportunities"; }}

@@ -4,8 +4,8 @@
  * The app opens here: a warm serif greeting, the Dawo wordmark, a one-line
  * "Today" pulse (tap → the Today brief), a prominent rounded composer, and a
  * few quick-action chips. Submitting the composer or tapping a chip opens the
- * full conversation at /chat. Everything else (Today, Portfolio, Opportunities,
- * Settings) lives one tap away in the drawer.
+ * full conversation at /chat. Everything else (Portfolio, Plan, Research,
+ * Today, Settings) lives one tap away in the drawer.
  */
 import { useState } from "react";
 import { View, Text, Pressable, ScrollView, KeyboardAvoidingView, Platform, StyleSheet } from "react-native";
@@ -19,9 +19,9 @@ import { useAuth } from "../../auth/AuthProvider";
 
 const QUICK_CHIPS = [
   "Review my portfolio",
-  "Research a stock",
-  "What changed today",
-  "Find an idea",
+  "What does my largest position assume?",
+  "Build a tax-aware path",
+  "Research NVDA",
 ];
 
 // Pulse vocabulary mirrors today.tsx / the web Today surface.
@@ -94,6 +94,9 @@ export default function HomeScreen() {
               <Ionicons name="sparkles" size={22} color={t.accentText} />
               <Txt variant="title" weight="700" serif>Dawo</Txt>
             </View>
+            <Txt variant="caption" tone="muted" style={{ textAlign: "center", marginBottom: space.sm }}>
+              Investment research that shows its work.
+            </Txt>
             <Txt
               serif
               style={{ fontSize: fontSize.display, lineHeight: fontSize.display * 1.2, textAlign: "center" }}
@@ -152,7 +155,7 @@ export default function HomeScreen() {
             value={input}
             onChangeText={setInput}
             onSubmit={go}
-            placeholder="Ask about your portfolio, a stock, or a what-if…"
+            placeholder="Ask about your portfolio, a ticker, or a tax-aware path…"
             chips={QUICK_CHIPS}
             onChipPress={go}
           />

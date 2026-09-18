@@ -29,6 +29,7 @@ import AccountCards, { type AccountSummary } from "@/components/portfolio/Accoun
 import { useAuth } from "@/providers/AuthProvider";
 import { useChat } from "@/providers/ChatProvider";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
+import { trackEvent } from "@/providers/PostHogProvider";
 import type { ResearchContext } from "@/lib/researchContext";
 import { WelcomeCard } from "@/components/onboarding/WelcomeCard";
 import { AnalysisTerminal, PortfolioSectionAsk } from "@/components/screens/AnalysisTerminal";
@@ -78,6 +79,130 @@ function isSampleHoldings(holdings: { symbol: string }[]): boolean {
   if (!holdings || holdings.length !== SAMPLE_PORTFOLIO_SYMBOLS.length) return false;
   const symSet = new Set(holdings.map((h) => (h?.symbol || "").toUpperCase()));
   return SAMPLE_PORTFOLIO_SYMBOLS.every((s) => symSet.has(s));
+}
+
+function compactMoney(v: number | null | undefined): string {
+  const n = Number(v || 0);
+  if (!Number.isFinite(n) || n <= 0) return "$0";
+  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`;
+  if (n >= 1_000) return `$${(n / 1_000).toFixed(n >= 100_000 ? 0 : 1)}k`;
+  return `$${n.toFixed(0)}`;
+}
+
+function pct(v: number | null | undefined, digits = 1): string {
+  const n = Number(v);
+  return Number.isFinite(n) ? `${n.toFixed(digits)}%` : "—";
+}
+
+function DemoPortfolioDecisionStrip({
+  holdings,
+  totalValue,
+  onOpenResearch,
+  onAsk,
+}: {
+  holdings: EnrichedHolding[];
+  totalValue: number;
+  onOpenResearch: Props["onOpenResearch"];
+  onAsk: (prompt: string) => void;
+}) {
+  const top = holdings.length
+    ? [...holdings].sort((a, b) => (b.current_weight || b.mkt_value || 0) - (a.current_weight || a.mkt_value || 0))[0]
+    : undefined;
+  const bySymbol = new Map(holdings.map((h) => [(h.symbol || "").toUpperCase(), h]));
+  const aiSymbols = ["NVDA", "TSM", "AVGO", "MSFT", "GOOGL", "META", "AMZN"];
+  const aiWeight = aiSymbols.reduce((sum, sym) => sum + Number(bySymbol.get(sym)?.current_weight || 0), 0);
+  const nvda = bySymbol.get("NVDA") || top;
+  useEffect(() => {
+    if (!top) return;
+    try {
+      trackEvent("demo_portfolio_decision_strip_viewed", {
+        holdings: holdings.length,
+        total_value: Math.round(totalValue || 0),
+        largest_symbol: top.symbol,
+        largest_weight_pct: Number(top.current_weight || 0),
+        ai_infrastructure_weight_pct: Number(aiWeight || 0),
+      });
+    } catch { /* ignore analytics failures */ }
+  }, [holdings.length, totalValue, top?.symbol, top?.current_weight, aiWeight]);
+  if (!top || !nvda) return null;
+  const openNvda = () => {
+    try {
+      trackEvent("demo_portfolio_decision_strip_open_read", {
+        symbol: nvda.symbol,
+        weight_pct: Number(nvda.current_weight || 0),
+        source: "portfolio_first_demo",
+      });
+    } catch { /* ignore analytics failures */ }
+    onOpenResearch(nvda.symbol, {
+      source: "holding",
+      channel: "demo_decision_strip",
+      channel_reason: "Largest open question in the sample portfolio",
+      qty: nvda.qty ?? undefined,
+      avg_cost: nvda.avg_cost ?? undefined,
+      mkt_value: nvda.mkt_value ?? undefined,
+      unrealized_pnl: nvda.unrealized_pnl ?? undefined,
+      weight_pct: nvda.current_weight ?? undefined,
+      portfolio_tags: ["demo", "concentration", "tax-aware-path"],
+    });
+  };
+  const openPlan = () => {
+    try {
+      trackEvent("demo_portfolio_decision_strip_open_plan", {
+        source: "portfolio_first_demo",
+        largest_symbol: top.symbol,
+        largest_weight_pct: Number(top.current_weight || 0),
+      });
+    } catch { /* ignore analytics failures */ }
+    try {
+      window.location.hash = "strategy";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    } catch {
+      window.location.hash = "strategy";
+    }
+  };
+
+  return (
+    <section className="demoDecisionStrip" aria-label="Demo portfolio decision path">
+      <div className="demoDecisionCopy">
+        <div className="demoDecisionEyebrow">See it live</div>
+        <h2 className="demoDecisionTitle rd-display">Start with the portfolio, then drill into the name that matters.</h2>
+        <p className="demoDecisionText">
+          This sample portfolio is concentrated in AI infrastructure. Dawo starts from exposure, then shows what the key ticker price assumes, what evidence supports each driver, and what a tax-aware path would cost.
+        </p>
+        <div className="demoDecisionActions">
+          <button type="button" className="demoDecisionPrimary" onClick={openNvda}>
+            Open {nvda.symbol} read
+          </button>
+          <button type="button" className="demoDecisionSecondary" onClick={openPlan}>
+            See tax-aware path
+          </button>
+          <button type="button" className="demoDecisionSecondary" onClick={() => {
+            try { trackEvent("demo_portfolio_decision_strip_ask", { source: "portfolio_first_demo" }); } catch { /* ignore analytics failures */ }
+            onAsk("What is the first decision this demo portfolio should inspect, and why?");
+          }}>
+            Ask Dawo
+          </button>
+        </div>
+      </div>
+      <div className="demoDecisionFacts" aria-label="Demo portfolio facts">
+        <div className="demoDecisionFact">
+          <span>Portfolio</span>
+          <strong className="rd-num">{compactMoney(totalValue)}</strong>
+          <em>{holdings.length} positions</em>
+        </div>
+        <div className="demoDecisionFact demoDecisionFactWarn">
+          <span>Largest position</span>
+          <strong>{top.symbol} <b className="rd-num">{pct(top.current_weight)}</b></strong>
+          <em>{compactMoney(top.mkt_value)}</em>
+        </div>
+        <div className="demoDecisionFact">
+          <span>AI infrastructure lens</span>
+          <strong className="rd-num">{pct(aiWeight)}</strong>
+          <em>direct holdings in {aiSymbols.filter((s) => bySymbol.has(s)).slice(0, 5).join(", ")}</em>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 // Plain words for what each section shows. "Overview" said nothing about a
@@ -1506,6 +1631,15 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         </div>
       )}
 
+      {!holdingsOnly && isDemoSession && (
+        <DemoPortfolioDecisionStrip
+          holdings={holdings}
+          totalValue={totalValue}
+          onOpenResearch={onOpenResearch}
+          onAsk={askDawo}
+        />
+      )}
+
       {/* Data warming banner — below sticky header so it's never overlapped */}
       {!holdingsOnly && dataWarming && (
         <div className="dataWarmingBanner">
@@ -1552,7 +1686,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         />
       </section>
 
-      {/* 2026-06-14 — "Ideas worth a look" teaser moved to the Today surface
+      {/* 2026-06-14 — "Research worth a look" teaser moved to the Today surface
           (#updates), its daily home. Portfolio stays focused on holdings. */}
 
       {/* ══════════════════════════════════════════

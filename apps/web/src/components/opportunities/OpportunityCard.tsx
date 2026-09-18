@@ -2,8 +2,8 @@
 
 /**
  * OpportunityCard — single unified design used everywhere an
- * opportunity surfaces (Opportunities tab grid, Research → Explore
- * Next, Portfolio Overview "Ideas worth a look" teaser).
+ * opportunity surfaces (Research tab grid, Research → Explore
+ * Next, Portfolio Overview "Research worth a look" teaser).
  *
  * 2026-05-20 — Compact + Standard + Expanded three-variant API
  * collapsed into a single canonical card. The Standard variant's

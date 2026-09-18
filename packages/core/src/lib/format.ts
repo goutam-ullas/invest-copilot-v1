@@ -114,9 +114,9 @@ export type VerdictTone = "good" | "warn" | "bad";
 
 export function viewTone(view?: string | null): { tone: VerdictTone; label: string } {
   const v = (view ?? "").toUpperCase();
-  if (v === "POSITIVE") return { tone: "good", label: "Undervalued" };
-  if (v === "NEGATIVE") return { tone: "bad", label: "Overvalued" };
-  return { tone: "warn", label: "Fair value" };
+  if (v === "POSITIVE") return { tone: "good", label: "Model above" };
+  if (v === "NEGATIVE") return { tone: "bad", label: "Model below" };
+  return { tone: "warn", label: "Near model" };
 }
 
 export function pnlTone(v?: number | null): VerdictTone {

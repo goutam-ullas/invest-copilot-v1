@@ -7,7 +7,7 @@
  *   2. Hero — pulse + Dawo's headline + 3 metrics (value / today % / vs S&P)
  *   3. Market card + Portfolio card
  *   4. Dawo's analysis (the Analyst's Note)
- *   5. Ideas worth a look (reused OpportunityCard)
+ *   5. Research worth a look (reused OpportunityCard)
  *   6. What changed (insights feed — needs-attention lead + category buckets)
  *
  * All data comes from @dawo/core; all color from useTheme() tokens (no hex).
@@ -216,7 +216,7 @@ export default function TodayScreen() {
           <Card><Txt tone="muted" variant="small">Couldn't load your brief — pull to refresh.</Txt></Card>
         ) : null}
 
-        {/* 5. Ideas */}
+        {/* 5. Research */}
         <IdeasStrip
           ideas={ideas}
           loading={ideasQ.isLoading}
@@ -540,18 +540,18 @@ function AnalystNoteSection({ t, note, onOpenSymbol }: { t: ThemeTokens; note: A
   );
 }
 
-/* ── Tier 5 — Ideas ───────────────────────────────────────────────────── */
+/* ── Tier 5 — Research ────────────────────────────────────────────────── */
 function IdeasStrip({
   ideas, loading, error, onSeeAll,
 }: { ideas: UnifiedOpportunity[]; loading: boolean; error: boolean; onSeeAll: () => void }) {
   const picks = useMemo(() => pickIdeas(ideas), [ideas]);
-  if (loading) return <Section title="Ideas worth a look"><SkeletonCard lines={3} /></Section>;
+  if (loading) return <Section title="Research worth a look"><SkeletonCard lines={3} /></Section>;
   if (error || !picks.length) return null; // silent when there's nothing to pitch
   return (
-    <Section title="Ideas worth a look">
+    <Section title="Research worth a look">
       {picks.map((p) => <OpportunityCard key={p.symbol} idea={p} />)}
       <Pressable onPress={onSeeAll}>
-        <Txt variant="caption" tone="accent" weight="700">See all opportunities →</Txt>
+        <Txt variant="caption" tone="accent" weight="700">See all research →</Txt>
       </Pressable>
     </Section>
   );

@@ -2,7 +2,7 @@
  * Holding Detail + Actions (mobile) — a modal opened by tapping a Portfolio
  * HoldingRow. Reads from the SAME enriched-holdings react-query cache the
  * Portfolio tab populates (zero new backend, warm cache → no spinner). Shows
- * the verdict, position P&L, the suggested action (the "what do I do about
+ * the model-gap read, position P&L, the suggested path (the "what do I do about
  * this holding" loop), any quality flag, thesis, why-now, and a doorway to the
  * full research deep-dive. Phase: mobile parity v1 (closes the #1 gap).
  */
@@ -75,18 +75,18 @@ export default function HoldingDetail() {
             <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
               <View><Txt variant="caption" tone="muted">Value</Txt><Txt weight="700">{money(h.mkt_value)}</Txt></View>
               <View style={{ alignItems: "center" }}><Txt variant="caption" tone="muted">P&amp;L</Txt><Txt weight="700" tone={pnlTone(h.unrealized_pnl_pct)}>{pctValue(h.unrealized_pnl_pct)}</Txt></View>
-              <View style={{ alignItems: "flex-end" }}><Txt variant="caption" tone="muted">Upside</Txt><Txt weight="700" tone={pnlTone(h.upside_pct)}>{pctRatio(h.upside_pct)}</Txt></View>
+              <View style={{ alignItems: "flex-end" }}><Txt variant="caption" tone="muted">Price gap</Txt><Txt weight="700" tone={pnlTone(h.upside_pct)}>{pctRatio(h.upside_pct)}</Txt></View>
             </View>
             <View style={{ flexDirection: "row", gap: 12, marginTop: 8, flexWrap: "wrap" }}>
               {typeof h.qty === "number" ? <Txt variant="caption" tone="muted">{h.qty} sh</Txt> : null}
               {typeof h.avg_cost === "number" ? <Txt variant="caption" tone="muted">· avg {money(h.avg_cost)}</Txt> : null}
-              {typeof h.conviction === "number" ? <Txt variant="caption" tone="muted">· conviction {h.conviction}</Txt> : null}
+              {typeof h.conviction === "number" ? <Txt variant="caption" tone="muted">· confidence {h.conviction}</Txt> : null}
             </View>
           </Card>
         </Section>
 
-        {/* Suggested action — the core "what do I do" loop */}
-        <Section title="What to do"><ActionRow h={h} /></Section>
+        {/* Decision path — the core "what do I do" loop */}
+        <Section title="Decision path"><ActionRow h={h} /></Section>
 
         {/* Quality flag (only genuine risk) */}
         {h.forensic_flag && h.forensic_detail ? (
