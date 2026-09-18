@@ -121,6 +121,27 @@ def test_validate_extraction_admits_only_verbatim_quotes_with_the_number():
     assert ok({"driver_id": "gross_margin", "value": 0.746, "quote": ""})[0] is False
 
 
+def test_deterministic_release_parser_captures_yoy_platform_revenue_growth(db_engine):
+    _facts(db_engine, "NVDA")
+    structure = {
+        "segments": [{"id": "edge_computing", "label": "Edge Computing", "weight": 1.0,
+                      "drivers": [{"id": "edge_computing_revenue_growth", "label": "Edge Computing revenue growth",
+                                   "stated_as": "edge computing revenue", "unit": "pct", "kind": "growth",
+                                   "history_source": "press_release", "segment": "edge_computing"}],
+                      "growth_expr": "edge_computing_revenue_growth"}],
+        "margin_drivers": [],
+    }
+    doc = {"date": "2025-07-25", "ref": "release-q2",
+           "content": "Highlights\n• Second-quarter Edge Computing revenue was $7.2 billion, up 13% from the previous quarter and up 27% from a year ago.\n" + ("filler " * 100)}
+    with db_engine.connect() as c:
+        rows, stats = O.extract_from_documents("NVDA", c, structure, [doc], source="press_release",
+                                               call=lambda *a, **k: {"observations": []}, model="m")
+    got = [r for r in rows if r["driver_id"] == "edge_computing_revenue_growth"]
+    assert len(got) == 1
+    assert got[0]["value"] == pytest.approx(0.27)
+    assert stats["deterministic_admitted"] == 1
+
+
 def test_quarterly_table_row_rejects_ytd_percentage_when_multiple_rates_appear():
     drivers = {"semiconductor_solutions_growth": {"unit": "pct", "kind": "growth", "label": "Semiconductor solutions growth"}}
     quote = "Semiconductor solutions $ 15,009 $ 8,408 $ 6,601 79 % $ 27,524 $ 16,620 $ 10,904 66 %"

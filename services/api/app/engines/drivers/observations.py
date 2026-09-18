@@ -598,6 +598,53 @@ def validate_extraction(item: dict, transcript: str, drivers: dict[str, dict]) -
     return True, "ok"
 
 
+def deterministic_release_observations(symbol: str, drivers: dict[str, dict], transcript: str, *,
+                                       period_end: str, doc: dict, source: str,
+                                       model: str | None = None) -> list[dict]:
+    """No-model pass for the common release bullet:
+    "<metric> revenue ... up/down N% from a year ago".
+
+    This catches renamed platform lines such as NVIDIA's "Edge Computing
+    revenue" when the sentence is explicit and the model extractor is too
+    conservative about the table around it.
+    """
+    rows: list[dict] = []
+    try:
+        doc_date = date.fromisoformat(str(doc.get("date") or "")[:10])
+    except Exception:
+        doc_date = None
+    lines = [ln.strip(" •\t|") for ln in str(transcript or "").splitlines()]
+    for did, d in drivers.items():
+        if d.get("_twin_of"):
+            continue
+        if (d.get("unit") or "pct") != "pct" or str(d.get("kind") or "growth").lower() != "growth":
+            continue
+        phrases = [str(d.get("stated_as") or "").strip(), str(d.get("label") or "").replace(" growth", "").strip()]
+        phrases = [p for p in phrases if len(p) >= 4]
+        for line in lines:
+            if not line or re.search(r"\b(expect|expected|outlook|guidance|forecast|will be)\b", line, re.I):
+                continue
+            q = _norm(line)
+            if not any(_norm(p) and _norm(p) in q for p in phrases):
+                continue
+            m = re.search(
+                r"\b(up|increase(?:d)?|grew|growth of|down|decrease(?:d)?|decline(?:d)?)\b"
+                r"[^%\n]{0,120}?([+-]?\d+(?:\.\d+)?)\s*%\s+from a year ago",
+                line,
+                re.I,
+            )
+            if not m:
+                continue
+            val = float(m.group(2)) / 100.0
+            if m.group(1).lower().startswith(("down", "decreas", "declin")):
+                val = -abs(val)
+            rows.append(_obs(symbol, did, period_end, val, "pct", source, str(doc.get("ref")),
+                             line[:600], doc_date.isoformat() if doc_date else None, "quarterly",
+                             model or "deterministic_release"))
+            break
+    return rows
+
+
 def _fiscal_period_before(symbol: str, conn, call_date: date) -> str | None:
     """The last fiscal period (quarter or year) that ended before the call,
     within PERIOD_SLACK_DAYS: the period the call reports on. When the facts
@@ -680,6 +727,15 @@ def extract_from_documents(symbol: str, conn, structure: dict, docs: list[dict],
                or (d.get("history_source") == "company_segments" and d.get("segment") and d["id"] == f"{d['segment']}_growth")}
     for seg in structure.get("segments") or []:
         cid = f"{seg.get('id')}_growth"
+        has_own_growth_driver = any(
+            d.get("segment") == seg.get("id")
+            and (d.get("unit") or "pct") == "pct"
+            and str(d.get("kind") or "growth").lower() == "growth"
+            and (seg.get("growth_expr") or "") == d.get("id")
+            for d in (seg.get("drivers") or [])
+        )
+        if has_own_growth_driver:
+            continue
         if seg.get("id") and cid not in drivers:                  # a decomposed segment's own revenue growth, for the identity
             drivers[cid] = {"id": cid, "label": f"{seg.get('label') or seg['id']} revenue growth", "unit": "pct", "kind": "growth",
                             "history_source": "company_segments", "segment": seg["id"], "_segment_labels": seg_labels}
@@ -715,6 +771,13 @@ def extract_from_documents(symbol: str, conn, structure: dict, docs: list[dict],
             stats["rejected"]["no fiscal period for the document date"] = stats["rejected"].get("no fiscal period for the document date", 0) + 1
             continue
         stats["documents"].append(doc.get("ref"))
+        deterministic = deterministic_release_observations(symbol, drivers, txt, period_end=period_end,
+                                                           doc=doc, source=source, model=mdl)
+        deterministic_keys = {(r["driver_id"], r["period_end"], r["cadence"]) for r in deterministic}
+        if deterministic:
+            rows.extend(deterministic)
+            stats["admitted"] += len(deterministic)
+            stats["deterministic_admitted"] = stats.get("deterministic_admitted", 0) + len(deterministic)
         try:
             out = call(EXTRACT_SYSTEM, f"DRIVERS:\n{listing}\n\nDOCUMENT ({symbol}, {doc.get('label') or source}):\n"
                        + txt[:TRANSCRIPT_MAX_CHARS], EXTRACT_SCHEMA, mdl) or {}
@@ -750,6 +813,9 @@ def extract_from_documents(symbol: str, conn, structure: dict, docs: list[dict],
                 continue
             did = item["driver_id"]
             cadence = "annual" if period == "year" else "quarterly"
+            if (did, period_end, cadence) in deterministic_keys:
+                stats["rejected"]["already captured deterministically"] = stats["rejected"].get("already captured deterministically", 0) + 1
+                continue
             twin = drivers[did].get("_twin_of")
             if twin:
                 levels.setdefault(twin, {}).setdefault(cadence, {})[period_end] = {
