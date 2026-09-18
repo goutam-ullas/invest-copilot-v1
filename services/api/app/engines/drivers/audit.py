@@ -12,7 +12,7 @@ pass, when it exists, reads this first and argues only about what these checks
 cannot see.
 
 Codes (closed vocabulary, so patterns across names can be counted):
-  stale_print      a priced growth line's trend starts >= 2 quarters behind the newest reported period
+  stale_print      a priced growth line's trend starts behind the newest reported period
   street_gap       the at-trend revenue path differs from consensus by more than the band
   broken_shock     a sensitivity shock drawn from a history that spans a regime break
   kernel_gap       the price sits far from the read while the operating path is near the street
@@ -47,6 +47,7 @@ FORECAST_BIAS_MIN_SAMPLE = 5        # resolved ledger rows before bias affects r
 FORECAST_BIAS_GROWTH_THRESHOLD = 0.04
 FORECAST_BIAS_RATIO_THRESHOLD = 0.02
 STALE_QUARTERS = 2
+CURRENT_MATERIAL_DRIVER_QUARTERS = 1
 SHOCK_RECENT_N = 12                # quarters in the "recent" window for the shock check
 CHURN_VERSIONS_PER_WEEK = 3
 PRICE_SOLVE_TOLERANCE = 0.02        # solved driver should reproduce spot within 2%
@@ -837,15 +838,17 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
                 if not pe:
                     continue
                 q = _quarters_between(str(pe), newest)
-                if q is not None and q >= STALE_QUARTERS:
+                material = _freshness_material_driver(sensitivity_shares.get(did, 0.0))
+                threshold = CURRENT_MATERIAL_DRIVER_QUARTERS if material else STALE_QUARTERS
+                if q is not None and q >= threshold:
                     diag = dict(obs_diag.get(did) or {})
-                    material = _freshness_material_driver(sensitivity_shares.get(did, 0.0))
                     diag.update({
                         "driver_id": did,
                         "label": d.get("label") or did,
                         "latest_driver_period": str(pe)[:10],
                         "newest_reported_period": newest,
                         "quarters_behind": q,
+                        "freshness_threshold_quarters": threshold,
                         "root_cause": _freshness_root_cause(diag, d),
                         "material": material,
                         "sensitivity_share": round(sensitivity_shares.get(did, 0.0), 4),

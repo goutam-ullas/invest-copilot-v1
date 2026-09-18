@@ -129,6 +129,26 @@ def test_material_stale_driver_degrades_gate_with_root_cause(db_engine):
     assert diag["root_cause"] == "segment_refresh_or_quarterly_segment_mapping_gap"
 
 
+def test_material_driver_one_quarter_behind_latest_report_is_not_showcase(db_engine):
+    read = _read()
+    read["drivers"]["mobility_growth"]["reported"]["period_end"] = "2026-03-31"
+    read["drivers"]["mobility_growth"]["price_implied"] = {"value": 0.18, "price_at": 71.67}
+    read["sensitivities"] = [{"driver_id": "mobility_growth", "span_pct": 0.20, "price_up": 80.0, "price_down": 60.0}]
+    with db_engine.begin() as c:
+        c.execute(text("""INSERT INTO driver_kpi_observations
+                          (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote)
+                          VALUES ('UBER', 'us', 'mobility_growth', '2026-03-31', 'quarterly', 0.183, 'pct',
+                                  'press_release', 'q1', 'Mobility revenue grew 18.3%.')"""))
+    with db_engine.connect() as c:
+        r = A.audit(read, c, "us", observations={})
+    warnings = r["gate"]["warnings"]
+    assert r["gate"]["status"] == "degraded"
+    assert any(w["code"] == "stale_material_driver" and w["driver_id"] == "mobility_growth" for w in warnings)
+    diag = [d for d in r["checks"]["driver_freshness"] if d["driver_id"] == "mobility_growth"][0]
+    assert diag["quarters_behind"] == 1
+    assert diag["freshness_threshold_quarters"] == 1
+
+
 def test_resolved_forecast_bias_degrades_material_driver_readiness(db_engine):
     with db_engine.begin() as c:
         for i in range(5):
@@ -507,8 +527,9 @@ def test_integrity_gate_blocks_impossible_ratio(db_engine):
 def test_readiness_repair_refreshes_stale_material_driver_once(db_engine, monkeypatch):
     calls: list[tuple[str, str]] = []
 
-    def fake_refresh(symbol, region="us", *, driver_ids=None, conn=None, **_kwargs):  # noqa: ANN001
+    def fake_refresh(symbol, region="us", *, driver_ids=None, conn=None, require_current_period=False, **_kwargs):  # noqa: ANN001
         calls.append((symbol, region))
+        assert require_current_period is True
         conn.execute(text("""INSERT INTO driver_kpi_observations
                              (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote)
                              VALUES ('UBER', 'us', 'mobility_growth', '2026-06-30', 'quarterly', 0.183, 'pct', 'company_segments', 'company_segments:2026Q2', 'Mobility revenue grew 18.3%.')"""))

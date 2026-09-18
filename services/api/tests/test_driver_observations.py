@@ -69,6 +69,27 @@ def test_xbrl_observations_carry_quotes_and_refs(db_engine):
     assert not [r for r in rows if r["driver_id"] == "iphone_units_growth"]        # not XBRL-derivable
 
 
+def test_gross_margin_derives_from_revenue_less_cost_when_gross_profit_missing(db_engine):
+    with db_engine.begin() as c:
+        for pe, fp, rev, cost in (
+            ("2025-06-30", "Q2", 100.0, 24.0),
+            ("2026-06-30", "Q2", 140.0, 35.0),
+        ):
+            c.execute(text("""INSERT INTO company_facts
+                              (symbol, concept, unit, value, period_end, fy, fp, form, filed, frame, accn)
+                              VALUES ('ACME', 'Revenues', 'USD', :rev, :pe, :fy, :fp, '10-Q', :pe, :frame, 'acc')"""),
+                      {"rev": rev, "pe": pe, "fy": int(pe[:4]), "fp": fp, "frame": f"CY{pe[:4]}Q2"})
+            c.execute(text("""INSERT INTO company_facts
+                              (symbol, concept, unit, value, period_end, fy, fp, form, filed, frame, accn)
+                              VALUES ('ACME', 'CostOfRevenue', 'USD', :cost, :pe, :fy, :fp, '10-Q', :pe, :frame, 'acc')"""),
+                      {"cost": cost, "pe": pe, "fy": int(pe[:4]), "fp": fp, "frame": f"CY{pe[:4]}Q2"})
+    with db_engine.connect() as c:
+        rows = O.xbrl_observations("ACME", c, {"gross_margin"})
+    gm = {r["period_end"]: r for r in rows if r["driver_id"] == "gross_margin"}
+    assert gm["2026-06-30"]["value"] == pytest.approx(0.75)
+    assert "Revenues-CostOfRevenue" in gm["2026-06-30"]["quote"]
+
+
 def test_segment_observations_from_the_segment_layer(db_engine):
     _seed(db_engine)
     from app.engines.drivers.model import fallback_structure

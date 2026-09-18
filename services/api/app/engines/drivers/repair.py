@@ -115,10 +115,10 @@ def _driver_still_stale(conn, symbol: str, region: str, driver_id: str, newest: 
     if not newest:
         return True
     try:
-        from .audit import STALE_QUARTERS, _quarters_between
+        from .audit import _quarters_between
         pe = _latest_driver_period(conn, symbol, region, driver_id, fallback)
         q = _quarters_between(pe, newest) if pe else None
-        return q is None or q >= STALE_QUARTERS
+        return q is None or q >= 1
     except Exception:
         return True
 
@@ -210,7 +210,8 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
                 from .observations import targeted_refresh_driver_kpis
                 from .audit import _newest_reported_period
                 stale_driver_ids = sorted({str(w.get("driver_id")) for w in stale_items if w.get("driver_id")})
-                refreshed = targeted_refresh_driver_kpis(sym, region, conn=conn, driver_ids=stale_driver_ids)
+                refreshed = targeted_refresh_driver_kpis(sym, region, conn=conn, driver_ids=stale_driver_ids,
+                                                         require_current_period=True)
                 refreshed_data = bool(refreshed.get("ok"))
                 actions.append({
                     "kind": "targeted_refresh_driver_kpis",

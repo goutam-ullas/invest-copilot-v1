@@ -69,6 +69,7 @@ _CONCEPTS = {
     "revenue": ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax",
                 "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueNet", "Revenue"],
     "gross_profit": ["GrossProfit"],
+    "cost_of_revenue": ["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold"],
     "operating_expenses": ["OperatingExpenses", "CostsAndExpenses", "OperatingExpense"],
     "operating_income": ["OperatingIncomeLoss", "ProfitLossFromOperatingActivities"],
     "sbc": ["ShareBasedCompensation", "AllocatedShareBasedCompensationExpense"],
@@ -77,6 +78,27 @@ _CONCEPTS = {
     "depreciation": ["DepreciationDepletionAndAmortization", "DepreciationAmortizationAndAccretionNet",
                      "DepreciationAmortizationAndAccretion", "DepreciationAndAmortization", "Depreciation"],
 }
+
+
+def _gross_profit_series_from_cost(symbol: str, conn) -> dict[str, dict[str, dict]]:
+    """Gross profit fallback for filers that tag revenue and cost of revenue
+    but not gross profit. NVIDIA's Q2 FY27 filing is one such case."""
+    rev = xbrl_series(symbol, conn, "revenue")
+    cost = xbrl_series(symbol, conn, "cost_of_revenue")
+    out: dict[str, dict[str, dict]] = {"annual": {}, "quarterly": {}}
+    for cadence in ("annual", "quarterly"):
+        for pe, r in rev[cadence].items():
+            c = cost[cadence].get(pe)
+            if not c:
+                continue
+            g = dict(r)
+            g["value"] = float(r["value"]) - float(c["value"])
+            g["concept"] = f"{r['concept']}-{c['concept']}"
+            g["_composite"] = True
+            if r.get("derived") or c.get("derived"):
+                g["derived"] = "revenue minus cost of revenue"
+            out[cadence][pe] = g
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -150,6 +172,17 @@ def xbrl_series(symbol: str, conn, key: str, concepts: list[str] | None = None) 
     return {"annual": annual, "quarterly": quarterly}
 
 
+def financial_statement_series(symbol: str, conn, key: str) -> dict[str, dict[str, dict]]:
+    if key == "gross_profit":
+        direct = xbrl_series(symbol, conn, key)
+        fallback = _gross_profit_series_from_cost(symbol, conn)
+        return {
+            cadence: {**fallback.get(cadence, {}), **direct.get(cadence, {})}
+            for cadence in ("annual", "quarterly")
+        }
+    return xbrl_series(symbol, conn, key)
+
+
 def _yoy(series: dict[str, dict], months: int) -> dict[str, tuple[float, dict, dict]]:
     """{period_end: (growth, this, prior)} against the period one year earlier."""
     out = {}
@@ -205,7 +238,7 @@ def reconciliation_ratios(symbol: str, conn, period_end: str | None = None, cach
     cache = cache if cache is not None else {}
     def series(key: str) -> dict:
         if key not in cache:
-            cache[key] = d_and_a_series(symbol, conn) if key == "d_and_a" else xbrl_series(symbol, conn, key)
+            cache[key] = d_and_a_series(symbol, conn) if key == "d_and_a" else financial_statement_series(symbol, conn, key)
         return cache[key]
     rev = series("revenue")
     out: dict[str, Any] = {k: 0.0 for k in ADDBACK_KEYS}
@@ -275,7 +308,7 @@ def xbrl_observations(symbol: str, conn, driver_ids: set[str]) -> list[dict]:
                 cache[ck] = _composite_series(symbol, conn, key, cache)
             return cache[ck]
         if key not in cache:
-            cache[key] = d_and_a_series(symbol, conn) if key == "d_and_a" else xbrl_series(symbol, conn, key)
+            cache[key] = d_and_a_series(symbol, conn) if key == "d_and_a" else financial_statement_series(symbol, conn, key)
         return cache[key]
     for did in wanted:
         num_key, den_key = XBRL_DERIVED[did]
@@ -930,7 +963,7 @@ def _replace_source_for_drivers(conn, symbol: str, region: str, source: str, dri
 def targeted_refresh_driver_kpis(symbol: str, region: str = "us", *, driver_ids: list[str] | set[str],
                                  conn=None, model: str | None = None, call=None,
                                  releases: bool = True, filings: bool = True, transcripts: bool = True,
-                                 events: bool = False) -> dict[str, Any]:
+                                 events: bool = False, require_current_period: bool = False) -> dict[str, Any]:
     """Refresh only the sources needed by stale material drivers.
 
     The sequence is intentionally cheap-to-expensive: deterministic statement and
@@ -968,7 +1001,8 @@ def targeted_refresh_driver_kpis(symbol: str, region: str = "us", *, driver_ids:
             for d in targets:
                 pe = latest.get(d)
                 q = _quarters_between(pe, newest) if pe and newest else None
-                if q is None or q >= STALE_QUARTERS:
+                threshold = 1 if require_current_period else STALE_QUARTERS
+                if q is None or q >= threshold:
                     stale.add(d)
             return stale
 
