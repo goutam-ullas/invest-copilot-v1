@@ -515,6 +515,7 @@ def _case_quality(read: dict, top_driver_id: str | None = None) -> dict[str, Any
     if not isinstance(case, dict) or not case:
         return {
             "has_case": False,
+            "stale": False,
             "has_bear": False,
             "has_bull": False,
             "has_variant": False,
@@ -528,6 +529,7 @@ def _case_quality(read: dict, top_driver_id: str | None = None) -> dict[str, Any
     mentions_top = bool(top_driver_id and _case_mentions_driver(read, top_driver_id))
     return {
         "has_case": True,
+        "stale": bool(case.get("stale")),
         "has_bear": has_bear,
         "has_bull": has_bull,
         "has_variant": has_variant,
@@ -634,6 +636,14 @@ def _analysis_usefulness_gate(read: dict, sensitivity_shares: dict[str, float] |
             driver_id=top_id,
             root_cause="missing_or_stale_driver_case",
             repair="generate or refresh the driver case cache from the current read pack",
+        ))
+    elif case_quality.get("stale"):
+        warnings.append(_gate_item(
+            "usefulness_stale_case",
+            "The active read is using a case written for an older driver pack.",
+            driver_id=top_id,
+            root_cause="stale_driver_case_cache",
+            repair="regenerate the case from the current read pack",
         ))
     elif not (case_quality.get("has_bear") and case_quality.get("has_bull")):
         warnings.append(_gate_item(
@@ -1218,6 +1228,7 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
         # 4b. kernel inputs the filings can check (register 73) ---------------------
         if ki:
             checks["kernel_inputs"] = ki
+            kernel_mismatches = _kernel_input_mismatches(ki)
             ct, kt = ki.get("cash_tax_rate"), ki.get("kernel_tax_rate")
             if ct is not None and kt is not None and abs(float(ct) - float(kt)) > 0.08:
                 flags.append({"code": "kernel_inputs", "severity": "medium",
@@ -1226,6 +1237,13 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
             if sc is not None and kd is not None and abs(float(sc) - float(kd)) > 0.02:
                 flags.append({"code": "kernel_inputs", "severity": "low",
                               "text": f"The kernel's share count moves {float(kd):+.1%} a year; the filed share count moved {float(sc):+.1%} a year over {ki.get('share_count_years', ['', ''])[0][:4]} to {ki.get('share_count_years', ['', ''])[1][:4]}."})
+            if kernel_mismatches:
+                _add_gate_warning(gate, _gate_item(
+                    "kernel_inputs_reconciliation_required",
+                    "Filing-checked valuation kernel inputs differ materially from the read's tax or dilution assumptions.",
+                    root_cause="filing_checked_kernel_input_mismatch",
+                    repair="reconcile cash tax, dilution, share-count, margin bridge, cash conversion, capex, and NWC assumptions before marking the read investor-ready",
+                ))
         # 5. the structure -------------------------------------------------------
         if structure.get("status") == "draft" and not structure.get("reviewed_by"):
             flags.append({"code": "unreviewed", "severity": "low", "text": f"Structure v{structure.get('version')} is a draft no person has reviewed."})

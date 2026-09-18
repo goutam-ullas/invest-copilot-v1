@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import re
 from typing import Any
 
 from sqlalchemy import text
@@ -27,6 +28,43 @@ REFRESH_DIAGNOSTIC_KEYS = (
     "statements", "strategy", "target_periods", "press_release_docs", "filing_docs",
     "remaining_stale",
 )
+
+CASE_USEFULNESS_WARNING_CODES = {
+    "usefulness_missing_case",
+    "usefulness_stale_case",
+    "usefulness_unbalanced_case",
+    "usefulness_case_misses_top_driver",
+}
+SUPPORT_REPAIR_KINDS = {
+    "ensure_driver_watch",
+    "quarantine_invalid_provider_observations",
+    "refresh_driver_case",
+}
+
+
+def _llm_provider_diagnosis(result: dict[str, Any]) -> dict[str, Any]:
+    blob = json.dumps(result or {}, default=str).lower()
+    if "anthropic" in blob and "credit balance is too low" in blob:
+        return {
+            "provider": "Anthropic",
+            "provider_key": "anthropic",
+            "repair_status": "anthropic_credits_required",
+        }
+    if "anthropic" in blob and ("rate" in blob or "429" in blob):
+        return {
+            "provider": "Anthropic",
+            "provider_key": "anthropic",
+            "repair_status": "anthropic_rate_limit_retry_required",
+        }
+    if "anthropic" in blob and ("auth" in blob or "api key" in blob or "401" in blob or "403" in blob):
+        return {
+            "provider": "Anthropic",
+            "provider_key": "anthropic",
+            "repair_status": "anthropic_credentials_required",
+        }
+    if (result or {}).get("reason") == "llm_unavailable":
+        return {"repair_status": "llm_provider_unavailable"}
+    return {}
 
 
 def _looks_cost_like(d: dict) -> bool:
@@ -180,6 +218,116 @@ def _same_structure(a: dict, b: dict) -> bool:
     return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
 
 
+def _ensure_driver_watch(symbol: str, region: str, read: dict, conn, driver_id: str) -> dict[str, Any]:
+    from .watches import ensure_driver_watch
+
+    row = (read.get("drivers") or {}).get(driver_id) or {}
+    res = ensure_driver_watch(conn, symbol, region, driver_id, row)
+    return {
+        "kind": "ensure_driver_watch",
+        "driver_id": driver_id,
+        "root_cause": "top valuation driver lacked a watch condition",
+        "after": res,
+    }
+
+
+def _refresh_driver_case(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
+    from . import case as C
+
+    pack = C.build_pack(read)
+    res = C.generate(pack)
+    stored = False
+    if res.get("ok"):
+        stored = C.store(conn, symbol, region, int(((read.get("structure") or {}).get("version")) or 0), res)
+    after = {k: res.get(k) for k in ("reason", "case_id", "model", "leaks_caught", "error") if k in res}
+    after["ok"] = bool(res.get("ok") and stored)
+    if res.get("ok"):
+        after["generated"] = True
+        after["stored"] = stored
+    else:
+        after.update(_llm_provider_diagnosis(res))
+    return {
+        "kind": "refresh_driver_case",
+        "root_cause": "cached case was missing, stale, unbalanced, or not tied to the load-bearing driver",
+        "after": after,
+    }
+
+
+def _driver_by_id(structure: dict, read: dict, driver_id: str) -> dict:
+    for d in M.all_drivers(structure):
+        if str(d.get("id") or "") == driver_id:
+            return d
+    return (read.get("drivers") or {}).get(driver_id) or {"id": driver_id, "label": driver_id}
+
+
+_NEGATIVE_GROWTH = re.compile(r"\b(decreased|declined|down|fell|dropped|lower)\b", re.I)
+
+
+def _bad_observation_reason(driver: dict, value: float | None, unit: str | None, source: str | None, quote: str | None) -> str | None:
+    q = str(quote or "").strip()
+    label = str(driver.get("label") or driver.get("id") or "")
+    if "(rest of segment)" in label.lower() and source != "company_segments":
+        return "rest_of_segment_requires_company_segments_source"
+    if q:
+        try:
+            from . import observations as O
+
+            if not O._states_the_quantity(driver, O._norm(q)):  # deterministic row-level repair; validator owns the rule
+                return "quote_not_specific_to_driver"
+        except Exception:
+            pass
+        try:
+            if (unit or driver.get("unit") or "pct") == "pct" and str(driver.get("kind") or "growth").lower() == "growth":
+                if value is not None and float(value) > 0 and _NEGATIVE_GROWTH.search(q):
+                    return "growth_sign_contradicts_quote"
+        except Exception:
+            pass
+    return None
+
+
+def _quarantine_invalid_provider_observations(symbol: str, region: str, read: dict, conn, structure: dict,
+                                              warnings: list[dict[str, Any]]) -> dict[str, Any]:
+    driver_ids = sorted({
+        str(w.get("driver_id"))
+        for w in warnings
+        if isinstance(w, dict) and w.get("code") == "provider_contradiction" and w.get("driver_id")
+    })
+    if not driver_ids:
+        return {"ok": True, "deleted": 0, "drivers": []}
+    params = {f"d{i}": d for i, d in enumerate(driver_ids)}
+    in_clause = ", ".join(f":d{i}" for i in range(len(params)))
+    try:
+        rows = conn.execute(text(f"""
+            SELECT id, driver_id, value, unit, source, quote
+            FROM driver_kpi_observations
+            WHERE symbol = :s AND region = :r AND driver_id IN ({in_clause})
+        """), {"s": symbol.upper(), "r": region, **params}).fetchall()
+    except Exception as e:
+        conn.rollback()
+        return {"ok": False, "deleted": 0, "drivers": driver_ids, "error": str(e)[:160]}
+    bad_ids: list[Any] = []
+    reasons: dict[str, int] = {}
+    for oid, did, value, unit, source, quote in rows:
+        driver = _driver_by_id(structure, read, str(did))
+        reason = _bad_observation_reason(driver, float(value) if value is not None else None, unit, source, quote)
+        if not reason:
+            continue
+        bad_ids.append(oid)
+        reasons[reason] = reasons.get(reason, 0) + 1
+    if not bad_ids:
+        return {"ok": True, "deleted": 0, "drivers": driver_ids, "reasons": reasons}
+    id_params = {f"id{i}": oid for i, oid in enumerate(bad_ids)}
+    id_clause = ", ".join(f":id{i}" for i in range(len(id_params)))
+    try:
+        with conn.begin_nested():
+            conn.execute(text(f"DELETE FROM driver_kpi_observations WHERE id IN ({id_clause})"), id_params)
+        conn.commit()
+        return {"ok": True, "deleted": len(bad_ids), "drivers": driver_ids, "reasons": reasons}
+    except Exception as e:
+        conn.rollback()
+        return {"ok": False, "deleted": 0, "drivers": driver_ids, "reasons": reasons, "error": str(e)[:160]}
+
+
 def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
     """Try once to repair a gate-blocked or degraded read.
 
@@ -276,12 +424,38 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
             unfixed.append({**b, "repair_status": "no_deterministic_repair"})
 
         handled_warning_codes = {"stale_material_driver"}
+        for w in [x for x in warnings if isinstance(x, dict) and x.get("code") == "usefulness_missing_watch" and x.get("driver_id")]:
+            action = _ensure_driver_watch(sym, region, read, conn, str(w.get("driver_id")))
+            actions.append(action)
+            if (action.get("after") or {}).get("ok"):
+                handled_warning_codes.add("usefulness_missing_watch")
+
+        case_items = [x for x in warnings if isinstance(x, dict) and x.get("code") in CASE_USEFULNESS_WARNING_CODES]
+        if case_items:
+            action = _refresh_driver_case(sym, region, read, conn)
+            actions.append(action)
+            if (action.get("after") or {}).get("ok"):
+                handled_warning_codes.update(CASE_USEFULNESS_WARNING_CODES)
+
+        provider_items = [x for x in warnings if isinstance(x, dict) and x.get("code") == "provider_contradiction"]
+        if provider_items:
+            after = _quarantine_invalid_provider_observations(sym, region, read, conn, st, provider_items)
+            actions.append({
+                "kind": "quarantine_invalid_provider_observations",
+                "root_cause": "provider observations included rows whose quote did not state the driver or whose sign contradicted the quote",
+                "after": after,
+            })
+            if after.get("ok") and int(after.get("deleted") or 0) > 0:
+                handled_warning_codes.add("provider_contradiction")
+
         for w in warnings:
             if not isinstance(w, dict) or w.get("code") in handled_warning_codes:
                 continue
             code = w.get("code")
             if code == "kernel_gap_unexplained":
                 status = "kernel_reconciliation_required"
+            elif code == "kernel_inputs_reconciliation_required":
+                status = "kernel_input_reconciliation_required"
             elif code == "street_gap_unexplained":
                 status = "consensus_reconciliation_required"
             elif code == "forecast_calibration_bias":
@@ -292,15 +466,30 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
                 status = "driver_definition_rebuild_required"
             elif code == "usefulness_missing_watch":
                 status = "watch_template_rebuild_required"
-            elif code in {"usefulness_missing_case", "usefulness_unbalanced_case", "usefulness_case_misses_top_driver"}:
-                status = "case_rebuild_required"
+            elif code in CASE_USEFULNESS_WARNING_CODES:
+                case_action = next((a for a in actions if a.get("kind") == "refresh_driver_case"), None)
+                status = str(((case_action or {}).get("after") or {}).get("repair_status") or "case_rebuild_required")
             elif code in {"usefulness_missing_sensitivity_map", "usefulness_top_driver_hidden", "usefulness_top_driver_unsupported"}:
                 status = "decision_surface_rebuild_required"
             else:
                 status = "no_deterministic_repair"
             unfixed.append({**w, "repair_status": status})
 
-        if refreshed_data and not any(a.get("kind") != "targeted_refresh_driver_kpis" for a in actions):
+        structure_actions = [
+            a for a in actions
+            if a.get("kind") not in SUPPORT_REPAIR_KINDS and a.get("kind") != "targeted_refresh_driver_kpis"
+        ]
+        support_changed = any(
+            a.get("kind") in SUPPORT_REPAIR_KINDS and (a.get("after") or {}).get("ok")
+            for a in actions
+        ) or any(
+            a.get("kind") == "quarantine_invalid_provider_observations"
+            and (a.get("after") or {}).get("ok")
+            and int((a.get("after") or {}).get("deleted") or 0) > 0
+            for a in actions
+        )
+
+        if (refreshed_data or support_changed) and not structure_actions:
             return {"ok": True, "changed": True, "actions": actions, "unfixed": unfixed,
                     "version": cur.get("version"), "status": cur.get("status")}
 

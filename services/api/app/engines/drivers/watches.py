@@ -286,12 +286,85 @@ def _claims_condition(conn, symbol: str, cond: dict, region: str = "us") -> dict
             "hits": hits[:6], "last_print": {"period": latest} if latest else None}
 
 
+def _table_columns(conn, table: str) -> set[str]:
+    try:
+        if conn.engine.dialect.name == "sqlite":
+            rows = conn.execute(text(f"PRAGMA table_info({table})")).fetchall()
+            return {str(r[1]) for r in rows}
+        rows = conn.execute(text("""
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_name = :table
+        """), {"table": table}).fetchall()
+        return {str(r[0]) for r in rows}
+    except Exception:
+        conn.rollback()
+        return set()
+
+
+def _driver_print_condition(conn, watch: dict, cond: dict, region: str = "us") -> dict:
+    """A generic next-print watch for any material driver.
+
+    It is intentionally source-light: the condition is answered by the newest
+    admitted driver KPI observation. That gives every top driver an observable
+    "what would change the read" hook even when no sector-specific series or
+    counterparty claim template exists yet.
+    """
+    did = str(watch.get("driver_id") or cond.get("driver_id") or "")
+    out = {"id": cond.get("id"), "kind": "driver_print", "note": cond.get("note"),
+           "driver_id": did, "rule": cond.get("rule")}
+    if not did:
+        out.update({"status": "missing driver", "fired": None, "last_print": None})
+        return out
+    cols = _table_columns(conn, "driver_kpi_observations")
+    tie_breaker = "fetched_at" if "fetched_at" in cols else ("created_at" if "created_at" in cols else None)
+    order = f"period_end DESC, {tie_breaker} DESC" if tie_breaker else "period_end DESC"
+    try:
+        row = conn.execute(text(f"""
+            SELECT period_end, value, unit, source, source_ref
+            FROM driver_kpi_observations
+            WHERE symbol = :s AND region = :r AND driver_id = :d
+            ORDER BY {order}
+            LIMIT 1
+        """), {"s": str(watch.get("symbol") or "").upper(), "r": region, "d": did}).fetchone()
+    except Exception:
+        conn.rollback()
+        row = None
+    if not row:
+        out.update({"status": "no prints", "fired": None, "last_print": None})
+        return out
+    pe, value, unit, source, source_ref = row
+    if value is None:
+        out.update({"status": "no value", "fired": None, "last_print": None})
+        return out
+    last = {"period": str(pe)[:10] if pe else None, "value": float(value), "unit": unit,
+            "source": source, "source_ref": source_ref}
+    rule = cond.get("rule") or {}
+    threshold = rule.get("threshold")
+    op = str(rule.get("op") or "")
+    if threshold is None or op not in {"<", "<=", ">", ">="}:
+        out.update({"status": "observed", "fired": None, "last_print": last,
+                    "detail": f"last print {last['value']:.1%} at {last['period']}"})
+        return out
+    thr = float(threshold)
+    v = float(value)
+    fired = (v < thr) if op == "<" else (v <= thr) if op == "<=" else (v > thr) if op == ">" else (v >= thr)
+    out.update({"status": "fired" if fired else "holding", "fired": fired, "last_print": last,
+                "value": v, "detail": f"{v:.1%} at {last['period']}; fires {op} {thr:.1%}"})
+    return out
+
+
 def evaluate(conn, watch: dict, region: str = "us") -> dict:
     conds = watch.get("conditions") or []
     out = []
     for c in conds:
         try:
-            out.append(_series_condition(conn, c) if c.get("kind") == "series" else _claims_condition(conn, watch["symbol"], c, region))
+            if c.get("kind") == "series":
+                out.append(_series_condition(conn, c))
+            elif c.get("kind") == "driver_print":
+                out.append(_driver_print_condition(conn, watch, c, region))
+            else:
+                out.append(_claims_condition(conn, watch["symbol"], c, region))
         except Exception as e:
             log.debug("watch condition %s: %s", c.get("id"), e)
             out.append({"id": c.get("id"), "kind": c.get("kind"), "note": c.get("note"), "status": "error", "fired": None})
@@ -357,6 +430,68 @@ def ensure_template(conn, symbol: str, region: str = "us", *, structure: dict | 
     except Exception as e:
         conn.rollback(); log.debug("ensure_template %s: %s", symbol, e)
         return False
+
+
+def driver_watch_template(symbol: str, driver_id: str, row: dict | None = None) -> dict:
+    row = row or {}
+    label = row.get("label") or driver_id.replace("_", " ")
+    unit = row.get("unit") or "pct"
+    kind = str(row.get("kind") or "").lower()
+    lower_is_better = kind == "cost" or any(w in str(label).lower() for w in ("expense", "cost", "tax rate", "dilution"))
+    price_needs = (row.get("price_implied") or {}).get("value")
+    trend = ((row.get("trend") or {}).get("path") or [None])[0]
+    threshold = price_needs if price_needs is not None else trend
+    op = "<=" if lower_is_better else ">="
+    if threshold is None:
+        note = f"Next reported {label} print"
+        rule = {"metric": "latest_driver_print"}
+    else:
+        note = f"Next reported {label} print clears the read's bar"
+        rule = {"metric": "latest_driver_print", "op": op, "threshold": threshold, "unit": unit}
+    return {
+        "symbol": symbol.upper(),
+        "driver_id": driver_id,
+        "label": f"Next {label} print",
+        "conditions": [{
+            "id": "latest_driver_print",
+            "kind": "driver_print",
+            "driver_id": driver_id,
+            "note": note,
+            "rule": rule,
+        }],
+    }
+
+
+def ensure_driver_watch(conn, symbol: str, region: str, driver_id: str, row: dict | None = None,
+                        *, created_by: str = "usefulness_repair") -> dict[str, Any]:
+    """Create a deterministic watch for a specific driver if one is absent."""
+    sym = symbol.upper()
+    did = str(driver_id or "")
+    if not did:
+        return {"ok": False, "changed": False, "reason": "missing_driver_id"}
+    try:
+        n = conn.execute(text("""
+            SELECT count(*) FROM driver_watches
+            WHERE symbol = :s AND region = :r AND driver_id = :d
+        """), {"s": sym, "r": region, "d": did}).scalar()
+    except Exception as e:
+        conn.rollback()
+        return {"ok": False, "changed": False, "reason": "query_failed", "error": str(e)[:120]}
+    if n:
+        return {"ok": True, "changed": False, "reason": "already_exists", "driver_id": did}
+    w = driver_watch_template(sym, did, row)
+    try:
+        with conn.begin_nested():
+            conn.execute(text("""
+                INSERT INTO driver_watches (symbol, region, driver_id, label, conditions_json, created_by)
+                VALUES (:s, :r, :d, :l, :c, :by)
+            """), {"s": sym, "r": region, "d": did, "l": w["label"],
+                   "c": json.dumps(w["conditions"]), "by": created_by})
+        conn.commit()
+        return {"ok": True, "changed": True, "driver_id": did, "label": w["label"]}
+    except Exception as e:
+        conn.rollback()
+        return {"ok": False, "changed": False, "reason": "insert_failed", "error": str(e)[:120]}
 
 
 def watches_for(conn, symbol: str, region: str = "us") -> list[dict]:

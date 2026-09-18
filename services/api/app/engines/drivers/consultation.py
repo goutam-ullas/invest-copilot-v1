@@ -41,9 +41,11 @@ def _case_v2(read: dict, region: str, conn) -> dict | None:
     Off unless XE_CASE_V2; a read never spends."""
     try:
         from .case import CASE_V2, case_for_consultation
+        c = case_for_consultation(read, conn=conn, region=region, allow_generate=False)
+        if c.get("ok") and (CASE_V2 or not c.get("stale")):
+            return c
         if not CASE_V2:
             return None
-        c = case_for_consultation(read, conn=conn, region=region, allow_generate=False)
         return c if c.get("ok") else None
     except Exception as e:
         log.debug("consult(%s): case v2 unavailable: %s", read.get("symbol"), e)
@@ -261,7 +263,12 @@ def _extreme(at_trend, spot) -> dict | None:
 
 def _fragile(table_drivers: dict, sens: list[dict], variant: dict, limit: int = 3) -> list[dict]:
     """Where it breaks: the priced drivers where the price-implied value sits
-    farthest from trend, weighted by how much the price responds to them."""
+    farthest from trend, weighted by how much the price responds to them.
+
+    The largest valuation-sensitivity driver is included even when it lacks a
+    solved variant delta. Otherwise the product can hide the very driver that
+    moves valuation most.
+    """
     span = {s["driver_id"]: (s.get("span_pct") or 0.0) for s in sens}
     out = []
     for did, v in variant.items():
@@ -270,7 +277,30 @@ def _fragile(table_drivers: dict, sens: list[dict], variant: dict, limit: int = 
                     "delta": v["delta"], "span_pct": span.get(did, 0.0), "score": abs(v["delta"]) * (span.get(did, 0.0) or 0.0),
                     "reported": (row.get("reported") or {}).get("value"), "n_observations": (row.get("reported") or {}).get("n_observations")})
     out.sort(key=lambda x: -x["score"])
-    return out[:limit]
+    selected = out[:limit]
+    if span:
+        top_id, top_span = max(span.items(), key=lambda kv: kv[1])
+        if top_id and top_span and top_id not in {x.get("driver_id") for x in selected}:
+            row = table_drivers.get(top_id) or {}
+            trend_path = (row.get("trend") or {}).get("path") or []
+            trend = trend_path[0] if trend_path else None
+            price_implied = (row.get("price_implied") or {}).get("value")
+            delta = (price_implied - trend) if price_implied is not None and trend is not None else None
+            top_item = {
+                "driver_id": top_id,
+                "label": row.get("label") or top_id,
+                "trend": trend,
+                "price_implied": price_implied,
+                "delta": delta,
+                "span_pct": top_span,
+                "score": abs(delta) * top_span if delta is not None else top_span,
+                "reported": (row.get("reported") or {}).get("value"),
+                "n_observations": (row.get("reported") or {}).get("n_observations"),
+                "basis": "largest valuation sensitivity",
+            }
+            selected = [top_item] + [x for x in selected if x.get("driver_id") != top_id]
+            selected = selected[:limit]
+    return selected
 
 
 def _public_audit(audit: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -308,11 +338,13 @@ _ACTIONABLE_GATE_WARNING_CODES = {
     "kernel_gap_unexplained",
     "street_gap_unexplained",
     "forecast_calibration_bias",
+    "kernel_inputs_reconciliation_required",
     "provider_contradiction",
     "usefulness_case_misses_top_driver",
     "usefulness_missing_case",
     "usefulness_missing_sensitivity_map",
     "usefulness_missing_watch",
+    "usefulness_stale_case",
     "usefulness_top_driver_hidden",
     "usefulness_top_driver_unsupported",
     "usefulness_unbalanced_case",

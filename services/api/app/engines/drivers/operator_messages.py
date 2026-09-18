@@ -27,11 +27,13 @@ OPERATOR_WARNING_CODES = {
     "kernel_gap_unexplained",
     "street_gap_unexplained",
     "forecast_calibration_bias",
+    "kernel_inputs_reconciliation_required",
     "provider_contradiction",
     "usefulness_case_misses_top_driver",
     "usefulness_missing_case",
     "usefulness_missing_sensitivity_map",
     "usefulness_missing_watch",
+    "usefulness_stale_case",
     "usefulness_top_driver_hidden",
     "usefulness_top_driver_unsupported",
     "usefulness_unbalanced_case",
@@ -129,12 +131,20 @@ def _operator_tasks(repair: dict[str, Any] | None, items: list[dict[str, Any]] |
     tasks: list[dict[str, Any]] = []
     anthropic_blob = _provider_error_blob(repair, {"anthropic"}) or blob
     if "anthropic" in anthropic_blob and "credit balance is too low" in anthropic_blob:
-        tasks.append(_task(
-            "Anthropic",
-            "Top up Anthropic API credits or switch DRIVER_KPI_EXTRACT_MODEL to a funded provider.",
-            reason="Driver KPI/cross-entity extraction failed with Anthropic credit balance too low.",
-            source="filing/press-release/cross-entity extraction",
-        ))
+        if "refresh_driver_case" in blob:
+            tasks.append(_task(
+                "Anthropic",
+                "Top up Anthropic API credits or switch XE_CASE_V2_MODEL to a funded provider for case generation.",
+                reason="Driver case generation failed with Anthropic credit balance too low.",
+                source="driver case generation",
+            ))
+        else:
+            tasks.append(_task(
+                "Anthropic",
+                "Top up Anthropic API credits or switch DRIVER_KPI_EXTRACT_MODEL to a funded provider.",
+                reason="Driver KPI/cross-entity extraction failed with Anthropic credit balance too low.",
+                source="filing/press-release/cross-entity extraction",
+            ))
     elif "anthropic" in anthropic_blob and ("rate" in anthropic_blob or "429" in anthropic_blob):
         tasks.append(_task(
             "Anthropic",
@@ -234,11 +244,11 @@ def _operator_tasks(repair: dict[str, Any] | None, items: list[dict[str, Any]] |
             source="watch series",
             severity="medium",
         ))
-    if "kernel_reconciliation_required" in blob or "kernel_gap_unexplained" in item_codes:
+    if "kernel_reconciliation_required" in blob or "kernel_input_reconciliation_required" in blob or "kernel_gap_unexplained" in item_codes or "kernel_inputs_reconciliation_required" in item_codes:
         tasks.append(_task(
             "Dawo valuation kernel",
-            "Complete the non-revenue valuation bridge: margin path, WACC, terminal multiple, cash conversion, tax, dilution, capex, and NWC.",
-            reason="Revenue path is near consensus, but the audit could not explain the price gap through margin, rate, multiple, or filing-checked inputs.",
+            "Complete the valuation-kernel reconciliation: margin path, WACC, terminal multiple, cash conversion, tax, dilution, capex, NWC, and share count.",
+            reason="The read has a valuation-kernel bridge or filing-checked input mismatch that was not auto-repaired.",
             source="valuation kernel",
         ))
     if "consensus_reconciliation_required" in blob or "street_gap_unexplained" in item_codes:
@@ -277,7 +287,7 @@ def _operator_tasks(repair: dict[str, Any] | None, items: list[dict[str, Any]] |
             source="driver watches",
             severity="medium",
         ))
-    if "case_rebuild_required" in blob or item_codes & {"usefulness_missing_case", "usefulness_unbalanced_case", "usefulness_case_misses_top_driver"}:
+    if "case_rebuild_required" in blob or item_codes & {"usefulness_missing_case", "usefulness_stale_case", "usefulness_unbalanced_case", "usefulness_case_misses_top_driver"}:
         tasks.append(_task(
             "Dawo case engine",
             "Refresh the cached two-sided case from the current read pack and tie bear/bull weightings to the top driver.",

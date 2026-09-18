@@ -462,7 +462,7 @@ def _number_tokens(value: float, unit: str) -> list[str]:
     '22%', '22 percent', '22.0'; 0.746 -> '74.6'; 1200000 -> '1.2 million' ..."""
     toks: list[str] = []
     if unit in ("pct", "ratio"):
-        p = value * 100.0
+        p = abs(value) * 100.0
         for fmt in (f"{p:.0f}", f"{p:.1f}", f"{p:.2f}"):
             toks += [fmt + "%", fmt + " percent", fmt + " %", fmt + " percentage points"]
             if "." in fmt and not fmt.endswith(".0") and not fmt.endswith(".00"):
@@ -502,6 +502,8 @@ _GENERIC = {"growth", "revenue", "revenues", "change", "rate", "ratio", "margin"
 
 def _states_the_quantity(driver: dict, quote_norm: str) -> bool:
     kind = str(driver.get("kind") or "").lower()
+    if "m365" in quote_norm:
+        quote_norm = f"{quote_norm} microsoft 365"
     # The company's own name for the metric proves the quantity: "Mobility Gross
     # Bookings grew 18%" is a volume sentence for a gross-bookings driver even
     # though it names no units (register 69, 2026-09-13).
@@ -515,6 +517,8 @@ def _states_the_quantity(driver: dict, quote_norm: str) -> bool:
             return True
         if len(toks) >= 2 and all(w in quote_norm for w in toks):
             return True
+        if toks:
+            return False
     if kind == "level" and driver.get("_twin_of"):
         # a segment's dollar level: the row or sentence must name the segment (register 75)
         seg = str(driver.get("label") or "").replace(" revenue, the dollar level", "")
@@ -526,7 +530,24 @@ def _states_the_quantity(driver: dict, quote_norm: str) -> bool:
     # growth / rate / cost drivers: a content word from the label must appear
     words = [w for w in re.split(r"[^a-z0-9]+", str(driver.get("label") or driver.get("id") or "").lower())
              if len(w) > 2 and w not in _GENERIC]
-    return not words or any(w in quote_norm for w in words)
+    if not words:
+        return True
+    if len(words) == 1:
+        return words[0] in quote_norm
+    return all(w in quote_norm for w in words)
+
+
+_NEGATIVE_GROWTH = re.compile(r"\b(decreased|declined|down|fell|dropped|lower)\b", re.I)
+
+
+def _normalize_directional_growth_value(driver: dict, value: float, quote: str) -> float:
+    unit = driver.get("unit") or "pct"
+    kind = str(driver.get("kind") or "growth").lower()
+    if unit != "pct" or kind != "growth":
+        return value
+    if value > 0 and _NEGATIVE_GROWTH.search(quote):
+        return -abs(value)
+    return value
 
 
 _SEQUENTIAL = re.compile(r"\b(sequential(ly)?|quarter[- ]over[- ]quarter|q/q|qoq|from the (prior|previous|preceding) quarter|"
@@ -544,13 +565,14 @@ def validate_extraction(item: dict, transcript: str, drivers: dict[str, dict]) -
     value = coerce_number(item.get("value"), drivers[did].get("unit") or "pct")
     if value is None:
         return False, "value is not a number"
-    item["value"] = value
     quote = str(item.get("quote") or "").strip()
     if len(quote) < 12:
         return False, "no quote"
     if _norm(quote) not in _norm(transcript):
         return False, "quote is not verbatim in the transcript"
     unit = drivers[did].get("unit") or "pct"
+    value = _normalize_directional_growth_value(drivers[did], value, quote)
+    item["value"] = value
     q = _norm(quote)
     if not any(re.search(r"(?<![\d.])" + re.escape(_norm(t) or t) + r"(?![\d])", q) for t in _number_tokens(value, unit)):
         return False, "the quoted sentence does not contain the reported number"

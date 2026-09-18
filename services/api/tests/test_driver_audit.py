@@ -349,6 +349,25 @@ def test_dominant_sensitivity_passes_when_the_read_explains_it():
     assert not any(w["code"] == "fragile_single_driver" for w in gate["warnings"])
 
 
+def test_fragile_surface_includes_top_sensitivity_driver_without_variant_delta():
+    from app.engines.drivers.consultation import _fragile
+
+    drivers = {
+        "services_growth": {"label": "Services growth", "reported": {"value": 0.1}, "trend": {"path": [0.1]}},
+        "cloud_growth": {"label": "Cloud growth", "reported": {"value": 0.2}, "trend": {"path": [0.2]}},
+    }
+    variant = {"services_growth": {"trend": 0.1, "price_implied": 0.16, "delta": 0.06}}
+    sens = [
+        {"driver_id": "services_growth", "span_pct": 0.10},
+        {"driver_id": "cloud_growth", "span_pct": 0.90},
+    ]
+
+    out = _fragile(drivers, sens, variant, limit=1)
+
+    assert out[0]["driver_id"] == "cloud_growth"
+    assert out[0]["basis"] == "largest valuation sensitivity"
+
+
 def test_usefulness_gate_degrades_clean_read_that_hides_the_top_driver(db_engine):
     read = _investor_useful_read()
     read["expectations"] = {"sentence": {"parts": {"driver_id": "delivery_growth"}}}
@@ -479,6 +498,7 @@ def test_kernel_inputs_the_filings_contradict_are_flagged(db_engine):
     assert len(codes) == 2                                                                                   # the tax rate (15 points apart) and the share drift (sign differs)
     texts = " ".join(f["text"] for f in out["flags"] if f["code"] == "kernel_inputs")
     assert "21%" in texts and "6%" in texts and "+2.5%" in texts and "-1.0%" in texts
+    assert any(w["code"] == "kernel_inputs_reconciliation_required" for w in out["gate"]["warnings"])
 
 
 def test_integrity_gate_blocks_inverted_margin_direction(db_engine):

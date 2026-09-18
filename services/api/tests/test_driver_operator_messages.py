@@ -342,6 +342,37 @@ def test_fmp_task_requires_fmp_provider_error_not_source_refs_or_driver_words():
     assert not any(t["provider"] == "Financial Modeling Prep" for t in tasks)
 
 
+def test_anthropic_case_generation_failure_names_case_model_knob():
+    repair = {
+        "ok": True,
+        "changed": False,
+        "actions": [{
+            "kind": "refresh_driver_case",
+            "after": {
+                "ok": False,
+                "reason": "llm_unavailable",
+                "provider": "Anthropic",
+                "provider_key": "anthropic",
+                "repair_status": "anthropic_credits_required",
+                "error": "Error code: 400 - Your credit balance is too low to access the Anthropic API.",
+            },
+        }],
+        "unfixed": [{
+            "code": "usefulness_missing_case",
+            "driver_id": "adjusted_ebitda_margin",
+            "repair_status": "anthropic_credits_required",
+        }],
+    }
+    tasks = OM._operator_tasks(repair, repair["unfixed"])
+
+    assert any(
+        t["provider"] == "Anthropic"
+        and "XE_CASE_V2_MODEL" in t["action"]
+        and t["source"] == "driver case generation"
+        for t in tasks
+    )
+
+
 def test_public_audit_strips_operator_only_repair_detail():
     public = _public_audit(_audit())
     blocker = public["gate"]["blockers"][0]

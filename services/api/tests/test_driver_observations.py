@@ -121,6 +121,57 @@ def test_validate_extraction_admits_only_verbatim_quotes_with_the_number():
     assert ok({"driver_id": "gross_margin", "value": 0.746, "quote": ""})[0] is False
 
 
+def test_validate_extraction_rejects_broad_parent_sentence_for_stated_driver():
+    drivers = {
+        "server_products_and_cloud_services_growth": {
+            "unit": "pct",
+            "kind": "growth",
+            "label": "Server products and cloud services revenue growth",
+            "stated_as": "server products and cloud services revenue growth",
+        }
+    }
+    txt = (
+        "Revenue increased $50.1 billion or 18% driven by growth in Microsoft Cloud. "
+        "Server products and cloud services revenue increased $31.0 billion or 31% driven by Azure and other cloud services."
+    )
+
+    broad = O.validate_extraction({
+        "driver_id": "server_products_and_cloud_services_growth",
+        "value": 0.18,
+        "period": "year",
+        "quote": "Revenue increased $50.1 billion or 18% driven by growth in Microsoft Cloud.",
+    }, txt, drivers)
+    exact = O.validate_extraction({
+        "driver_id": "server_products_and_cloud_services_growth",
+        "value": 0.31,
+        "period": "year",
+        "quote": "Server products and cloud services revenue increased $31.0 billion or 31% driven by Azure and other cloud services.",
+    }, txt, drivers)
+
+    assert broad == (False, "the sentence does not state a growth quantity for this driver")
+    assert exact == (True, "ok")
+
+
+def test_validate_extraction_normalizes_decreased_growth_sign():
+    drivers = {
+        "more_personal_computing_growth": {
+            "unit": "pct",
+            "kind": "growth",
+            "label": "More Personal Computing revenue growth",
+        }
+    }
+    txt = "Revenue in More Personal Computing was $12.9 billion and decreased 4% from a year ago."
+    item = {
+        "driver_id": "more_personal_computing_growth",
+        "value": 0.04,
+        "period": "quarter",
+        "quote": txt,
+    }
+
+    assert O.validate_extraction(item, txt, drivers) == (True, "ok")
+    assert item["value"] == pytest.approx(-0.04)
+
+
 def test_deterministic_release_parser_captures_yoy_platform_revenue_growth(db_engine):
     _facts(db_engine, "NVDA")
     structure = {
