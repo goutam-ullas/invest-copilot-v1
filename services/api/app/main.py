@@ -90,6 +90,7 @@ from .routes.brokers import router as brokers_router
 from .routes.billing import router as billing_router
 from .routes.investigations import router as investigations_router
 from .routes.feedback import router as feedback_router
+from .routes.slack import router as slack_router
 from .routes.track_record import router as track_record_router
 from .routes.track_along import router as track_along_router
 from .routes.unsubscribe import router as unsubscribe_router
@@ -171,6 +172,7 @@ app.include_router(brokers_router)
 app.include_router(billing_router)
 app.include_router(investigations_router)
 app.include_router(feedback_router)
+app.include_router(slack_router)
 # Phase 7.37 — public track-record page; no auth required.
 app.include_router(track_record_router)
 app.include_router(track_along_router)

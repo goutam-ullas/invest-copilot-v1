@@ -289,6 +289,19 @@ def test_owner_message_posts_to_slack_before_email_fallback(db_engine, monkeypat
     assert out["notified"]["email"] is False
     assert slack_calls and slack_calls[0]["url"] == "https://example.invalid/slack"
     assert "Dawo integrity repair needs attention" in slack_calls[0]["json"]["text"]
+    blocks = slack_calls[0]["json"]["blocks"]
+    action_elements = [
+        element
+        for block in blocks
+        if block.get("type") == "actions"
+        for element in block.get("elements", [])
+    ]
+    labels = {element["text"]["text"] for element in action_elements}
+    payloads = [json.loads(element["value"]) for element in action_elements]
+    assert "Repair completed - retry gate" in labels
+    assert "Show current status" in labels
+    assert {p["action"] for p in payloads} == {"retry_after_human_fix", "show_status"}
+    assert all(element["action_id"] == "dawo_operator_action" for element in action_elements)
     assert row[0] is not None and row[1] is None
     assert email_calls == []
 
@@ -311,6 +324,18 @@ def test_slack_includes_specific_operator_tasks(db_engine, monkeypatch):
     assert "operator task" in text
     assert "Anthropic" in text and "Top up Anthropic API credits" in text
     assert "Financial Modeling Prep" in text and "FMP Ultimate transcript" in text
+    action_elements = [
+        element
+        for block in slack_calls[0]["json"]["blocks"]
+        if block.get("type") == "actions"
+        for element in block.get("elements", [])
+    ]
+    labels = {element["text"]["text"] for element in action_elements}
+    values = [json.loads(element["value"]) for element in action_elements]
+    assert "Anthropic fixed - retry extraction" in labels
+    assert "FMP fixed - rerun transcript refresh" in labels
+    assert any(v.get("provider") == "Anthropic" and v.get("fix_type") == "anthropic_extraction_restored" for v in values)
+    assert any(v.get("provider") == "Financial Modeling Prep" and v.get("fix_type") == "fmp_transcript_access_restored" for v in values)
 
 
 def test_fmp_task_requires_fmp_provider_error_not_source_refs_or_driver_words():

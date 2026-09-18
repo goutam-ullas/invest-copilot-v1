@@ -429,6 +429,8 @@ def _send_operator_slack(payload: dict[str, Any], gate: dict[str, Any], repair: 
     webhook = _slack_webhook()
     if not webhook:
         return False
+    from . import operator_control as OC
+
     mention = (
         (os.getenv("INTEGRITY_SLACK_MENTION") or "").strip()
         or (os.getenv("ALERTS_SLACK_MENTION") or "").strip()
@@ -467,8 +469,29 @@ def _send_operator_slack(payload: dict[str, Any], gate: dict[str, Any], repair: 
         )
     if top_item:
         lines.append(f"- top issue: {top_item}")
+    button_specs = OC.slack_action_specs(payload, repair, dedup_key)
+    buttons = []
+    for spec in button_specs:
+        value_payload = spec.get("value") if isinstance(spec.get("value"), dict) else {}
+        button = {
+            "type": "button",
+            "text": {"type": "plain_text", "text": str(spec.get("label") or "Run action")[:75]},
+            "action_id": str(spec.get("action_id") or OC.SLACK_DYNAMIC_ACTION_ID),
+            "value": json.dumps(value_payload, default=str, separators=(",", ":"), sort_keys=True)[:2000],
+        }
+        if spec.get("style") in {"primary", "danger"}:
+            button["style"] = spec["style"]
+        buttons.append(button)
+    blocks = [
+        {
+            "type": "section",
+            "text": {"type": "mrkdwn", "text": "\n".join(lines)[:2800]},
+        },
+    ]
+    if buttons:
+        blocks.append({"type": "actions", "elements": buttons[:5]})
     try:
-        requests.post(webhook, json={"text": "\n".join(lines)[:3000]}, timeout=10).raise_for_status()
+        requests.post(webhook, json={"text": "\n".join(lines)[:3000], "blocks": blocks}, timeout=10).raise_for_status()
         return True
     except Exception as e:
         log.warning("driver integrity Slack alert failed: %s", e)
