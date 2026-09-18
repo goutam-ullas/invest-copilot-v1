@@ -42,6 +42,9 @@ BASELINE_SPOT_BAND = 0.15           # the model baseline is close enough to spot
 MARGIN_EXPLANATION_PP = 0.02        # margin delta large enough to explain as a real expectation
 WACC_EXPLANATION_BAND = 0.03        # required WACC within 300 bps of the kernel is a plausible market bridge
 MULTIPLE_EXPLANATION_RATIO = 0.50   # required exit multiple within +/-50% of the kernel is a plausible bridge
+FORECAST_BIAS_MIN_SAMPLE = 5        # resolved ledger rows before bias affects read readiness
+FORECAST_BIAS_GROWTH_THRESHOLD = 0.04
+FORECAST_BIAS_RATIO_THRESHOLD = 0.02
 STALE_QUARTERS = 2
 SHOCK_RECENT_N = 12                # quarters in the "recent" window for the shock check
 CHURN_VERSIONS_PER_WEEK = 3
@@ -617,6 +620,60 @@ def _freshness_root_cause(diag: dict[str, Any], row: dict) -> str:
     return "driver_observation_lag"
 
 
+def _forecast_bias_threshold(row: dict) -> float:
+    return FORECAST_BIAS_RATIO_THRESHOLD if (row.get("unit") or "") == "ratio" else FORECAST_BIAS_GROWTH_THRESHOLD
+
+
+def _forecast_calibration_for_driver(conn, symbol: str, region: str, driver_id: str) -> dict[str, Any] | None:
+    """Resolved forecast-ledger performance for the driver trend source.
+
+    Prefer same-symbol history; fall back to the same driver id across symbols
+    only after the sample is large enough. This keeps the gate point-in-time:
+    it consumes only rows whose actual print has already resolved.
+    """
+    base_sql = """
+        SELECT COUNT(*) AS n,
+               AVG(error_value) AS bias,
+               AVG(abs_error) AS mae,
+               SUM(CASE WHEN outcome = 'above' THEN 1 ELSE 0 END) AS n_above,
+               SUM(CASE WHEN outcome = 'below' THEN 1 ELSE 0 END) AS n_below,
+               MIN(resolved_at) AS first_resolved_at,
+               MAX(resolved_at) AS last_resolved_at
+        FROM analysis_forecast_ledger
+        WHERE region = :r
+          AND status = 'resolved'
+          AND forecast_type = 'driver_trend_forecast'
+          AND source = 'trend'
+          AND driver_id = :d
+          AND error_value IS NOT NULL
+          AND abs_error IS NOT NULL
+    """
+    scopes = [
+        ("symbol_driver", base_sql + " AND symbol = :s", {"s": symbol.upper(), "r": region, "d": driver_id}),
+        ("driver_global", base_sql, {"r": region, "d": driver_id}),
+    ]
+    for scope, sql, params in scopes:
+        rows = _q(conn, sql, **params)
+        if not rows:
+            continue
+        n, bias, mae, above, below, first_resolved, last_resolved = rows[0]
+        count = int(n or 0)
+        if count < FORECAST_BIAS_MIN_SAMPLE:
+            continue
+        return {
+            "driver_id": driver_id,
+            "scope": scope,
+            "n": count,
+            "bias": round(float(bias or 0.0), 4),
+            "mae": round(float(mae or 0.0), 4),
+            "above_rate": round(float(above or 0) / count, 4) if count else None,
+            "below_rate": round(float(below or 0) / count, 4) if count else None,
+            "first_resolved_at": str(first_resolved) if first_resolved else None,
+            "last_resolved_at": str(last_resolved) if last_resolved else None,
+        }
+    return None
+
+
 def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
     """Hard invariants for showing an investor-grade read.
 
@@ -782,6 +839,43 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
                             root_cause=diag["root_cause"],
                             repair="refresh statement, segment, filing, transcript, and press-release KPI observations once; if still stale, route the missing-source diagnosis to the operator",
                         ))
+        # 1b. calibration feedback -------------------------------------------
+        for did, d in drivers.items():
+            share = sensitivity_shares.get(did, 0.0)
+            material = _material_driver(d, share)
+            cal = _forecast_calibration_for_driver(conn, sym, region, str(did))
+            if not cal:
+                continue
+            threshold = _forecast_bias_threshold(d)
+            if abs(float(cal.get("bias") or 0.0)) < threshold:
+                continue
+            direction = "under-forecasted" if float(cal["bias"]) > 0 else "over-forecasted"
+            cal = {
+                **cal,
+                "label": d.get("label") or did,
+                "threshold": threshold,
+                "material": material,
+                "sensitivity_share": round(share, 4),
+                "direction": direction,
+            }
+            checks.setdefault("forecast_calibration", []).append(cal)
+            flags.append({
+                "code": "forecast_bias",
+                "severity": "medium" if material else "low",
+                "driver_id": did,
+                "text": (
+                    f"{d.get('label') or did}: prior trend forecasts {direction} actual prints "
+                    f"by {abs(float(cal['bias'])):.1%} on average across {cal['n']} resolved observations."
+                ),
+            })
+            if material:
+                _add_gate_warning(gate, _gate_item(
+                    "forecast_calibration_bias",
+                    f"{d.get('label') or did}: resolved forecast history shows a {direction} trend bias of {abs(float(cal['bias'])):.1%}.",
+                    driver_id=did,
+                    root_cause="resolved_forecast_error_bias",
+                    repair="recalibrate the driver's trend/fade prior or source mapping, then rerun the read baseline",
+                ))
         # 2. the street --------------------------------------------------------
         cons = _consensus_by_fy(conn, sym, region)
         path = _at_trend_revenue_path(read, years=2)

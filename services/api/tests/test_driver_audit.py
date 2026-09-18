@@ -98,6 +98,57 @@ def test_material_stale_driver_degrades_gate_with_root_cause(db_engine):
     assert diag["root_cause"] == "segment_refresh_or_quarterly_segment_mapping_gap"
 
 
+def test_resolved_forecast_bias_degrades_material_driver_readiness(db_engine):
+    with db_engine.begin() as c:
+        for i in range(5):
+            issued = f"2026-0{i + 1}-15"
+            actual = 0.18 + i * 0.002
+            pred = 0.10 + i * 0.002
+            c.execute(text("""
+                INSERT INTO analysis_forecast_ledger
+                  (symbol, region, issued_on, issued_at, surface, structure_version, driver_id,
+                   forecast_type, source, horizon_idx, value, unit, status, outcome,
+                   actual_value, actual_period, error_value, abs_error, resolved_at, digest)
+                VALUES
+                  ('UBER', 'us', :issued, :issued, 'driver_consultation', 5, 'mobility_growth',
+                   'driver_trend_forecast', 'trend', 1, :pred, 'pct', 'resolved', 'above',
+                   :actual, '2026-06-30', :err, :abs_err, '2026-07-15T00:00:00+00:00', :digest)
+            """), {
+                "issued": issued,
+                "pred": pred,
+                "actual": actual,
+                "err": actual - pred,
+                "abs_err": abs(actual - pred),
+                "digest": f"forecast-bias-{i}",
+            })
+    read = _read()
+    read["structure"]["status"] = "active"
+    read["structure"]["reviewed_by"] = "reviewer"
+    read["structure"]["collapsed"] = []
+    read["coverage"] = {"n_drivers": 4, "n_meeting": 4}
+    read["drivers"]["mobility_growth"]["reported"]["period_end"] = "2026-06-30"
+    read["drivers"]["mobility_growth"]["definition"] = {
+        "text": "Year-over-year segment revenue growth.",
+        "denominator": "prior-period segment revenue",
+    }
+    read["drivers"]["mobility_growth"]["price_implied"] = {"value": 0.18, "price_at": 71.67}
+    read["sensitivities"] = [{
+        "driver_id": "mobility_growth",
+        "span_pct": 0.25,
+        "price_up": 80.0,
+        "price_down": 60.0,
+    }]
+
+    with db_engine.connect() as c:
+        out = A.audit(read, c, "us", observations={})
+
+    assert out["gate"]["status"] == "degraded"
+    assert out["checks"]["forecast_calibration"][0]["bias"] == pytest.approx(0.08)
+    assert out["checks"]["forecast_calibration"][0]["direction"] == "under-forecasted"
+    assert any(w["code"] == "forecast_calibration_bias" for w in out["gate"]["warnings"])
+    assert any(f["code"] == "forecast_bias" and f["severity"] == "medium" for f in out["flags"])
+
+
 def test_immaterial_stale_print_is_visible_but_not_gate_degrading(db_engine):
     read = _read()
     read["drivers"]["delivery_growth"]["price_implied"] = {"value": 1.20, "price_at": 71.67}

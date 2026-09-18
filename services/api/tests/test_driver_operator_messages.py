@@ -93,6 +93,36 @@ def _degraded_audit() -> dict:
     }
 
 
+def _calibration_bias_audit() -> dict:
+    return {
+        "flags": [{"code": "forecast_bias", "severity": "medium", "text": "x"}],
+        "n_high": 0,
+        "n_medium": 1,
+        "audited_at": "2026-09-17T10:00:00+00:00",
+        "gate": {
+            "status": "degraded",
+            "checked_at": "2026-09-17T10:00:00+00:00",
+            "warnings": [{
+                "code": "forecast_calibration_bias",
+                "driver_id": "mobility_growth",
+                "text": "Mobility revenue: resolved forecast history shows an under-forecasted trend bias of 8.0%.",
+                "root_cause": "resolved_forecast_error_bias",
+                "repair": "recalibrate the driver's trend/fade prior or source mapping",
+            }],
+        },
+        "repair": {
+            "ok": True,
+            "changed": False,
+            "actions": [],
+            "unfixed": [{
+                "code": "forecast_calibration_bias",
+                "driver_id": "mobility_growth",
+                "repair_status": "calibration_rebuild_required",
+            }],
+        },
+    }
+
+
 def test_unresolved_integrity_failure_creates_deduped_owner_message(db_engine, monkeypatch):
     monkeypatch.setattr(OM, "_send_operator_notification", lambda payload: False)
     monkeypatch.setattr(OM, "_send_operator_slack", lambda payload, gate, repair, dedup_key: False)
@@ -134,6 +164,22 @@ def test_degraded_readiness_failure_creates_owner_message(db_engine, monkeypatch
     assert any(t["provider"] == "Anthropic" and "Top up" in t["action"] for t in tasks)
     assert any(t["provider"] == "Financial Modeling Prep" and "FMP Ultimate transcript" in t["action"] for t in tasks)
     assert any(t["provider"] == "Dawo valuation kernel" for t in tasks)
+
+
+def test_calibration_bias_creates_calibration_operator_task(db_engine, monkeypatch):
+    monkeypatch.setattr(OM, "_send_operator_notification", lambda payload: False)
+    monkeypatch.setattr(OM, "_send_operator_slack", lambda payload, gate, repair, dedup_key: False)
+    monkeypatch.setattr(OM, "_send_operator_email", lambda payload, gate, repair, dedup_key: False)
+    with db_engine.connect() as conn:
+        out = OM.record(conn, "UBER", "us", 6, _calibration_bias_audit())
+        row = conn.execute(text("SELECT status, payload_json FROM driver_integrity_messages")).fetchone()
+
+    assert out and out["ok"] is True and out["status"] == "manual_repair_required"
+    status, payload_json = row
+    payload = json.loads(payload_json) if isinstance(payload_json, str) else payload_json
+    assert status == "manual_repair_required"
+    assert payload["codes"] == ["forecast_calibration_bias"]
+    assert any(t["provider"] == "Dawo calibration loop" for t in payload["operator_tasks"])
 
 
 def test_owner_message_posts_to_slack_before_email_fallback(db_engine, monkeypatch):

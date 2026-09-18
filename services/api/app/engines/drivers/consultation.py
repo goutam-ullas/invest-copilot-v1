@@ -307,6 +307,7 @@ _ACTIONABLE_GATE_WARNING_CODES = {
     "stale_material_driver",
     "kernel_gap_unexplained",
     "street_gap_unexplained",
+    "forecast_calibration_bias",
 }
 
 

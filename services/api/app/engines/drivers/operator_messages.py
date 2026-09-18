@@ -26,6 +26,7 @@ OPERATOR_WARNING_CODES = {
     "stale_material_driver",
     "kernel_gap_unexplained",
     "street_gap_unexplained",
+    "forecast_calibration_bias",
 }
 
 
@@ -207,6 +208,13 @@ def _operator_tasks(repair: dict[str, Any] | None) -> list[dict[str, Any]]:
             "Reconcile the trend revenue path to street revenue or mark the read explicitly as a variant view.",
             reason="At-trend revenue path diverges from consensus beyond the gate band.",
             source="driver trends vs consensus",
+        ))
+    if "calibration_rebuild_required" in blob or "forecast_calibration_bias" in blob:
+        tasks.append(_task(
+            "Dawo calibration loop",
+            "Refit the driver's trend/fade prior or source mapping, then rerun the analysis quality baseline.",
+            reason="Resolved forecast history shows a repeat bias in the current trend forecast source.",
+            source="analysis forecast ledger",
         ))
     seen: set[tuple[str, str]] = set()
     out: list[dict[str, Any]] = []
