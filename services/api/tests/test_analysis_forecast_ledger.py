@@ -309,10 +309,14 @@ def test_run_quality_baseline_uses_ui_consult_path_and_persists(tmp_path, monkey
     from app.migrations.runner import run_migrations
     import app.db as db
     from app.engines.drivers import consultation
+    from app.engines.drivers import operator_messages as OM
 
     eng = create_engine(f"sqlite:///{tmp_path / 't.db'}")
     run_migrations(engine=eng)
     calls: list[tuple[str, bool]] = []
+    monkeypatch.setattr(OM, "_send_operator_notification", lambda payload: False)
+    monkeypatch.setattr(OM, "_send_operator_slack", lambda payload, gate, repair, dedup_key: False)
+    monkeypatch.setattr(OM, "_send_operator_email", lambda payload, gate, repair, dedup_key: False)
 
     def fake_consult(symbol, region, *, conn=None, persist=True, _sanitize_audit=True, **_kw):  # noqa: ANN001
         calls.append((symbol, persist))
@@ -323,15 +327,24 @@ def test_run_quality_baseline_uses_ui_consult_path_and_persists(tmp_path, monkey
     monkeypatch.setattr(db, "get_engine", lambda: eng)
     monkeypatch.setattr(consultation, "consult", fake_consult)
 
+    with eng.connect() as conn:
+        OM.record(conn, "ACME", "us", 5, _read_needing_operator_attention()["audit"])
+
     out = FL.run_quality_baseline(["ACME"], scope="demo_portfolio", persist=True)
     with eng.connect() as conn:
         snapshots = conn.execute(text("SELECT COUNT(*) FROM analysis_quality_baselines")).scalar()
+        open_messages = conn.execute(text("""
+            SELECT COUNT(*)
+            FROM driver_integrity_messages
+            WHERE symbol = 'ACME' AND resolved_at IS NULL
+        """)).scalar()
 
     assert out["ok"] is True
     assert out["run_id"]
     assert out["symbols"] == ["ACME"]
     assert calls == [("ACME", True)]
     assert snapshots == 1
+    assert open_messages == 0
 
 
 def test_run_quality_baseline_no_persist_skips_snapshot(tmp_path, monkeypatch):

@@ -1286,6 +1286,21 @@ def run_quality_baseline(
         baseline["ledger"] = ledger_counts(conn, region)
         baseline["provider_integrity"] = provider_integrity_report(conn, region=region, symbols=selected)
         if persist:
+            try:
+                from . import operator_messages as OM
+
+                for row in baseline.get("rows") or []:
+                    if not isinstance(row, dict):
+                        continue
+                    sym = str(row.get("symbol") or "").upper()
+                    if sym and row.get("gate") == "pass" and not row.get("operator_attention"):
+                        OM.resolve_symbol_messages(conn, sym, region)
+            except Exception as e:
+                log.warning("quality baseline operator-message resolution failed: %s", e)
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
             baseline["run_id"] = persist_quality_baseline(conn, baseline)
     return baseline
 

@@ -182,6 +182,26 @@ def test_calibration_bias_creates_calibration_operator_task(db_engine, monkeypat
     assert any(t["provider"] == "Dawo calibration loop" for t in payload["operator_tasks"])
 
 
+def test_new_symbol_diagnosis_resolves_superseded_open_message(db_engine, monkeypatch):
+    monkeypatch.setattr(OM, "_send_operator_notification", lambda payload: False)
+    monkeypatch.setattr(OM, "_send_operator_slack", lambda payload, gate, repair, dedup_key: False)
+    monkeypatch.setattr(OM, "_send_operator_email", lambda payload, gate, repair, dedup_key: False)
+    with db_engine.connect() as conn:
+        first = OM.record(conn, "UBER", "us", 5, _degraded_audit())
+        second = OM.record(conn, "UBER", "us", 6, _calibration_bias_audit())
+        rows = conn.execute(text("""
+            SELECT dedup_key, resolved_at
+            FROM driver_integrity_messages
+            WHERE symbol = 'UBER'
+            ORDER BY created_at
+        """)).fetchall()
+
+    assert first and second and first["dedup_key"] != second["dedup_key"]
+    assert len(rows) == 2
+    assert rows[0][1] is not None
+    assert rows[1][1] is None
+
+
 def test_owner_message_posts_to_slack_before_email_fallback(db_engine, monkeypatch):
     monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://example.invalid/slack")
     slack_calls: list[dict] = []

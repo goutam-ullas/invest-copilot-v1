@@ -458,6 +458,53 @@ def _set_notified(conn, message_id: int, *, slack: bool, in_app: bool, email: bo
         log.warning("driver integrity notify stamp failed: %s", e)
 
 
+def resolve_symbol_messages(
+    conn,
+    symbol: str,
+    region: str,
+    *,
+    keep_dedup_key: str | None = None,
+) -> int:
+    """Resolve stale owner messages for a symbol.
+
+    A symbol has one current read state. When a fresh diagnosis supersedes an
+    older one, or a baseline proves the read now passes, the older messages
+    should leave the open work queue while remaining in history.
+    """
+    sym = str(symbol or "").upper()
+    reg = str(region or "us")
+    if not sym:
+        return 0
+    now = _now_iso()
+    params: dict[str, Any] = {"s": sym, "r": reg, "now": now}
+    extra = ""
+    if keep_dedup_key:
+        params["keep"] = keep_dedup_key
+        extra = "AND dedup_key <> :keep"
+    try:
+        with conn.begin_nested():
+            res = conn.execute(
+                text(
+                    f"""
+                    UPDATE driver_integrity_messages
+                    SET resolved_at = COALESCE(resolved_at, :now)
+                    WHERE symbol = :s AND region = :r AND resolved_at IS NULL
+                    {extra}
+                    """
+                ),
+                params,
+            )
+        conn.commit()
+        return int(getattr(res, "rowcount", 0) or 0)
+    except Exception as e:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        log.warning("driver integrity message resolve failed for %s: %s", sym, e)
+        return 0
+
+
 def record(conn, symbol: str, region: str, structure_version: int, audit: dict[str, Any]) -> dict[str, Any] | None:
     """Persist and fan out an owner-only message for unresolved blocked reads.
 
@@ -541,6 +588,7 @@ def record(conn, symbol: str, region: str, structure_version: int, audit: dict[s
             notified["email"] = _send_operator_email(payload, built["gate"], built["repair"], dedup_key)
         if message_id:
             _set_notified(conn, message_id, slack=notified["slack"], in_app=notified["in_app"], email=notified["email"])
+    resolve_symbol_messages(conn, symbol, region, keep_dedup_key=dedup_key)
     return {
         "ok": True,
         "id": message_id,
