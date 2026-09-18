@@ -153,6 +153,86 @@ def test_refresh_persists_upserts_and_coverage_reads_the_gate(db_engine, monkeyp
     assert r1["coverage"]["n_meeting"] == 1 and r1["coverage"]["n_drivers"] == 3
 
 
+def test_targeted_refresh_reads_only_missing_driver_periods_and_prior_year_levels(db_engine, monkeypatch):
+    from app.engines.drivers import press_releases as P
+
+    structure = {
+        "archetype": "retail",
+        "segments": [
+            {"id": "online_stores", "label": "Online Stores", "weight": 1.0, "source": "company_segments",
+             "drivers": [{"id": "online_stores_growth", "label": "Online Stores revenue growth", "unit": "pct",
+                          "kind": "growth", "history_source": "company_segments", "segment": "online_stores"}],
+             "growth_expr": "online_stores_growth"},
+            {"id": "ads", "label": "Ads", "weight": 0.0, "source": "company_segments",
+             "drivers": [{"id": "ads_growth", "label": "Ads growth", "unit": "pct", "kind": "growth",
+                          "history_source": "company_segments", "segment": "ads"}],
+             "growth_expr": "ads_growth"},
+        ],
+        "margin_drivers": [],
+        "constants": {},
+    }
+    with db_engine.connect() as c:
+        store_structure(c, "SHOP", "us", structure, status="active", identity={"ok": True}, authored_by="test")
+    with db_engine.begin() as c:
+        for pe, fp in (("2025-03-31", "Q1"), ("2025-06-30", "Q2"), ("2025-12-31", "FY"),
+                       ("2026-03-31", "Q1"), ("2026-06-30", "Q2")):
+            c.execute(text("""INSERT INTO company_facts
+                              (symbol, concept, unit, value, period_end, fy, fp, form, filed)
+                              VALUES ('SHOP', 'Revenues', 'USD', 1, :pe, :fy, :fp, '10-Q', :pe)"""),
+                      {"pe": pe, "fy": int(pe[:4]), "fp": fp})
+        c.execute(text("""INSERT INTO driver_kpi_observations
+                          (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote)
+                          VALUES ('SHOP', 'us', 'online_stores_growth', '2025-12-31', 'annual', 0.05, 'pct',
+                                  'company_segments', 'company_segments:2025', 'stale annual print')"""))
+        c.execute(text("""INSERT INTO driver_kpi_observations
+                          (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote)
+                          VALUES ('SHOP', 'us', 'online_stores_growth', '2024-06-30', 'quarterly', 0.15, 'pct',
+                                  'press_release', 'old-press', 'older press-release history')"""))
+        docs = [
+            ("old", "2024-04-25", "Online Stores revenue was $40.0 billion in the quarter."),
+            ("q125", "2025-04-25", "Online Stores revenue was $50.0 billion in the quarter."),
+            ("q225", "2025-07-25", "Online Stores revenue was $60.0 billion in the quarter."),
+            ("q126", "2026-04-25", "Online Stores revenue was $55.0 billion in the quarter."),
+            ("q226", "2026-07-25", "Online Stores revenue was $72.0 billion in the quarter."),
+        ]
+        for ref, published, sentence in docs:
+            c.execute(text("""INSERT INTO driver_source_docs
+                              (symbol, region, source, source_ref, published_at, title, content)
+                              VALUES ('SHOP', 'us', 'edgar_8k_ex99', :ref, :published, :ref, :content)"""),
+                      {"ref": ref, "published": published, "content": sentence + " " + ("filler " * 120)})
+    monkeypatch.setattr(P, "refresh_press_releases", lambda *a, **k: {"ok": True, "fetched": 0, "cached": 0})
+
+    seen: list[str] = []
+    def fake_call(system, user, schema, model):  # noqa: ANN001
+        import re
+        m = re.search(r"Online Stores revenue was \$(\d+\.?\d*) billion in the quarter\.", user)
+        assert m, user[:200]
+        quote = f"Online Stores revenue was ${m.group(1)} billion in the quarter."
+        seen.append(quote)
+        return {"observations": [{
+            "driver_id": "online_stores_growth__level",
+            "value": f"{m.group(1)} billion",
+            "period": "quarter",
+            "comparison": "none",
+            "quote": quote,
+        }]}
+
+    with db_engine.connect() as c:
+        out = O.targeted_refresh_driver_kpis("SHOP", "us", conn=c, driver_ids=["online_stores_growth"],
+                                             call=fake_call, model="m", filings=False, transcripts=False)
+        rows = c.execute(text("""SELECT period_end, ROUND(value, 4), source_ref
+                                 FROM driver_kpi_observations
+                                 WHERE symbol = 'SHOP' AND driver_id = 'online_stores_growth'
+                                   AND source = 'press_release'
+                                 ORDER BY period_end""")).fetchall()
+
+    assert out["strategy"] == "targeted"
+    assert out["press_release_stats"]["calls"] == 4
+    assert "Online Stores revenue was $40.0 billion in the quarter." not in seen
+    assert [(r[0], r[1]) for r in rows] == [("2024-06-30", 0.15), ("2026-03-31", 0.1), ("2026-06-30", 0.2)]
+    assert out["remaining_stale"] == []
+
+
 def test_one_bad_row_does_not_lose_the_batch(db_engine):
     with db_engine.connect() as c:
         rows = [O._obs("ACME", "gross_margin", "2025-03-31", 0.6, "ratio", "xbrl", "ref", "q", None, "quarterly"),

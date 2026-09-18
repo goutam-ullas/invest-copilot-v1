@@ -24,7 +24,8 @@ REFRESH_DIAGNOSTIC_KEYS = (
     "ok", "xbrl", "company_segments", "press_release", "press_release_stats",
     "derived", "material_8k_fetch", "filing_events", "cross_entity",
     "transcript", "transcript_stats", "filing", "filing_stats", "coverage",
-    "statements",
+    "statements", "strategy", "target_periods", "press_release_docs", "filing_docs",
+    "remaining_stale",
 )
 
 
@@ -206,14 +207,15 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
         if stale_items:
             stale_after_refresh: list[dict[str, Any]] = []
             try:
-                from .observations import refresh_driver_kpis
+                from .observations import targeted_refresh_driver_kpis
                 from .audit import _newest_reported_period
-                refreshed = refresh_driver_kpis(sym, region, conn=conn)
+                stale_driver_ids = sorted({str(w.get("driver_id")) for w in stale_items if w.get("driver_id")})
+                refreshed = targeted_refresh_driver_kpis(sym, region, conn=conn, driver_ids=stale_driver_ids)
                 refreshed_data = bool(refreshed.get("ok"))
                 actions.append({
-                    "kind": "refresh_driver_kpis",
-                    "drivers": sorted({str(w.get("driver_id")) for w in stale_items if w.get("driver_id")}),
-                    "root_cause": "material driver observations were stale",
+                    "kind": "targeted_refresh_driver_kpis",
+                    "drivers": stale_driver_ids,
+                    "root_cause": "material driver observations were stale; scoped refresh used before any broad source read",
                     "after": {k: refreshed.get(k) for k in REFRESH_DIAGNOSTIC_KEYS if k in refreshed},
                 })
                 newest = _newest_reported_period(conn, sym)
@@ -291,7 +293,7 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
                 status = "no_deterministic_repair"
             unfixed.append({**w, "repair_status": status})
 
-        if refreshed_data and not any(a.get("kind") != "refresh_driver_kpis" for a in actions):
+        if refreshed_data and not any(a.get("kind") != "targeted_refresh_driver_kpis" for a in actions):
             return {"ok": True, "changed": True, "actions": actions, "unfixed": unfixed,
                     "version": cur.get("version"), "status": cur.get("status")}
 

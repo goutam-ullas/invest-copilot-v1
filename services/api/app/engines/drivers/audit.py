@@ -625,6 +625,18 @@ def _forecast_bias_threshold(row: dict) -> float:
     return FORECAST_BIAS_RATIO_THRESHOLD if (row.get("unit") or "") == "ratio" else FORECAST_BIAS_GROWTH_THRESHOLD
 
 
+def _forecast_calibration_applied(row: dict) -> dict[str, Any] | None:
+    trend = row.get("trend") if isinstance(row, dict) else None
+    cal = (trend or {}).get("forecast_calibration") if isinstance(trend, dict) else None
+    if not isinstance(cal, dict):
+        return None
+    try:
+        applied = abs(float(cal.get("applied") or 0.0))
+    except (TypeError, ValueError):
+        applied = 0.0
+    return cal if applied > 1e-9 else None
+
+
 def _forecast_calibration_for_driver(conn, symbol: str, region: str, driver_id: str) -> dict[str, Any] | None:
     from . import forecast_ledger as FL
 
@@ -847,17 +859,23 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
                 "sensitivity_share": round(share, 4),
                 "direction": direction,
             }
+            applied = _forecast_calibration_applied(d)
+            if applied:
+                cal["applied_to_current_trend"] = True
+                cal["applied"] = applied.get("applied")
+                cal["applied_scope"] = applied.get("scope")
             checks.setdefault("forecast_calibration", []).append(cal)
             flags.append({
                 "code": "forecast_bias",
-                "severity": "medium" if material else "low",
+                "severity": "low" if applied else ("medium" if material else "low"),
                 "driver_id": did,
                 "text": (
                     f"{d.get('label') or did}: prior trend forecasts {direction} actual prints "
                     f"by {abs(float(cal['bias'])):.1%} on average across {cal['n']} resolved observations."
+                    + (" The current trend path already applies the calibration correction." if applied else "")
                 ),
             })
-            if material:
+            if material and not applied:
                 _add_gate_warning(gate, _gate_item(
                     "forecast_calibration_bias",
                     f"{d.get('label') or did}: resolved forecast history shows a {direction} trend bias of {abs(float(cal['bias'])):.1%}.",

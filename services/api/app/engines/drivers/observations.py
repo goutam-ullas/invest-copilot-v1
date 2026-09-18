@@ -26,6 +26,7 @@ import os
 import re
 from datetime import date, datetime, timedelta
 from typing import Any
+import copy
 
 from sqlalchemy import text
 
@@ -792,6 +793,234 @@ def press_release_observations(symbol: str, conn, structure: dict, *, model: str
              "label": f"earnings press release filed {d.get('published_at')}"}
             for d in cached_docs(conn, symbol, region=region)]
     return extract_from_documents(symbol, conn, structure, docs, source="press_release", model=model, call=call)
+
+
+def _latest_periods(conn, symbol: str, region: str, driver_ids: set[str]) -> dict[str, str | None]:
+    if not driver_ids:
+        return {}
+    params = {f"d{i}": d for i, d in enumerate(sorted(driver_ids))}
+    in_clause = ", ".join(f":d{i}" for i in range(len(params)))
+    rows = conn.execute(text(f"""
+        SELECT driver_id, MAX(period_end) FROM driver_kpi_observations
+        WHERE symbol = :s AND region = :r AND driver_id IN ({in_clause})
+        GROUP BY driver_id
+    """), {"s": symbol.upper(), "r": region, **params}).fetchall()
+    out = {d: None for d in driver_ids}
+    for did, pe in rows:
+        out[str(did)] = str(pe)[:10] if pe else None
+    return out
+
+
+def _reported_quarter_periods(conn, symbol: str, newest: str | None = None) -> list[str]:
+    rows = conn.execute(text("""
+        SELECT DISTINCT period_end FROM company_facts
+        WHERE symbol = :s AND fp IN ('Q1', 'Q2', 'Q3', 'FY')
+          AND concept IN ('Revenues', 'RevenueFromContractWithCustomerExcludingAssessedTax',
+                          'RevenueFromContractWithCustomerIncludingAssessedTax', 'SalesRevenueNet', 'Revenue')
+        ORDER BY period_end
+    """), {"s": symbol.upper()}).fetchall()
+    periods = [str(r[0])[:10] for r in rows if r[0]]
+    if newest:
+        periods = [p for p in periods if p <= str(newest)[:10]]
+    return periods
+
+
+def _prior_year_period(period: str, periods: list[str]) -> str | None:
+    try:
+        d = date.fromisoformat(str(period)[:10])
+    except Exception:
+        return None
+    prior = [p for p in periods if 330 <= (d - date.fromisoformat(p)).days <= 400]
+    return prior[-1] if prior else None
+
+
+def _target_periods_for_driver_docs(conn, symbol: str, region: str, driver_ids: set[str],
+                                    newest: str | None) -> set[str]:
+    periods = _reported_quarter_periods(conn, symbol, newest)
+    latest = _latest_periods(conn, symbol, region, driver_ids)
+    targets: set[str] = set()
+    for pe in latest.values():
+        if not pe:
+            targets.update(periods[-4:])
+            continue
+        for p in periods:
+            if p > pe:
+                targets.add(p)
+                prior = _prior_year_period(p, periods)
+                if prior:
+                    targets.add(prior)
+    return targets
+
+
+def _docs_for_periods(symbol: str, conn, docs: list[dict], target_periods: set[str] | None) -> list[dict]:
+    if not target_periods:
+        return docs
+    out = []
+    for doc in docs:
+        try:
+            doc_date = date.fromisoformat(str(doc.get("date") or doc.get("published_at") or "")[:10])
+        except Exception:
+            continue
+        pe = _fiscal_period_before(symbol, conn, doc_date)
+        if pe in target_periods:
+            out.append(doc)
+    return out
+
+
+def _target_structure(structure: dict, driver_ids: set[str]) -> dict:
+    """Keep only the vocabulary needed for a scoped document extraction."""
+    st = copy.deepcopy(structure or {})
+    selected_segments = []
+    for seg in st.get("segments") or []:
+        sid = str(seg.get("id") or "")
+        carrier = f"{sid}_growth" if sid else ""
+        keep = carrier in driver_ids or any((d.get("id") in driver_ids) for d in (seg.get("drivers") or []))
+        if not keep:
+            continue
+        seg = copy.deepcopy(seg)
+        kept = [d for d in (seg.get("drivers") or []) if d.get("id") in driver_ids]
+        if carrier in driver_ids and not any(d.get("id") == carrier for d in kept):
+            kept.append({"id": carrier, "label": f"{seg.get('label') or sid} revenue growth", "unit": "pct",
+                         "kind": "growth", "history_source": "company_segments", "segment": sid})
+        for d in kept:
+            if d.get("id") == carrier and not d.get("segment"):
+                d["segment"] = sid
+        seg["drivers"] = kept
+        selected_segments.append(seg)
+    st["segments"] = selected_segments
+    st["margin_drivers"] = [d for d in (st.get("margin_drivers") or []) if d.get("id") in driver_ids]
+    return st
+
+
+def _replace_source_for_drivers(conn, symbol: str, region: str, source: str, driver_ids: set[str],
+                                periods: set[str] | None = None) -> None:
+    if not driver_ids:
+        return
+    params = {f"d{i}": d for i, d in enumerate(sorted(driver_ids))}
+    in_clause = ", ".join(f":d{i}" for i in range(len(params)))
+    period_clause = ""
+    if periods is not None:
+        clean_periods = sorted({str(p)[:10] for p in periods if p})
+        if not clean_periods:
+            return
+        period_params = {f"p{i}": p for i, p in enumerate(clean_periods)}
+        period_clause = " AND period_end IN (" + ", ".join(f":p{i}" for i in range(len(period_params))) + ")"
+        params.update(period_params)
+    try:
+        conn.execute(text(f"""DELETE FROM driver_kpi_observations
+                              WHERE symbol = :s AND region = :r AND source = :src
+                                AND driver_id IN ({in_clause}){period_clause}"""),
+                     {"s": symbol.upper(), "r": region, "src": source, **params})
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        log.warning("_replace_source_for_drivers(%s, %s): %s", symbol, source, e)
+
+
+def targeted_refresh_driver_kpis(symbol: str, region: str = "us", *, driver_ids: list[str] | set[str],
+                                 conn=None, model: str | None = None, call=None,
+                                 releases: bool = True, filings: bool = True, transcripts: bool = True,
+                                 events: bool = False) -> dict[str, Any]:
+    """Refresh only the sources needed by stale material drivers.
+
+    The sequence is intentionally cheap-to-expensive: deterministic statement and
+    segment rows first, then cached/recent releases, then filings, then
+    transcript fetches only if the earlier source did not make the target
+    drivers current.
+    """
+    sym = symbol.upper()
+    targets = {str(d) for d in (driver_ids or []) if d}
+    owns = conn is None
+    if owns:
+        from ...db import get_engine
+        conn = get_engine().connect()
+    try:
+        row = latest_structure(conn, sym, region)
+        if not row:
+            return {"ok": False, "reason": "no structure", "symbol": sym}
+        structure = row["structure"]
+        doc_structure = _target_structure(authored_structure(conn, sym, region) or structure, targets)
+        ids = {d["id"] for d in M.all_drivers(structure) if d.get("id") in targets}
+        out: dict[str, Any] = {"ok": True, "symbol": sym, "structure_version": row["version"],
+                               "drivers": sorted(targets), "strategy": "targeted"}
+        if ids:
+            out["xbrl"] = persist(conn, xbrl_observations(sym, conn, ids), region)
+        out["company_segments"] = persist(conn, segment_observations(sym, conn, structure), region)
+
+        from .audit import STALE_QUARTERS, _newest_reported_period, _quarters_between
+        newest = _newest_reported_period(conn, sym)
+        target_periods = _target_periods_for_driver_docs(conn, sym, region, targets, newest)
+        out["target_periods"] = sorted(target_periods)
+
+        def unresolved() -> set[str]:
+            latest = _latest_periods(conn, sym, region, targets)
+            stale: set[str] = set()
+            for d in targets:
+                pe = latest.get(d)
+                q = _quarters_between(pe, newest) if pe and newest else None
+                if q is None or q >= STALE_QUARTERS:
+                    stale.add(d)
+            return stale
+
+        remaining = unresolved()
+        if releases and remaining:
+            try:
+                from .press_releases import refresh_press_releases, cached_docs
+                out["press_release_fetch"] = refresh_press_releases(sym, conn, region)
+                docs = [{"content": d["content"], "date": d.get("published_at"), "ref": d["source_ref"],
+                         "label": f"earnings press release filed {d.get('published_at')}"}
+                        for d in cached_docs(conn, sym, region=region)]
+                docs = _docs_for_periods(sym, conn, docs, target_periods)
+                out["press_release_docs"] = len(docs)
+                p, pstats = extract_from_documents(sym, conn, doc_structure, docs, source="press_release",
+                                                    model=model, call=call)
+                _replace_source_for_drivers(conn, sym, region, "press_release", targets, target_periods)
+                out["press_release"] = persist(conn, p, region)
+                out["press_release_stats"] = pstats
+            except Exception as e:
+                conn.rollback()
+                out["press_release"] = {"ok": False, "error": str(e)[:200]}
+            remaining = unresolved()
+
+        if filings and remaining:
+            docs = _docs_for_periods(sym, conn, filing_documents(sym, conn), target_periods)
+            out["filing_docs"] = len(docs)
+            f, fstats = extract_from_documents(sym, conn, doc_structure, docs, source="filing", model=model, call=call)
+            _replace_source_for_drivers(conn, sym, region, "filing", targets, target_periods)
+            out["filing"] = persist(conn, f, region)
+            out["filing_stats"] = fstats
+            remaining = unresolved()
+
+        if transcripts and remaining:
+            t, tstats = transcript_observations(sym, conn, doc_structure, model=model, call=call)
+            if tstats.get("calls"):
+                _replace_source_for_drivers(conn, sym, region, "transcript", targets, target_periods)
+            out["transcript"] = persist(conn, [r for r in t if r.get("driver_id") in targets], region)
+            out["transcript_stats"] = tstats
+            remaining = unresolved()
+
+        try:
+            dv = [r for r in derived_observations(sym, conn, doc_structure, region) if r.get("driver_id") in targets]
+            _replace_source_for_drivers(conn, sym, region, "derived", targets, target_periods)
+            out["derived"] = persist(conn, dv, region)
+        except Exception as e:
+            conn.rollback()
+            out["derived"] = {"error": str(e)[:120]}
+
+        out["remaining_stale"] = sorted(unresolved())
+        out["coverage"] = coverage(sym, conn, region)
+        if events:
+            out["events"] = {"skipped": True, "reason": "targeted_kpi_refresh"}
+        return out
+    except Exception as e:
+        log.exception("targeted_refresh_driver_kpis(%s): %s", sym, e)
+        return {"ok": False, "symbol": sym, "error": str(e)[:200], "strategy": "targeted"}
+    finally:
+        if owns:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
 
 FILING_DOCS = int(os.getenv("DRIVER_KPI_FILING_DOCS", "8"))

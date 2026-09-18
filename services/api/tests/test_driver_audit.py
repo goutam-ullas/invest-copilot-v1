@@ -149,6 +149,64 @@ def test_resolved_forecast_bias_degrades_material_driver_readiness(db_engine):
     assert any(f["code"] == "forecast_bias" and f["severity"] == "medium" for f in out["flags"])
 
 
+def test_applied_forecast_calibration_does_not_keep_the_gate_degraded(db_engine):
+    with db_engine.begin() as c:
+        for i in range(5):
+            issued = f"2026-0{i + 1}-15"
+            actual = 0.18 + i * 0.002
+            pred = 0.10 + i * 0.002
+            c.execute(text("""
+                INSERT INTO analysis_forecast_ledger
+                  (symbol, region, issued_on, issued_at, surface, structure_version, driver_id,
+                   forecast_type, source, horizon_idx, value, unit, status, outcome,
+                   actual_value, actual_period, error_value, abs_error, resolved_at, digest)
+                VALUES
+                  ('UBER', 'us', :issued, :issued, 'driver_consultation', 5, 'mobility_growth',
+                   'driver_trend_forecast', 'trend', 1, :pred, 'pct', 'resolved', 'above',
+                   :actual, '2026-06-30', :err, :abs_err, '2026-07-15T00:00:00+00:00', :digest)
+            """), {
+                "issued": issued,
+                "pred": pred,
+                "actual": actual,
+                "err": actual - pred,
+                "abs_err": abs(actual - pred),
+                "digest": f"forecast-bias-applied-{i}",
+            })
+    read = _read()
+    read["structure"]["status"] = "active"
+    read["structure"]["reviewed_by"] = "reviewer"
+    read["structure"]["collapsed"] = []
+    read["coverage"] = {"n_drivers": 4, "n_meeting": 4}
+    read["drivers"]["mobility_growth"]["reported"]["period_end"] = "2026-06-30"
+    read["drivers"]["mobility_growth"]["definition"] = {
+        "text": "Year-over-year segment revenue growth.",
+        "denominator": "prior-period segment revenue",
+    }
+    read["drivers"]["mobility_growth"]["price_implied"] = {"value": 0.18, "price_at": 71.67}
+    read["drivers"]["mobility_growth"]["trend"]["forecast_calibration"] = {
+        "scope": "symbol_driver_replay",
+        "n": 5,
+        "bias": 0.08,
+        "mae": 0.08,
+        "applied": 0.04,
+    }
+    read["sensitivities"] = [{
+        "driver_id": "mobility_growth",
+        "span_pct": 0.25,
+        "price_up": 80.0,
+        "price_down": 60.0,
+    }]
+
+    with db_engine.connect() as c:
+        out = A.audit(read, c, "us", observations={})
+
+    assert not any(w["code"] == "forecast_calibration_bias" for w in out["gate"]["warnings"])
+    cal = out["checks"]["forecast_calibration"][0]
+    assert cal["applied_to_current_trend"] is True
+    assert cal["applied"] == pytest.approx(0.04)
+    assert any(f["code"] == "forecast_bias" and f["severity"] == "low" for f in out["flags"])
+
+
 def test_provider_contradiction_degrades_material_driver_readiness(db_engine):
     with db_engine.begin() as c:
         c.execute(text("""
@@ -418,15 +476,15 @@ def test_integrity_gate_blocks_impossible_ratio(db_engine):
 def test_readiness_repair_refreshes_stale_material_driver_once(db_engine, monkeypatch):
     calls: list[tuple[str, str]] = []
 
-    def fake_refresh(symbol, region="us", *, conn=None, **_kwargs):  # noqa: ANN001
+    def fake_refresh(symbol, region="us", *, driver_ids=None, conn=None, **_kwargs):  # noqa: ANN001
         calls.append((symbol, region))
         conn.execute(text("""INSERT INTO driver_kpi_observations
                              (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote)
                              VALUES ('UBER', 'us', 'mobility_growth', '2026-06-30', 'quarterly', 0.183, 'pct', 'company_segments', 'company_segments:2026Q2', 'Mobility revenue grew 18.3%.')"""))
         conn.commit()
-        return {"ok": True, "xbrl": 1, "company_segments": 2, "press_release": 0, "coverage": {"n_meeting": 1}}
+        return {"ok": True, "strategy": "targeted", "company_segments": 2, "remaining_stale": [], "coverage": {"n_meeting": 1}}
 
-    monkeypatch.setattr("app.engines.drivers.observations.refresh_driver_kpis", fake_refresh)
+    monkeypatch.setattr("app.engines.drivers.observations.targeted_refresh_driver_kpis", fake_refresh)
     read = {"audit": {"gate": {"status": "degraded", "warnings": [{
         "code": "stale_material_driver",
         "driver_id": "mobility_growth",
@@ -437,7 +495,8 @@ def test_readiness_repair_refreshes_stale_material_driver_once(db_engine, monkey
         out = R.repair_read("UBER", "us", read, c)
     assert out["changed"] is True
     assert calls == [("UBER", "us")]
-    assert out["actions"][0]["kind"] == "refresh_driver_kpis"
+    assert out["actions"][0]["kind"] == "targeted_refresh_driver_kpis"
+    assert out["actions"][0]["after"]["strategy"] == "targeted"
     assert out["unfixed"] == []
 
 
@@ -465,10 +524,10 @@ def test_readiness_repair_collapses_stale_segment_when_refresh_cannot_fix_it(db_
                           WHERE symbol = 'UBER' AND region = 'us' AND version = 5"""),
                   {"s": json.dumps(structure), "i": json.dumps({"ok": True})})
 
-    def fake_refresh(symbol, region="us", *, conn=None, **_kwargs):  # noqa: ANN001
+    def fake_refresh(symbol, region="us", *, driver_ids=None, conn=None, **_kwargs):  # noqa: ANN001
         return {"ok": True, "company_segments": 0}
 
-    monkeypatch.setattr("app.engines.drivers.observations.refresh_driver_kpis", fake_refresh)
+    monkeypatch.setattr("app.engines.drivers.observations.targeted_refresh_driver_kpis", fake_refresh)
     monkeypatch.setattr("app.engines.drivers.repair._identity_for", lambda *args, **kwargs: {"ok": True})
     read = {"drivers": {"mobility_gross_bookings_growth": {"reported": {"period_end": "2025-12-31"}}},
             "audit": {"gate": {"status": "degraded", "warnings": [{
