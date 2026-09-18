@@ -154,6 +154,28 @@ def test_document_structure_uses_active_repair_when_target_missing_from_authored
     assert O._driver_ids_in_structure(chosen) == {"edge_computing_revenue_growth"}
 
 
+def test_deterministic_release_parser_captures_split_revenue_table_row(db_engine):
+    _facts(db_engine, "UBER")
+    structure = {
+        "segments": [{"id": "delivery", "label": "Delivery", "weight": 1.0,
+                      "drivers": [{"id": "delivery_growth", "label": "Delivery revenue growth",
+                                   "unit": "pct", "kind": "growth", "history_source": "company_segments",
+                                   "segment": "delivery"}],
+                      "growth_expr": "delivery_growth"}],
+        "margin_drivers": [],
+    }
+    doc = {"date": "2025-07-25", "ref": "release-q2",
+           "content": ("Results by Offering and Segment\nGross Bookings\nDelivery | | 21,734 | | | 27,463 | | | 26 | % | | 25 | % |\n"
+                       "Revenue\nRevenue:\nDelivery\n| | 4,102 | | | 5,245 | | | 28 | % | | 26 | % |\n" + ("filler " * 100))}
+    with db_engine.connect() as c:
+        rows, stats = O.extract_from_documents("UBER", c, structure, [doc], source="press_release",
+                                               call=lambda *a, **k: {"observations": []}, model="m")
+    got = [r for r in rows if r["driver_id"] == "delivery_growth"]
+    assert len(got) == 1
+    assert got[0]["value"] == pytest.approx(0.28)
+    assert "5,245" in got[0]["quote"]
+
+
 def test_quarterly_table_row_rejects_ytd_percentage_when_multiple_rates_appear():
     drivers = {"semiconductor_solutions_growth": {"unit": "pct", "kind": "growth", "label": "Semiconductor solutions growth"}}
     quote = "Semiconductor solutions $ 15,009 $ 8,408 $ 6,601 79 % $ 27,524 $ 16,620 $ 10,904 66 %"

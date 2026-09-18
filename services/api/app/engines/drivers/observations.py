@@ -619,18 +619,34 @@ def deterministic_release_observations(symbol: str, drivers: dict[str, dict], tr
             continue
         if (d.get("unit") or "pct") != "pct" or str(d.get("kind") or "growth").lower() != "growth":
             continue
-        phrases = [str(d.get("stated_as") or "").strip(), str(d.get("label") or "").replace(" growth", "").strip()]
+        phrases = [
+            str(d.get("stated_as") or "").strip(),
+            str(d.get("label") or "").replace(" growth", "").strip(),
+            str(d.get("_segment_label") or "").strip(),
+        ]
         phrases = [p for p in phrases if len(p) >= 4]
-        for line in lines:
+        for idx, line in enumerate(lines):
             if not line or re.search(r"\b(expect|expected|outlook|guidance|forecast|will be)\b", line, re.I):
                 continue
-            q = _norm(line)
+            candidate = line
+            if idx + 1 < len(lines) and not re.search(r"%|from a year ago", candidate, re.I):
+                candidate = f"{candidate} {lines[idx + 1]}"
+            q = _norm(candidate)
             if not any(_norm(p) and _norm(p) in q for p in phrases):
                 continue
+            context = "\n".join(lines[max(0, idx - 10):idx + 1]).lower()
+            in_revenue_table = context.rfind("revenue") > context.rfind("gross bookings")
+            if in_revenue_table and "%" in candidate:
+                pcts = re.findall(r"([+-]?\d+(?:\.\d+)?)\s*(?:\|\s*)?%", candidate)
+                if pcts:
+                    rows.append(_obs(symbol, did, period_end, float(pcts[0]) / 100.0, "pct", source, str(doc.get("ref")),
+                                     candidate[:600], doc_date.isoformat() if doc_date else None, "quarterly",
+                                     model or "deterministic_release"))
+                    break
             m = re.search(
                 r"\b(up|increase(?:d)?|grew|growth of|down|decrease(?:d)?|decline(?:d)?)\b"
                 r"[^%\n]{0,120}?([+-]?\d+(?:\.\d+)?)\s*%\s+from a year ago",
-                line,
+                candidate,
                 re.I,
             )
             if not m:
@@ -639,7 +655,7 @@ def deterministic_release_observations(symbol: str, drivers: dict[str, dict], tr
             if m.group(1).lower().startswith(("down", "decreas", "declin")):
                 val = -abs(val)
             rows.append(_obs(symbol, did, period_end, val, "pct", source, str(doc.get("ref")),
-                             line[:600], doc_date.isoformat() if doc_date else None, "quarterly",
+                             candidate[:600], doc_date.isoformat() if doc_date else None, "quarterly",
                              model or "deterministic_release"))
             break
     return rows
@@ -717,12 +733,13 @@ def extract_from_documents(symbol: str, conn, structure: dict, docs: list[dict],
     model call per document; every reported figure passes `validate_extraction`
     or is counted with its reason. `call(system, user, schema, model)` is
     injectable for tests."""
-    seg_labels = [s.get("label") or s.get("id") for s in structure.get("segments") or []] + ["services", "products"]
+    seg_label_by_id = {s.get("id"): (s.get("label") or s.get("id")) for s in structure.get("segments") or []}
+    seg_labels = list(seg_label_by_id.values()) + ["services", "products"]
     # The vocabulary: the model-read drivers, plus each segment's own revenue
     # growth carrier. A release states segment revenue every quarter while the
     # segment table (FMP) is annual; without this the largest line's trend
     # started two quarters behind the filings on file (UBER, register 71).
-    drivers = {d["id"]: dict(d, _segment_labels=seg_labels) for d in M.all_drivers(structure)
+    drivers = {d["id"]: dict(d, _segment_labels=seg_labels, _segment_label=seg_label_by_id.get(d.get("segment"))) for d in M.all_drivers(structure)
                if d.get("history_source") in ("transcript", "press_release", "filing", "none", None)
                or (d.get("history_source") == "company_segments" and d.get("segment") and d["id"] == f"{d['segment']}_growth")}
     for seg in structure.get("segments") or []:
@@ -738,7 +755,8 @@ def extract_from_documents(symbol: str, conn, structure: dict, docs: list[dict],
             continue
         if seg.get("id") and cid not in drivers:                  # a decomposed segment's own revenue growth, for the identity
             drivers[cid] = {"id": cid, "label": f"{seg.get('label') or seg['id']} revenue growth", "unit": "pct", "kind": "growth",
-                            "history_source": "company_segments", "segment": seg["id"], "_segment_labels": seg_labels}
+                            "history_source": "company_segments", "segment": seg["id"], "_segment_labels": seg_labels,
+                            "_segment_label": seg.get("label") or seg["id"]}
     # Register 75: a release that states segment revenue as a dollar LEVEL in a
     # table (AAPL, AMZN, AVGO, GOOGL, NVDA) states no growth for the copyist to
     # quote. Each carrier gets a level twin in the vocabulary; two admitted
