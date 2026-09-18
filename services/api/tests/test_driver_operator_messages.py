@@ -230,6 +230,35 @@ def test_slack_includes_specific_operator_tasks(db_engine, monkeypatch):
     assert "Financial Modeling Prep" in text and "FMP Ultimate transcript" in text
 
 
+def test_fmp_task_requires_fmp_provider_error_not_source_refs_or_driver_words():
+    repair = {
+        "ok": True,
+        "actions": [{
+            "kind": "refresh_driver_kpis",
+            "after": {
+                "transcript_stats": {
+                    "errors": [{
+                        "provider": "Anthropic",
+                        "source": "transcript",
+                        "ref": "fmp:2026Q1",
+                        "message": "Error code: 400 - Your credit balance is too low to access the Anthropic API.",
+                    }],
+                    "documents": ["fmp:2026Q1"],
+                },
+            },
+        }],
+        "unfixed": [{
+            "code": "stale_material_driver",
+            "driver_id": "subscription_services_growth",
+            "repair_status": "observation_refresh_attempted_recheck_required",
+        }],
+    }
+    tasks = OM._operator_tasks(repair, repair["unfixed"])
+
+    assert any(t["provider"] == "Anthropic" for t in tasks)
+    assert not any(t["provider"] == "Financial Modeling Prep" for t in tasks)
+
+
 def test_public_audit_strips_operator_only_repair_detail():
     public = _public_audit(_audit())
     blocker = public["gate"]["blockers"][0]

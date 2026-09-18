@@ -87,26 +87,55 @@ def _task(provider: str, action: str, *, reason: str, source: str | None = None,
     }.items() if v}
 
 
+def _walk_dicts(obj: Any):
+    if isinstance(obj, dict):
+        yield obj
+        for v in obj.values():
+            yield from _walk_dicts(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _walk_dicts(v)
+
+
+def _provider_error_blob(repair: dict[str, Any] | None, aliases: set[str]) -> str:
+    """Return only error-ish payloads explicitly tied to a provider.
+
+    The full repair payload also contains driver ids and source refs such as
+    ``subscription_services_growth`` and ``fmp:2026Q1``. Provider task routing
+    must not treat those as evidence of a provider subscription failure.
+    """
+    if not isinstance(repair, dict):
+        return ""
+    wanted = {a.lower().replace("-", "_").replace(" ", "_") for a in aliases}
+    chunks: list[str] = []
+    for node in _walk_dicts(repair):
+        provider = str(node.get("provider") or node.get("provider_key") or "").lower().replace("-", "_").replace(" ", "_")
+        if provider and provider in wanted:
+            chunks.append(json.dumps(node, default=str).lower())
+    return " ".join(chunks)
+
+
 def _operator_tasks(repair: dict[str, Any] | None, items: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     blob = json.dumps(repair if isinstance(repair, dict) else {}, default=str).lower()
     item_codes = {str(i.get("code") or "") for i in (items or []) if isinstance(i, dict)}
     item_blob = json.dumps(items or [], default=str).lower()
     tasks: list[dict[str, Any]] = []
-    if "anthropic" in blob and "credit balance is too low" in blob:
+    anthropic_blob = _provider_error_blob(repair, {"anthropic"}) or blob
+    if "anthropic" in anthropic_blob and "credit balance is too low" in anthropic_blob:
         tasks.append(_task(
             "Anthropic",
             "Top up Anthropic API credits or switch DRIVER_KPI_EXTRACT_MODEL to a funded provider.",
             reason="Driver KPI/cross-entity extraction failed with Anthropic credit balance too low.",
             source="filing/press-release/cross-entity extraction",
         ))
-    elif "anthropic" in blob and ("rate" in blob or "429" in blob):
+    elif "anthropic" in anthropic_blob and ("rate" in anthropic_blob or "429" in anthropic_blob):
         tasks.append(_task(
             "Anthropic",
             "Check Anthropic API rate limits and retry the driver KPI refresh after the window clears.",
             reason="LLM extraction hit an Anthropic rate-limit style error.",
             source="filing/press-release/cross-entity extraction",
         ))
-    elif "anthropic" in blob and ("auth" in blob or "api key" in blob):
+    elif "anthropic" in anthropic_blob and ("auth" in anthropic_blob or "api key" in anthropic_blob):
         tasks.append(_task(
             "Anthropic",
             "Check ANTHROPIC_API_KEY / provider credentials for driver extraction.",
@@ -114,35 +143,36 @@ def _operator_tasks(repair: dict[str, Any] | None, items: list[dict[str, Any]] |
             source="filing/press-release/cross-entity extraction",
         ))
 
-    fmp_blob = "financial modeling prep" in blob or "fmp" in blob
+    fmp_error_blob = _provider_error_blob(repair, {"fmp", "financial_modeling_prep", "financial modeling prep"})
+    fmp_blob = bool(fmp_error_blob)
     fmp_transcript_blob = fmp_blob and (
-        "transcript" in blob
-        or "earning-call" in blob
-        or "earning_call_transcript" in blob
-        or "earnings transcripts" in blob
+        "transcript" in fmp_error_blob
+        or "earning-call" in fmp_error_blob
+        or "earning_call_transcript" in fmp_error_blob
+        or "earnings transcripts" in fmp_error_blob
     )
-    if fmp_transcript_blob and ("missing_api_key" in blob or "fmp_api_key" in blob):
+    if fmp_transcript_blob and ("missing_api_key" in fmp_error_blob or "fmp_api_key" in fmp_error_blob):
         tasks.append(_task(
             "Financial Modeling Prep",
             "Set FMP_API_KEY for the FMP Ultimate account and rerun transcript refresh.",
             reason="FMP transcript provider is configured as primary but has no API key.",
             source="earnings transcripts",
         ))
-    elif fmp_transcript_blob and ("402" in blob or "premium" in blob or "subscription" in blob or "entitlement" in blob):
+    elif fmp_transcript_blob and ("402" in fmp_error_blob or "premium" in fmp_error_blob or "subscription" in fmp_error_blob or "entitlement" in fmp_error_blob):
         tasks.append(_task(
             "Financial Modeling Prep",
             "Upgrade/enable FMP Ultimate transcript access for FMP_API_KEY, then rerun driver KPI refresh.",
             reason="FMP transcript fetch indicates plan or entitlement failure.",
             source="earnings transcripts",
         ))
-    elif fmp_transcript_blob and ("authorization_failed" in blob or "401" in blob or "403" in blob):
+    elif fmp_transcript_blob and ("authorization_failed" in fmp_error_blob or "401" in fmp_error_blob or "403" in fmp_error_blob):
         tasks.append(_task(
             "Financial Modeling Prep",
             "Check FMP_API_KEY authorization for FMP Ultimate transcript endpoints.",
             reason="FMP transcript provider returned an authorization failure.",
             source="earnings transcripts",
         ))
-    elif fmp_transcript_blob and ("rate_limited" in blob or "429" in blob):
+    elif fmp_transcript_blob and ("rate_limited" in fmp_error_blob or "429" in fmp_error_blob):
         tasks.append(_task(
             "Financial Modeling Prep",
             "Wait for FMP rate limits to clear or lower transcript refresh concurrency, then rerun driver KPI refresh.",
@@ -151,28 +181,29 @@ def _operator_tasks(repair: dict[str, Any] | None, items: list[dict[str, Any]] |
             severity="medium",
         ))
 
-    if ("api ninjas" in blob or "api_ninjas" in blob) and "premium subscribers only" in blob:
+    api_ninjas_blob = _provider_error_blob(repair, {"api_ninjas", "api ninjas"})
+    if api_ninjas_blob and "premium subscribers only" in api_ninjas_blob:
         tasks.append(_task(
             "API Ninjas",
             "Keep API Ninjas disabled or upgrade its earningstranscript endpoint only if it is needed as fallback.",
             reason="Transcript fetch returned premium-subscriber-only access error.",
             source="earnings transcripts",
         ))
-    elif ("api ninjas" in blob or "api_ninjas" in blob) and ("authorization_failed" in blob or "401" in blob or "403" in blob):
+    elif api_ninjas_blob and ("authorization_failed" in api_ninjas_blob or "401" in api_ninjas_blob or "403" in api_ninjas_blob):
         tasks.append(_task(
             "API Ninjas",
             "Check API_NINJAS_API_KEY authorization for the earningstranscript endpoint.",
             reason="Transcript provider returned an authorization failure.",
             source="earnings transcripts",
         ))
-    elif ("api ninjas" in blob or "api_ninjas" in blob) and "missing_api_key" in blob:
+    elif api_ninjas_blob and "missing_api_key" in api_ninjas_blob:
         tasks.append(_task(
             "API Ninjas",
             "Set API_NINJAS_API_KEY or disable transcript refresh for driver KPI repair.",
             reason="Transcript provider key is missing.",
             source="earnings transcripts",
         ))
-    elif ("api ninjas" in blob or "api_ninjas" in blob) and ("rate_limited" in blob or "429" in blob or "circuit_breaker_open" in blob):
+    elif api_ninjas_blob and ("rate_limited" in api_ninjas_blob or "429" in api_ninjas_blob or "circuit_breaker_open" in api_ninjas_blob):
         tasks.append(_task(
             "API Ninjas",
             "Wait for API Ninjas rate-limit/circuit breaker to clear, then rerun driver KPI refresh.",
@@ -181,7 +212,7 @@ def _operator_tasks(repair: dict[str, Any] | None, items: list[dict[str, Any]] |
             severity="medium",
         ))
 
-    if fmp_blob and not fmp_transcript_blob and ("premium" in blob or "subscription" in blob or "unauthorized" in blob or "403" in blob):
+    if fmp_blob and not fmp_transcript_blob and ("premium" in fmp_error_blob or "subscription" in fmp_error_blob or "unauthorized" in fmp_error_blob or "403" in fmp_error_blob):
         tasks.append(_task(
             "Financial Modeling Prep",
             "Check FMP_API_KEY plan access for segment revenue endpoints.",
