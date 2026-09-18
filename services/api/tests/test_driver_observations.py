@@ -142,6 +142,18 @@ def test_deterministic_release_parser_captures_yoy_platform_revenue_growth(db_en
     assert stats["deterministic_admitted"] == 1
 
 
+def test_document_structure_uses_active_repair_when_target_missing_from_authored(db_engine):
+    old = {"segments": [{"id": "graphics", "drivers": [{"id": "graphics_growth", "unit": "pct"}]}], "margin_drivers": []}
+    repaired = {"segments": [{"id": "edge_computing", "drivers": [{"id": "edge_computing_revenue_growth", "unit": "pct"}]}],
+                "margin_drivers": []}
+    with db_engine.connect() as c:
+        store_structure(c, "NVDA", "us", old, status="draft", identity={"ok": True}, authored_by="claude-opus-5")
+        store_structure(c, "NVDA", "us", repaired, status="active", identity={"ok": True},
+                        authored_by="integrity_repair:current_reporting_taxonomy")
+        chosen = O._document_structure(c, "NVDA", "us", repaired, {"edge_computing_revenue_growth"})
+    assert O._driver_ids_in_structure(chosen) == {"edge_computing_revenue_growth"}
+
+
 def test_quarterly_table_row_rejects_ytd_percentage_when_multiple_rates_appear():
     drivers = {"semiconductor_solutions_growth": {"unit": "pct", "kind": "growth", "label": "Semiconductor solutions growth"}}
     quote = "Semiconductor solutions $ 15,009 $ 8,408 $ 6,601 79 % $ 27,524 $ 16,620 $ 10,904 66 %"

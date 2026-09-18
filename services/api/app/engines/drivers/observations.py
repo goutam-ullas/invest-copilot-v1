@@ -1001,6 +1001,29 @@ def _target_structure(structure: dict, driver_ids: set[str]) -> dict:
     return st
 
 
+def _driver_ids_in_structure(structure: dict | None) -> set[str]:
+    if not structure:
+        return set()
+    return {str(d.get("id")) for d in M.all_drivers(structure) if d.get("id")}
+
+
+def _document_structure(conn, symbol: str, region: str, serving_structure: dict,
+                        targets: set[str] | None = None) -> dict:
+    """Structure used as the document-extraction vocabulary.
+
+    The model-authored structure is richer for decompositions, but an active
+    integrity repair may introduce a current reporting-line driver before the
+    next Claude authoring pass. In that case, the serving structure is the
+    source of truth for the targeted driver vocabulary.
+    """
+    authored = authored_structure(conn, symbol, region)
+    if not authored:
+        return serving_structure
+    if targets and not set(targets).issubset(_driver_ids_in_structure(authored)):
+        return serving_structure
+    return authored
+
+
 def _replace_source_for_drivers(conn, symbol: str, region: str, source: str, driver_ids: set[str],
                                 periods: set[str] | None = None) -> None:
     if not driver_ids:
@@ -1048,7 +1071,7 @@ def targeted_refresh_driver_kpis(symbol: str, region: str = "us", *, driver_ids:
         if not row:
             return {"ok": False, "reason": "no structure", "symbol": sym}
         structure = row["structure"]
-        doc_structure = _target_structure(authored_structure(conn, sym, region) or structure, targets)
+        doc_structure = _target_structure(_document_structure(conn, sym, region, structure, targets), targets)
         ids = {d["id"] for d in M.all_drivers(structure) if d.get("id") in targets}
         out: dict[str, Any] = {"ok": True, "symbol": sym, "structure_version": row["version"],
                                "drivers": sorted(targets), "strategy": "targeted"}
@@ -1222,7 +1245,7 @@ def refresh_driver_kpis(symbol: str, region: str = "us", *, conn=None, transcrip
         # Documents are read against the AUTHORED structure: the observability
         # collapse removes the very drivers (units, ASP, seats) a filing might
         # state, and reading only the collapsed one would find nothing to observe.
-        doc_structure = authored_structure(conn, sym, region) or structure
+        doc_structure = _document_structure(conn, sym, region, structure)
         ids = {d["id"] for d in M.all_drivers(structure)} | {d["id"] for d in M.all_drivers(doc_structure)}
         out: dict[str, Any] = {"ok": True, "symbol": sym, "structure_version": row["version"]}
         x = xbrl_observations(sym, conn, ids)
