@@ -103,7 +103,7 @@ def test_interactive_button_maps_to_retry_command(monkeypatch):
         "channel": {"id": "C1", "name": "ops"},
         "team": {"id": "T1"},
         "actions": [{
-            "action_id": "dawo_operator_action",
+            "action_id": "dawo_operator_action_retry_after_human_fix_anthropic_extraction_restored",
             "value": json.dumps({
                 "schema": "dawo.operator_action.v1",
                 "action": "retry_after_human_fix",

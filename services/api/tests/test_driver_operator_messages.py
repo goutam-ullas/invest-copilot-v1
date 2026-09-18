@@ -301,7 +301,8 @@ def test_owner_message_posts_to_slack_before_email_fallback(db_engine, monkeypat
     assert "Repair completed - retry gate" in labels
     assert "Show current status" in labels
     assert {p["action"] for p in payloads} == {"retry_after_human_fix", "show_status"}
-    assert all(element["action_id"] == "dawo_operator_action" for element in action_elements)
+    assert all(element["action_id"].startswith("dawo_operator_action_") for element in action_elements)
+    assert len({element["action_id"] for element in action_elements}) == len(action_elements)
     assert row[0] is not None and row[1] is None
     assert email_calls == []
 

@@ -102,6 +102,8 @@ def test_slack_action_specs_are_context_specific_and_parseable():
         "Show current status",
     ]
     assert specs[0]["style"] == "primary"
+    assert specs[0]["action_id"] != specs[1]["action_id"]
+    assert all(s["action_id"].startswith("dawo_operator_action_") for s in specs)
     assert specs[0]["value"]["provider"] == "Anthropic"
     assert specs[0]["value"]["fix_type"] == "anthropic_extraction_restored"
     assert OC.command_from_action_payload(specs[0]["value"]) == "retry driver-integrity:test"

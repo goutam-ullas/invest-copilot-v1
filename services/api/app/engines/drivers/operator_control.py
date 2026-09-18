@@ -61,7 +61,12 @@ def _short_label(text_value: str, limit: int = 75) -> str:
     text_value = " ".join(str(text_value or "").split())
     if len(text_value) <= limit:
         return text_value
-    return text_value[: max(0, limit - 1)].rstrip() + "…"
+    return text_value[: max(0, limit - 3)].rstrip() + "..."
+
+
+def _dynamic_action_id(action: str, fix_type: str) -> str:
+    suffix = re.sub(r"[^a-z0-9_]+", "_", f"{action}_{fix_type}".lower()).strip("_")
+    return f"{SLACK_DYNAMIC_ACTION_ID}_{suffix[:180] or 'run'}"
 
 
 def _first_present(payload: dict[str, Any], *names: str) -> str:
@@ -120,7 +125,7 @@ def _operator_button(
     )
     out = {
         "label": _short_label(label),
-        "action_id": SLACK_DYNAMIC_ACTION_ID,
+        "action_id": _dynamic_action_id(action, fix_type),
         "value": value,
     }
     if style:
@@ -348,7 +353,7 @@ def slack_action_specs(
     status_value = {k: v for k, v in status_value.items() if v not in ("", [], None)}
     status_action = {
         "label": "Show current status",
-        "action_id": SLACK_DYNAMIC_ACTION_ID,
+        "action_id": _dynamic_action_id("show_status", "current_status"),
         "value": status_value,
     }
     return actions[:4] + [status_action]
@@ -376,7 +381,7 @@ def command_from_action_payload(payload: dict[str, Any]) -> str | None:
 def command_from_slack_action(action: dict[str, Any]) -> str | None:
     action_id = str(action.get("action_id") or "")
     value = str(action.get("value") or "").strip()
-    if action_id == SLACK_DYNAMIC_ACTION_ID and value:
+    if (action_id == SLACK_DYNAMIC_ACTION_ID or action_id.startswith(f"{SLACK_DYNAMIC_ACTION_ID}_")) and value:
         try:
             payload = json.loads(value)
         except json.JSONDecodeError:
