@@ -533,6 +533,16 @@ def validate_extraction(item: dict, transcript: str, drivers: dict[str, dict]) -
                 first = None
             if first is not None and abs(abs(value) - abs(first)) > 0.0005:
                 return False, "the constant-currency figure, not the reported one"
+    if unit == "pct" and "constant currency" not in q:
+        pcts = re.findall(r"([+-]?\d+(?:\.\d+)?)\s*%", quote)
+        period = str(item.get("period") or "quarter").lower()
+        if len(pcts) >= 2 and period in {"quarter", "year"}:
+            try:
+                stated_period_rate = float(pcts[0 if period == "quarter" else -1]) / 100.0
+            except ValueError:
+                stated_period_rate = None
+            if stated_period_rate is not None and abs(abs(value) - abs(stated_period_rate)) > 0.0005:
+                return False, "the quoted row contains multiple periods; not the stated period's rate"
     # (b) a forward figure is not a print, whatever period the copyist labelled it
     if re.search(r"\b(expect|expects|expected|guidance|outlook|anticipate|anticipates|forecast|will be)\b", quote, re.I):
         return False, "guidance, not a reported figure"

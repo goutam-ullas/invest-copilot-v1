@@ -100,6 +100,28 @@ def test_validate_extraction_admits_only_verbatim_quotes_with_the_number():
     assert ok({"driver_id": "gross_margin", "value": 0.746, "quote": ""})[0] is False
 
 
+def test_quarterly_table_row_rejects_ytd_percentage_when_multiple_rates_appear():
+    drivers = {"semiconductor_solutions_growth": {"unit": "pct", "kind": "growth", "label": "Semiconductor solutions growth"}}
+    quote = "Semiconductor solutions $ 15,009 $ 8,408 $ 6,601 79 % $ 27,524 $ 16,620 $ 10,904 66 %"
+    txt = quote + " " + ("filler " * 100)
+    accepted = O.validate_extraction({
+        "driver_id": "semiconductor_solutions_growth",
+        "value": 0.79,
+        "period": "quarter",
+        "comparison": "year_over_year",
+        "quote": quote,
+    }, txt, drivers)
+    rejected = O.validate_extraction({
+        "driver_id": "semiconductor_solutions_growth",
+        "value": 0.66,
+        "period": "quarter",
+        "comparison": "year_over_year",
+        "quote": quote,
+    }, txt, drivers)
+    assert accepted == (True, "ok")
+    assert rejected == (False, "the quoted row contains multiple periods; not the stated period's rate")
+
+
 def _structure():
     return {"archetype": "volume_price",
             "segments": [{"id": "iphone", "label": "iPhone", "weight": 1.0, "source": "company_segments",
