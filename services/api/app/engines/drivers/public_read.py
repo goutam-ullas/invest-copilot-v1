@@ -89,6 +89,24 @@ def _load_persistent(conn, symbol: str, region: str, version: int) -> dict | Non
         return None
 
 
+def _align_structure_status(read: dict, row: dict) -> dict:
+    """Persistent public cache is keyed by version, not by status.
+
+    A showcase repair may cache the read while the structure is still draft, then
+    admit the same version as active. Serve the current structure status so the
+    public payload reflects what the gate admitted.
+    """
+    if not isinstance(read, dict) or not isinstance(row, dict):
+        return read
+    structure = dict(read.get("structure") or {})
+    structure["version"] = row.get("version", structure.get("version"))
+    structure["status"] = row.get("status", structure.get("status"))
+    if row.get("archetype") and not structure.get("archetype"):
+        structure["archetype"] = row.get("archetype")
+    read["structure"] = structure
+    return read
+
+
 def store_public_read(out: dict, region: str = "us", *, conn=None) -> None:
     """Persist a sanitized public read for fast public pages.
 
@@ -212,6 +230,7 @@ def public_read(symbol: str, region: str = "us") -> dict:
         with get_engine().connect() as conn:
             persisted = _load_persistent(conn, sym, region, int(row["version"]))
         if persisted:
+            persisted = _align_structure_status(persisted, row)
             _CACHE[key] = (time.time(), persisted)
             return persisted
         from .consultation import consult

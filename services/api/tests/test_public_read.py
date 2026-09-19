@@ -69,3 +69,26 @@ def test_showcase_public_read_attempts_repair_before_refusing(monkeypatch):
 
     assert out["ok"] is True and out["symbol"] == "TSM"
     assert calls["repair"] == 1
+
+
+def test_cached_public_read_uses_current_active_structure_status(monkeypatch):
+    PR._CACHE.clear()
+    monkeypatch.setattr("app.engines.drivers.store.latest_structure", lambda conn, sym, region="us": {"status": "active", "version": 4, "archetype": "foundry"})
+    class _Conn:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    class _Eng:
+        def connect(self): return _Conn()
+    monkeypatch.setattr("app.db.get_engine", lambda: _Eng())
+    monkeypatch.setattr(PR, "_load_persistent", lambda conn, symbol, region, version: {
+        "ok": True,
+        "symbol": symbol,
+        "structure": {"version": version, "status": "draft"},
+        "public": True,
+    })
+
+    out = PR.public_read("TSM")
+
+    assert out["ok"] is True
+    assert out["structure"]["version"] == 4
+    assert out["structure"]["status"] == "active"
