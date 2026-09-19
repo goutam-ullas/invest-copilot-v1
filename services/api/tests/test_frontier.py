@@ -108,7 +108,7 @@ def test_the_scale_compounds_a_sourced_level_and_never_divides(db_engine, monkey
     assert [f["kind"] for f in stated] == ["capex"]
     assert sc["stated_figures"][0]["is_guidance"] and "does not divide" in sc["basis"]
     margin = F.scale_from("ACME", c if False else db_engine.connect(), _total(), table, ctx, "operating_margin")
-    assert not margin["ok"] and "no dollar path" in margin["reason"]
+    assert not margin["ok"] and "depends on the revenue path" in margin["reason"]
 
 
 def test_compute_is_cached_and_refuses_a_draft_without_a_bearer(db_engine):

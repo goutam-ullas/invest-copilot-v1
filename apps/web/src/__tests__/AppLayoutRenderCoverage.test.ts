@@ -135,6 +135,13 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(SRC).not.toContain("!selectedSymbol && !compareSyms && (");
   });
 
+  it("keeps the demo portfolio proof-first on desktop without changing saved chat width", () => {
+    expect(SRC).toContain("proofFirstDemoPortfolio");
+    expect(SRC).toContain("Math.min(copilotWidth, 380)");
+    expect(SRC).toContain("effectiveCopilotWidth");
+    expect(GLOBALS_SRC).toContain(".demoPortfolioProofFirst .desktopCopilotCol");
+  });
+
   it("explicit screen navigation clears stale symbol boards", () => {
     const hashHandler = SRC.slice(SRC.indexOf("const onHash = () =>"), SRC.indexOf('window.addEventListener("hashchange"'));
     expect(hashHandler).toContain("setBoardSymbol(null);");

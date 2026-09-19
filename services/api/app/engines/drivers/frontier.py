@@ -281,10 +281,18 @@ def scale_from(symbol: str, conn, structure: dict, table: dict, ctx: dict, drive
     from .values import fade_path
     row = (table.get("drivers") or {}).get(driver_id) or {}
     unit = row.get("unit") or "pct"
-    if unit == "ratio":
-        return {"ok": False, "driver_id": driver_id, "reason": "a margin has no dollar path; it is a share of one"}
-    base = _segment_revenue(symbol, conn, structure, row, driver_id)
     figures = _stated_figures(symbol, conn, region)
+    if unit == "ratio":
+        return {
+            "ok": False,
+            "driver_id": driver_id,
+            "label": row.get("label") or driver_id,
+            "unit": unit,
+            "reason": "this line is a margin, so its dollar effect depends on the revenue path above; Dawo shows it in the frontier rather than inventing a standalone dollar path",
+            "stated_figures": figures,
+            "basis": "Margins convert revenue into profit; the standalone dollars view is reserved for revenue drivers with a sourced revenue level.",
+        }
+    base = _segment_revenue(symbol, conn, structure, row, driver_id)
     if not base:
         return {"ok": False, "driver_id": driver_id, "reason": "no revenue level on file for this line", "stated_figures": figures}
     bar = (row.get("price_implied") or {}).get("value")

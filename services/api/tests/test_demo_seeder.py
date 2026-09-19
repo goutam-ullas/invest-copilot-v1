@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from app.migrations.runner import run_migrations
-from app.engines.demo_seeder import seed_demo_portfolio
+from app.engines.demo_seeder import TEMPLATES, seed_demo_portfolio
 
 
 @pytest.fixture
@@ -75,3 +75,8 @@ def test_migration_adds_is_demo_column(db_engine):
         cols = conn.execute(text("PRAGMA table_info(app_users)")).fetchall()
     col_names = [c[1] for c in cols]
     assert "is_demo" in col_names
+
+
+def test_demo_nvda_cost_basis_is_post_split():
+    tech = {row["symbol"]: row for row in TEMPLATES["tech_heavy"]}
+    assert tech["NVDA"]["avg_cost"] < 200

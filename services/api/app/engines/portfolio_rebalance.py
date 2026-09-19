@@ -557,6 +557,21 @@ def enrich_holdings(
                     qty = _safe_float(p.get("qty"))
                     avg_cost_for_pnl = avg_cost  # default: use raw
 
+                    # Synthetic demo repair: older demo sessions seeded NVDA
+                    # with a pre-split $850 cost while holding post-split
+                    # shares. For demo rows only, normalize the displayed cost
+                    # basis and P&L so the product proof is not polluted by a
+                    # data-entry artifact.
+                    if (
+                        sym == "NVDA"
+                        and str(p.get("account_id") or "").startswith("DEMO-")
+                        and avg_cost >= 500
+                    ):
+                        avg_cost = round(avg_cost / 10.0, 4)
+                        p["avg_cost"] = avg_cost
+                        p["demo_cost_basis_repaired"] = True
+                        avg_cost_for_pnl = avg_cost
+
                     try:
                         from .splits_engine import (
                             adjust_price_for_splits,

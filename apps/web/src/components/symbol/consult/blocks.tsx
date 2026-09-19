@@ -110,7 +110,7 @@ export function OccasionLede({ occasion, holding, capture }: {
     <p data-testid="occasion-strip" data-rail-section="overview" data-section-label="Overview"
        style={{ margin: 0, fontSize: "var(--fs-app-small, 0.85rem)", color: "var(--text-2)", lineHeight: 1.5 }}>
       <span style={{ ...muted, textTransform: "uppercase", letterSpacing: "0.05em", fontSize: "var(--fs-app-eyebrow, 0.7rem)", fontWeight: 700, marginRight: 8 }}>Occasion</span>
-      {parts.join(" ")}
+      {" "}{parts.join(" ")}
     </p>
   );
 }
@@ -237,7 +237,7 @@ export function DriverTable({ c, userValues, onUserValue, editable, reprice, rep
                   </td>
                   <td style={{ padding: "7px 6px", color: "var(--text)" }} title={row.trend?.basis || ""}>
                     {row.label || humanize(id)}
-                    {row.carrier && <span style={{ ...muted, marginLeft: 6 }}>segment</span>}
+                    {row.carrier && <span style={{ ...muted, marginLeft: 6 }}> segment</span>}
                   </td>
                   <td style={{ padding: "7px 6px", textAlign: "right" }} title={reportedTitle}>
                     {fmtLevel(row.reported?.value, row.unit)}
@@ -579,7 +579,7 @@ export function YourViewEditor({ c, holding, userValues, reprice, repricing, onR
                            fontSize: "0.85rem", fontWeight: 700, opacity: (capturing || !stance || reason.trim().length < 3) ? 0.5 : 1 }}>
             {capturing ? "Keeping…" : captured ? "Kept ✓" : "Keep this view"}
           </button>
-          {!stance && <span style={{ ...muted, marginLeft: 8 }}>reprice, or pick a stance, then say why</span>}
+          {!stance && <span style={{ ...muted, marginLeft: 8 }}> reprice, or pick a stance, then say why</span>}
         </div>
       </div>
     </Block>

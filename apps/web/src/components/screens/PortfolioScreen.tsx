@@ -81,6 +81,47 @@ function isSampleHoldings(holdings: { symbol: string }[]): boolean {
   return SAMPLE_PORTFOLIO_SYMBOLS.every((s) => symSet.has(s));
 }
 
+function portfolioPositionItems(value: any): any[] {
+  return Array.isArray(value?.items) ? value.items : Array.isArray(value?.positions) ? value.positions : [];
+}
+
+function holdingsFromPositions(items: any[]): EnrichedHolding[] {
+  const total = items.reduce((sum, p) => sum + Number(p?.mkt_value || 0), 0);
+  return items
+    .filter((p) => p?.symbol)
+    .map((p) => ({
+      symbol: String(p.symbol).toUpperCase(),
+      qty: p.qty ?? null,
+      avg_cost: p.avg_cost ?? null,
+      mkt_price: p.mkt_price ?? p.price ?? null,
+      price: p.price ?? p.mkt_price ?? null,
+      mkt_value: p.mkt_value ?? null,
+      current_weight: p.current_weight ?? (total > 0 && p.mkt_value != null ? (Number(p.mkt_value) / total) * 100 : null),
+      day_change_pct: p.day_change_pct ?? null,
+      covered: false,
+    }));
+}
+
+function mergePositionOverlay(enriched: EnrichedHolding[], posItems: any[]): EnrichedHolding[] {
+  if (!posItems.length) return enriched;
+  const posMap = new Map<string, any>();
+  for (const p of posItems) {
+    if (p.symbol) posMap.set(String(p.symbol).toUpperCase(), p);
+  }
+  return enriched.map((h) => {
+    const pos = posMap.get(h.symbol?.toUpperCase());
+    if (!pos) return h;
+    return {
+      ...h,
+      day_change_pct: pos.day_change_pct ?? h.day_change_pct ?? null,
+      price: pos.price ?? pos.mkt_price ?? h.price ?? h.mkt_price ?? null,
+      avg_cost: h.avg_cost ?? pos.avg_cost ?? null,
+      mkt_value: h.mkt_value ?? pos.mkt_value ?? null,
+      mkt_price: h.mkt_price ?? pos.mkt_price ?? pos.price ?? null,
+    };
+  });
+}
+
 function compactMoney(v: number | null | undefined): string {
   const n = Number(v || 0);
   if (!Number.isFinite(n) || n <= 0) return "$0";
@@ -537,25 +578,19 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         if (cancelled) return;
         if (results[0].status === "fulfilled") { setMetrics(results[0].value); setMetricsReady(true); }
 
-        // Merge enriched holdings with positions day_change data
+        // Merge enriched holdings with positions day_change data. The positions
+        // endpoint returns `positions`; older UI code only looked for `items`,
+        // leaving the page blank when the deeper coverage call timed out.
         let enriched: EnrichedHolding[] = [];
         if (results[1].status === "fulfilled") {
           enriched = results[1].value?.holdings || results[1].value || [];
         }
+        let posItems: any[] = [];
         if (results[2].status === "fulfilled") {
-          const posItems = results[2].value?.items || [];
-          const posMap = new Map<string, any>();
-          for (const p of posItems) {
-            if (p.symbol) posMap.set(p.symbol.toUpperCase(), p);
-          }
-          for (const h of enriched) {
-            const pos = posMap.get(h.symbol?.toUpperCase());
-            if (pos) {
-              h.day_change_pct = pos.day_change_pct ?? null;
-              h.price = pos.price ?? h.mkt_price ?? null;
-            }
-          }
+          posItems = portfolioPositionItems(results[2].value);
         }
+        if (enriched.length === 0 && posItems.length > 0) enriched = holdingsFromPositions(posItems);
+        enriched = mergePositionOverlay(enriched, posItems);
         setHoldings(enriched);
 
         if (results[3].status === "fulfilled" && results[3].value) setRisk(results[3].value);
@@ -628,7 +663,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 if (retry[0].status === "fulfilled") { setMetrics(retry[0].value); setMetricsReady(true); }
                 if (retry[1].status === "fulfilled") {
                   const h = retry[1].value?.holdings || [];
-                  if (h.length > 0) setHoldings(h);
+                  if (h.length > 0) setHoldings((prev) => mergePositionOverlay(h, prev));
                 }
                 // 2026-05-17 — only overwrite xray when the retry returned
                 // RICHER data than we already have. Previously the retry
@@ -707,15 +742,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       if (results[1].status === "fulfilled") {
         enriched = results[1].value?.holdings || results[1].value || [];
       }
+      let posItems: any[] = [];
       if (results[2].status === "fulfilled") {
-        const posItems = results[2].value?.items || [];
-        const posMap = new Map<string, any>();
-        for (const p of posItems) { if (p.symbol) posMap.set(p.symbol.toUpperCase(), p); }
-        for (const h of enriched) {
-          const pos = posMap.get(h.symbol?.toUpperCase());
-          if (pos) { h.day_change_pct = pos.day_change_pct ?? null; h.price = pos.price ?? h.mkt_price ?? null; }
-        }
+        posItems = portfolioPositionItems(results[2].value);
       }
+      if (enriched.length === 0 && posItems.length > 0) enriched = holdingsFromPositions(posItems);
+      enriched = mergePositionOverlay(enriched, posItems);
       setHoldings(enriched);
       if (results[3].status === "fulfilled" && results[3].value) setXray(results[3].value?.xray || results[3].value);
     } catch { /* fail silently — data will refresh on next load */ }
@@ -1828,7 +1860,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
       <section id="holdings-coverage" ref={coverageRef} className="strategySection portfolioScrollAnchor">
         <h2 className="strategySectionTitle rd-display">Holdings</h2>
-        <CoverageTable onOpen={(sym) => onOpenResearch?.(sym)} />
+        <CoverageTable onOpen={(sym) => onOpenResearch?.(sym)} fallbackHoldings={holdings} />
       </section>
 
       {/* ══════════════════════════════════════════

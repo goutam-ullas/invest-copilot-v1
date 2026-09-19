@@ -6,7 +6,7 @@ import { ExpectationsBlocks, Ruler, FrontierGrid, DollarsBlock, BarOverTime } fr
 
 const x: any = {
   sentence: { text: "For today's price to be right, Data Center Revenue has to grow about +22% next year, easing toward the long run after that, with every other line on its own trend. That is below its trend (+40%) and well below the last print (+117%, July 2026). No other line can reach the price on its own.",
-              sub: "A 5-point miss on that line prices the model at $261; a 5-point beat, $498.",
+              sub: "A 5-point move lower on that line prices the model at $261; a 5-point move higher, $498.",
               parts: { driver_id: "data_center_revenue_growth", label: "Data Center Revenue", unit: "pct", bar: 0.2246, trend: 0.40, last_print: 1.17 } },
   ruler: [
     { driver_id: "data_center_revenue_growth", label: "Data Center Revenue", unit: "pct", last_print: { value: 1.17, period_end: "2026-07-26", n: 8 }, trend: 0.40, street: null, price_needs: 0.2246, alone_unreachable: false, unpriceable: false, span_pct: 0.66, scale: { min: -0.2, max: 1.27 } },
@@ -24,7 +24,7 @@ describe("What the Price Needs", () => {
   it("renders the sentence, the ruler, the path and the yardsticks from the read", () => {
     render(<ExpectationsBlocks c={c} />);
     expect(screen.getByTestId("expectations-sentence").textContent).toContain("has to grow about +22% next year, easing toward the long run");
-    expect(screen.getByText(/A 5-point miss on that line/)).toBeTruthy();
+    expect(screen.getByText(/A 5-point move lower on that line/)).toBeTruthy();
     const ruler = screen.getByTestId("ruler");
     expect(ruler.querySelectorAll("[data-tick='needs']").length).toBe(1);        // the margin line cannot reach the price alone
     expect(ruler.querySelector("[data-tick='needs']")!.textContent).toBe("+22%");

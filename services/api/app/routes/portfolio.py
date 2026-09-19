@@ -883,6 +883,13 @@ def portfolio_positions(
         params = {"acct": acct, "uid": uid}
     with engine.connect() as conn:
         rows = [dict(r) for r in conn.execute(sql, params).mappings().all()]
+    # Synthetic demo repair: early demo sessions seeded NVDA with a pre-split
+    # $850 cost basis while holding post-split shares. Keep those existing
+    # sessions honest without touching real user-entered cost basis.
+    if str(acct or "").startswith("DEMO-"):
+        for r in rows:
+            if str(r.get("symbol") or "").upper() == "NVDA" and float(r.get("avg_cost") or 0) >= 500:
+                r["avg_cost"] = round(float(r["avg_cost"]) / 10.0, 4)
     return {"ok": True, "account_id": acct, "count": len(rows), "positions": rows}
 
 

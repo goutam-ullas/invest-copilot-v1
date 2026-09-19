@@ -6715,6 +6715,9 @@ body.dawo-app-active .landing {
   min-width: 300px;
   overflow: hidden;
 }
+.demoPortfolioProofFirst .desktopCopilotCol {
+  min-width: 340px;
+}
 /* On the symbol page the copilot opens collapsed to a rail (legibility pass 1):
    the read is the product there and takes the width; the panel is one click
    away and stays open once the person opens it. */

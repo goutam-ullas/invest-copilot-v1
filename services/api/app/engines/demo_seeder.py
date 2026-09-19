@@ -21,7 +21,10 @@ TEMPLATES: dict[str, list[dict]] = {
     "tech_heavy": [
         {"symbol": "AAPL",  "qty": 50, "avg_cost": 178.25},
         {"symbol": "MSFT",  "qty": 30, "avg_cost": 380.50},
-        {"symbol": "NVDA",  "qty": 25, "avg_cost": 850.00},
+        # Post-split cost basis. The old $850 figure was a pre-2024-split
+        # number; at today's post-split shares it showed a fake loss in the
+        # demo portfolio.
+        {"symbol": "NVDA",  "qty": 25, "avg_cost": 85.00},
         {"symbol": "GOOGL", "qty": 20, "avg_cost": 155.75},
         {"symbol": "META",  "qty": 35, "avg_cost": 475.00},
         {"symbol": "AMZN",  "qty": 15, "avg_cost": 185.50},

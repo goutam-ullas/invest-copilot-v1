@@ -383,6 +383,9 @@ export function AppLayout() {
     }
     return 600;
   });
+  const proofFirstDemoPortfolio =
+    isDemoSession && screen === "portfolio" && rightView === "portfolio" && !boardSymbol && !selectedSymbol && !compareSyms;
+  const effectiveCopilotWidth = proofFirstDemoPortfolio ? Math.min(copilotWidth, 380) : copilotWidth;
 
   // Phase D7 (2026-05-15) — first-mount default = 40% of viewport
   // when no user-saved width exists. Larger screens get a wider chat
@@ -1050,7 +1053,7 @@ export function AppLayout() {
   return (
     <WatchlistProvider>
     <AnalysisRunsProvider>
-    <div className={`appLayout${leftRail ? " hasRail" : ""}${MOBILE_CHAT_HOME ? " mobileChatHome" : ""}`}>
+    <div className={`appLayout${leftRail ? " hasRail" : ""}${MOBILE_CHAT_HOME ? " mobileChatHome" : ""}${proofFirstDemoPortfolio ? " demoPortfolioProofFirst" : ""}`}>
       {/* 2026-05-20 — Phase C.1 background-mode UX. The
           AnalysisCompletionToast renders once when a backgrounded LA
           run finishes (driven by AnalysisRunsProvider). The
@@ -1132,7 +1135,7 @@ export function AppLayout() {
         </div>
 
         {/* Terminal (left) — CopilotPanel, adjustable width. Hidden on mobile via CSS. */}
-        <div className="desktopCopilotCol" style={{ width: copilotWidth }} data-testid="copilot-col">
+        <div className="desktopCopilotCol" style={{ width: effectiveCopilotWidth }} data-testid="copilot-col">
           <div style={{ flex: 1, overflow: "hidden" }}>
             <CopilotPanel
             screen={screen}

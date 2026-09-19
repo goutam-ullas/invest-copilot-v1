@@ -40,7 +40,7 @@ def test_the_sentence_names_the_driver_the_horizon_and_both_comparators():
     assert t.startswith("For today's price to be right, Data Center Revenue has to grow about +22% next year, easing toward the long run after that")
     assert "below its trend (+40%)" in t and "well below the last print (+117%, July 2026)" in t
     assert t.endswith("No other line can reach the price on its own.")
-    assert s["sub"] == "A 5-point miss on that line prices the model at $261; a 5-point beat, $498."
+    assert s["sub"] == "A 5-point move lower on that line prices the model at $261; a 5-point move higher, $498."
     assert s["parts"]["driver_id"] == "data_center_revenue_growth" and s["parts"]["vs_print"] == "well below"
 
 
@@ -115,9 +115,19 @@ def test_build_never_raises_and_attaches_all_four_parts():
 def test_the_shock_in_the_sub_line_never_shows_four_decimals():
     r = _read()
     r["sensitivities"][0]["shock_size"] = 0.203408
-    assert X.sentence(r)["sub"].startswith("A 20.3-point miss on that line")
+    assert X.sentence(r)["sub"].startswith("A 20.3-point move lower on that line")
     r["sensitivities"][0]["shock_size"] = 0.05
-    assert X.sentence(r)["sub"].startswith("A 5-point miss on that line")
+    assert X.sentence(r)["sub"].startswith("A 5-point move lower on that line")
+
+
+def test_the_sub_line_names_a_local_bracket_when_it_cannot_explain_spot():
+    r = _read()
+    r["price"]["spot"] = 900.0
+    r["sensitivities"][0]["price_down"] = 40.0
+    r["sensitivities"][0]["price_up"] = 44.0
+    sub = X.sentence(r)["sub"]
+    assert sub.startswith("A local 5-point lower/higher bracket runs $40 to $44")
+    assert "full price-needs point" in sub
 
 
 def test_the_path_carries_the_streets_total_revenue_growth_for_a_segment_driver():

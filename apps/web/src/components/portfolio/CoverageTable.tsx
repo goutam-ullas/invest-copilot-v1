@@ -9,7 +9,7 @@
  */
 import React, { useEffect, useState } from "react";
 import { getConvictionCoverage } from "@/lib/client";
-import type { ConvictionCoverage } from "@/lib/types";
+import type { ConvictionCoverage, EnrichedHolding } from "@/lib/types";
 
 const fmtPct = (v: number | null | undefined, digits = 1) =>
   v == null || Number.isNaN(v) ? "—" : `${v > 0 ? "+" : ""}${(v * 100).toFixed(digits)}%`;
@@ -20,23 +20,65 @@ const fmtDate = (d?: string | null) => {
   try { return new Date(d + "T00:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" }); } catch { return d; }
 };
 
-export function CoverageTable({ onOpen, initial }: { onOpen?: (symbol: string) => void; initial?: ConvictionCoverage | null }) {
+function fallbackCoverageFromHoldings(holdings?: EnrichedHolding[] | null): ConvictionCoverage | null {
+  const rows = (holdings || []).filter((h) => h?.symbol);
+  if (!rows.length) return null;
+  const total = rows.reduce((s, h) => s + Number(h.mkt_value || 0), 0);
+  return {
+    ok: true,
+    coverage: {
+      n_holdings: rows.length,
+      n_with_view: 0,
+      money_pct: 0,
+      n_with_read: rows.filter((h) => h.covered || h.coverage_tier).length,
+    },
+    holdings: rows.map((h) => ({
+      symbol: h.symbol,
+      qty: h.qty,
+      mkt_value: h.mkt_value,
+      weight_pct: h.current_weight ?? (total > 0 && h.mkt_value != null ? (Number(h.mkt_value) / total) * 100 : null),
+      unrealized_pnl_pct: h.unrealized_pnl_pct,
+      structure: h.covered || h.coverage_tier ? { status: h.coverage_tier || "active" } : null,
+      last_print: null,
+      read: null,
+      view: null,
+      rests_on: null,
+    })),
+  };
+}
+
+export function CoverageTable({
+  onOpen,
+  initial,
+  fallbackHoldings,
+}: {
+  onOpen?: (symbol: string) => void;
+  initial?: ConvictionCoverage | null;
+  fallbackHoldings?: EnrichedHolding[] | null;
+}) {
   const [data, setData] = useState<ConvictionCoverage | null>(initial ?? null);
   const [error, setError] = useState<string | null>(null);
+  const fallback = fallbackCoverageFromHoldings(fallbackHoldings);
   useEffect(() => {
     if (initial) return;
     let alive = true;
     getConvictionCoverage().then((r) => { if (alive) setData(r); }).catch((e) => { if (alive) setError(e?.message || "could not load"); });
     return () => { alive = false; };
   }, [initial]);
-  if (error) return <p className="portfolioMuted" style={{ fontSize: "0.85rem", color: "var(--muted)" }}>Coverage could not be loaded: {error}.</p>;
-  if (!data) return <p style={{ fontSize: "0.85rem", color: "var(--muted)" }}>Loading your holdings…</p>;
-  const rows = data.holdings || [];
-  const cov = data.coverage;
+  const view = data || (error ? fallback : null);
+  if (error && !fallback) return <p className="portfolioMuted" style={{ fontSize: "0.85rem", color: "var(--muted)" }}>Coverage could not be loaded: {error}.</p>;
+  if (!view) return <p style={{ fontSize: "0.85rem", color: "var(--muted)" }}>Loading your holdings…</p>;
+  const rows = view.holdings || [];
+  const cov = view.coverage;
   if (rows.length === 0) return <p style={{ fontSize: "0.85rem", color: "var(--muted)" }}>No holdings yet. Connect a broker or import a CSV and each name gets a read.</p>;
   const muted: React.CSSProperties = { color: "var(--text-2, var(--muted))", fontSize: "0.85rem" };
   return (
     <div>
+      {error && fallback && (
+        <p className="portfolioMuted" style={{ fontSize: "0.85rem", color: "var(--muted)", margin: "0 0 8px" }}>
+          Showing core holdings while the deeper read coverage finishes.
+        </p>
+      )}
       {cov && (
         <p style={{ fontSize: "0.95rem", color: "var(--text-2, var(--text))", margin: "0 0 10px", lineHeight: 1.5 }}>
           <b>{cov.n_with_view} of {cov.n_holdings}</b> holdings, <b>{cov.money_pct.toFixed(0)}%</b> of the money, have a view you recorded.
@@ -96,10 +138,10 @@ export function CoverageTable({ onOpen, initial }: { onOpen?: (symbol: string) =
           </tbody>
         </table>
       </div>
-      {(data.shared_dependencies?.length ?? 0) > 0 && (
+      {(view.shared_dependencies?.length ?? 0) > 0 && (
         <p data-testid="shared-dependencies" style={{ fontSize: "0.86rem", color: "var(--text-2, var(--text))", margin: "10px 0 0", lineHeight: 1.5 }}>
           <b>Shared dependency:</b>{" "}
-          {data.shared_dependencies!.slice(0, 3).map((d, i) => (
+          {view.shared_dependencies!.slice(0, 3).map((d, i) => (
             <span key={d.counterparty}>{i > 0 ? "; " : ""}{d.symbols.join(", ")} rest on claims from <b>{d.counterparty}</b> ({d.weight_pct.toFixed(0)}% of the book)</span>
           ))}.
         </p>

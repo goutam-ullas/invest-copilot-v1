@@ -4,6 +4,7 @@ vi.mock("@/lib/client", () => ({ getConvictionCoverage: vi.fn() }));
 import { render, screen, fireEvent } from "@testing-library/react";
 import { CoverageTable } from "@/components/portfolio/CoverageTable";
 import type { ConvictionCoverage } from "@/lib/types";
+import { getConvictionCoverage } from "@/lib/client";
 
 const DATA: ConvictionCoverage = {
   ok: true,
@@ -51,5 +52,17 @@ describe("the coverage table", () => {
     expect(table.textContent).toContain("can't reach it alone");
     expect(screen.getAllByText(/no read yet/).length).toBe(2);                              // unchanged: the readout and KO's row
     expect(screen.getByTestId("shared-dependencies").textContent).toContain("NVDA, MSFT rest on claims from META (83% of the book)");
+  });
+
+  it("falls back to core holdings when coverage is slow or unavailable", async () => {
+    vi.mocked(getConvictionCoverage).mockRejectedValueOnce(new Error("Request timeout after 30s"));
+    render(<CoverageTable fallbackHoldings={[
+      { symbol: "NVDA", qty: 25, mkt_value: 5450, current_weight: 5.7, unrealized_pnl_pct: 156.7 },
+      { symbol: "UBER", qty: 60, mkt_value: 4300, current_weight: 4.4, unrealized_pnl_pct: 5.4 },
+    ] as any} />);
+    expect(await screen.findByText(/Showing core holdings/)).toBeTruthy();
+    expect(screen.getByText("NVDA")).toBeTruthy();
+    expect(screen.getByText("UBER")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("Coverage could not be loaded");
   });
 });

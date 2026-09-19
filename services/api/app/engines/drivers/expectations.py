@@ -83,6 +83,40 @@ def _sens(read: dict, driver_id: str) -> dict | None:
     return None
 
 
+def _local_sensitivity_subline(read: dict, driver_id: str, bar: float | None) -> str | None:
+    """Describe the shock bracket as local sensitivity, not as the full solve.
+
+    If the solved bar says a driver can reproduce spot but the local ±shock
+    bracket stays below spot, presenting the bracket alone looks like a
+    contradiction. In that case, make the locality explicit and point back to
+    the solved price-needs level.
+    """
+    s = _sens(read, driver_id)
+    if not s or s.get("price_down") is None or s.get("price_up") is None or not s.get("shock_size"):
+        return None
+    pts = float(s["shock_size"]) * 100
+    pts_s = f"{pts:.1f}".rstrip("0").rstrip(".")           # 5, 20.3 — never 20.3408
+    down = float(s["price_down"])
+    up = float(s["price_up"])
+    spot_raw = (read.get("price") or {}).get("spot")
+    try:
+        spot = float(spot_raw)
+    except (TypeError, ValueError):
+        spot = None
+    if spot and bar is not None:
+        lo, hi = min(down, up), max(down, up)
+        if hi < spot * 0.98:
+            return (
+                f"A local {pts_s}-point lower/higher bracket runs ${down:,.0f} to ${up:,.0f}, "
+                f"still below today's ${spot:,.0f}; the solved level above is the full price-needs point."
+            )
+    # Say the direction of the assumption, not "miss/beat". A lower value is
+    # bad for revenue but good for some cost lines, and inverted kernels can
+    # make loaded labels read as arithmetic errors.
+    return (f"A {pts_s}-point move lower on that line prices the model at ${down:,.0f}; "
+            f"a {pts_s}-point move higher, ${up:,.0f}.")
+
+
 def _order(read: dict) -> list[tuple[str, dict]]:
     spans = _spans(read)
     rows = _rows(read)
@@ -153,16 +187,7 @@ def sentence(read: dict) -> dict[str, Any]:
     else:
         names = [((read.get("drivers") or {}).get(d) or {}).get("label") or d.replace("_", " ") for d in others]
         text += f" {len(others)} other line{'s' if len(others) != 1 else ''} could reach it alone: {', '.join(names)}."
-    sub = None
-    s = _sens(read, did)
-    if s and s.get("price_down") is not None and s.get("price_up") is not None and s.get("shock_size"):
-        pts = float(s["shock_size"]) * 100
-        pts_s = f"{pts:.1f}".rstrip("0").rstrip(".")           # 5, 20.3 — never 20.3408
-        # Say the direction of the assumption, not "miss/beat". A lower value is
-        # bad for revenue but good for some cost lines, and inverted kernels can
-        # make loaded labels read as arithmetic errors.
-        sub = (f"A {pts_s}-point move lower on that line prices the model at ${float(s['price_down']):,.0f}; "
-               f"a {pts_s}-point move higher, ${float(s['price_up']):,.0f}.")
+    sub = _local_sensitivity_subline(read, did, bar)
     return {"text": text, "sub": sub,
             "parts": {"driver_id": did, "label": label, "unit": unit, "bar": bar, "trend": t0, "last_print": last, "duration_years": dur.get("years"),
                       "last_print_period": str(period)[:10] if period else None, "vs_trend": vs_trend, "vs_print": vs_print,
