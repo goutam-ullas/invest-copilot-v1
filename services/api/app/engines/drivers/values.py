@@ -337,7 +337,7 @@ def reported_value(obs: list[dict]) -> tuple[float | None, dict]:
     a = min(at, key=lambda o: (0 if o.get("cadence") == "annual" else 1, _SOURCE_RANK.get(o.get("source"), 9)))
     what = "annual observation" if a.get("cadence") == "annual" else "quarterly print"
     return a["value"], {"basis": f"{what} for {a['period_end']} ({a['source']})", "period_end": a["period_end"],
-                        "cadence": a.get("cadence")}
+                        "cadence": a.get("cadence"), "source": a.get("source")}
 
 
 def growth_bounds(ctx: dict | None = None) -> tuple[float, float]:

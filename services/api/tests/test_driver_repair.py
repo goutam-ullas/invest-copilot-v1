@@ -40,6 +40,36 @@ def _blocked(code: str, did: str) -> dict:
     return {"audit": {"gate": {"status": "blocked", "blockers": [{"code": code, "driver_id": did, "text": "blocked"}]}}}
 
 
+def test_coverage_accepts_provenanced_annual_audited_history(db_engine):
+    from app.engines.drivers.observations import coverage
+
+    with db_engine.connect() as conn:
+        store_structure(conn, "TSM", "us", _structure("adjusted_ebitda_margin"),
+                        status="active", identity={"ok": True}, authored_by="test")
+        for did in ("total_growth", "adjusted_ebitda_margin"):
+            for year, value in (("2024-12-31", 0.18), ("2023-12-31", 0.14), ("2022-12-31", 0.11)):
+                conn.execute(text("""
+                    INSERT INTO driver_kpi_observations
+                      (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote)
+                    VALUES
+                      ('TSM', 'us', :did, :pe, 'annual', :v, 'pct', :src, :ref, :quote)
+                """), {
+                    "did": did,
+                    "pe": year,
+                    "v": value,
+                    "src": "company_segments" if did == "total_growth" else "xbrl",
+                    "ref": f"{did}:{year}",
+                    "quote": f"{did} audited annual observation for {year}",
+                })
+        conn.commit()
+        out = coverage("TSM", conn, "us")
+
+    assert out["n_drivers"] == 2
+    assert out["n_meeting"] == 2
+    assert out["drivers"]["total_growth"]["meets_basis"] == "annual_audited"
+    assert out["drivers"]["adjusted_ebitda_margin"]["annual_authoritative"] == 3
+
+
 def _degraded_warning(code: str, did: str = "total_growth") -> dict:
     return {
         "ok": True,

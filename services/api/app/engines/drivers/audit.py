@@ -1312,9 +1312,18 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
         for conflict in provider_conflicts:
             did = str(conflict.get("driver_id") or "")
             row = drivers.get(did) or {}
-            reported_pe = str(((row.get("reported") or {}).get("period_end") or ""))[:10]
+            reported = row.get("reported") or {}
+            reported_pe = str((reported.get("period_end") or ""))[:10]
             conflict_pe = str(conflict.get("period_end") or "")[:10]
             if not did or not row or not reported_pe or conflict_pe != reported_pe:
+                continue
+            reported_cadence = str(reported.get("cadence") or "").lower()
+            conflict_cadence = str(conflict.get("cadence") or "").lower()
+            if reported_cadence and conflict_cadence and reported_cadence != conflict_cadence:
+                continue
+            reported_source = str(reported.get("source") or "").lower()
+            conflict_sources = {str(s or "").lower() for s in (conflict.get("sources") or [])}
+            if reported_source and reported_source not in conflict_sources and reported_source in {"xbrl", "company_segments"}:
                 continue
             share = sensitivity_shares.get(did, 0.0)
             material = _material_driver(row, share)
@@ -1463,7 +1472,7 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
         cov = read.get("coverage") or {}
         if cov.get("n_drivers") and cov.get("n_meeting") is not None and cov["n_meeting"] * 2 < cov["n_drivers"]:
             flags.append({"code": "thin_prints", "severity": "medium",
-                          "text": f"Only {cov['n_meeting']} of {cov['n_drivers']} drivers have four quarterly prints with provenance."})
+                          "text": f"Only {cov['n_meeting']} of {cov['n_drivers']} drivers have enough provenanced history (four quarterly prints or three audited annual observations)."})
         week_ago = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
         rows = _q(conn, "SELECT COUNT(*) FROM company_driver_models WHERE symbol = :s AND region = :r AND created_at >= :w", s=sym, r=region, w=week_ago)
         n_week = int(rows[0][0]) if rows and rows[0] else 0

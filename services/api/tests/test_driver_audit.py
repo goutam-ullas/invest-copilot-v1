@@ -360,6 +360,30 @@ def test_provider_contradiction_degrades_material_driver_readiness(db_engine):
     assert any(f["code"] == "provider_conflict" and f["severity"] == "high" for f in out["flags"])
 
 
+def test_provider_conflict_ignores_different_cadence_than_reported_read(db_engine):
+    with db_engine.begin() as c:
+        c.execute(text("""
+            INSERT INTO driver_kpi_observations
+              (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote)
+            VALUES
+              ('UBER', 'us', 'mobility_growth', '2026-06-30', 'quarterly', 0.180, 'pct', 'filing', '10-K:test', 'Quarterly growth was 18%'),
+              ('UBER', 'us', 'mobility_growth', '2026-06-30', 'quarterly', 0.320, 'pct', 'press_release', '8-K:test', 'Quarterly growth was 32%')
+        """))
+    read = _investor_useful_read()
+    read["drivers"]["mobility_growth"]["reported"] = {
+        "period_end": "2026-06-30",
+        "cadence": "annual",
+        "source": "company_segments",
+        "value": 0.296,
+    }
+
+    with db_engine.connect() as c:
+        out = A.audit(read, c, "us", observations={})
+
+    assert not any(f["code"] == "provider_conflict" and f.get("driver_id") == "mobility_growth" for f in out["flags"])
+    assert not any(w["code"] == "provider_contradiction" for w in out["gate"]["warnings"])
+
+
 def test_immaterial_stale_print_is_visible_but_not_gate_degrading(db_engine):
     read = _read()
     read["drivers"]["delivery_growth"]["price_implied"] = {"value": 1.20, "price_at": 71.67}

@@ -1648,12 +1648,17 @@ def _replace_source(conn, symbol: str, region: str, source: str) -> None:
 
 
 def coverage(symbol: str, conn, region: str = "us") -> dict[str, Any]:
-    """The Phase 2 gate, per driver: observations, how many are quarterly
-    (period_end spacing under a year), and whether every row has provenance."""
+    """The Phase 2 gate, per driver.
+
+    Quarterly operating KPIs earn the strongest coverage signal. Annual audited
+    statement/segment histories also count when quarterly rows are structurally
+    unavailable (common for 20-F filers and statement-derived margin ratios).
+    """
     row = latest_structure(conn, symbol.upper(), region)
     if not row:
         return {"drivers": {}, "share_with_4_quarterly": None}
-    ids = [d["id"] for d in M.all_drivers(row["structure"])]
+    driver_meta = {d["id"]: d for d in M.all_drivers(row["structure"])}
+    ids = list(driver_meta)
     rows = conn.execute(text("""
         SELECT driver_id, period_end, source, cadence, (source_ref IS NOT NULL AND quote IS NOT NULL) AS prov
         FROM driver_kpi_observations WHERE symbol = :s AND region = :r ORDER BY driver_id, period_end"""),
@@ -1666,10 +1671,23 @@ def coverage(symbol: str, conn, region: str = "us") -> dict[str, Any]:
     for did in ids:
         obs = by.get(did, [])
         quarterly = len({p for p, _, cad, _ in obs if cad == "quarterly"})
+        annual_authoritative_rows = [
+            (p, src, prov)
+            for p, src, cad, prov in obs
+            if cad == "annual" and src in {"xbrl", "company_segments"}
+        ]
+        annual_authoritative = len({p for p, _, _ in annual_authoritative_rows})
         sources = sorted({s for _, s, _, _ in obs})
         prov = all(p for _, _, _, p in obs) if obs else False
-        meets = quarterly >= 4 and prov
+        quarterly_prov = all(p for _, _, cad, p in obs if cad == "quarterly") if quarterly else False
+        annual_prov = all(p for _, _, p in annual_authoritative_rows) if annual_authoritative else False
+        meets_quarterly = quarterly >= 4 and quarterly_prov
+        meets_annual = annual_authoritative >= 3 and annual_prov
+        meets = meets_quarterly or meets_annual
         ok_n += int(meets)
-        out[did] = {"n": len(obs), "quarterly": quarterly, "sources": sources, "provenance": prov, "meets_gate": meets}
+        out[did] = {"n": len(obs), "quarterly": quarterly, "annual_authoritative": annual_authoritative,
+                    "sources": sources, "provenance": prov, "meets_gate": meets,
+                    "meets_basis": "quarterly" if meets_quarterly else ("annual_audited" if meets_annual else None),
+                    "history_source": driver_meta.get(did, {}).get("history_source")}
     return {"drivers": out, "n_drivers": len(ids), "n_meeting": ok_n,
             "share_with_4_quarterly": (ok_n / len(ids)) if ids else None}
