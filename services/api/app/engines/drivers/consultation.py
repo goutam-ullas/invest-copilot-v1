@@ -362,6 +362,11 @@ _ACTIONABLE_GATE_WARNING_CODES = {
 
 
 def _needs_integrity_repair(audit: dict[str, Any] | None) -> bool:
+    if any(
+        isinstance(f, dict) and f.get("code") == "provider_conflict"
+        for f in ((audit or {}).get("flags") or [])
+    ):
+        return True
     gate = (audit or {}).get("gate") or {}
     if gate.get("status") == "blocked":
         return True

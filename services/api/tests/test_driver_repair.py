@@ -7,6 +7,7 @@ import json
 import pytest
 from sqlalchemy import create_engine, text
 
+from app.engines.drivers import consultation as C
 from app.engines.drivers import repair as R
 from app.engines.drivers.store import latest_structure, store_structure
 
@@ -382,6 +383,65 @@ def test_repair_quarantines_invalid_provider_observation_rows(db_engine):
     assert [r[0] for r in rows] == ["good"]
 
 
+def test_medium_provider_conflict_triggers_quarantine_repair(db_engine):
+    driver_id = "linkedin_revenue_growth"
+    st = _structure("adjusted_ebitda_margin")
+    st["segments"][0]["drivers"][0].update({
+        "id": driver_id,
+        "label": "LinkedIn revenue growth",
+        "stated_as": "LinkedIn revenue growth",
+        "history_source": "filing",
+    })
+    st["segments"][0]["growth_expr"] = driver_id
+    read = _degraded_warning("provider_contradiction", driver_id)
+    read["audit"] = {
+        "gate": {"status": "pass", "warnings": [], "blockers": []},
+        "flags": [{
+            "code": "provider_conflict",
+            "severity": "medium",
+            "driver_id": driver_id,
+            "text": "providers disagree",
+        }],
+    }
+    with db_engine.connect() as conn:
+        store_structure(conn, "MSFT", "us", st, status="active", identity={"ok": True}, authored_by="test")
+        conn.execute(text("""
+            INSERT INTO driver_kpi_observations
+              (symbol, region, driver_id, period_end, value, unit, source, source_ref, quote)
+            VALUES
+              ('MSFT', 'us', :driver_id, '2026-06-30', 0.11, 'pct', 'filing', 'good',
+               'LinkedIn revenue increased 11%.'),
+              ('MSFT', 'us', :driver_id, '2026-06-30', 0.14, 'pct', 'press_release', 'bad',
+               'Revenue in Productivity and Business Processes was $37.8 billion and increased 14%.')
+        """), {"driver_id": driver_id})
+        out = R.repair_read("MSFT", "us", read, conn)
+        rows = conn.execute(text("""
+            SELECT source_ref
+            FROM driver_kpi_observations
+            WHERE symbol = 'MSFT' AND region = 'us' AND driver_id = :driver_id
+            ORDER BY source_ref
+        """), {"driver_id": driver_id}).fetchall()
+
+    assert C._needs_integrity_repair(read["audit"]) is True
+    assert out["ok"] is True and out["changed"] is True
+    action = next(a for a in out["actions"] if a["kind"] == "quarantine_invalid_provider_observations")
+    assert action["after"]["deleted"] == 1
+    assert [r[0] for r in rows] == ["good"]
+
+
+def test_provider_quarantine_keeps_computed_company_segment_growth():
+    driver = {
+        "id": "mobility_growth",
+        "label": "Mobility revenue growth",
+        "unit": "pct",
+        "kind": "growth",
+        "history_source": "company_segments",
+    }
+    quote = "segment revenue 29,670,000,000 vs 25,087,000,000 in the prior fiscal year"
+
+    assert R._bad_observation_reason(driver, 0.18268426, "pct", "company_segments", quote) is None
+
+
 def test_provider_quarantine_rejects_total_revenue_number_before_driver_label():
     driver = {
         "id": "more_personal_computing_growth",
@@ -395,6 +455,19 @@ def test_provider_quarantine_rejects_total_revenue_number_before_driver_label():
     )
 
     assert R._bad_observation_reason(driver, 0.18, "pct", "filing", quote) == "reported_number_not_local_to_driver"
+
+
+def test_provider_quarantine_accepts_single_token_stated_as_match():
+    driver = {
+        "id": "linkedin_revenue_growth",
+        "label": "LinkedIn revenue growth",
+        "stated_as": "LinkedIn revenue growth",
+        "unit": "pct",
+        "kind": "growth",
+    }
+    quote = "LinkedIn revenue increased 11%."
+
+    assert R._bad_observation_reason(driver, 0.11, "pct", "filing", quote) is None
 
 
 def test_provider_quarantine_rejects_margin_quote_as_revenue_growth():

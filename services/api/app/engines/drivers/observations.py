@@ -700,6 +700,8 @@ def _states_the_quantity(driver: dict, quote_norm: str) -> bool:
             return True
         if len(toks) >= 2 and all(w in quote_norm for w in toks):
             return True
+        if len(toks) == 1 and toks[0] in quote_norm:
+            return True
         if toks:
             return False
     if kind == "level" and driver.get("_twin_of"):

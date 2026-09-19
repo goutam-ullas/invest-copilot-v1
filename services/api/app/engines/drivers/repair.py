@@ -317,6 +317,15 @@ def _bad_observation_reason(driver: dict, value: float | None, unit: str | None,
     label = str(driver.get("label") or driver.get("id") or "")
     if "(rest of segment)" in label.lower() and source != "company_segments":
         return "rest_of_segment_requires_company_segments_source"
+    if (
+        source == "company_segments"
+        and (unit or driver.get("unit") or "pct") == "pct"
+        and str(driver.get("kind") or "growth").lower() == "growth"
+        and str(driver.get("history_source") or "") == "company_segments"
+        and "segment revenue" in q.lower()
+        and " vs " in q.lower()
+    ):
+        return None
     if q:
         try:
             from . import observations as O
@@ -355,7 +364,7 @@ def _quarantine_invalid_provider_observations(symbol: str, region: str, read: di
     driver_ids = sorted({
         str(w.get("driver_id"))
         for w in warnings
-        if isinstance(w, dict) and w.get("code") == "provider_contradiction" and w.get("driver_id")
+        if isinstance(w, dict) and w.get("code") in {"provider_contradiction", "provider_conflict"} and w.get("driver_id")
     })
     if not driver_ids:
         return {"ok": True, "deleted": 0, "drivers": []}
@@ -400,10 +409,16 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
       {"changed": bool, "actions": [...], "unfixed": [...], "version": int?}
     """
     sym = symbol.upper()
-    gate = ((read.get("audit") or {}).get("gate") or {})
+    audit = read.get("audit") or {}
+    gate = (audit.get("gate") or {})
     blockers = gate.get("blockers") or []
     warnings = gate.get("warnings") or []
-    items = list(blockers) + list(warnings)
+    flags = audit.get("flags") or []
+    provider_conflict_flags = [
+        f for f in flags
+        if isinstance(f, dict) and f.get("code") == "provider_conflict" and f.get("driver_id")
+    ]
+    items = list(blockers) + list(warnings) + provider_conflict_flags
     if not items:
         return {"ok": True, "changed": False, "actions": [], "unfixed": []}
     cur = latest_structure(conn, sym, region)
@@ -503,7 +518,11 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
             if (action.get("after") or {}).get("ok"):
                 handled_warning_codes.update(CASE_USEFULNESS_WARNING_CODES)
 
-        provider_items = [x for x in warnings if isinstance(x, dict) and x.get("code") == "provider_contradiction"]
+        provider_items = (
+            [x for x in warnings if isinstance(x, dict) and x.get("code") == "provider_contradiction"]
+            + [x for x in (read.get("audit") or {}).get("flags") or []
+               if isinstance(x, dict) and x.get("code") == "provider_conflict"]
+        )
         if provider_items:
             after = _quarantine_invalid_provider_observations(sym, region, read, conn, st, provider_items)
             actions.append({
