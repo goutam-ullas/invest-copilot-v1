@@ -35,6 +35,7 @@ import { WelcomeCard } from "@/components/onboarding/WelcomeCard";
 import { AnalysisTerminal, PortfolioSectionAsk } from "@/components/screens/AnalysisTerminal";
 import { PerformanceSection } from "@/components/portfolio/PerformanceSection";
 import { concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
+import { requestTaxCostMapFocus } from "@/lib/taxCostFocus";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
@@ -186,14 +187,15 @@ function DemoPortfolioDecisionStrip({
       portfolio_tags: ["demo", "concentration", "tax-aware-path"],
     });
   };
-  const openPlan = () => {
+  const openTaxCostMap = () => {
     try {
-      trackEvent("demo_portfolio_decision_strip_open_plan", {
+      trackEvent("demo_portfolio_decision_strip_open_tax_cost_map", {
         source: "portfolio_first_demo",
         largest_symbol: top.symbol,
         largest_weight_pct: Number(top.current_weight || 0),
       });
     } catch { /* ignore analytics failures */ }
+    requestTaxCostMapFocus();
     try {
       window.location.hash = "strategy";
       window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -214,7 +216,7 @@ function DemoPortfolioDecisionStrip({
           <button type="button" className="demoDecisionPrimary" onClick={openNvda}>
             Open {nvda.symbol} read
           </button>
-          <button type="button" className="demoDecisionSecondary" onClick={openPlan}>
+          <button type="button" className="demoDecisionSecondary" onClick={openTaxCostMap}>
             See tax-cost map
           </button>
           <button type="button" className="demoDecisionSecondary" onClick={() => {

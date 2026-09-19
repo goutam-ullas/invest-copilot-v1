@@ -40,6 +40,18 @@ const PORTFOLIO_PAGE_SRC = readFileSync(
   join(__dirname, "..", "app", "portfolio", "page.tsx"),
   "utf8",
 );
+const PORTFOLIO_SCREEN_SRC = readFileSync(
+  join(__dirname, "..", "components", "screens", "PortfolioScreen.tsx"),
+  "utf8",
+);
+const PLAN_SCREEN_SRC = readFileSync(
+  join(__dirname, "..", "components", "screens", "PlanScreen.tsx"),
+  "utf8",
+);
+const COST_TO_REDUCE_SRC = readFileSync(
+  join(__dirname, "..", "components", "plan", "CostToReduce.tsx"),
+  "utf8",
+);
 const AUTH_LOADER_SRC = readFileSync(
   join(__dirname, "..", "components", "AuthenticatedAppLoader.tsx"),
   "utf8",
@@ -131,6 +143,17 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PORTFOLIO_PAGE_SRC).toContain('redirect("/")');
     expect(PORTFOLIO_PAGE_SRC).not.toContain("apiFetch");
     expect(PORTFOLIO_PAGE_SRC).not.toContain("Import Holdings");
+  });
+
+  it("routes the portfolio tax-cost CTA to the actual map, not the generic plan tab", () => {
+    expect(PORTFOLIO_SCREEN_SRC).toContain("requestTaxCostMapFocus();");
+    expect(PORTFOLIO_SCREEN_SRC).toContain('window.location.hash = "strategy"');
+    expect(PORTFOLIO_SCREEN_SRC).toContain("demo_portfolio_decision_strip_open_tax_cost_map");
+    expect(PLAN_SCREEN_SRC).toContain("consumeTaxCostMapFocus()");
+    expect(PLAN_SCREEN_SRC).toContain('setStage(shouldFocusTaxCostMap ? "lab"');
+    expect(PLAN_SCREEN_SRC).toContain("TAX_COST_MAP_SELECTOR");
+    expect(PLAN_SCREEN_SRC).toContain("scrollIntoView");
+    expect(COST_TO_REDUCE_SRC).toContain("data-tax-cost-map");
   });
 
   it("keeps the mobile drawer on the current product spine", () => {

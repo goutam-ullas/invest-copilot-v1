@@ -31,6 +31,7 @@ import { PolicyStage } from "@/components/plan/PolicyStage";
 import { PathStage } from "@/components/plan/PathStage";
 import { TrackingStage } from "@/components/plan/TrackingStage";
 import { ErrorNote } from "@/components/plan/shared";
+import { consumeTaxCostMapFocus, TAX_COST_MAP_SELECTOR } from "@/lib/taxCostFocus";
 
 export function PlanScreen({
   onOpenResearch,
@@ -52,11 +53,13 @@ export function PlanScreen({
   const [pendingMix, setPendingMix] = React.useState<{ weights: Record<string, number>; label?: string } | null>(null);
   const [error, setError] = React.useState<any>(null);
   const [loading, setLoading] = React.useState(true);
+  const [focusTaxCostMap, setFocusTaxCostMap] = React.useState(false);
 
   React.useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
+        const shouldFocusTaxCostMap = consumeTaxCostMapFocus();
         const existing = await listTransitionPlans();
         const first = existing.plans[0];
         const loaded = first
@@ -64,7 +67,8 @@ export function PlanScreen({
           : await createTransitionPlan({ base_currency: "USD" });
         if (cancelled) return;
         setPlan(loaded.plan);
-        setStage(loaded.plan.stage as StageKey);
+        setStage(shouldFocusTaxCostMap ? "lab" : loaded.plan.stage as StageKey);
+        setFocusTaxCostMap(shouldFocusTaxCostMap);
       } catch (err) {
         if (!cancelled) setError(err);
       } finally {
@@ -75,6 +79,40 @@ export function PlanScreen({
       cancelled = true;
     };
   }, []);
+
+  React.useEffect(() => {
+    if (!focusTaxCostMap || loading || stage !== "lab") return;
+    let cancelled = false;
+    let attempts = 0;
+    let timeout: number | null = null;
+
+    const tryFocus = () => {
+      if (cancelled) return;
+      const target = document.querySelector<HTMLElement>(TAX_COST_MAP_SELECTOR);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+        try {
+          target.focus({ preventScroll: true });
+        } catch {
+          /* focus is only an accessibility affordance */
+        }
+        setFocusTaxCostMap(false);
+        return;
+      }
+      attempts += 1;
+      if (attempts < 30) {
+        timeout = window.setTimeout(tryFocus, 100);
+      } else {
+        setFocusTaxCostMap(false);
+      }
+    };
+
+    timeout = window.setTimeout(tryFocus, 80);
+    return () => {
+      cancelled = true;
+      if (timeout != null) window.clearTimeout(timeout);
+    };
+  }, [focusTaxCostMap, loading, stage]);
 
   const goTo = React.useCallback(
     async (next: StageKey) => {

@@ -68,7 +68,8 @@ export function CostToReduce({ concentration, onSetLimit }: { concentration: Tru
   };
 
   return (
-    <Card>
+    <div data-tax-cost-map tabIndex={-1} style={{ scrollMarginTop: 24, outline: "none" }}>
+      <Card>
       <div style={{ display: "grid", gap: SPACE.md }}>
         <div style={{ display: "grid", gap: 3 }}>
           <div style={TYPE.cardTitle}>What would it cost to cut this down?</div>
@@ -208,6 +209,7 @@ export function CostToReduce({ concentration, onSetLimit }: { concentration: Tru
           </div>
         )}
       </div>
-    </Card>
+      </Card>
+    </div>
   );
 }
