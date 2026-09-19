@@ -15,8 +15,13 @@ export default function LegalNav() {
     supabase.auth.getSession().then(({ data: { session } }) => {
       setAuthed(!!session?.access_token);
     });
-    // Also check for demo token
-    if (typeof window !== "undefined" && localStorage.getItem("dawo_demo_token")) {
+    // Demo auth is tab-scoped: token + active flag. Token-only state can be
+    // stale after exiting demo and must not flip public pages back to app CTAs.
+    if (
+      typeof window !== "undefined" &&
+      sessionStorage.getItem("dawo_demo_active") &&
+      localStorage.getItem("dawo_demo_token")
+    ) {
       setAuthed(true);
     }
   }, []);

@@ -33,7 +33,10 @@ function hasAuthSignal(): boolean {
   } catch {}
   try {
     // Demo session (no Supabase token — see lib/client.ts dawo_demo_token).
-    if (localStorage.getItem("dawo_demo_token")) return true;
+    // It is active only for this tab. A token by itself may be stale after
+    // exiting the demo; treating token-only state as authenticated remounts the
+    // app overlay on "/" and makes "Exit demo" look like it returned to demo.
+    if (sessionStorage.getItem("dawo_demo_active") && localStorage.getItem("dawo_demo_token")) return true;
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
       if (k && k.indexOf("-auth-token") !== -1) return true;

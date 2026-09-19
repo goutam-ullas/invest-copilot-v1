@@ -44,6 +44,18 @@ const AUTH_APP_SRC = readFileSync(
   join(__dirname, "..", "components", "AuthenticatedApp.tsx"),
   "utf8",
 );
+const CLIENT_SRC = readFileSync(
+  join(__dirname, "..", "lib", "client.ts"),
+  "utf8",
+);
+const LEGAL_NAV_SRC = readFileSync(
+  join(__dirname, "..", "components", "legal", "LegalNav.tsx"),
+  "utf8",
+);
+const ROOT_LAYOUT_SRC = readFileSync(
+  join(__dirname, "..", "app", "layout.tsx"),
+  "utf8",
+);
 const GLOBALS_SRC = readFileSync(
   join(__dirname, "..", "app", "globals.css"),
   "utf8",
@@ -90,11 +102,23 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
 
   it("exits demo by clearing cached demo auth and replacing the demo URL", () => {
     expect(AUTH_PROVIDER_SRC).toContain("clearDemoAuth();");
+    expect(CLIENT_SRC).toContain('sessionStorage.removeItem("dawo_demo_active")');
+    expect(CLIENT_SRC).toContain('sessionStorage.removeItem("dawo_demo_landed_on_portfolio")');
+    expect(CLIENT_SRC).toContain('sessionStorage.removeItem("dawo_demo_landed_on_read")');
+    expect(CLIENT_SRC).toContain('sessionStorage.removeItem("dawo_demo_you")');
     expect(SRC).toContain(">Exit demo</button>");
     for (const src of [SRC, TOP_NAV_SRC, APP_RAIL_SRC]) {
       expect(src).toContain('window.location.replace("/")');
       expect(src).not.toContain('window.location.href = "/"');
     }
+  });
+
+  it("does not remount demo from a stale token without the active-tab flag", () => {
+    expect(AUTH_LOADER_SRC).toContain('sessionStorage.getItem("dawo_demo_active") && localStorage.getItem("dawo_demo_token")');
+    expect(AUTH_LOADER_SRC).not.toContain('if (localStorage.getItem("dawo_demo_token")) return true');
+    expect(LEGAL_NAV_SRC).toContain('sessionStorage.getItem("dawo_demo_active")');
+    expect(LEGAL_NAV_SRC).toContain('localStorage.getItem("dawo_demo_token")');
+    expect(ROOT_LAYOUT_SRC).toContain('sessionStorage.getItem("dawo_demo_active")&&localStorage.getItem("dawo_demo_token")');
   });
 
   it("keeps the mobile drawer on the current product spine", () => {

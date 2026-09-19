@@ -91,8 +91,18 @@ const _inflight = new Map<string, Promise<any>>();
 let authCacheInitialized = false;
 let cachedAccessToken: string | null = null;
 
+function activeDemoToken(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    if (!sessionStorage.getItem("dawo_demo_active")) return null;
+    return localStorage.getItem("dawo_demo_token");
+  } catch {
+    return null;
+  }
+}
+
 function isDemoMode(): boolean {
-  return typeof window !== "undefined" && !!sessionStorage.getItem("dawo_demo_active") && !!localStorage.getItem("dawo_demo_token");
+  return !!activeDemoToken();
 }
 
 async function getSessionWithTimeout(timeoutMs = SESSION_TIMEOUT_MS): Promise<any | null> {
@@ -115,8 +125,9 @@ function initAuthCache() {
   authCacheInitialized = true;
 
   // Demo mode: seed cache with demo token, skip Supabase entirely
-  if (isDemoMode()) {
-    cachedAccessToken = localStorage.getItem("dawo_demo_token");
+  const demoToken = activeDemoToken();
+  if (demoToken) {
+    cachedAccessToken = demoToken;
     return;
   }
 
@@ -151,7 +162,12 @@ export function clearDemoAuth(): void {
   try {
     localStorage.removeItem("dawo_demo_token");
     localStorage.removeItem("dawo_demo_user_id");
+    localStorage.removeItem("dawo_demo_started_at");
     sessionStorage.removeItem("dawo_demo_active");
+    sessionStorage.removeItem("dawo_demo_welcomed");
+    sessionStorage.removeItem("dawo_demo_landed_on_portfolio");
+    sessionStorage.removeItem("dawo_demo_landed_on_read");
+    sessionStorage.removeItem("dawo_demo_you");
   } catch {}
   cachedAccessToken = null;
 }
@@ -367,8 +383,9 @@ async function authHeadersWithOptions(opts?: { required?: boolean; forceRefresh?
   const required = opts?.required !== false;
 
   // Demo mode: always use demo token, skip Supabase entirely
-  if (isDemoMode()) {
-    const dt = localStorage.getItem("dawo_demo_token");
+  const activeDemo = activeDemoToken();
+  if (activeDemo) {
+    const dt = activeDemo;
     if (dt) { cachedAccessToken = dt; return { Authorization: `Bearer ${dt}` }; }
   }
 
@@ -377,13 +394,11 @@ async function authHeadersWithOptions(opts?: { required?: boolean; forceRefresh?
     const session = await getSessionWithTimeout();
     const token = session?.access_token;
     if (!token) {
-      // Fallback: check for demo session token
-      if (typeof window !== "undefined") {
-        const demoToken = localStorage.getItem("dawo_demo_token");
-        if (demoToken) {
-          cachedAccessToken = demoToken;
-          return { Authorization: `Bearer ${demoToken}` };
-        }
+      // Fallback: check for an active demo session token.
+      const demoToken = activeDemoToken();
+      if (demoToken) {
+        cachedAccessToken = demoToken;
+        return { Authorization: `Bearer ${demoToken}` };
       }
       cachedAccessToken = null;
       if (required) {
@@ -394,13 +409,11 @@ async function authHeadersWithOptions(opts?: { required?: boolean; forceRefresh?
     cachedAccessToken = token;
     return { Authorization: `Bearer ${token}` };
   } catch {
-    // Fallback: check for demo session token
-    if (typeof window !== "undefined") {
-      const demoToken = localStorage.getItem("dawo_demo_token");
-      if (demoToken) {
-        cachedAccessToken = demoToken;
-        return { Authorization: `Bearer ${demoToken}` };
-      }
+    // Fallback: check for an active demo session token.
+    const demoToken = activeDemoToken();
+    if (demoToken) {
+      cachedAccessToken = demoToken;
+      return { Authorization: `Bearer ${demoToken}` };
     }
     if (required) {
       throw new Error("Please sign in to continue.");
@@ -1885,7 +1898,7 @@ export type DocImportResult = {
  */
 export async function importDocumentContext(file: File): Promise<DocImportResult> {
   const { data: { session } } = await supabase.auth.getSession();
-  const demoToken = typeof window !== "undefined" ? localStorage.getItem("dawo_demo_token") : null;
+  const demoToken = activeDemoToken();
   const bearer = session?.access_token ?? demoToken;
   const headers: Record<string, string> = {};
   if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
@@ -1917,7 +1930,7 @@ export async function downloadFile(
     headers["Authorization"] = `Bearer ${session.access_token}`;
   } else {
     try {
-      const dt = typeof localStorage !== "undefined" ? localStorage.getItem("dawo_demo_token") : null;
+      const dt = activeDemoToken();
       if (dt) headers["Authorization"] = `Bearer ${dt}`;
     } catch { /* localStorage blocked */ }
   }
@@ -1991,7 +2004,7 @@ export async function exportFullModel(symbol: string, formulas = false) {
 export async function importModel(symbol: string, file: File) {
   const sym = symbol.trim().toUpperCase();
   const { data: { session } } = await supabase.auth.getSession();
-  const demoToken = typeof window !== "undefined" ? localStorage.getItem("dawo_demo_token") : null;
+  const demoToken = activeDemoToken();
   const bearer = session?.access_token ?? demoToken;
   const headers: Record<string, string> = {};
   if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
@@ -2867,7 +2880,7 @@ export async function portfolioXray(accountId?: string, region?: string, display
   if (region) params.set("region", region);
   if (displayCurrency) params.set("display_currency", displayCurrency);
   // Demo sessions need cache bypass so freshly seeded data is used
-  if (typeof window !== "undefined" && localStorage.getItem("dawo_demo_token")) params.set("no_cache", "true");
+  if (activeDemoToken()) params.set("no_cache", "true");
   const qs = params.toString() ? `?${params}` : "";
   const result = await fetchJson<PortfolioXrayResponse>(`/portfolio/xray${qs}`, undefined, { directBackend: true, timeoutMs: 45_000 });
   // Don't cache degraded responses (data still warming up after import)
@@ -3198,9 +3211,7 @@ export function streamAdvisorMessage(
       // localStorage; Supabase session is empty for demo users. Both
       // must be checked so the demo chat on /demo doesn't 401.
       const { data: { session } } = await supabase.auth.getSession();
-      const demoToken = typeof window !== "undefined"
-        ? localStorage.getItem("dawo_demo_token")
-        : null;
+      const demoToken = activeDemoToken();
       const bearer = session?.access_token ?? demoToken;
       if (bearer) {
         headers["Authorization"] = `Bearer ${bearer}`;
@@ -3352,9 +3363,7 @@ export function streamAnalysis(
       };
       // Phase 7.24/Bug1: same demo-token fallback as streamAdvisor.
       const { data: { session } } = await supabase.auth.getSession();
-      const demoToken = typeof window !== "undefined"
-        ? localStorage.getItem("dawo_demo_token")
-        : null;
+      const demoToken = activeDemoToken();
       const bearer = session?.access_token ?? demoToken;
       if (bearer) {
         headers["Authorization"] = `Bearer ${bearer}`;
@@ -4788,7 +4797,7 @@ export function streamPortfolioReview(
     try {
       const headers: Record<string, string> = { Accept: "text/event-stream", "Content-Type": "application/json" };
       const { data: { session } } = await supabase.auth.getSession();
-      const demoToken = typeof window !== "undefined" ? localStorage.getItem("dawo_demo_token") : null;
+      const demoToken = activeDemoToken();
       const bearer = session?.access_token ?? demoToken;
       if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
       const res = await fetch(`${STREAM_BASE}/portfolio/agent-review/run?region=${encodeURIComponent(region)}`, {
@@ -4868,7 +4877,7 @@ export function streamDeployVerification(
     try {
       const headers: Record<string, string> = { Accept: "text/event-stream", "Content-Type": "application/json" };
       const { data: { session } } = await supabase.auth.getSession();
-      const demoToken = typeof window !== "undefined" ? localStorage.getItem("dawo_demo_token") : null;
+      const demoToken = activeDemoToken();
       const bearer = session?.access_token ?? demoToken;
       if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
       const res = await fetch(`${STREAM_BASE}/engines/deploy/verify-stream`, {
