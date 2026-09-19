@@ -25,6 +25,11 @@ _USER_KEYS = ("occasion", "capture", "record", "coverage", "case")
 
 def _payload(out: dict) -> dict:
     read = {k: v for k, v in out.items() if k not in _USER_KEYS}
+    try:
+        from .coherence import repair_read_payload
+        read, _ = repair_read_payload(read)
+    except Exception:
+        pass
     read["public"] = True
     read["note"] = ("Research, not advice. Every figure is a dated print from a filing or release you can open; "
                     "nothing here is a verdict to adopt, and the view on any name is yours to write.")
@@ -72,6 +77,8 @@ def _load_persistent(conn, symbol: str, region: str, version: int) -> dict | Non
         if not row or not _fresh(row[1]):
             return None
         payload = json.loads(row[0] or "{}")
+        if isinstance(payload, dict):
+            payload = _payload(payload)
         return payload if isinstance(payload, dict) and payload.get("ok") else None
     except Exception as e:
         log.debug("public_read cache load skipped for %s: %s", symbol, e)
@@ -142,6 +149,51 @@ def covered_names(region: str = "us") -> list[dict]:
     return [{"symbol": r[0], "version": r[1], "archetype": r[2], "as_of": str(r[3])[:10] if r[3] else None} for r in rows]
 
 
+def _is_showcase_symbol(symbol: str) -> bool:
+    try:
+        from ...evals.research_universe import SHOWCASE
+        return symbol.upper() in set(SHOWCASE)
+    except Exception:
+        return symbol.upper() in {"AAPL", "AMZN", "AVGO", "GOOGL", "META", "MSFT", "NVDA", "TSM", "UBER"}
+
+
+def _repair_showcase_structure(conn, symbol: str, region: str) -> dict | None:
+    """Showcase names should self-heal instead of staying dark on public pages.
+
+    This path is deliberately narrow: only the demo/showcase universe may trigger
+    on-demand authoring/activation from a public read.
+    """
+    if not _is_showcase_symbol(symbol):
+        return None
+    try:
+        from .structure_author import ensure_structure
+        from .store import latest_structure, set_status
+        ensure_structure(symbol, region, conn=conn)
+        row = latest_structure(conn, symbol, region, statuses=("active", "draft"))
+        if not row:
+            return None
+        if row.get("status") == "active":
+            return row
+        identity = row.get("identity") or {}
+        if identity.get("ok") is False:
+            return row
+        from .consultation import consult
+        out = consult(symbol, region, conn=conn, persist=True, user_id=None, _sanitize_audit=False)
+        gate = ((out.get("audit") or {}).get("gate") or {})
+        if out.get("ok") and gate.get("status") == "pass":
+            version = int(((out.get("structure") or {}).get("version")) or row["version"])
+            set_status(conn, symbol, region, version, "active", "public_showcase_integrity_gate")
+            return latest_structure(conn, symbol, region, statuses=("active", "draft"))
+        return row
+    except Exception as e:
+        log.warning("showcase public read repair failed for %s: %s", symbol, e)
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return None
+
+
 def public_read(symbol: str, region: str = "us") -> dict:
     sym = symbol.upper()
     key = f"{region}:{sym}"
@@ -153,6 +205,8 @@ def public_read(symbol: str, region: str = "us") -> dict:
         from ...db import get_engine
         with get_engine().connect() as conn:
             row = latest_structure(conn, sym, region)
+            if not row or row.get("status") != "active":
+                row = _repair_showcase_structure(conn, sym, region) or row
         if not row or row.get("status") != "active":
             return {"ok": False, "symbol": sym, "reason": "no active structure"}
         with get_engine().connect() as conn:

@@ -116,7 +116,6 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
 
   const handleExitDemo = () => {
     endDemoSession();
-    window.location.replace("/");
   };
 
   const selectNav = (item: NavItem) => {

@@ -974,6 +974,19 @@ def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
             repair="collapse to the finest revenue partition that reconciles, or fall back to total revenue until the segment layer is clean",
         ))
 
+    try:
+        from . import coherence as COH
+        for finding in COH.findings_for_structure(str(read.get("symbol") or ""), read.get("structure") or {}):
+            warnings.append(_gate_item(
+                "read_rationale_stale_or_contradictory",
+                "The investor-facing rationale is stale or contradicts the active driver structure.",
+                root_cause=finding.get("root_cause") or "rationale_does_not_match_active_structure",
+                repair=finding.get("repair") or "rewrite rationale from the active structure",
+            ))
+            checks.setdefault("read_rationale_coherence", []).append(finding)
+    except Exception as e:
+        checks["read_rationale_coherence_error"] = str(e)[:120]
+
     for did, row in drivers.items():
         pi = row.get("price_implied") or {}
         price_at = _num(pi.get("price_at"))

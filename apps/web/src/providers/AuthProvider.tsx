@@ -131,6 +131,12 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
         .filter((k) => k.startsWith("dawo_chat_"))
         .forEach((k) => localStorage.removeItem(k));
     } catch {}
+    try {
+      if (typeof window !== "undefined") {
+        window.history.replaceState(null, "", "/");
+        window.dispatchEvent(new Event("dawo-demo-ended"));
+      }
+    } catch {}
     setIsDemoSession(false);
     setEmail(null);
     setReady(true);

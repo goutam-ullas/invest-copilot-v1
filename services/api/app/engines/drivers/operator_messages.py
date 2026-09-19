@@ -29,6 +29,7 @@ OPERATOR_WARNING_CODES = {
     "forecast_calibration_bias",
     "kernel_inputs_reconciliation_required",
     "provider_contradiction",
+    "read_rationale_stale_or_contradictory",
     "usefulness_case_misses_top_driver",
     "usefulness_missing_evidence",
     "usefulness_missing_case",
@@ -281,6 +282,14 @@ def _operator_tasks(repair: dict[str, Any] | None, items: list[dict[str, Any]] |
             "Compare FMP, filings/segments, transcript, and XBRL values for the conflicting driver print; admit one source and quarantine the rest.",
             reason="Two or more providers disagree on a material driver value used by the read.",
             source="provider cross-check",
+        ))
+    if "rationale_rewrite_required" in blob or "read_rationale_stale_or_contradictory" in item_codes:
+        tasks.append(_task(
+            "Dawo read composer",
+            "Rewrite the investor-facing rationale from the active driver structure and remove stale labels or repair-history text.",
+            reason="The read's prose does not match the current driver model even though the numbers may be current.",
+            source="read rationale coherence",
+            severity="medium",
         ))
     if "watch_template_rebuild_required" in blob or "usefulness_missing_watch" in item_codes:
         tasks.append(_task(

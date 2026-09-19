@@ -64,7 +64,6 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
 
   const handleExitDemo = () => {
     endDemoSession();
-    window.location.replace("/");
   };
 
   // Logo: on mobile chat-home, the wordmark returns to the conversation;

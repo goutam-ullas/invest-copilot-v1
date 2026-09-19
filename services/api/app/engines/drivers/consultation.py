@@ -346,6 +346,7 @@ _ACTIONABLE_GATE_WARNING_CODES = {
     "forecast_calibration_bias",
     "kernel_inputs_reconciliation_required",
     "provider_contradiction",
+    "read_rationale_stale_or_contradictory",
     "usefulness_case_misses_top_driver",
     "usefulness_missing_evidence",
     "usefulness_missing_case",

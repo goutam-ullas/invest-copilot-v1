@@ -3441,7 +3441,7 @@ def job_analysis_quality_baseline():
             _analysis_quality_symbols(),
             region="us",
             scope=getattr(settings, "ANALYSIS_QUALITY_BASELINE_SCOPE", "demo_portfolio"),
-            include_tsm=getattr(settings, "ANALYSIS_QUALITY_BASELINE_INCLUDE_TSM", False),
+            include_tsm=getattr(settings, "ANALYSIS_QUALITY_BASELINE_INCLUDE_TSM", True),
             persist=True,
         )
         metrics = result.get("metrics") or {}

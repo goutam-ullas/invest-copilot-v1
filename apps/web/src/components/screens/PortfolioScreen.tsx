@@ -54,6 +54,7 @@ type Props = {
   // flows through Portfolio. We thread the callback to the embedded
   // <AnalysisTerminal embedded /> so the contract stays the same.
   onAnalysisDataReady?: (data: { positions: any[]; totalValue: number; attentionItems: any[]; missingSectors: string[] }) => void;
+  onOpenTaxCostMap?: () => void;
 };
 
 type SortKey = "weight" | "pnl" | "dayChange" | "value" | "symbol" | "qty";
@@ -181,6 +182,7 @@ function PortfolioDecisionHeader({
   isDemo,
   onOpenResearch,
   onAsk,
+  onOpenTaxCostMap,
 }: {
   holdings: EnrichedHolding[];
   totalValue: number;
@@ -189,6 +191,7 @@ function PortfolioDecisionHeader({
   isDemo: boolean;
   onOpenResearch: Props["onOpenResearch"];
   onAsk: (prompt: string) => void;
+  onOpenTaxCostMap?: () => void;
 }) {
   const top = topHolding(holdings, totalValue);
   const exposure = topEffectiveExposure(holdings, totalValue, concentration);
@@ -256,13 +259,12 @@ function PortfolioDecisionHeader({
         focus_weight_pct: focusWeight,
       });
     } catch { /* ignore analytics failures */ }
-    requestTaxCostMapFocus();
-    try {
-      window.location.hash = "strategy";
-      window.dispatchEvent(new HashChangeEvent("hashchange"));
-    } catch {
-      window.location.hash = "strategy";
+    if (onOpenTaxCostMap) {
+      onOpenTaxCostMap();
+      return;
     }
+    requestTaxCostMapFocus();
+    window.location.hash = "strategy";
   };
   const askPrompt = isDemo
     ? "What is the first decision this demo portfolio should inspect, and why?"
@@ -351,7 +353,7 @@ const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "risk", label: "Risk" },
 ];
 
-export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadCSV, onSetGoal, onConnectBroker, onAnalysisDataReady, holdingsOnly }: Props & { holdingsOnly?: boolean }) {
+export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadCSV, onSetGoal, onConnectBroker, onAnalysisDataReady, onOpenTaxCostMap, holdingsOnly }: Props & { holdingsOnly?: boolean }) {
   const { planTier, isDemoSession } = useAuth();
   const { sendMessage: _chatSend, toggleChatDrawer } = useChat();
   const { isHighlighted: panelHighlighted } = usePanelCommand();
@@ -1760,6 +1762,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           isDemo={isDemoSession}
           onOpenResearch={onOpenResearch}
           onAsk={askDawo}
+          onOpenTaxCostMap={onOpenTaxCostMap}
         />
       )}
 

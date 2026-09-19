@@ -513,6 +513,19 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
             if after.get("ok") and int(after.get("deleted") or 0) > 0:
                 handled_warning_codes.add("provider_contradiction")
 
+        rationale_items = [x for x in warnings if isinstance(x, dict) and x.get("code") == "read_rationale_stale_or_contradictory"]
+        if rationale_items:
+            from . import coherence as COH
+            repaired_st, findings = COH.repair_structure_rationale(sym, st)
+            if findings:
+                st = repaired_st
+                actions.append({
+                    "kind": "rewrite_structure_rationale",
+                    "root_cause": "investor_facing_rationale_did_not_match_active_structure",
+                    "after": {"ok": True, "findings": findings},
+                })
+                handled_warning_codes.add("read_rationale_stale_or_contradictory")
+
         for w in warnings:
             if not isinstance(w, dict) or w.get("code") in handled_warning_codes:
                 continue
@@ -527,6 +540,8 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
                 status = "calibration_rebuild_required"
             elif code == "provider_contradiction":
                 status = "provider_reconciliation_required"
+            elif code == "read_rationale_stale_or_contradictory":
+                status = "rationale_rewrite_required"
             elif code == "material_definition_missing":
                 status = "driver_definition_rebuild_required"
             elif code == "usefulness_missing_watch":
@@ -577,8 +592,9 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
             return {"ok": False, "changed": False, "actions": actions, "unfixed": unfixed,
                     "rejected_repair": problems, "version": cur.get("version"), "status": cur.get("status")}
 
-        st["rationale"] = ((st.get("rationale") or "") + " Integrity repair: " +
-                           "; ".join(a.get("kind", "repair") for a in actions)).strip()
+        if not any(a.get("kind") == "rewrite_structure_rationale" for a in actions):
+            st["rationale"] = ((st.get("rationale") or "") + " Integrity repair: " +
+                               "; ".join(a.get("kind", "repair") for a in actions)).strip()
         version = store_structure(conn, sym, region, st, status="draft", identity=identity,
                                   authored_by=f"integrity_repair:v{cur.get('version')}",
                                   reason="; ".join(a.get("kind", "repair") for a in actions))

@@ -56,6 +56,7 @@ import {
   type Screen as HashScreen,
 } from "@/lib/hashRoute";
 import { CompareScreen } from "@/components/symbol/CompareScreen";
+import { requestTaxCostMapFocus } from "@/lib/taxCostFocus";
 // BetaWelcomeModal retired — Pro trial now auto-activated during onboarding
 
 export type Screen = HashScreen;
@@ -259,6 +260,7 @@ export function AppLayout() {
   const [connectError, setConnectError] = useState<string | null>(null);
   const [headerCollapsed, setHeaderCollapsed] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
   // Mobile: which Opportunities segment the drawer last navigated to. Each of
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   // 2026-05-20 — Mobile Updates unread badge + polling retired with
@@ -272,6 +274,15 @@ export function AppLayout() {
     setActionsDataLoaded(true);
   }, []);
   const [refreshKey, setRefreshKey] = useState(0);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const media = window.matchMedia("(max-width: 768px)");
+    const sync = () => setIsMobileViewport(media.matches);
+    sync();
+    media.addEventListener?.("change", sync);
+    return () => media.removeEventListener?.("change", sync);
+  }, []);
 
   // Listen for portfolio-imported events to refresh screens + AppLayout data
   useEffect(() => {
@@ -290,7 +301,6 @@ export function AppLayout() {
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         endDemoSession();
-        window.location.replace("/");
       }
     };
     window.addEventListener("keydown", handler);
@@ -904,6 +914,13 @@ export function AppLayout() {
     if (v) changeView(v);
   }, [navigate, changeView]);
 
+  const openTaxCostMap = useCallback(() => {
+    requestTaxCostMapFocus();
+    if (chatDrawerOpen) toggleChatDrawer();
+    navigate("strategy");
+    changeView("plan");
+  }, [chatDrawerOpen, toggleChatDrawer, navigate, changeView]);
+
   const [brokerGateOpen, setBrokerGateOpen] = useState(false);
   const startBrokerRedirect = useCallback(async () => {
     setConnectError(null);
@@ -996,6 +1013,7 @@ export function AppLayout() {
           onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
           onConnectBroker={handleConnectBroker}
           onAnalysisDataReady={handleAnalysisDataReady}
+          onOpenTaxCostMap={openTaxCostMap}
           /* Positions = the holdings-only variant. On mobile "positions" is a
              view rather than a screen, so it keys off rightView. */
           holdingsOnly={rightView === "positions"}
@@ -1104,7 +1122,7 @@ export function AppLayout() {
       <div className="appLayoutBody">
         {/* Left nav rail (desktop only; hidden ≤768px via CSS). Replaces the
             top header — primary nav + account/actions/notifications. */}
-        {leftRail && (
+        {leftRail && !isMobileViewport && (
           <AppRail
             screen={screen}
             rightView={rightView}
@@ -1213,6 +1231,7 @@ export function AppLayout() {
                 onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
                 onConnectBroker={handleConnectBroker}
                 onAnalysisDataReady={handleAnalysisDataReady}
+                onOpenTaxCostMap={openTaxCostMap}
               />
             )}
             {rightView === "positions" && (
@@ -1223,6 +1242,7 @@ export function AppLayout() {
                 onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
                 onConnectBroker={handleConnectBroker}
                 onAnalysisDataReady={handleAnalysisDataReady}
+                onOpenTaxCostMap={openTaxCostMap}
                 holdingsOnly
               />
             )}
@@ -1596,7 +1616,6 @@ export function AppLayout() {
                     onClick={() => {
                       setMobileMoreOpen(false);
                       endDemoSession();
-                      window.location.replace("/");
                     }}
                   >Exit demo</button>
                 ) : (

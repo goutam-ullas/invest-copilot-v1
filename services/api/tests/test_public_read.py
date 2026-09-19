@@ -34,11 +34,38 @@ def test_public_read_serves_active_structures_without_user_fields(monkeypatch):
 def test_public_read_refuses_a_name_without_an_active_structure(monkeypatch):
     PR._CACHE.clear()
     monkeypatch.setattr("app.engines.drivers.store.latest_structure", lambda conn, sym, region="us": {"status": "draft", "version": 3})
+    monkeypatch.setattr(PR, "_is_showcase_symbol", lambda symbol: False)
     class _Conn:
         def __enter__(self): return self
         def __exit__(self, *a): return False
     class _Eng:
         def connect(self): return _Conn()
     monkeypatch.setattr("app.db.get_engine", lambda: _Eng())
+    out = PR.public_read("NOPE")
+    assert out == {"ok": False, "symbol": "NOPE", "reason": "no active structure"}
+
+
+def test_showcase_public_read_attempts_repair_before_refusing(monkeypatch):
+    PR._CACHE.clear()
+    calls = {"repair": 0}
+    monkeypatch.setattr("app.engines.drivers.store.latest_structure", lambda conn, sym, region="us": {"status": "draft", "version": 3})
+    monkeypatch.setattr(PR, "_is_showcase_symbol", lambda symbol: symbol == "TSM")
+
+    def fake_repair(conn, symbol, region):  # noqa: ANN001
+        calls["repair"] += 1
+        assert symbol == "TSM"
+        return {"status": "active", "version": 4}
+
+    monkeypatch.setattr(PR, "_repair_showcase_structure", fake_repair)
+    class _Conn:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    class _Eng:
+        def connect(self): return _Conn()
+    monkeypatch.setattr("app.db.get_engine", lambda: _Eng())
+    monkeypatch.setattr(PR, "_load_persistent", lambda conn, symbol, region, version: {"ok": True, "symbol": symbol, "structure": {"version": version}})
+
     out = PR.public_read("TSM")
-    assert out == {"ok": False, "symbol": "TSM", "reason": "no active structure"}
+
+    assert out["ok"] is True and out["symbol"] == "TSM"
+    assert calls["repair"] == 1

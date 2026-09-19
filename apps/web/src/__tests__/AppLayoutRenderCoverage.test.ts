@@ -116,17 +116,20 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(uses.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("exits demo by clearing cached demo auth and replacing the demo URL", () => {
+  it("exits demo by clearing cached demo auth and unmounting the demo shell", () => {
     expect(AUTH_PROVIDER_SRC).toContain("clearDemoAuth();");
     expect(CLIENT_SRC).toContain('sessionStorage.removeItem("dawo_demo_active")');
     expect(CLIENT_SRC).toContain('sessionStorage.removeItem("dawo_demo_landed_on_portfolio")');
     expect(CLIENT_SRC).toContain('sessionStorage.removeItem("dawo_demo_landed_on_read")');
     expect(CLIENT_SRC).toContain('sessionStorage.removeItem("dawo_demo_you")');
+    expect(AUTH_PROVIDER_SRC).toContain('window.history.replaceState(null, "", "/")');
+    expect(AUTH_PROVIDER_SRC).toContain('window.dispatchEvent(new Event("dawo-demo-ended"))');
+    expect(AUTH_LOADER_SRC).toContain('window.addEventListener("dawo-demo-ended", refreshAuthSignal)');
     expect(SRC).toContain(">Exit demo</button>");
-    for (const src of [SRC, TOP_NAV_SRC, APP_RAIL_SRC]) {
-      expect(src).toContain('window.location.replace("/")');
-      expect(src).not.toContain('window.location.href = "/"');
-    }
+    expect(SRC).not.toContain('window.location.replace("/")');
+    expect(TOP_NAV_SRC).not.toContain('window.location.replace("/")');
+    expect(APP_RAIL_SRC).not.toContain('window.location.replace("/")');
+    expect(SRC).toContain("leftRail && !isMobileViewport");
   });
 
   it("does not remount demo from a stale token without the active-tab flag", () => {
@@ -147,7 +150,10 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
 
   it("routes the portfolio tax-cost CTA to the actual map, not the generic plan tab", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain("requestTaxCostMapFocus();");
-    expect(PORTFOLIO_SCREEN_SRC).toContain('window.location.hash = "strategy"');
+    expect(SRC).toContain("const openTaxCostMap = useCallback");
+    expect(SRC).toContain('navigate("strategy")');
+    expect(SRC).toContain('changeView("plan")');
+    expect(PORTFOLIO_SCREEN_SRC).toContain("onOpenTaxCostMap");
     expect(PORTFOLIO_SCREEN_SRC).toContain("portfolio_decision_header_open_tax_cost_map");
     expect(PLAN_SCREEN_SRC).toContain("hasTaxCostMapFocus()");
     expect(PLAN_SCREEN_SRC).toContain("clearTaxCostMapFocus()");
