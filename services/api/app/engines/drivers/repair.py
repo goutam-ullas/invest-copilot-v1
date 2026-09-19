@@ -25,7 +25,8 @@ REFRESH_DIAGNOSTIC_KEYS = (
     "ok", "xbrl", "company_segments", "press_release", "press_release_stats",
     "derived", "material_8k_fetch", "filing_events", "cross_entity",
     "transcript", "transcript_stats", "filing", "filing_stats", "coverage",
-    "statements", "strategy", "target_periods", "press_release_docs", "filing_docs",
+    "statements", "strategy", "target_periods", "company_segments_fetch",
+    "press_release_docs", "filing_docs",
     "remaining_stale",
 )
 

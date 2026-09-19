@@ -50,6 +50,8 @@ _YFRAME = re.compile(r"^CY\d{4}$")
 # these names get observations for free; company-specific ids do not.
 XBRL_DERIVED: dict[str, tuple[Any, str | None]] = {
     "revenue_growth":   ("revenue", None),
+    "total_growth":     ("revenue", None),
+    "sales_growth":     ("revenue", None),
     "gross_margin":     ("gross_profit", "revenue"),
     "opex_ratio":       ("operating_expenses", "revenue"),
     "operating_margin": ("operating_income", "revenue"),
@@ -101,17 +103,38 @@ def _gross_profit_series_from_cost(symbol: str, conn) -> dict[str, dict[str, dic
     return out
 
 
+def _operating_expenses_series_from_gross_profit(symbol: str, conn) -> dict[str, dict[str, dict]]:
+    """Operating expense fallback when the filer tags gross profit and
+    operating income but not operating expenses directly (common in IFRS 20-Fs)."""
+    gp = xbrl_series(symbol, conn, "gross_profit")
+    oi = xbrl_series(symbol, conn, "operating_income")
+    out: dict[str, dict[str, dict]] = {"annual": {}, "quarterly": {}}
+    for cadence in ("annual", "quarterly"):
+        for pe, g in gp[cadence].items():
+            o = oi[cadence].get(pe)
+            if not o:
+                continue
+            row = dict(g)
+            row["value"] = float(g["value"]) - float(o["value"])
+            row["concept"] = f"{g['concept']}-{o['concept']}"
+            row["_composite"] = True
+            if g.get("derived") or o.get("derived"):
+                row["derived"] = "gross profit minus operating income"
+            out[cadence][pe] = row
+    return out
+
+
 # ---------------------------------------------------------------------------
 # XBRL series
 # ---------------------------------------------------------------------------
 def _facts(symbol: str, conn, concepts: list[str]) -> list[dict]:
     rows = conn.execute(text("""
-        SELECT concept, period_end, fp, frame, value, form, accn, filed
+        SELECT concept, period_end, fp, frame, value, form, accn, filed, unit
         FROM company_facts
         WHERE symbol = :s AND concept = ANY(CAST(:c AS text[])) AND value IS NOT NULL
         ORDER BY period_end, filed DESC
     """) if conn.engine.dialect.name != "sqlite" else text("""
-        SELECT concept, period_end, fp, frame, value, form, accn, filed
+        SELECT concept, period_end, fp, frame, value, form, accn, filed, unit
         FROM company_facts
         WHERE symbol = :s AND concept IN ({}) AND value IS NOT NULL
         ORDER BY period_end, filed DESC
@@ -120,12 +143,17 @@ def _facts(symbol: str, conn, concepts: list[str]) -> list[dict]:
     out = []
     for r in rows:
         out.append({"concept": r[0], "period_end": str(r[1])[:10], "fp": r[2], "frame": r[3],
-                    "value": float(r[4]), "form": r[5], "accn": r[6], "filed": str(r[7])[:10] if r[7] else None})
+                    "value": float(r[4]), "form": r[5], "accn": r[6],
+                    "filed": str(r[7])[:10] if r[7] else None, "unit": r[8]})
     # first concept with rows wins (the list encodes tag preference)
     for c in concepts:
         sub = [x for x in out if x["concept"] == c]
         if sub:
-            return sub
+            units = {str(x.get("unit") or "") for x in sub if x.get("unit")}
+            if len(units) <= 1:
+                return sub
+            preferred = "USD" if "USD" in units else sorted(units)[0]
+            return [x for x in sub if str(x.get("unit") or "") == preferred]
     return []
 
 
@@ -176,6 +204,13 @@ def financial_statement_series(symbol: str, conn, key: str) -> dict[str, dict[st
     if key == "gross_profit":
         direct = xbrl_series(symbol, conn, key)
         fallback = _gross_profit_series_from_cost(symbol, conn)
+        return {
+            cadence: {**fallback.get(cadence, {}), **direct.get(cadence, {})}
+            for cadence in ("annual", "quarterly")
+        }
+    if key == "operating_expenses":
+        direct = xbrl_series(symbol, conn, key)
+        fallback = _operating_expenses_series_from_gross_profit(symbol, conn)
         return {
             cadence: {**fallback.get(cadence, {}), **direct.get(cadence, {})}
             for cadence in ("annual", "quarterly")
@@ -382,6 +417,154 @@ def segment_observations(symbol: str, conn, structure: dict) -> list[dict]:
                              f"segment revenue {sr[fy].get(sid):,.0f} vs {prev:,.0f} in the prior fiscal year",
                              fy, "annual"))
     return rows
+
+
+def _canon_segment_name(value: str) -> str:
+    try:
+        return M._canon_seg(value)  # noqa: SLF001 - driver repair needs the same segment matching rules.
+    except Exception:
+        return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", str(value or "").lower())).strip()
+
+
+def _strip_revenue_suffix(label: str) -> str:
+    out = str(label or "").strip()
+    for suffix in (" revenue growth", " revenue", " growth"):
+        if out.lower().endswith(suffix):
+            out = out[: -len(suffix)]
+            break
+    return out.strip()
+
+
+def _segment_growth_driver_aliases(structure: dict, targets: set[str] | None = None) -> dict[str, set[str]]:
+    wanted = set(targets or [])
+    out: dict[str, set[str]] = {}
+    for seg in structure.get("segments") or []:
+        sid = str(seg.get("id") or "")
+        carrier = f"{sid}_growth" if sid else ""
+        seg_label = str(seg.get("label") or sid).strip()
+        for d in seg.get("drivers") or []:
+            did = str(d.get("id") or "")
+            if not did or (wanted and did not in wanted):
+                continue
+            source = str(d.get("history_source") or "")
+            is_segment_growth = (
+                source == "company_segments"
+                or did == carrier
+                or str(d.get("segment") or "") == sid
+                or (sid and (seg.get("growth_expr") or "").strip() == did)
+            )
+            if not is_segment_growth:
+                continue
+            label = str(d.get("label") or did).strip()
+            aliases = {
+                _canon_segment_name(seg_label),
+                _canon_segment_name(label),
+                _canon_segment_name(_strip_revenue_suffix(label)),
+                _canon_segment_name(sid.replace("_", " ")),
+                _canon_segment_name(did.removesuffix("_growth").replace("_", " ")),
+            }
+            out[did] = {a for a in aliases if a}
+    return out
+
+
+def quarterly_segment_observations(symbol: str, conn, structure: dict, *,
+                                   driver_ids: set[str] | None = None) -> list[dict]:
+    """YoY quarterly growth for company-segment revenue carriers.
+
+    FMP's product segmentation endpoint provides quarterly segment revenue
+    levels for many large filers (AAPL, MSFT, NVDA...). The older segment layer
+    used annual FY rows only, which left product-line drivers stale even when
+    the quarterly product table was available. This converts those source
+    levels into the same audited `driver_kpi_observations` shape.
+    """
+    aliases_by_driver = _segment_growth_driver_aliases(structure, driver_ids)
+    if not aliases_by_driver:
+        return []
+    canon_to_driver: dict[str, str] = {}
+    for did, aliases in aliases_by_driver.items():
+        for alias in aliases:
+            canon_to_driver.setdefault(alias, did)
+    try:
+        rows = conn.execute(text("""
+            SELECT segment_name, period_end, revenue, fy, fp, source
+            FROM company_segments
+            WHERE symbol = :s AND revenue IS NOT NULL
+              AND segment_name NOT LIKE 'geo:%'
+              AND segment_name NOT LIKE 'info:%'
+            ORDER BY period_end
+        """), {"s": symbol.upper()}).fetchall()
+    except Exception as e:
+        conn.rollback()
+        log.debug("quarterly_segment_observations(%s): %s", symbol, e)
+        return []
+
+    by_driver: dict[str, dict[str, dict[str, Any]]] = {did: {} for did in aliases_by_driver}
+    for name, period_end, revenue, fy, fp, source in rows:
+        if str(fp or "").upper() == "FY":
+            continue
+        did = canon_to_driver.get(_canon_segment_name(str(name or "")))
+        if not did:
+            continue
+        pe = str(period_end)[:10] if period_end else ""
+        if not pe:
+            continue
+        by_driver.setdefault(did, {})[pe] = {
+            "value": float(revenue),
+            "name": str(name or ""),
+            "source": str(source or "company_segments"),
+            "fy": fy,
+            "fp": fp,
+        }
+
+    out: list[dict] = []
+    for did, series in by_driver.items():
+        for pe, (growth, this, prior) in _yoy(series, 3).items():
+            out.append(_obs(
+                symbol.upper(),
+                did,
+                pe,
+                growth,
+                "pct",
+                "company_segments",
+                f"company_segments:{pe}",
+                f"{this.get('name') or did} revenue {this['value']:,.0f} vs {prior['value']:,.0f} a year earlier",
+                pe,
+                "quarterly",
+            ))
+    return out
+
+
+def _refresh_fmp_segment_rows(symbol: str, conn) -> dict[str, Any]:
+    """Fetch quarterly + annual segment levels into `company_segments`.
+
+    This is deterministic source acquisition used by the integrity repair path;
+    it spends FMP calls, not model credits.
+    """
+    try:
+        from ...integrations import fmp as fmp_client
+        from ..segment_engine import _upsert_rows
+    except Exception as e:
+        return {"ok": False, "error": str(e)[:160]}
+    sym = symbol.upper()
+    is_sqlite = conn.engine.dialect.name == "sqlite"
+    out: dict[str, Any] = {"ok": True, "provider": "Financial Modeling Prep", "periods": {}, "written": 0}
+    for period in ("quarterly", "annual"):
+        data = fmp_client.get_revenue_segmentation(sym, period=period) or []
+        err = fmp_client.last_error()
+        wrote = _upsert_rows(conn, sym, data, prefix="", is_sqlite=is_sqlite) if data else 0
+        out["periods"][period] = {
+            "rows": len(data),
+            "written": wrote,
+            **({"error": err} if err and not data else {}),
+        }
+        out["written"] += wrote
+    try:
+        conn.commit()
+    except Exception:
+        pass
+    if out["written"] <= 0 and any((p.get("error") for p in out["periods"].values())):
+        out["ok"] = False
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -1118,7 +1301,11 @@ def targeted_refresh_driver_kpis(symbol: str, region: str = "us", *, driver_ids:
                                "drivers": sorted(targets), "strategy": "targeted"}
         if ids:
             out["xbrl"] = persist(conn, xbrl_observations(sym, conn, ids), region)
-        out["company_segments"] = persist(conn, segment_observations(sym, conn, structure), region)
+        if require_current_period:
+            out["company_segments_fetch"] = _refresh_fmp_segment_rows(sym, conn)
+        segment_rows = segment_observations(sym, conn, structure)
+        segment_rows.extend(quarterly_segment_observations(sym, conn, structure, driver_ids=targets))
+        out["company_segments"] = persist(conn, segment_rows, region)
 
         from .audit import STALE_QUARTERS, _newest_reported_period, _quarters_between
         newest = _newest_reported_period(conn, sym)

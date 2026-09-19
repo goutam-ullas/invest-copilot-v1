@@ -69,6 +69,160 @@ def _degraded_warning(code: str, did: str = "total_growth") -> dict:
     }
 
 
+def test_targeted_refresh_uses_quarterly_fmp_segments_for_company_segment_growth(db_engine, monkeypatch):
+    from app.engines.drivers.observations import targeted_refresh_driver_kpis
+
+    structure = {
+        "archetype": "hardware",
+        "segments": [
+            {"id": "iphone", "label": "iPhone", "weight": 0.65,
+             "drivers": [{"id": "iphone_growth", "label": "iPhone revenue", "unit": "pct",
+                          "kind": "growth", "history_source": "company_segments"}],
+             "growth_expr": "iphone_growth"},
+            {"id": "service", "label": "Service", "weight": 0.35,
+             "drivers": [{"id": "service_growth", "label": "Service revenue growth", "unit": "pct",
+                          "kind": "growth", "history_source": "company_segments"}],
+             "growth_expr": "service_growth"},
+        ],
+        "margin_drivers": [{"id": "operating_margin", "unit": "ratio", "kind": "rate"}],
+        "margin_expr": "operating_margin",
+    }
+
+    def fake_revenue_segmentation(symbol, *, structure="flat", period="annual"):  # noqa: ANN001
+        assert symbol == "AAPL"
+        if period != "quarterly":
+            return []
+        return [
+            {"symbol": "AAPL", "fiscalYear": 2026, "period": "Q3", "date": "2026-06-27",
+             "data": {"iPhone": 54252000000, "Service": 30739000000}},
+            {"symbol": "AAPL", "fiscalYear": 2026, "period": "Q2", "date": "2026-03-28",
+             "data": {"iPhone": 56994000000, "Service": 30976000000}},
+            {"symbol": "AAPL", "fiscalYear": 2025, "period": "Q3", "date": "2025-06-28",
+             "data": {"iPhone": 44582000000, "Service": 27423000000}},
+        ]
+
+    monkeypatch.setattr("app.integrations.fmp.get_revenue_segmentation", fake_revenue_segmentation)
+    monkeypatch.setattr("app.integrations.fmp.last_error", lambda: None)
+
+    with db_engine.connect() as conn:
+        conn.execute(text("""CREATE TABLE IF NOT EXISTS company_facts
+                             (symbol TEXT, concept TEXT, unit TEXT, value REAL, period_end TEXT,
+                              fy INTEGER, fp TEXT, form TEXT, frame TEXT, filed TEXT, accn TEXT)"""))
+        for pe, fp, value in (("2025-06-28", "Q3", 94036000000),
+                              ("2026-03-28", "Q2", 111184000000),
+                              ("2026-06-27", "Q3", 109417000000)):
+            conn.execute(text("""INSERT INTO company_facts
+                                 (symbol, concept, unit, value, period_end, fy, fp, form)
+                                 VALUES ('AAPL', 'RevenueFromContractWithCustomerExcludingAssessedTax',
+                                         'USD', :value, :pe, 2026, :fp, '10-Q')"""),
+                         {"pe": pe, "fp": fp, "value": value})
+        conn.commit()
+        store_structure(conn, "AAPL", "us", structure, status="active", identity={"ok": True}, authored_by="test")
+        conn.execute(text("""INSERT INTO driver_kpi_observations
+                             (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote)
+                             VALUES
+                             ('AAPL', 'us', 'iphone_growth', '2026-03-28', 'quarterly', 0.17, 'pct', 'transcript', 'old', 'old'),
+                             ('AAPL', 'us', 'service_growth', '2026-03-28', 'quarterly', 0.17, 'pct', 'transcript', 'old', 'old')"""))
+        conn.commit()
+
+        out = targeted_refresh_driver_kpis("AAPL", "us", conn=conn,
+                                           driver_ids={"iphone_growth", "service_growth"},
+                                           require_current_period=True,
+                                           releases=False, filings=False, transcripts=False)
+        rows = conn.execute(text("""SELECT driver_id, period_end, value, source, quote
+                                    FROM driver_kpi_observations
+                                    WHERE symbol = 'AAPL' AND region = 'us'
+                                      AND driver_id IN ('iphone_growth', 'service_growth')
+                                      AND period_end = '2026-06-27'
+                                    ORDER BY driver_id""")).fetchall()
+
+    values = {r[0]: float(r[2]) for r in rows}
+    assert out["remaining_stale"] == []
+    assert len(rows) == 2
+    assert values["iphone_growth"] == pytest.approx(54252000000 / 44582000000 - 1.0)
+    assert values["service_growth"] == pytest.approx(30739000000 / 27423000000 - 1.0)
+    assert {r[3] for r in rows} == {"company_segments"}
+    assert all("a year earlier" in r[4] for r in rows)
+
+
+def test_total_growth_can_be_sourced_from_xbrl_revenue(db_engine):
+    from app.engines.drivers.observations import xbrl_observations
+
+    with db_engine.connect() as conn:
+        conn.execute(text("""CREATE TABLE IF NOT EXISTS company_facts
+                             (symbol TEXT, concept TEXT, unit TEXT, value REAL, period_end TEXT,
+                              fy INTEGER, fp TEXT, form TEXT, frame TEXT, filed TEXT, accn TEXT)"""))
+        for pe, value in (("2025-12-31", 100.0), ("2026-12-31", 125.0)):
+            conn.execute(text("""INSERT INTO company_facts
+                                 (symbol, concept, unit, value, period_end, fy, fp, form, frame, filed, accn)
+                                 VALUES ('TSM', 'Revenue', 'USD', :value, :pe, 2026, 'FY',
+                                         '20-F', :frame, :filed, :accn)"""),
+                         {"pe": pe, "value": value, "frame": f"CY{pe[:4]}",
+                          "filed": f"{int(pe[:4]) + 1}-04-01", "accn": f"accn-{pe}"})
+            conn.execute(text("""INSERT INTO company_facts
+                                 (symbol, concept, unit, value, period_end, fy, fp, form, frame, filed, accn)
+                                 VALUES ('TSM', 'Revenue', 'TWD', :value, :pe, 2026, 'FY',
+                                         '20-F', :frame, :filed, :accn)"""),
+                         {"pe": pe, "value": value * 32.0, "frame": f"CY{pe[:4]}",
+                          "filed": f"{int(pe[:4]) + 1}-04-01", "accn": f"local-{pe}"})
+        conn.commit()
+
+        rows = xbrl_observations("TSM", conn, {"total_growth"})
+
+    row = next(r for r in rows if r["driver_id"] == "total_growth")
+    assert row["period_end"] == "2026-12-31"
+    assert row["value"] == pytest.approx(0.25)
+    assert row["source"] == "xbrl"
+
+
+def test_consensus_growth_scales_local_currency_estimates_to_model_currency(db_engine):
+    from app.engines.drivers.values import consensus_growth
+
+    with db_engine.connect() as conn:
+        conn.execute(text("""CREATE TABLE IF NOT EXISTS company_facts
+                             (symbol TEXT, concept TEXT, unit TEXT, value REAL, period_end TEXT,
+                              fy INTEGER, fp TEXT, form TEXT, frame TEXT, filed TEXT, accn TEXT)"""))
+        conn.execute(text("""INSERT INTO company_facts
+                             (symbol, concept, unit, value, period_end, fy, fp, form, frame, filed, accn)
+                             VALUES
+                             ('TSM', 'Revenue', 'TWD', 2894307700000, '2026-12-31', 2026, 'FY', '20-F', 'CY2026', '2027-04-01', 'local'),
+                             ('TSM', 'Revenue', 'USD', 88268000000, '2026-12-31', 2026, 'FY', '20-F', 'CY2026', '2027-04-01', 'usd')"""))
+        conn.execute(text("""INSERT INTO consensus_estimates
+                             (symbol, region, period_type, period_end, rev_est_mean, eps_est_mean, num_analysts)
+                             VALUES ('TSM', 'us', 'annual', '2027-12-31', 3806872700000, 323.3, 8)"""))
+        conn.commit()
+
+        path, basis = consensus_growth("TSM", conn, {"hist": {"latest_revenue": 88268000000}})
+
+    scaled = 3806872700000 * (88268000000 / 2894307700000)
+    assert path[0] == pytest.approx(scaled / 88268000000 - 1.0)
+    assert "converted from TWD to USD" in basis["basis"]
+
+
+def test_opex_ratio_can_be_derived_from_gross_profit_minus_operating_income(db_engine):
+    from app.engines.drivers.observations import xbrl_observations
+
+    with db_engine.connect() as conn:
+        conn.execute(text("""CREATE TABLE IF NOT EXISTS company_facts
+                             (symbol TEXT, concept TEXT, unit TEXT, value REAL, period_end TEXT,
+                              fy INTEGER, fp TEXT, form TEXT, frame TEXT, filed TEXT, accn TEXT)"""))
+        for concept, value in (("Revenue", 100.0), ("GrossProfit", 56.0),
+                               ("ProfitLossFromOperatingActivities", 45.0)):
+            conn.execute(text("""INSERT INTO company_facts
+                                 (symbol, concept, unit, value, period_end, fy, fp, form, frame, filed, accn)
+                                 VALUES ('TSM', :concept, 'USD', :value, '2026-12-31', 2026, 'FY',
+                                         '20-F', 'CY2026', '2027-04-01', :accn)"""),
+                         {"concept": concept, "value": value, "accn": concept})
+        conn.commit()
+
+        rows = xbrl_observations("TSM", conn, {"opex_ratio"})
+
+    row = next(r for r in rows if r["driver_id"] == "opex_ratio")
+    assert row["period_end"] == "2026-12-31"
+    assert row["value"] == pytest.approx(0.11)
+    assert "GrossProfit-ProfitLossFromOperatingActivities" in row["quote"]
+
+
 def test_repair_rewrites_inverted_margin_expression(db_engine):
     with db_engine.connect() as conn:
         store_structure(conn, "UBER", "us", _structure(), status="draft", identity={"ok": True}, authored_by="test")

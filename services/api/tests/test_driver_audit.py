@@ -457,6 +457,52 @@ def test_usefulness_gate_requires_price_needs_summary_on_top_driver():
     assert gate["checks"]["top_decision_driver"]["price_needs_summary"] is False
 
 
+def test_usefulness_gate_accepts_common_growth_sentence_for_total_revenue_driver():
+    read = _investor_useful_read()
+    read["structure"]["segments"] = [{"id": "total", "label": "Revenue", "growth_expr": "total_growth",
+                                      "drivers": [{"id": "total_growth"}]}]
+    read["drivers"] = {
+        "total_growth": {
+            "label": "Revenue",
+            "unit": "pct",
+            "reported": {"period_end": "2026-06-30", "value": 0.10},
+            "trend": {"path": [0.10]},
+            "price_implied": {"value": 0.30, "price_at": 100.0},
+        }
+    }
+    read["sensitivities"] = [{"driver_id": "total_growth", "span_pct": 0.50, "price_up": 120.0, "price_down": 80.0}]
+    read["expectations"] = {"sentence": {"parts": {"common_delta": 0.40},
+                                         "text": "For today's price to be right, every growth line has to run about 40 points above trend."}}
+    read["fragile"] = [{"driver_id": "total_growth", "reason": "largest dependency"}]
+    read["watches"] = [{"driver_id": "total_growth", "observable": "next revenue print"}]
+    read["evidence"] = {"total_growth": {"n": 2, "for": 1, "against": 1}}
+    read["case"] = {"bear_mechanism": "total_growth slows", "bull_mechanism": "total_growth improves",
+                    "drivers": ["total_growth"]}
+
+    gate = A._analysis_usefulness_gate(read)
+
+    codes = {w["code"] for w in gate["warnings"]}
+    assert "usefulness_missing_price_needs_summary" not in codes
+    assert gate["checks"]["top_decision_driver"]["price_needs_summary"] is True
+
+
+def test_usefulness_gate_flags_stale_displayed_case_even_without_dominant_driver():
+    read = _investor_useful_read()
+    read["sensitivities"] = [
+        {"driver_id": "mobility_growth", "span_pct": 0.20, "price_up": 80.0, "price_down": 60.0},
+        {"driver_id": "delivery_growth", "span_pct": 0.20},
+        {"driver_id": "freight_growth", "span_pct": 0.20},
+        {"driver_id": "operating_margin", "span_pct": 0.20},
+    ]
+    read["case"]["stale"] = True
+
+    gate = A._analysis_usefulness_gate(read)
+
+    assert gate["status"] == "degraded"
+    assert any(w["code"] == "usefulness_stale_case" for w in gate["warnings"])
+    assert gate["checks"]["reason"] == "no_driver_carries_enough_sensitivity_for_usefulness_gate"
+
+
 def test_usefulness_gate_requires_scenario_surface_for_top_driver():
     read = _investor_useful_read()
     read["drivers"]["mobility_growth"].pop("price_implied", None)

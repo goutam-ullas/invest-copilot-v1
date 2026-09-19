@@ -35,6 +35,13 @@ FORECAST_CALIBRATION_GROWTH_THRESHOLD = 0.04
 FORECAST_CALIBRATION_RATIO_THRESHOLD = 0.02
 FORECAST_CALIBRATION_GROWTH_CAP = 0.04
 FORECAST_CALIBRATION_RATIO_CAP = 0.02
+_REVENUE_CONCEPTS = (
+    "Revenues",
+    "RevenueFromContractWithCustomerExcludingAssessedTax",
+    "RevenueFromContractWithCustomerIncludingAssessedTax",
+    "SalesRevenueNet",
+    "Revenue",
+)
 
 _MARGIN_DEFS = {
     "operating_margin": "GAAP operating income divided by revenue; this is the default filed margin basis.",
@@ -545,6 +552,7 @@ def consensus_growth(symbol: str, conn, ctx: dict) -> tuple[list[float | None], 
     rev0 = float((ctx.get("hist") or {}).get("latest_revenue") or 0)
     if not est or not rev0:
         return [None] * HORIZON, {"basis": "no revenue estimates"}
+    est, scale_basis = _scale_consensus_revenue_to_model_currency(symbol, conn, est, rev0)
     # annual estimates: keep one per fiscal year ahead (12-month spacing)
     fys = sorted(pe for pe in est if date.fromisoformat(pe) > date.today() - __import__("datetime").timedelta(days=200))
     chain, prev, used = [], rev0, []
@@ -557,8 +565,65 @@ def consensus_growth(symbol: str, conn, ctx: dict) -> tuple[list[float | None], 
             break
     if not chain:
         return [None] * HORIZON, {"basis": "no forward annual estimates"}
-    return chain + [None] * (HORIZON - len(chain)), {"basis": f"street revenue estimates for {', '.join(used)} chained from "
-                                                            f"the latest reported revenue", "periods": used}
+    basis = f"street revenue estimates for {', '.join(used)} chained from the latest reported revenue"
+    if scale_basis:
+        basis += f"; {scale_basis}"
+    return chain + [None] * (HORIZON - len(chain)), {"basis": basis, "periods": used,
+                                                     **({"revenue_scale_basis": scale_basis} if scale_basis else {})}
+
+
+def _scale_consensus_revenue_to_model_currency(symbol: str, conn, est: dict[str, float],
+                                               rev0: float) -> tuple[dict[str, float], str | None]:
+    """Convert local-currency consensus revenue to the model's revenue unit.
+
+    `consensus_estimates` has no currency column. For ADRs and non-US filers,
+    FMP commonly stores revenue estimates in the reporting currency while the
+    valuation kernel uses USD facts. Only scale when the mismatch is obvious
+    and the company facts contain same-period USD and local-currency revenue.
+    """
+    if not est or rev0 <= 0:
+        return est, None
+    first_est = est[sorted(est)[0]]
+    if first_est <= rev0 * 5.0:
+        return est, None
+    try:
+        rows = conn.execute(text("""
+            SELECT period_end, unit, value
+            FROM company_facts
+            WHERE symbol = :s
+              AND concept IN ({})
+              AND unit IS NOT NULL
+              AND value IS NOT NULL
+              AND value > 0
+            ORDER BY period_end DESC
+        """.format(", ".join(f"'{c}'" for c in _REVENUE_CONCEPTS))), {"s": symbol.upper()}).fetchall()
+    except Exception:
+        conn.rollback()
+        return est, None
+    by_period: dict[str, dict[str, float]] = {}
+    for pe, unit, value in rows:
+        key = str(pe)[:10]
+        by_period.setdefault(key, {})
+        u = str(unit or "").upper()
+        if u not in by_period[key]:
+            by_period[key][u] = float(value)
+    for pe in sorted(by_period, reverse=True):
+        units = by_period[pe]
+        usd = units.get("USD")
+        locals_ = [(u, v) for u, v in units.items() if u != "USD" and v > 0]
+        if not usd or not locals_:
+            continue
+        unit, local = max(locals_, key=lambda kv: kv[1])
+        ratio = usd / local
+        if not (0.001 <= ratio <= 1.0):
+            continue
+        scaled_first = first_est * ratio
+        if not (rev0 * 0.2 <= scaled_first <= rev0 * 5.0):
+            continue
+        return {k: v * ratio for k, v in est.items()}, (
+            f"consensus revenue converted from {unit} to USD using {pe} company-reported revenue bridge"
+        )
+    return est, None
 
 
 # ---------------------------------------------------------------------------

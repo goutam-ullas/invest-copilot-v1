@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import statistics as st
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -49,6 +50,13 @@ FORECAST_BIAS_GROWTH_THRESHOLD = 0.04
 FORECAST_BIAS_RATIO_THRESHOLD = 0.02
 STALE_QUARTERS = 2
 CURRENT_MATERIAL_DRIVER_QUARTERS = 1
+_REVENUE_CONCEPTS = (
+    "Revenues",
+    "RevenueFromContractWithCustomerExcludingAssessedTax",
+    "RevenueFromContractWithCustomerIncludingAssessedTax",
+    "SalesRevenueNet",
+    "Revenue",
+)
 SHOCK_RECENT_N = 12                # quarters in the "recent" window for the shock check
 CHURN_VERSIONS_PER_WEEK = 3
 PRICE_SOLVE_TOLERANCE = 0.02        # solved driver should reproduce spot within 2%
@@ -97,6 +105,50 @@ def _consensus_by_fy(conn, symbol: str, region: str) -> dict[str, dict]:
         if pe:
             out[str(pe)[:10]] = {"revenue": rev, "eps": eps, "n": n}
     return out
+
+
+def _scale_consensus_to_model_currency(conn, symbol: str, cons: dict[str, dict],
+                                       model_revenue: float | None) -> tuple[dict[str, dict], str | None]:
+    if not cons or not model_revenue or model_revenue <= 0:
+        return cons, None
+    first_key = next((k for k in sorted(cons) if cons[k].get("revenue")), None)
+    if not first_key:
+        return cons, None
+    first_est = float(cons[first_key]["revenue"])
+    if first_est <= float(model_revenue) * 5.0:
+        return cons, None
+    concept_list = ", ".join(f"'{c}'" for c in _REVENUE_CONCEPTS)
+    rows = _q(conn, f"""
+        SELECT period_end, unit, value
+        FROM company_facts
+        WHERE symbol = :s
+          AND concept IN ({concept_list})
+          AND unit IS NOT NULL
+          AND value IS NOT NULL
+          AND value > 0
+        ORDER BY period_end DESC
+    """, s=symbol.upper())
+    by_period: dict[str, dict[str, float]] = {}
+    for pe, unit, value in rows:
+        key = str(pe)[:10]
+        by_period.setdefault(key, {})
+        u = str(unit or "").upper()
+        if u not in by_period[key]:
+            by_period[key][u] = float(value)
+    for pe in sorted(by_period, reverse=True):
+        units = by_period[pe]
+        usd = units.get("USD")
+        locals_ = [(u, v) for u, v in units.items() if u != "USD" and v > 0]
+        if not usd or not locals_:
+            continue
+        unit, local = max(locals_, key=lambda kv: kv[1])
+        ratio = usd / local
+        scaled_first = first_est * ratio
+        if 0.001 <= ratio <= 1.0 and float(model_revenue) * 0.2 <= scaled_first <= float(model_revenue) * 5.0:
+            scaled = {k: {**v, "revenue": (float(v["revenue"]) * ratio if v.get("revenue") else v.get("revenue"))}
+                      for k, v in cons.items()}
+            return scaled, f"converted {unit} consensus revenue to USD using {pe} company-reported revenue bridge"
+    return cons, None
 
 
 def _at_trend_revenue_path(read: dict, years: int = 2) -> list[float] | None:
@@ -511,6 +563,58 @@ def _case_mentions_driver(read: dict, driver_id: str) -> bool:
     return any(n and n in blob for n in needles)
 
 
+def _norm_driver_text(value: str) -> str:
+    text = re.sub(r"[^a-z0-9]+", " ", str(value or "").lower()).strip()
+    return re.sub(r"\s+", " ", text)
+
+
+def _driver_summary_aliases(read: dict, driver_id: str) -> set[str]:
+    """Human labels that should count as naming a price-needs driver.
+
+    The summary sentence sometimes describes the mathematically correct surface
+    ("every growth line") rather than repeating the internal id
+    (`total_growth`). Keep this deterministic and narrow: broad aliases are
+    admitted only for total/revenue growth carriers.
+    """
+    did = str(driver_id or "")
+    aliases = {_norm_driver_text(did), _norm_driver_text(did.replace("_", " "))}
+    row = (read.get("drivers") or {}).get(did) or {}
+    label = str(row.get("label") or "").strip()
+    if label:
+        aliases.add(_norm_driver_text(label))
+        for suffix in (" revenue growth", " revenue", " growth"):
+            if label.lower().endswith(suffix):
+                aliases.add(_norm_driver_text(label[: -len(suffix)]))
+
+    structure = read.get("structure") or {}
+    for seg in structure.get("segments") or []:
+        sid = str(seg.get("id") or "")
+        seg_label = str(seg.get("label") or sid).strip()
+        carrier = f"{sid}_growth" if sid else ""
+        owns_driver = did == carrier or any(str(d.get("id") or "") == did for d in (seg.get("drivers") or []))
+        if not owns_driver:
+            continue
+        aliases.add(_norm_driver_text(seg_label))
+        aliases.add(_norm_driver_text(f"{seg_label} revenue"))
+        aliases.add(_norm_driver_text(f"{seg_label} growth"))
+
+    clean = {a for a in aliases if len(a) >= 3}
+    totalish = did in {"total_growth", "revenue_growth", "sales_growth"} or clean & {
+        "revenue", "revenue growth", "total revenue", "total revenue growth", "sales", "sales growth"
+    }
+    if totalish:
+        clean.update({
+            "revenue",
+            "revenue growth",
+            "total revenue",
+            "total revenue growth",
+            "every growth line",
+            "all growth lines",
+            "common growth",
+        })
+    return clean
+
+
 def _price_needs_summary_mentions_driver(read: dict, driver_id: str) -> bool:
     sentence = ((read.get("expectations") or {}).get("sentence") or {})
     if not isinstance(sentence, dict):
@@ -520,16 +624,14 @@ def _price_needs_summary_mentions_driver(read: dict, driver_id: str) -> bool:
         return True
     if str(sentence.get("driver_id") or "") == driver_id:
         return True
-    row = (read.get("drivers") or {}).get(driver_id) or {}
-    label = str(row.get("label") or "").strip().lower()
-    needles = [driver_id.lower()]
-    if label:
-        needles.append(label)
     text = " ".join(
         str(sentence.get(k) or "")
         for k in ("text", "headline", "body", "summary")
-    ).lower()
-    return any(n and n in text for n in needles)
+    )
+    text_norm = _norm_driver_text(text)
+    if not text_norm:
+        return False
+    return any(alias and alias in text_norm for alias in _driver_summary_aliases(read, driver_id))
 
 
 def _has_scenario_surface_for_driver(read: dict, driver_id: str) -> bool:
@@ -639,14 +741,24 @@ def _analysis_usefulness_gate(read: dict, sensitivity_shares: dict[str, float] |
     top_id = str(top_id)
     top_share = float(top_share or 0.0)
     checks.update({"evaluated": True, "top_driver_id": top_id, "top_driver_share": round(top_share, 4)})
+    case_quality = _case_quality(read, top_id)
+    if case_quality.get("has_case"):
+        checks["case_quality"] = case_quality
+        if case_quality.get("stale"):
+            warnings.append(_gate_item(
+                "usefulness_stale_case",
+                "The active read is using a case written for an older driver pack.",
+                driver_id=top_id,
+                root_cause="stale_driver_case_cache",
+                repair="regenerate the case from the current read pack",
+            ))
     if top_share < USEFULNESS_TOP_DRIVER_SHARE:
         checks["reason"] = "no_driver_carries_enough_sensitivity_for_usefulness_gate"
-        return {"status": "pass", "warnings": warnings, "checks": checks}
+        return {"status": "degraded" if warnings else "pass", "warnings": warnings, "checks": checks}
 
     row = (read.get("drivers") or {}).get(top_id) or {}
     label = row.get("label") or top_id
     surface = _decision_surface_context(read, top_id, top_share)
-    case_quality = _case_quality(read, top_id)
     checks["top_decision_driver"] = surface
     checks["case_quality"] = case_quality
 
@@ -711,7 +823,7 @@ def _analysis_usefulness_gate(read: dict, sensitivity_shares: dict[str, float] |
             root_cause="missing_or_stale_driver_case",
             repair="generate or refresh the driver case cache from the current read pack",
         ))
-    elif case_quality.get("stale"):
+    elif case_quality.get("stale") and not any(w.get("code") == "usefulness_stale_case" for w in warnings):
         warnings.append(_gate_item(
             "usefulness_stale_case",
             "The active read is using a case written for an older driver pack.",
@@ -1236,6 +1348,9 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
         hist = (price.get("stamp") or {}).get("hist") or {}
         checks["at_trend_revenue"] = path
         if path and cons and hist.get("latest_revenue"):
+            cons, scale_basis = _scale_consensus_to_model_currency(conn, sym, cons, float(hist.get("latest_revenue") or 0))
+            if scale_basis:
+                checks["street_revenue_scale_basis"] = scale_basis
             # the fiscal years after the newest reported year, in order
             fys = sorted(k for k in cons if cons[k].get("revenue"))
             latest_fy_end = None
