@@ -165,23 +165,58 @@ def _check_recommendation_gate_integrity() -> dict[str, Any]:
             "details": {"skipped": "required_tables_missing"},
         }
 
-    def _count_ungated_approved() -> int:
+    def _approved_rows_missing_row_gate(limit: int | None = None) -> list[dict[str, Any]]:
         with get_engine().connect() as conn:
-            row = conn.execute(
+            rows = conn.execute(
                 text(
                     """
-                    SELECT COUNT(*) AS ungated_approved
+                    SELECT r.recommendation_id, r.run_id, r.user_id, r.region,
+                           g.passed AS gate_passed, g.metrics_json
                     FROM user_recommendations r
                     LEFT JOIN recommendation_gate_audit g
                       ON g.run_id = r.run_id
                      AND g.user_id = r.user_id
                      AND g.region = r.region
                     WHERE lower(COALESCE(r.status, '')) = 'approved'
-                      AND COALESCE(g.passed, FALSE) = FALSE
+                    ORDER BY r.region, r.user_id, r.run_id, r.recommendation_id
                     """
+                ),
+            ).mappings().all()
+
+        offenders: list[dict[str, Any]] = []
+        for row in rows:
+            rec_id = str(row.get("recommendation_id") or "").strip()
+            metrics = loads_json(row.get("metrics_json"), default={})
+            checks = metrics.get("checks") if isinstance(metrics, dict) else None
+
+            row_passed = False
+            if isinstance(checks, list):
+                row_passed = any(
+                    str((check or {}).get("recommendation_id") or "").strip() == rec_id
+                    and bool((check or {}).get("passed"))
+                    for check in checks
+                    if isinstance(check, dict)
                 )
-            ).mappings().first()
-        return int((row or {}).get("ungated_approved") or 0)
+            elif bool(row.get("gate_passed")):
+                # Backward-compatible all-pass audit rows written before the
+                # gate stored per-recommendation checks.
+                row_passed = True
+
+            if not row_passed:
+                offenders.append(
+                    {
+                        "recommendation_id": rec_id,
+                        "run_id": str(row.get("run_id") or ""),
+                        "user_id": str(row.get("user_id") or ""),
+                        "region": str(row.get("region") or ""),
+                    }
+                )
+                if limit is not None and len(offenders) >= limit:
+                    break
+        return offenders
+
+    def _count_ungated_approved() -> int:
+        return len(_approved_rows_missing_row_gate())
 
     ungated_before = _count_ungated_approved()
     remediation: dict[str, Any] | None = None
@@ -190,34 +225,22 @@ def _check_recommendation_gate_integrity() -> dict[str, Any]:
         from .recommendation_gate import run_recommendation_gate
 
         limit = max(1, min(int(os.getenv("VALIDATION_AUTO_REMEDIATE_UNGATED_LIMIT", "500") or "500"), 2000))
-        with get_engine().connect() as conn:
-            rows = conn.execute(
-                text(
-                    """
-                    SELECT DISTINCT r.run_id, r.user_id, r.region
-                    FROM user_recommendations r
-                    LEFT JOIN recommendation_gate_audit g
-                      ON g.run_id = r.run_id
-                     AND g.user_id = r.user_id
-                     AND g.region = r.region
-                    WHERE lower(COALESCE(r.status, '')) = 'approved'
-                      AND COALESCE(g.passed, FALSE) = FALSE
-                    ORDER BY r.region, r.user_id, r.run_id
-                    LIMIT :limit_n
-                    """
-                ),
-                {"limit_n": limit},
-            ).mappings().all()
-
-        scopes = [
-            {
+        rows = _approved_rows_missing_row_gate(limit=limit)
+        seen_scopes: set[tuple[str, str, str]] = set()
+        scopes: list[dict[str, str]] = []
+        for r in rows:
+            scope = {
                 "run_id": str(r.get("run_id") or ""),
                 "user_id": str(r.get("user_id") or ""),
                 "region": str(r.get("region") or ""),
             }
-            for r in rows
-            if str(r.get("run_id") or "").strip() and str(r.get("user_id") or "").strip()
-        ]
+            if not scope["run_id"].strip() or not scope["user_id"].strip():
+                continue
+            scope_key = (scope["run_id"], scope["user_id"], scope["region"])
+            if scope_key in seen_scopes:
+                continue
+            seen_scopes.add(scope_key)
+            scopes.append(scope)
 
         remediated = 0
         errors: list[dict[str, Any]] = []

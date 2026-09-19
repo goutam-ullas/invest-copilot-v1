@@ -99,6 +99,60 @@ def test_production_validation_run_and_latest(monkeypatch, tmp_path):
     assert len(latest["findings"]) == 6
 
 
+def test_recommendation_gate_integrity_uses_row_level_gate_results(monkeypatch, tmp_path):
+    eng = _bootstrap_engine(monkeypatch, tmp_path)
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+00:00")
+
+    with eng.begin() as conn:
+        conn.execute(
+            text(
+                """
+                INSERT INTO user_recommendations (
+                  recommendation_id, run_id, user_id, region, symbol, action,
+                  confidence, status, created_at, updated_at
+                ) VALUES
+                  ('rec-pass', 'run-partial', 'user-1', 'us', 'AAPL', 'BUY', 0.8, 'approved', :now, :now),
+                  ('rec-fail', 'run-partial', 'user-1', 'us', 'TSLA', 'BUY', 0.2, 'rejected', :now, :now)
+                """
+            ),
+            {"now": now},
+        )
+        conn.execute(
+            text(
+                """
+                INSERT INTO recommendation_gate_audit (
+                  audit_id, run_id, user_id, region, passed,
+                  reasons_json, thresholds_json, metrics_json, created_at
+                ) VALUES (
+                  'audit-partial', 'run-partial', 'user-1', 'us', :passed,
+                  :reasons_json, :thresholds_json, :metrics_json, :now
+                )
+                """
+            ),
+            {
+                "passed": False,
+                "reasons_json": research_factory_store.dumps_json({"failed_symbols": ["TSLA"]}),
+                "thresholds_json": research_factory_store.dumps_json({}),
+                "metrics_json": research_factory_store.dumps_json(
+                    {
+                        "total": 2,
+                        "passed_count": 1,
+                        "failed_count": 1,
+                        "checks": [
+                            {"recommendation_id": "rec-pass", "symbol": "AAPL", "passed": True},
+                            {"recommendation_id": "rec-fail", "symbol": "TSLA", "passed": False},
+                        ],
+                    }
+                ),
+                "now": now,
+            },
+        )
+
+    check = production_validation._check_recommendation_gate_integrity()
+    assert check["passed"] is True
+    assert check["details"]["ungated_approved"] == 0
+
+
 def test_production_validation_uses_latest_snapshot_by_update_time(monkeypatch, tmp_path):
     eng = _bootstrap_engine(monkeypatch, tmp_path)
     monkeypatch.setattr(production_validation, "PHASE1_SOURCE_IDS", ("fred_api",))
