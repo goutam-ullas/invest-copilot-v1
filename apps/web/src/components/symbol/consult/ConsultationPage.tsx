@@ -7,7 +7,7 @@
  * examined-conviction capture, now carrying driver values.
  */
 import React, { useCallback, useEffect, useState } from "react";
-import { getDriverConsultation, getDriverFrontier, getDriverHistory, repriceDrivers, recordExaminedConviction } from "@/lib/client";
+import { getDriverConsultation, getDriverFrontier, getDriverHistory, getPublicRead, repriceDrivers, recordExaminedConviction } from "@/lib/client";
 import type { DriverConsultation, DriverReprice, FrontierResponse, BarHistory, DriverRow } from "@/lib/types";
 import type { HoldingSnapshot } from "@/lib/signals";
 import { LoadingState } from "@/components/shared/LoadingState";
@@ -317,11 +317,27 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
   useEffect(() => {
     if (initial) return;
     let alive = true;
-    setLoading(true); setError(null);
+    let shown = false;
+    setLoading(true); setError(null); setC(null);
+    getPublicRead(symbol, region)
+      .then((r) => {
+        if (!alive || !r?.ok) return;
+        shown = true;
+        setC(r as DriverConsultation);
+        setLoading(false);
+      })
+      .catch(() => undefined);
     getDriverConsultation(symbol, region)
-      .then((r) => { if (alive) setC(r); })
-      .catch((e) => { if (alive) setError(e?.message || "could not load the consultation"); })
-      .finally(() => { if (alive) setLoading(false); });
+      .then((r) => {
+        if (!alive) return;
+        shown = true;
+        setC(r);
+        setLoading(false);
+      })
+      .catch((e) => {
+        if (alive && !shown) setError(e?.message || "could not load the consultation");
+      })
+      .finally(() => { if (alive && !shown) setLoading(false); });
     return () => { alive = false; };
   }, [symbol, region, initial]);
 
@@ -376,7 +392,7 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
     : c?.position?.qty ? ({ qty: c.position.qty, avg_cost: c.position.avg_cost ?? null, mkt_value: c.position.mkt_value ?? null,
                             weight_pct: c.position.weight_pct ?? null, unrealized_pnl_pct: c.position.unrealized_pnl_pct ?? null } as unknown as HoldingSnapshot)
     : null;
-  if (loading) return <LoadingState message={`Building the consultation for ${symbol}…`} variant="card" />;
+  if (loading && !c) return <LoadingState message={`Opening the sourced read for ${symbol}…`} variant="card" showProgress />;
   if (error || !c) return <p style={{ color: "var(--muted)", fontSize: "0.85rem" }}>The consultation could not be loaded: {error || "no data"}.</p>;
   if (!c.ok) {
     return (

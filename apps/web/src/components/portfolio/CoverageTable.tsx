@@ -65,7 +65,8 @@ export function CoverageTable({
     getConvictionCoverage().then((r) => { if (alive) setData(r); }).catch((e) => { if (alive) setError(e?.message || "could not load"); });
     return () => { alive = false; };
   }, [initial]);
-  const view = data || (error ? fallback : null);
+  const usingFallback = !data && !!fallback;
+  const view = data || fallback;
   if (error && !fallback) return <p className="portfolioMuted" style={{ fontSize: "0.85rem", color: "var(--muted)" }}>Coverage could not be loaded: {error}.</p>;
   if (!view) return <p style={{ fontSize: "0.85rem", color: "var(--muted)" }}>Loading your holdings…</p>;
   const rows = view.holdings || [];
@@ -74,15 +75,21 @@ export function CoverageTable({
   const muted: React.CSSProperties = { color: "var(--text-2, var(--muted))", fontSize: "0.85rem" };
   return (
     <div>
-      {error && fallback && (
+      {(error && fallback) || usingFallback ? (
         <p className="portfolioMuted" style={{ fontSize: "0.85rem", color: "var(--muted)", margin: "0 0 8px" }}>
           Showing core holdings while the deeper read coverage finishes.
         </p>
-      )}
+      ) : null}
       {cov && (
         <p style={{ fontSize: "0.95rem", color: "var(--text-2, var(--text))", margin: "0 0 10px", lineHeight: 1.5 }}>
-          <b>{cov.n_with_view} of {cov.n_holdings}</b> holdings, <b>{cov.money_pct.toFixed(0)}%</b> of the money, have a view you recorded.
-          {cov.n_with_read < cov.n_holdings ? <span style={muted}> {cov.n_holdings - cov.n_with_read} {cov.n_holdings - cov.n_with_read === 1 ? "name has" : "names have"} no read yet.</span> : null}
+          {usingFallback ? (
+            <>Checking recorded views and priced reads for <b>{cov.n_holdings}</b> holdings.</>
+          ) : (
+            <>
+              <b>{cov.n_with_view} of {cov.n_holdings}</b> holdings, <b>{cov.money_pct.toFixed(0)}%</b> of the money, have a view you recorded.
+              {cov.n_with_read < cov.n_holdings ? <span style={muted}> {cov.n_holdings - cov.n_with_read} {cov.n_holdings - cov.n_with_read === 1 ? "name has" : "names have"} no read yet.</span> : null}
+            </>
+          )}
         </p>
       )}
       <div style={{ overflowX: "auto" }}>
@@ -99,6 +106,7 @@ export function CoverageTable({
               const r = h.rests_on;
               const tone = (st?: string | null) => st === "cleared" || st === "above" ? "var(--tone-good)" : st === "below" ? "var(--tone-bad)" : "var(--muted)";
               const level = (x: number | null | undefined) => (x == null ? "—" : `${x > 0 ? "+" : ""}${(x * 100).toFixed(0)}%`);
+              const printText = (x: number | null | undefined) => x == null ? (h.last_print ? "needs mapping" : "pending") : level(x);
               const line2: React.CSSProperties = { ...muted, display: "block", marginTop: 3, fontSize: "var(--fs-app-small, 0.85rem)" };
               return (
                 <tr key={h.symbol} onClick={() => onOpen?.(h.symbol)} style={{ cursor: onOpen ? "pointer" : undefined, verticalAlign: "top" }}
@@ -117,9 +125,14 @@ export function CoverageTable({
                         <span style={{ color: "var(--text)" }}>{r.label}</span>
                         <span className="rd-num" style={line2}>
                           {r.bar != null
-                            ? <><b style={{ color: "var(--accent-text, var(--accent))" }}>needs {level(r.bar)}</b> · trend {level(r.trend)} · print {level(r.last_print)}</>
-                            : <>can&apos;t reach it alone · trend {level(r.trend)} · print {level(r.last_print)}</>}
+                            ? <><b style={{ color: "var(--accent-text, var(--accent))" }}>needs {level(r.bar)}</b> · trend {level(r.trend)} · print {printText(r.last_print)}</>
+                            : <>can&apos;t reach it alone · trend {level(r.trend)} · print {printText(r.last_print)}</>}
                         </span>
+                        {r.last_print == null && h.last_print ? (
+                          <span style={{ ...line2, color: "var(--muted)" }}>
+                            latest sourced print {fmtDate(h.last_print)}; value mapping pending
+                          </span>
+                        ) : null}
                       </>
                     ) : <span style={muted}>—</span>}
                   </td>
@@ -130,7 +143,9 @@ export function CoverageTable({
                   <td>
                     {v?.stance
                       ? <><b style={{ textTransform: "uppercase" }}>{v.stance}</b> <span style={muted}>{fmtDate(v.created_at)}</span>{v.revisit ? <span style={line2}>revisit: {v.revisit}</span> : null}</>
-                      : <span style={{ ...muted, color: "var(--accent-text, var(--accent))" }}>no view recorded →</span>}
+                      : usingFallback
+                        ? <span style={muted}>checking saved view…</span>
+                        : <span style={{ ...muted, color: "var(--accent-text, var(--accent))" }}>no view recorded →</span>}
                   </td>
                 </tr>
               );
@@ -142,7 +157,7 @@ export function CoverageTable({
         <p data-testid="shared-dependencies" style={{ fontSize: "0.86rem", color: "var(--text-2, var(--text))", margin: "10px 0 0", lineHeight: 1.5 }}>
           <b>Shared dependency:</b>{" "}
           {view.shared_dependencies!.slice(0, 3).map((d, i) => (
-            <span key={d.counterparty}>{i > 0 ? "; " : ""}{d.symbols.join(", ")} rest on claims from <b>{d.counterparty}</b> ({d.weight_pct.toFixed(0)}% of the book)</span>
+            <span key={d.counterparty}>{i > 0 ? "; " : ""}{d.symbols.join(", ")} share customer-demand evidence from <b>{d.counterparty}</b> ({d.weight_pct.toFixed(0)}% of the book)</span>
           ))}.
         </p>
       )}

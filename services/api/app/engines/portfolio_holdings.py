@@ -55,6 +55,7 @@ def current_holdings_by_symbol(
                 UPPER(TRIM(pp.symbol)) AS symbol,
                 COALESCE(pp.qty, 0.0) AS qty,
                 pp.avg_cost AS avg_cost,
+                pp.currency AS currency,
                 COALESCE(
                     NULLIF(lp.close, 0.0),
                     NULLIF(pp.mkt_price, 0.0),
@@ -79,7 +80,8 @@ def current_holdings_by_symbol(
             CASE WHEN SUM(qty) <> 0 THEN SUM(qty * current_price) / SUM(qty) ELSE NULL END AS mkt_price,
             SUM(CASE WHEN avg_cost IS NOT NULL THEN qty * avg_cost ELSE 0 END) AS cost,
             MAX(exchange_suffix) AS exchange_suffix,
-            MAX(local_currency) AS local_currency
+            MAX(local_currency) AS local_currency,
+            MAX(currency) AS currency
         FROM normalized
         WHERE symbol <> ''
         GROUP BY symbol
@@ -101,6 +103,7 @@ def current_holdings_by_symbol(
             "avg_cost": (cost / qty) if qty and cost else None,
             "exchange_suffix": r.get("exchange_suffix"),
             "local_currency": r.get("local_currency"),
+            "currency": r.get("currency"),
             "unrealized_pnl_pct": ((mv / cost - 1.0) * 100.0) if cost > 0 and mv > 0 else None,
         })
     return out

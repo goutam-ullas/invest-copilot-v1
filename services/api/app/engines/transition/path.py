@@ -1172,7 +1172,7 @@ def compute_path(
             return {
                 "ok": False, "error": "no_lot_history",
                 "detail": (
-                    "A tax-aware path needs purchase dates and prices. Import your "
+                    "A tax-cost map needs purchase dates and prices. Import your "
                     "transaction history and the routes can be computed; without it "
                     "only the gap above is knowable."
                 ),

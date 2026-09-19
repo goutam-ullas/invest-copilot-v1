@@ -274,7 +274,14 @@ def shared_dependencies(conn, holdings: list[dict], region: str = "us") -> list[
         except Exception:
             cps = {}
         for cp, meta in cps.items():
-            by_cp.setdefault(cp, []).append({"symbol": h["symbol"], "weight_pct": h.get("weight_pct"), "role": (meta or {}).get("role")})
+            role = (meta or {}).get("role")
+            if role != "customer":
+                continue
+            by_cp.setdefault(cp, []).append({
+                "symbol": h["symbol"],
+                "weight_pct": h.get("weight_pct"),
+                "role": role,
+            })
     out = []
     for cp, members in by_cp.items():
         if len(members) < 2:

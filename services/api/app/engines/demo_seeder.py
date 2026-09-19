@@ -226,22 +226,21 @@ _DEMO_INSIGHTS: list[dict] = [
     },
     {
         "type": "concentration_warning",
-        "headline": "Tech sector is 78% of your portfolio",
+        "headline": "AI infrastructure is the dominant portfolio bet",
         "detail": (
-            "7 of your 8 holdings are in Technology. A sector drawdown "
-            "could materially impact returns. Consider adding Healthcare, "
-            "Energy, or Consumer Staples for diversification."
+            "The sample book holds nine names, but the real exposure is narrower: "
+            "semis, hyperscaler capex, cloud software, digital advertising, and one "
+            "marketplace name. A reset in AI spending would hit several rows at once."
         ),
         "urgency": "high",
     },
     {
         "type": "forensic_flag",
-        "headline": "Accounting quality flag on TSLA",
+        "headline": "Quality checks are concentrated in the same theme",
         "detail": (
-            "Tesla's Beneish M-score crossed the manipulation risk threshold "
-            "last quarter, driven by aggressive revenue recognition and high "
-            "accruals. This doesn't confirm fraud — but warrants scrutiny of "
-            "cash flow vs reported earnings."
+            "The demo does not hold TSLA. The quality question is whether the AI "
+            "leaders' cash conversion and margin bridges still support the priced "
+            "growth bars, especially around NVDA, AVGO, MSFT, and TSM."
         ),
         "urgency": "high",
     },
@@ -254,6 +253,54 @@ _DEMO_INSIGHTS: list[dict] = [
             "Watching inference workload growth as the next catalyst."
         ),
         "urgency": "normal",
+    },
+]
+
+_DEMO_CONVICTIONS: list[dict] = [
+    {
+        "symbol": "META", "stance_action": "hold", "conviction": 68,
+        "reason": "Hold as long as AI-driven ad efficiency keeps revenue growth and margins near the priced bar; watch capex and Reality Labs drag.",
+        "revisit_condition": "Revisit when ad growth or capex commentary lands materially away from the price-needed bar.",
+    },
+    {
+        "symbol": "MSFT", "stance_action": "hold", "conviction": 72,
+        "reason": "Hold because Azure, Microsoft 365 commercial cloud, and Copilot monetization are the drivers that can justify the premium if margins hold.",
+        "revisit_condition": "Revisit at the next Azure and Microsoft 365 commercial cloud prints against the price-needed bars.",
+    },
+    {
+        "symbol": "AAPL", "stance_action": "hold", "conviction": 60,
+        "reason": "Hold while services mix and buybacks offset slower hardware growth; the iPhone revenue bar is the watch item, not the whole thesis.",
+        "revisit_condition": "Revisit when the next iPhone and services prints show whether growth is clearing the price-needed bar.",
+    },
+    {
+        "symbol": "TSM", "stance_action": "hold", "conviction": 64,
+        "reason": "Hold because leading-edge foundry demand remains tied to AI compute scarcity, but the ADR read needs local filings and capacity prints mapped cleanly.",
+        "revisit_condition": "Revisit when leading-edge revenue, utilization, or gross margin prints update the bar.",
+    },
+    {
+        "symbol": "UBER", "stance_action": "hold", "conviction": 58,
+        "reason": "Hold while trips, gross bookings, and take-rate evidence support the operating leverage story; the debate is growth durability versus margin expansion.",
+        "revisit_condition": "Revisit when trips or gross bookings print against the priced growth bar.",
+    },
+    {
+        "symbol": "GOOGL", "stance_action": "hold", "conviction": 65,
+        "reason": "Hold because search, YouTube, and Cloud cash generation can fund AI investment; watch whether AI overviews support or dilute monetization.",
+        "revisit_condition": "Revisit at the next Search, YouTube, and Cloud growth prints.",
+    },
+    {
+        "symbol": "AMZN", "stance_action": "hold", "conviction": 63,
+        "reason": "Hold while AWS growth, retail margin expansion, and advertising keep the model above the market-implied path.",
+        "revisit_condition": "Revisit when AWS growth and North America operating margin print.",
+    },
+    {
+        "symbol": "NVDA", "stance_action": "hold", "conviction": 58,
+        "reason": "Hold only if data-center revenue and gross margin stay close to the price-needed bar; this is the sample book's cleanest debate.",
+        "revisit_condition": "Revisit at the next data-center revenue and gross-margin prints against the price-needed bars.",
+    },
+    {
+        "symbol": "AVGO", "stance_action": "hold", "conviction": 61,
+        "reason": "Hold while custom silicon demand and VMware margin expansion support the priced path; customer concentration is the key contrary evidence.",
+        "revisit_condition": "Revisit when custom AI semiconductor revenue or VMware margin commentary updates.",
     },
 ]
 
@@ -566,9 +613,9 @@ _DEMO_NOTE: dict = {
     ],
     "portfolio_read": (
         "This is effectively one high-conviction bet — large-cap AI and semis — spread "
-        "across eight quality names, with UBER the one holding outside it. The businesses "
-        "are durable, but AAPL, MSFT, NVDA, GOOGL, META, AMZN, TSM and AVGO are highly "
-        "correlated and would likely fall together in a tech drawdown. There's no defensive ballast here."
+        "across nine public holdings, with UBER the one operating model outside the AI-infrastructure "
+        "cluster. The businesses are durable, but AAPL, MSFT, NVDA, GOOGL, META, AMZN, TSM and AVGO "
+        "would likely fall together in a tech drawdown. There's no defensive ballast here."
     ),
     "stock_notes": [
         {"symbol": "NVDA",
@@ -671,6 +718,50 @@ def _seed_demo_rankings(conn, holdings: list[dict], now_iso: str) -> None:
                 )
         except Exception as exc:
             log.debug("demo ranking insert for %s: %s", h["symbol"], exc)
+
+
+def _seed_demo_convictions(conn, user_id: str, now_iso: str) -> None:
+    """Seed authored views so the demo demonstrates the full read -> view loop."""
+    for item in _DEMO_CONVICTIONS:
+        sym = item["symbol"]
+        try:
+            exists = conn.execute(
+                text("SELECT 1 FROM examined_conviction WHERE user_id = :u AND symbol = :s LIMIT 1"),
+                {"u": user_id, "s": sym},
+            ).first()
+            if exists:
+                continue
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+        try:
+            with conn.begin_nested():
+                conn.execute(
+                    text("""
+                        INSERT INTO examined_conviction
+                            (user_id, symbol, region, stance, stance_action, conviction, reason,
+                             revisit_condition, trigger_provenance, source_artifact,
+                             grounded_signals, created_at)
+                        VALUES
+                            (:uid, :sym, 'us', :stance, :action, :conviction, :reason,
+                             :revisit, 'pull', 'demo_seed', :signals, :ts)
+                    """),
+                    {
+                        "uid": user_id,
+                        "sym": sym,
+                        "stance": "neutral",
+                        "action": item.get("stance_action") or "hold",
+                        "conviction": item.get("conviction"),
+                        "reason": item.get("reason"),
+                        "revisit": item.get("revisit_condition"),
+                        "signals": 3,
+                        "ts": now_iso,
+                    },
+                )
+        except Exception as exc:
+            log.debug("demo conviction insert %s: %s", sym, exc)
 
 
 def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
@@ -818,6 +909,14 @@ def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
             # to show them. The two tables carry the same judgement for
             # different readers; the demo needs both.
             _seed_demo_rankings(conn, holdings, now_iso)
+
+            # ── 4c. Authored views for the coverage loop ───────────────────
+            # The demo should show the complete product shape: portfolio →
+            # sourced read → a recorded view that Today can watch. Without
+            # these rows the holdings table correctly said "no view recorded"
+            # for a thirty-second-old throwaway user, but that was a poor
+            # demonstration of the intended loop.
+            _seed_demo_convictions(conn, user_id, now_iso)
 
             # ── 5. Analyst research for demo stock symbols ──
             all_symbols = [h["symbol"] for h in holdings]

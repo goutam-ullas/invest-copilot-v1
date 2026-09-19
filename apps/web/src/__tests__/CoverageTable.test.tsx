@@ -51,7 +51,7 @@ describe("the coverage table", () => {
     expect(table.textContent).toContain("above");
     expect(table.textContent).toContain("can't reach it alone");
     expect(screen.getAllByText(/no read yet/).length).toBe(2);                              // unchanged: the readout and KO's row
-    expect(screen.getByTestId("shared-dependencies").textContent).toContain("NVDA, MSFT rest on claims from META (83% of the book)");
+    expect(screen.getByTestId("shared-dependencies").textContent).toContain("NVDA, MSFT share customer-demand evidence from META (83% of the book)");
   });
 
   it("falls back to core holdings when coverage is slow or unavailable", async () => {

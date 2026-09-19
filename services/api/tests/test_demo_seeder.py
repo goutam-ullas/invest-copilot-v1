@@ -61,6 +61,26 @@ def test_seed_creates_insight(db_engine, monkeypatch):
     assert row[2] == "normal"
 
 
+def test_seed_creates_recorded_views_for_demo_holdings(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.demo_seeder.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.demo_seeder.DEMO_MODE_ENABLED", True)
+    seed_demo_portfolio("demo-test-user")
+
+    with db_engine.connect() as conn:
+        rows = conn.execute(
+            text("""
+                SELECT symbol, stance_action, source_artifact
+                FROM examined_conviction
+                WHERE user_id = :uid
+            """),
+            {"uid": "demo-test-user"},
+        ).fetchall()
+    symbols = {r[0] for r in rows}
+    assert symbols == {h["symbol"] for h in TEMPLATES["tech_heavy"]}
+    assert {r[1] for r in rows} == {"hold"}
+    assert {r[2] for r in rows} == {"demo_seed"}
+
+
 def test_seed_unknown_template(db_engine, monkeypatch):
     monkeypatch.setattr("app.engines.demo_seeder.get_engine", lambda: db_engine)
     monkeypatch.setattr("app.engines.demo_seeder.DEMO_MODE_ENABLED", True)

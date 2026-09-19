@@ -398,6 +398,45 @@ function DriverChips({ ids, c }: { ids?: string[]; c: DriverConsultation }) {
   );
 }
 
+function caseDriverId(c: DriverConsultation, ids?: string[]): string | null {
+  const explicit = (ids || []).find((id) => id && c.drivers?.[id]);
+  if (explicit) return explicit;
+  const sentence = c.expectations?.sentence?.parts?.driver_id;
+  if (sentence && c.drivers?.[sentence]) return sentence;
+  const ranked = Object.entries(c.drivers || {})
+    .filter(([id]) => !id.startsWith("__"))
+    .sort(([a], [b]) => {
+      const sa = (c.sensitivities || []).find((s) => s.driver_id === a)?.span_pct ?? 0;
+      const sb = (c.sensitivities || []).find((s) => s.driver_id === b)?.span_pct ?? 0;
+      return sb - sa;
+    });
+  return ranked[0]?.[0] ?? null;
+}
+
+function CaseMathAnchor({ c, ids, side }: { c: DriverConsultation; ids?: string[]; side: "bear" | "bull" }) {
+  const id = caseDriverId(c, ids);
+  const row = id ? c.drivers?.[id] : null;
+  if (!id || !row) return null;
+  const need = row.price_implied?.value;
+  const trend = row.trend?.path?.[0];
+  const last = row.reported?.value;
+  const ev = row.evidence_implied;
+  const evidence = ev?.lean
+    ? `Evidence leans ${ev.lean}${(ev.for || ev.against) ? ` (${ev.for || 0} for${ev.against ? `, ${ev.against} against` : ""})` : ""}.`
+    : ev?.pending ? "Evidence tagging is still pending." : "No tagged evidence lean yet.";
+  const label = row.label || humanize(id);
+  const premise = side === "bear" ? "Bear has to explain" : "Bull has to prove";
+  const bar = need != null
+    ? `price needs ${fmtLevel(need, row.unit)}`
+    : "this line cannot reach today's price alone";
+  return (
+    <p style={{ ...muted, margin: "8px 0 0", lineHeight: 1.45 }}>
+      <b style={{ color: "var(--text)" }}>{premise} {label}.</b>{" "}
+      {bar}; trend {fmtLevel(trend, row.unit)}; last print {fmtLevel(last, row.unit)}. {evidence}
+    </p>
+  );
+}
+
 export function FragileAssumptions({ c }: { c: DriverConsultation }) {
   const fr = c.fragile || [];
   const cs = c.case;
@@ -430,11 +469,13 @@ export function FragileAssumptions({ c }: { c: DriverConsultation }) {
           <div className="caseColumns" data-testid="case-weighting-columns" style={{ display: "grid", gap: 16, marginTop: 10 }}>
             {cs.bear_weighting && (
               <CaseColumn head="Bear case" text={labelIds(cs.bear_weighting, c)} tone="var(--tone-bad)">
+                <CaseMathAnchor c={c} ids={cs.bear_drivers} side="bear" />
                 <DriverChips ids={cs.bear_drivers} c={c} />
               </CaseColumn>
             )}
             {cs.bull_weighting && (
               <CaseColumn head="Bull case" text={labelIds(cs.bull_weighting, c)} tone="var(--tone-good)">
+                <CaseMathAnchor c={c} ids={cs.bull_drivers} side="bull" />
                 <DriverChips ids={cs.bull_drivers} c={c} />
               </CaseColumn>
             )}

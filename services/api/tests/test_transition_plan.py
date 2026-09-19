@@ -1,4 +1,4 @@
-"""Tests for the plan object and the tax-aware path.
+"""Tests for the plan object and the tax-cost map.
 
 Most of these protect refusals rather than features. The plan must not
 invent a target, the snapshot must not drift, the path must not compute
@@ -83,6 +83,22 @@ def test_snapshot_reports_concentration_as_a_fact(db_engine):
     assert snap["concentration"]["largest_symbol"] == "EMPLOYER"
     assert snap["concentration"]["largest_weight"] == pytest.approx(2 / 3)
     assert snap["concentration"]["band"] == "over_half"
+
+
+def test_snapshot_uses_current_market_prices_not_stale_position_values(db_engine):
+    with db_engine.connect() as conn:
+        conn.execute(text("""
+            INSERT INTO market_price_daily (symbol, region, ts, close)
+            VALUES ('EMPLOYER', 'us', '2026-09-15T00:00:00+00:00', 120.0)
+        """))
+        conn.commit()
+
+    snap = plan_engine.build_position_snapshot(USER)
+    assert snap["ok"] is True
+    assert snap["total_value"] == pytest.approx(170_000)
+    employer = next(h for h in snap["holdings"] if h["symbol"] == "EMPLOYER")
+    assert employer["market_value"] == pytest.approx(120_000)
+    assert employer["weight"] == pytest.approx(120_000 / 170_000)
 
 
 def test_snapshot_refuses_an_empty_portfolio(db_engine):

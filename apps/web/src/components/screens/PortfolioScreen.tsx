@@ -201,6 +201,8 @@ function PortfolioDecisionHeader({
   const focusSymbol = focusHolding?.symbol || exposure?.symbol;
   const exposureMatchesFocus = Boolean(exposure && exposure.symbol === focusSymbol);
   const focusWeight = exposureMatchesFocus && exposure ? exposure.weight : holdingWeightPct(focusHolding, totalValue);
+  const topWeight = holdingWeightPct(top, totalValue);
+  const demoFeaturedRead = Boolean(isDemo && focusSymbol && top?.symbol && focusSymbol !== top.symbol);
   const taxSplit = focusSymbol ? taxSplitBySymbol?.[focusSymbol] : undefined;
   const hasTaxLots = Boolean(taxSplit && (taxSplit.st !== 0 || taxSplit.lt !== 0));
   const focusBasis = exposureMatchesFocus && exposure ? exposure.basis : "direct holding";
@@ -212,13 +214,13 @@ function PortfolioDecisionHeader({
         holdings: holdings.length,
         total_value: Math.round(totalValue || 0),
         largest_symbol: top.symbol,
-        largest_weight_pct: holdingWeightPct(top, totalValue),
+        largest_weight_pct: topWeight,
         focus_symbol: focusSymbol,
         focus_weight_pct: focusWeight,
         ai_infrastructure_weight_pct: Number(aiWeight || 0),
       });
     } catch { /* ignore analytics failures */ }
-  }, [holdings.length, totalValue, top?.symbol, top?.current_weight, focusSymbol, focusWeight, aiWeight, isDemo]);
+  }, [holdings.length, totalValue, top?.symbol, topWeight, focusSymbol, focusWeight, aiWeight, isDemo]);
   if (!top || !focusSymbol) return null;
   const openRead = () => {
     try {
@@ -232,13 +234,15 @@ function PortfolioDecisionHeader({
     onOpenResearch(focusSymbol, {
       source: "holding",
       channel: isDemo ? "demo_decision_header" : "portfolio_decision_header",
-      channel_reason: isDemo ? "Largest open question in the sample portfolio" : "Largest portfolio exposure",
+      channel_reason: isDemo
+        ? "Featured live read in the sample portfolio"
+        : "Largest portfolio exposure",
       qty: focusHolding?.qty ?? undefined,
       avg_cost: focusHolding?.avg_cost ?? undefined,
       mkt_value: focusHolding?.mkt_value ?? undefined,
       unrealized_pnl: focusHolding?.unrealized_pnl ?? undefined,
       weight_pct: focusWeight,
-      portfolio_tags: [isDemo ? "demo" : "real", "concentration", "tax-aware-path"],
+      portfolio_tags: [isDemo ? "demo" : "real", "concentration", "tax-cost-map"],
     });
   };
   const openTaxCostMap = () => {
@@ -247,7 +251,7 @@ function PortfolioDecisionHeader({
         mode: isDemo ? "demo" : "real",
         source: isDemo ? "portfolio_first_demo" : "portfolio_first",
         largest_symbol: top.symbol,
-        largest_weight_pct: holdingWeightPct(top, totalValue),
+        largest_weight_pct: topWeight,
         focus_symbol: focusSymbol,
         focus_weight_pct: focusWeight,
       });
@@ -266,7 +270,7 @@ function PortfolioDecisionHeader({
   const effectivePhrase = focusBasis === "effective exposure" ? "effective exposure" : "position";
   const realText = focusWeight >= 20
     ? `${focusSymbol} is your largest ${effectivePhrase} at ${pct(focusWeight)}. Dawo starts from that exposure, opens the ticker read to show what the price assumes, and keeps the tax-cost map in view before you decide whether to change the position.`
-    : `${focusSymbol} is the first position to inspect because it can move the portfolio the most. Dawo links the holding to the sourced read, then to the tax-aware path if you choose to change it.`;
+    : `${focusSymbol} is the first position to inspect because it can move the portfolio the most. Dawo links the holding to the sourced read, then to the tax-cost map if you choose to test a change.`;
 
   return (
     <section className="portfolioDecisionHeader" aria-label={isDemo ? "Demo portfolio decision path" : "Portfolio decision path"}>
@@ -304,15 +308,17 @@ function PortfolioDecisionHeader({
           <em>{holdings.length} positions</em>
         </div>
         <div className="portfolioDecisionFact portfolioDecisionFactWarn">
-          <span>{focusBasis === "effective exposure" ? "Top effective exposure" : "Largest position"}</span>
-          <strong>{focusSymbol} <b className="rd-num">{pct(focusWeight)}</b></strong>
-          <em>{focusBasis === "effective exposure" ? "includes fund look-through where available" : compactMoney(focusHolding?.mkt_value)}</em>
+          <span>{exposure?.basis === "effective exposure" && exposure.symbol === top.symbol ? "Top effective exposure" : "Largest position"}</span>
+          <strong>{top.symbol} <b className="rd-num">{pct(topWeight)}</b></strong>
+          <em>{compactMoney(top.mkt_value)}</em>
         </div>
         <div className="portfolioDecisionFact">
-          <span>{isDemo ? "AI infrastructure lens" : "Tax-aware path"}</span>
-          <strong className="rd-num">{isDemo ? pct(aiWeight) : hasTaxLots ? "Ready" : "Check lots"}</strong>
+          <span>{demoFeaturedRead ? "Featured read" : isDemo ? "AI infrastructure lens" : "Tax-cost map"}</span>
+          <strong className="rd-num">{demoFeaturedRead ? `${focusSymbol} ${pct(focusWeight)}` : isDemo ? pct(aiWeight) : hasTaxLots ? "Ready" : "Check lots"}</strong>
           <em>
-            {isDemo
+            {demoFeaturedRead
+              ? `AI lens: ${pct(aiWeight)} in ${aiSymbols.filter((s) => bySymbol.has(s)).slice(0, 5).join(", ")}`
+              : isDemo
               ? `direct holdings in ${aiSymbols.filter((s) => bySymbol.has(s)).slice(0, 5).join(", ")}`
               : hasTaxLots ? "short/long-term lots are available" : "uses transactions when available"}
           </em>
@@ -1224,6 +1230,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const betaStatus = betaNum
     ? (betaNum >= 0.8 && betaNum <= 1.3 ? "good" as const : betaNum > 2 ? "concern" as const : "caution" as const)
     : "caution" as const;
+  const betaLowButConcentrated = Boolean(
+    betaNum && betaNum < 0.9 && (hhiBand.label === "high" || hhiBand.label === "very high" || hhi > 1500),
+  );
 
   // Quality fallback chain: ROE → EBITDA margin → quality_score
   const roeRaw = xray?.quality?.roe;
@@ -1817,6 +1826,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             // Was: hhi>2500 "very concentrated" / >1500 "concentrated" / >1000 "moderate" / else "well diversified".
             statusLabel={!hhiDataAvailable
               ? "Pending"
+              : hhiBand.label === "very high"
+              ? "Very concentrated"
               : hhiBand.label === "high"
               ? "Concentrated"
               : hhiBand.label === "moderate"
@@ -1877,11 +1888,13 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             label="Beta"
             value={betaNum ? `${betaNum.toFixed(2)}×` : "—"}
             status={betaStatus}
-            statusLabel={betaNum ? (betaNum > 1.5 ? "High volatility" : betaNum > 1.1 ? "Above market" : betaNum >= 0.9 ? "Market-like" : "Defensive") : "No data"}
+            statusLabel={betaNum ? (betaNum > 1.5 ? "High volatility" : betaNum > 1.1 ? "Above market" : betaNum >= 0.9 ? "Market-like" : betaLowButConcentrated ? "Low measured beta" : "Defensive") : "No data"}
             benchmark="Market: 1.00×"
             term="beta"
             explanation={betaNum
-              ? `If S&P drops 10%, expect a ~${(betaNum * 10).toFixed(0)}% drop`
+              ? betaLowButConcentrated
+                ? `Measured daily beta implies ~${(betaNum * 10).toFixed(0)}% for a 10% S&P move, but concentration can dominate in a stress.`
+                : `If S&P drops 10%, expect a ~${(betaNum * 10).toFixed(0)}% drop`
               : "No data yet"}
           />
           <MetricTile
@@ -1925,7 +1938,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           />
         </div>
         <p style={{ margin: "8px 0 0", color: "var(--muted)", fontSize: "var(--fs-app-small, 0.82rem)", lineHeight: 1.45 }}>
-          Risk method: VaR and correlation use daily close history from the risk engine; when that is unavailable, Dawo falls back to one-year annualized volatility and drawdown from portfolio x-ray.
+          Risk method: VaR and correlation use daily close history from the risk engine; when that is unavailable, Dawo falls back to one-year annualized volatility and drawdown from portfolio x-ray. Low measured beta is not treated as defensive when concentration is high.
         </p>
         {/* CTA plan 2b — the Health scorecard was a dead-end (read six tiles,
             no next move). Mount the same Ask/Challenge footer the diagnostic

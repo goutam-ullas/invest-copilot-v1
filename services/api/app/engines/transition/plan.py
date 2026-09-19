@@ -91,27 +91,13 @@ def build_position_snapshot(user_id: str, account_id: str | None = None) -> dict
     try:
         eng = get_engine()
         with eng.connect() as conn:
-            clause = "AND account_id = :acct" if account_id else ""
-            params = {"uid": user_id}
-            if account_id:
-                params["acct"] = account_id
-            rows = conn.execute(
-                text(
-                    "SELECT symbol, account_id, qty, avg_cost, mkt_price, mkt_value, currency "
-                    f"FROM portfolio_positions WHERE user_id = :uid {clause} "
-                    "ORDER BY mkt_value DESC NULLS LAST"
-                    if eng.dialect.name != "sqlite" else
-                    "SELECT symbol, account_id, qty, avg_cost, mkt_price, mkt_value, currency "
-                    f"FROM portfolio_positions WHERE user_id = :uid {clause} "
-                    "ORDER BY mkt_value DESC"
-                ),
-                params,
-            ).fetchall()
+            from ..portfolio_holdings import current_holdings_by_symbol
+            rows = current_holdings_by_symbol(conn, user_id, account_id=account_id, region="us")
 
         holdings = []
         unpriced: list[dict] = []
         for row in rows:
-            m = dict(row._mapping)
+            m = dict(row._mapping) if hasattr(row, "_mapping") else dict(row)
             value = float(m.get("mkt_value") or 0.0)
             if value <= 0:
                 # Held but not valued: the header may still show it at a stale
@@ -121,16 +107,18 @@ def build_position_snapshot(user_id: str, account_id: str | None = None) -> dict
                     unpriced.append({"symbol": m["symbol"], "quantity": float(m.get("qty") or 0.0)})
                 continue
             cost = float(m.get("avg_cost") or 0.0) * float(m.get("qty") or 0.0)
+            if not cost:
+                cost = float(m.get("cost") or 0.0)
             holdings.append({
                 "symbol": m["symbol"],
-                "account_id": m.get("account_id"),
+                "account_id": account_id,
                 "quantity": float(m.get("qty") or 0.0),
                 "average_cost": float(m.get("avg_cost") or 0.0),
                 "market_price": float(m.get("mkt_price") or 0.0),
                 "market_value": value,
                 "cost_basis": cost,
                 "unrealised_gain": value - cost if cost else None,
-                "currency": m.get("currency") or "USD",
+                "currency": m.get("local_currency") or m.get("currency") or "USD",
             })
 
         total = sum(h["market_value"] for h in holdings)

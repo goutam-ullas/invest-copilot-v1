@@ -374,6 +374,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
     : (typeof conc.max_single === "object" ? conc.max_single : null);
   const topPct = maxSingle ? (maxSingle.weight > 1 ? maxSingle.weight : maxSingle.weight * 100) : 0;
   const topSym = maxSingle?.symbol || "";
+  const hhiBand = concentrationLabel(hhi);
   const missingSectors = xray?.missing_sectors || [];
   const rawSW = xray?.sector_weights || [];
   const totalSW = rawSW.reduce((s: number, sw: any) => s + (sw.weight || 0), 0);
@@ -386,6 +387,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
   if (!betaRaw) { betaRaw = tilts?.beta; if (betaRaw && typeof betaRaw === "object") betaRaw = betaRaw.portfolio ?? betaRaw.tilt ?? betaRaw.value; }
   if (!betaRaw && risk?.portfolio_beta) betaRaw = risk.portfolio_beta;
   const beta = betaRaw && !isNaN(Number(betaRaw)) ? Number(betaRaw) : null;
+  const betaLowButConcentrated = Boolean(beta && beta < 0.9 && (hhiBand.label === "high" || hhiBand.label === "very high" || hhi > 1500));
   const posCount = xray?.concentration?.position_count || positions.length || 0;
   const totalValue = (metricsData?.total_value ?? metricsData?.totalValue ??
     positions.reduce((sum: number, p: any) => sum + (p.mkt_value || 0), 0)) ||
@@ -626,8 +628,11 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
         {beta != null && beta > 1.2 ? ` Your portfolio moves ${((beta - 1) * 100).toFixed(0)}% more than the market on average, which amplifies both gains and losses.` : ""}
         {/* Phase 7.34/Bug 1 — single source of truth for HHI bands */}
         {(() => {
-          const band = concentrationLabel(hhi);
+          const band = hhiBand;
           if (band.label === "—") return "";
+          if (band.label === "very high") {
+            return ` Concentration is very high — your top effective holding (${topSym}) accounts for ${topPct.toFixed(1)}% of your portfolio${hasEtfs ? " (including through ETFs)" : ""}.`;
+          }
           if (band.label === "high") {
             return ` Concentration is high — your top effective holding (${topSym}) accounts for ${topPct.toFixed(1)}% of your portfolio${hasEtfs ? " (including through ETFs)" : ""}.`;
           }
@@ -727,7 +732,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
           <span className={`rptMetricValue rd-num ${beta && beta > 1.3 ? "anRed" : ""}`}>{beta?.toFixed(2) || "—"}</span>
           <span className="rptMetricInterp">{beta
             ? (beta > 1.2 ? `${((beta - 1) * 100).toFixed(0)}% more volatile — amplifies market swings`
-              : beta < 0.8 ? `Defensive — cushions ${((1 - beta) * 100).toFixed(0)}% of market drops`
+              : beta < 0.8 ? (betaLowButConcentrated ? `Low measured beta; concentration can dominate in stress` : `Defensive — cushions ${((1 - beta) * 100).toFixed(0)}% of market drops`)
               : "Near market volatility (1.0 = tracks market)")
             : "Measures portfolio volatility vs S&P 500"}</span>
         </div>
@@ -1145,6 +1150,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
 
   // Severity sort key for the unified findings list.
   const SEVERITY_RANK: Record<string, number> = { high: 0, medium: 1, info: 2 };
+  const findingKey = (f: Finding) => `${f.type}-${f.symbol ?? f.title ?? ""}`;
 
   const findings: Finding[] = (() => {
     if (dataLoading) return [];
@@ -1338,21 +1344,33 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
     return list;
   })();
 
+  const dedupedFindings: Finding[] = (() => {
+    const seen = new Map<string, Finding>();
+    for (const f of findings) {
+      const k = findingKey(f);
+      const prev = seen.get(k);
+      if (!prev || (SEVERITY_RANK[f.severity] ?? 3) < (SEVERITY_RANK[prev.severity] ?? 3)) {
+        seen.set(k, f);
+      }
+    }
+    return [...seen.values()].sort((a, b) => (SEVERITY_RANK[a.severity] ?? 3) - (SEVERITY_RANK[b.severity] ?? 3));
+  })();
+
   const renderFindings = () => {
-    const highCount = findings.filter((f) => f.severity === "high").length;
-    const distinct = new Set(findings.map((f) => `${f.type}-${f.symbol ?? ""}`)).size;
-    const medCount = findings.filter((f) => f.severity === "medium").length;
-    const infoCount = findings.filter((f) => f.severity === "info").length;
+    const highCount = dedupedFindings.filter((f) => f.severity === "high").length;
+    const distinct = dedupedFindings.length;
+    const medCount = dedupedFindings.filter((f) => f.severity === "medium").length;
+    const infoCount = dedupedFindings.filter((f) => f.severity === "info").length;
     return (
       <section className="rptSection">
         <h2 className="rptSectionTitle rd-display">
-          {findings.length === 0 ? "All Clear" : "Findings"}
-          {findings.length > 0 && <span className="rptBadgeCount rd-num">{findings.length}</span>}
+          {dedupedFindings.length === 0 ? "All Clear" : "Findings"}
+          {dedupedFindings.length > 0 && <span className="rptBadgeCount rd-num">{dedupedFindings.length}</span>}
         </h2>
-        {findings.length === 0 && (
+        {dedupedFindings.length === 0 && (
           <p className="rptNarrative">All clear — no findings.</p>
         )}
-        {findings.length > 0 && (
+        {dedupedFindings.length > 0 && (
           <p className="rptNarrative">
             {distinct} finding{distinct === 1 ? "" : "s"} surfaced from your portfolio diagnostic
             {highCount > 0 ? ` — ${highCount} high-priority` : ""}
@@ -1361,21 +1379,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
           </p>
         )}
         <div className="anAttentionGrid">
-          {(() => {
-            // Legibility pass 2 (P3): one finding per subject (type + name), the
-            // highest severity kept; the three highest show, the rest fold.
-            const rank = { high: 0, medium: 1, info: 2 } as Record<string, number>;
-            const seen = new Map<string, any>();
-            for (const f of findings) {
-              const k = `${f.type}-${f.symbol ?? ""}`;
-              const prev = seen.get(k);
-              if (!prev || (rank[f.severity] ?? 3) < (rank[prev.severity] ?? 3)) seen.set(k, f);
-            }
-            const deduped = [...seen.values()].sort((a, b) => (rank[a.severity] ?? 3) - (rank[b.severity] ?? 3));
-            return deduped.slice(0, findingsOpen ? deduped.length : 3);
-          })().map((f, i) => (
+          {dedupedFindings.slice(0, findingsOpen ? dedupedFindings.length : 3).map((f, i) => (
             <FindingCard
-              key={`${f.type}-${f.symbol ?? i}-${i}`}
+              key={`${findingKey(f)}-${i}`}
               finding={f}
               onInvestigate={(prompt) => investigate(prompt)}
               onOpenResearch={onOpenResearch}
@@ -1564,7 +1570,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
           : "Stress test scenarios are loading or unavailable."}
         {var95 ? ` On a normal bad day (1-in-20), you could lose up to ${(var95 * 100).toFixed(1)}%${totalValue > 0 ? ` (${fmtMoney(totalValue * var95)})` : ""}.` : ""}
         {beta && beta > 1.2 ? ` Your portfolio amplifies market moves by ${((beta - 1) * 100).toFixed(0)}%, so market downturns hit harder.` : ""}
-        {beta && beta < 0.8 ? ` Your portfolio is defensive — it moves less than the market, cushioning downturns but also limiting upside.` : ""}
+        {beta && beta < 0.8 ? (betaLowButConcentrated ? ` The measured beta is low, but concentration risk can still dominate in a real tech or AI-capex stress.` : ` Your portfolio is defensive — it moves less than the market, cushioning downturns but also limiting upside.`) : ""}
       </p>
       {!riskDataAvailable && (
         <div className="rptCallout rptCalloutInfo">
@@ -1660,7 +1666,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
               ? (beta > 1
                   ? `${((beta - 1) * 100).toFixed(0)}% more volatile than the market`
                   : beta < 1
-                  ? `${((1 - beta) * 100).toFixed(0)}% less volatile than the market`
+                  ? betaLowButConcentrated
+                    ? "Low measured beta; concentrated equity risk"
+                    : `${((1 - beta) * 100).toFixed(0)}% less volatile than the market`
                   : "Moves with the market")
               : "Sensitivity to the S&P 500"}
           </div>

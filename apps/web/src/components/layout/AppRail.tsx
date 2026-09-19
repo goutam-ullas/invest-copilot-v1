@@ -190,7 +190,7 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
             </a>
             <button type="button" className="navRailBtn" onClick={handleExitDemo} title="Exit demo" aria-label="Exit demo">
               <RailIcon name="signout" />
-              <span className="navRailLabel rd-display">Exit</span>
+              <span className="navRailLabel rd-display">Exit demo</span>
             </button>
           </>
         ) : (
