@@ -36,6 +36,10 @@ const AUTH_PROVIDER_SRC = readFileSync(
   join(__dirname, "..", "providers", "AuthProvider.tsx"),
   "utf8",
 );
+const PORTFOLIO_PAGE_SRC = readFileSync(
+  join(__dirname, "..", "app", "portfolio", "page.tsx"),
+  "utf8",
+);
 const AUTH_LOADER_SRC = readFileSync(
   join(__dirname, "..", "components", "AuthenticatedAppLoader.tsx"),
   "utf8",
@@ -119,6 +123,14 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(LEGAL_NAV_SRC).toContain('sessionStorage.getItem("dawo_demo_active")');
     expect(LEGAL_NAV_SRC).toContain('localStorage.getItem("dawo_demo_token")');
     expect(ROOT_LAYOUT_SRC).toContain('sessionStorage.getItem("dawo_demo_active")&&localStorage.getItem("dawo_demo_token")');
+    expect(AUTH_PROVIDER_SRC).not.toContain('window.location.replace("/demo")');
+    expect(AUTH_PROVIDER_SRC).toContain('window.location.replace("/")');
+  });
+
+  it("retires the legacy /portfolio page route so exit cannot land there", () => {
+    expect(PORTFOLIO_PAGE_SRC).toContain('redirect("/")');
+    expect(PORTFOLIO_PAGE_SRC).not.toContain("apiFetch");
+    expect(PORTFOLIO_PAGE_SRC).not.toContain("Import Holdings");
   });
 
   it("keeps the mobile drawer on the current product spine", () => {
