@@ -27,7 +27,8 @@ const c: any = {
 describe("ReadArticle", () => {
   it("renders the lede, the table, the evidence, the watches, the filing and the two doors, with no verdict", () => {
     render(<ReadArticle c={c} asOf="2026-09-11" />);
-    expect(screen.getByTestId("lede").textContent).toContain("At $218.36, the price is right if every growth driver NVDA reports runs -6.8% a year");
+    expect(screen.getByTestId("lede").textContent).toContain("At $218.36, the model at each driver's own trend prices NVDA at $361.01");
+    expect(screen.getByTestId("lede").textContent).toContain("which reported driver, if any, closes that gap alone");
     expect(screen.getByTestId("lede").textContent).toContain("Data Center revenue");
     expect(screen.getAllByText("+117.0%").length).toBeGreaterThan(0);              // last print
     expect(screen.getByText("+22.5%")).toBeTruthy();                              // price needs

@@ -72,6 +72,73 @@ def _rows(read: dict) -> list[tuple[str, dict]]:
     return [(did, row) for did, row in (read.get("drivers") or {}).items() if not str(did).startswith("__")]
 
 
+def _has_company_print(row: dict) -> bool:
+    rep = row.get("reported") or {}
+    return rep.get("value") is not None
+
+
+def _growth_base_ids(driver_id: str) -> list[str]:
+    """Underlying line ids for a growth driver, if the structure contains one.
+
+    A segment growth rate is only a usable price-needs line when the reported
+    segment it grows is observed. If both `edge_computing_revenue_growth` and
+    `edge_computing_revenue` exist and the base line is unobserved, letting the
+    growth twin carry the read presents an unmapped line as investable math.
+    """
+    did = str(driver_id or "")
+    out: list[str] = []
+    for suffix in ("_growth", "_rate"):
+        if did.endswith(suffix):
+            out.append(did[: -len(suffix)])
+    if did.endswith("_revenue_growth"):
+        out.append(did[: -len("_growth")])
+    # Preserve order while dropping duplicates.
+    seen: set[str] = set()
+    return [x for x in out if x and not (x in seen or seen.add(x))]
+
+
+def _price_admission(read: dict, driver_id: str, row: dict) -> tuple[bool, str | None]:
+    """Whether the row may be presented as a line that reaches today's price.
+
+    The kernel may compute a solve for a mathematically present variable. The
+    public read has a stricter contract: the variable must also be grounded in
+    the company's observed reporting surface.
+    """
+    pi = (row.get("price_implied") or {}).get("value")
+    if pi is None:
+        return False, None
+    if bool((row.get("trend") or {}).get("unpriceable")):
+        return False, "unobserved"
+    if not _has_company_print(row):
+        return False, "no_company_print"
+    by_id = dict(_rows(read))
+    for base_id in _growth_base_ids(driver_id):
+        base = by_id.get(base_id)
+        if not base:
+            continue
+        if bool((base.get("trend") or {}).get("unpriceable")) or not _has_company_print(base):
+            return False, "base_line_unobserved"
+    return True, None
+
+
+def driver_admissions(read: dict) -> dict[str, dict[str, Any]]:
+    """Admission metadata for every driver row in the read.
+
+    Consumers that still render the raw driver table use this to distinguish a
+    true "can't reach" from a blocked solve whose arithmetic exists but whose
+    line is not investor-ready.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for did, row in _rows(read):
+        admitted, reason = _price_admission(read, did, row)
+        pi = (row.get("price_implied") or {}).get("value")
+        out[did] = {
+            "status": "admitted" if admitted else reason,
+            "blocked_price_needs": pi if pi is not None and not admitted else None,
+        }
+    return out
+
+
 def _spans(read: dict) -> dict[str, float]:
     return {s.get("driver_id"): float(s.get("span_pct") or 0.0) for s in (read.get("sensitivities") or []) if s.get("driver_id")}
 
@@ -124,7 +191,7 @@ def _order(read: dict) -> list[tuple[str, dict]]:
     # then the rest by span; unpriceable lines last.
     def key(item: tuple[str, dict]) -> tuple[int, int, float]:
         did, row = item
-        priced = (row.get("price_implied") or {}).get("value") is not None
+        priced, _ = _price_admission(read, did, row)
         unpriceable = bool((row.get("trend") or {}).get("unpriceable"))
         return (1 if unpriceable else 0, 0 if priced else 1, -spans.get(did, 0.0))
     return sorted(rows, key=key)
@@ -143,8 +210,8 @@ def sentence(read: dict) -> dict[str, Any]:
     ordered = _order(read)
     price = read.get("price") or {}
     spot = price.get("spot")
-    top = next(((did, row) for did, row in ordered if (row.get("price_implied") or {}).get("value") is not None), None)
-    priced_ids = [did for did, row in ordered if (row.get("price_implied") or {}).get("value") is not None]
+    top = next(((did, row) for did, row in ordered if _price_admission(read, did, row)[0]), None)
+    priced_ids = [did for did, row in ordered if _price_admission(read, did, row)[0]]
     if top is None:
         cd = (price.get("needs_common_growth_delta") or {}).get("value")
         if cd is None:
@@ -204,7 +271,9 @@ def ruler(read: dict, limit: int = 8) -> list[dict[str, Any]]:
         rep = row.get("reported") or {}
         trend_path = (row.get("trend") or {}).get("path") or []
         cons = (row.get("consensus") or {}).get("path") or []
-        pi = (row.get("price_implied") or {}).get("value")
+        pi_raw = (row.get("price_implied") or {}).get("value")
+        admitted, admission_status = _price_admission(read, did, row)
+        pi = pi_raw if admitted else None
         t0 = trend_path[0] if trend_path and trend_path[0] is not None else None
         street = cons[0] if cons and cons[0] is not None else None
         # The scale is set by the comparison that matters (the bar, the trend,
@@ -227,8 +296,10 @@ def ruler(read: dict, limit: int = 8) -> list[dict[str, Any]]:
             "last_print": {"value": rep.get("value"), "period_end": str(rep.get("period_end"))[:10] if rep.get("period_end") else None,
                            "n": rep.get("n_observations")},
             "trend": t0, "street": street, "price_needs": pi,
-            "alone_unreachable": pi is None and not bool((row.get("trend") or {}).get("unpriceable")),
-            "unpriceable": bool((row.get("trend") or {}).get("unpriceable")),
+            "blocked_price_needs": pi_raw if pi_raw is not None and not admitted else None,
+            "analysis_admission": "admitted" if admitted else admission_status,
+            "alone_unreachable": pi is None and admission_status is None and not bool((row.get("trend") or {}).get("unpriceable")),
+            "unpriceable": bool((row.get("trend") or {}).get("unpriceable")) or admission_status in ("unobserved", "no_company_print", "base_line_unobserved"),
             "span_pct": spans.get(did),
             "scale": {"min": round(lo, 6), "max": round(hi, 6)},
             "print_off_scale": bool(print_off),

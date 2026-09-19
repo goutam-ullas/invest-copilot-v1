@@ -36,17 +36,29 @@ describe("What the Price Needs", () => {
     expect(against.textContent).toContain("not observable");
   });
 
-  it("takes a typed rate only on growth lines, and shows it read-only when the table is not editable", () => {
+  it("takes typed values on admitted growth and ratio lines, and shows them read-only when the table is not editable", () => {
     const onUserValue = vi.fn();
     const { unmount } = render(<Ruler x={x} userValues={{}} onUserValue={onUserValue} />);
     const inputs = screen.getAllByRole("textbox");
-    expect(inputs.length).toBe(1);                                              // the ratio line holds; no input
+    expect(inputs.length).toBe(2);                                              // margins/ratios are editable assumptions too
     fireEvent.change(inputs[0], { target: { value: "30" } });
     expect(onUserValue).toHaveBeenCalledWith("data_center_revenue_growth", 0.3);
     unmount();
     render(<Ruler x={x} userValues={{ data_center_revenue_growth: 0.3 }} />);
     const you = document.querySelector("[data-tick='you']");
     expect(you && you.textContent).toContain("you +30%");
+  });
+
+  it("shows a ratio line's price-needs level when the margin can carry the price", () => {
+    const marginX: any = { ...x, sentence: { text: "For today's price to be right, Adjusted EBITDA margin has to hold at about 50.4% for the whole horizon.", parts: { driver_id: "adjusted_ebitda_margin", label: "Adjusted EBITDA margin", unit: "ratio", bar: 0.504, trend: 0.252, last_print: 0.162 } },
+      ruler: [
+        { driver_id: "adjusted_ebitda_margin", label: "Adjusted EBITDA margin", unit: "ratio", last_print: { value: 0.162, period_end: "2026-06-30", n: 6 }, trend: 0.252, street: null, price_needs: 0.504, alone_unreachable: false, unpriceable: false, span_pct: 0.7, scale: { min: 0.1, max: 0.6 } },
+      ] };
+    render(<Ruler x={marginX} />);
+    const ruler = screen.getByTestId("ruler");
+    expect(ruler.querySelector("[data-tick='needs']")!.textContent).toBe("50.4%");
+    expect(ruler.textContent).not.toContain("holds");
+    expect(screen.getByTestId("ruler-note").textContent).toContain("ratio bars are levels");
   });
 
   it("renders nothing without a sentence, so an older read still shows its table", () => {

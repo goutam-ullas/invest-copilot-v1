@@ -2408,6 +2408,7 @@ export type DriverRow = {
   trend: DriverSource & { unpriceable?: boolean; carried?: boolean };
   consensus: DriverSource;
   price_implied: DriverSource & { price_at?: number | null };
+  analysis_admission?: { status?: "admitted" | "unobserved" | "no_company_print" | "base_line_unobserved" | string | null; blocked_price_needs?: number | null };
   evidence_implied: { lean?: string | null; basis?: string; for?: number; against?: number; n?: number; pending?: number };
   user: DriverSource;
 };
@@ -2424,7 +2425,8 @@ export type Expectations = {
                          others_that_reach?: string[]; common_delta?: number } } | null;
   ruler?: Array<{ driver_id: string; label: string; unit: string;
                   last_print: { value: number | null; period_end: string | null; n?: number | null };
-                  trend: number | null; street: number | null; price_needs: number | null;
+                  trend: number | null; street: number | null; price_needs: number | null; blocked_price_needs?: number | null;
+                  analysis_admission?: "admitted" | "unobserved" | "no_company_print" | "base_line_unobserved" | string | null;
                   alone_unreachable: boolean; unpriceable: boolean; span_pct?: number | null;
                   scale: { min: number; max: number }; print_off_scale?: boolean; street_basis?: string | null }>;
   path?: { driver_id: string; label: string; unit: string; years: number[]; price_needs: number[]; trend: Array<number | null>;

@@ -29,6 +29,17 @@ function fmt(v: number | null | undefined, unit: string, d = 0): string {
   return `${v > 0 ? "+" : ""}${(v * 100).toFixed(d)}%`;
 }
 
+function horizonLabel(unit: string): string {
+  return unit === "ratio" ? "level" : "year one";
+}
+
+function blockedNeedsLabel(status?: string | null, unpriceable?: boolean): string {
+  if (status === "base_line_unobserved") return "needs mapping";
+  if (status === "no_company_print" || status === "unobserved") return "unobserved";
+  if (unpriceable) return "unobserved";
+  return "—";
+}
+
 // ── The sentence ────────────────────────────────────────────────────────────
 export function ExpectationsSentence({ x, userValue }: { x: Expectations | null | undefined; userValue?: number | null }) {
   const s = x?.sentence;
@@ -42,8 +53,8 @@ export function ExpectationsSentence({ x, userValue }: { x: Expectations | null 
       {p.driver_id && (
         <div style={{ display: "flex", gap: 22, flexWrap: "wrap" }}>
           <Stat k="Last printed" v={fmt(p.last_print, unit)} />
-          <Stat k="Trend, year one" v={fmt(p.trend, unit)} />
-          <Stat k="Price needs, year one" v={fmt(p.bar, unit)} tone="var(--accent-text, var(--accent))" />
+          <Stat k={`Trend, ${horizonLabel(unit)}`} v={fmt(p.trend, unit)} />
+          <Stat k={`Price needs, ${horizonLabel(unit)}`} v={fmt(p.bar, unit)} tone="var(--accent-text, var(--accent))" />
           <Stat k="You" v={userValue != null ? fmt(userValue, unit) : "—"} tone="var(--tone-info, #a78bfa)" />
         </div>
       )}
@@ -77,7 +88,7 @@ export function Ruler({ x, userValues, onUserValue, onEnter }: {
   if (!rows.length) return null;
   const maxSpan = Math.max(0.0001, ...rows.map((r) => r.span_pct ?? 0));
   const hasStreet = rows.some((r) => r.street != null);
-  const reachable = rows.filter((r) => r.price_needs != null && r.unit !== "ratio");
+  const reachable = rows.filter((r) => r.price_needs != null && !r.unpriceable);
   const th: React.CSSProperties = { padding: "6px 8px", fontWeight: 600, fontSize: "var(--fs-app-tick, 0.75rem)", letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--muted)", textAlign: "right", whiteSpace: "nowrap" };
   const td: React.CSSProperties = { padding: "9px 8px", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", verticalAlign: "middle" };
   return (
@@ -98,9 +109,10 @@ export function Ruler({ x, userValues, onUserValue, onEnter }: {
           <tbody>
             {rows.map((r) => {
               const you = userValues?.[r.driver_id];
-              const editable = !!onUserValue && !r.unpriceable && r.unit !== "ratio";
+              const editable = !!onUserValue && !r.unpriceable;
               const lp = r.last_print?.value;
-              const carries = r.price_needs != null && r.unit !== "ratio";
+              const carries = r.price_needs != null && !r.unpriceable;
+              const blockedLabel = blockedNeedsLabel(r.analysis_admission, r.unpriceable);
               return (
                 <tr key={r.driver_id} className="rulerRow" data-carries={carries ? "1" : "0"} style={{ borderTop: "1px solid var(--border-soft)" }}>
                   <td className="barSens" style={{ ...td, textAlign: "left" }} title={r.span_pct != null ? `price moves ${fmt(r.span_pct, "pct")} for a one-standard-deviation shock` : undefined}>
@@ -110,7 +122,7 @@ export function Ruler({ x, userValues, onUserValue, onEnter }: {
                   <td style={{ ...td, textAlign: "left", whiteSpace: "normal", color: "var(--text)", fontWeight: carries ? 600 : 400, minWidth: 160 }}>
                     {r.label}
                     <span style={{ ...muted, display: "block", fontSize: "var(--fs-app-tick, 0.75rem)", fontWeight: 400 }}>
-                      {r.unit === "ratio" ? "ratio" : "year one"}{r.last_print?.n ? ` · ${r.last_print.n} prints` : ""}
+                      {horizonLabel(r.unit)}{r.last_print?.n ? ` · ${r.last_print.n} prints` : ""}
                     </span>
                   </td>
                   <td style={{ ...td, color: "var(--text-2)" }} data-tick="print">
@@ -120,13 +132,13 @@ export function Ruler({ x, userValues, onUserValue, onEnter }: {
                   <td style={{ ...td, color: "var(--text-2)" }} data-tick="trend">{r.trend != null ? fmt(r.trend, r.unit) : "—"}</td>
                   {hasStreet && <td style={{ ...td, color: "var(--tone-warn)" }} data-tick="street" title={r.street_basis || undefined}>{r.street != null ? fmt(r.street, r.unit) : "—"}</td>}
                   <td style={{ ...td, color: carries ? "var(--accent-text, var(--accent))" : "var(--muted)", fontWeight: carries ? 700 : 400 }} data-tick={carries ? "needs" : "needs-none"}
-                      title={r.unpriceable ? "unpriceable until observed" : carries ? undefined : r.unit === "ratio" ? "held at trend" : "alone, this line cannot reach today's price"}>
-                    {carries ? fmt(r.price_needs as number, r.unit) : r.unit === "ratio" ? "holds" : r.unpriceable ? <span style={{ fontStyle: "italic" }}>unobserved</span> : "—"}
+                      title={r.unpriceable ? (r.analysis_admission === "base_line_unobserved" ? "blocked until the underlying reported line is mapped" : "unpriceable until observed") : carries ? undefined : "alone, this line cannot reach today's price"}>
+                    {carries ? fmt(r.price_needs as number, r.unit) : r.unpriceable ? <span style={{ fontStyle: "italic" }}>{blockedLabel}</span> : "—"}
                   </td>
                   <td className="barYou" style={{ ...td, textAlign: "left", padding: "4px 8px" }}>
                     {editable
                       ? <YouInput id={r.driver_id} label={r.label} unit={r.unit} t0={r.trend} value={you} onValue={onUserValue!} onEnter={onEnter} />
-                      : <span style={{ ...muted, fontSize: "var(--fs-app-tick, 0.75rem)" }}>{r.unit === "ratio" ? "holds" : "—"}</span>}
+                      : <span style={{ ...muted, fontSize: "var(--fs-app-tick, 0.75rem)" }}>—</span>}
                     {you != null && !editable && <span data-tick="you" style={{ marginLeft: 6, color: "var(--tone-info, #a78bfa)" }}>you {fmt(you, r.unit)}</span>}
                   </td>
                 </tr>
@@ -139,8 +151,8 @@ export function Ruler({ x, userValues, onUserValue, onEnter }: {
         {reachable.length === 0
           ? "No single line can reach today's price on its own; every line is held at its trend."
           : reachable.length === 1
-            ? <>Only <b style={{ color: "var(--text-2)" }}>{reachable[0].label}</b> can reach today&apos;s price on its own; the other {rows.length - 1 === 1 ? "line is" : `${rows.length - 1} lines are`} held at trend. The bar is a first-year rate on a path easing toward the model&apos;s long run.</>
-            : <>{reachable.length} of {rows.length} lines can reach today&apos;s price on their own ({reachable.map((r) => r.label).join(", ")}); each bar is read with every other line at trend.</>}
+            ? <>Only <b style={{ color: "var(--text-2)" }}>{reachable[0].label}</b> can reach today&apos;s price on its own; the other {rows.length - 1 === 1 ? "line is" : `${rows.length - 1} lines are`} held at trend. Growth bars are first-year rates on fading paths; ratio bars are levels held across the horizon.</>
+            : <>{reachable.length} of {rows.length} lines can reach today&apos;s price on their own ({reachable.map((r) => r.label).join(", ")}); each bar is read with every other line at trend. Growth bars are first-year rates; ratio bars are horizon levels.</>}
       </p>
     </div>
   );
@@ -305,7 +317,7 @@ export function AgainstTheBar({ x }: { x: Expectations | null | undefined }) {
   const tone = (st: string) => st === "cleared" || st === "above" || st === "lean higher" ? "var(--tone-good)" : st === "below" || st === "lean lower" ? "var(--tone-bad)" : "var(--muted)";
   return (
     <div data-testid="against-the-bar" style={{ display: "grid", gap: 8 }}>
-      <p style={{ ...muted, margin: 0 }}>Each yardstick against the bar on <b style={{ color: "var(--text)" }}>{a.label}</b> ({fmt(a.bar, a.unit)} next year). Six words, no magnitudes.</p>
+      <p style={{ ...muted, margin: 0 }}>Each yardstick against the bar on <b style={{ color: "var(--text)" }}>{a.label}</b> ({fmt(a.bar, a.unit)} {a.unit === "ratio" ? "level" : "next year"}). Six words, no magnitudes.</p>
       {a.lines.map((l) => (
         <div key={l.yardstick} style={{ display: "grid", gridTemplateColumns: "minmax(120px, 170px) minmax(0, 1fr)", gap: 12, fontSize: "0.84rem", alignItems: "baseline" }}>
           <span style={{ color: "var(--muted)" }}>{l.yardstick}</span>

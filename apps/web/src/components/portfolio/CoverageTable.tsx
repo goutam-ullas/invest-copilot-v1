@@ -77,7 +77,7 @@ export function CoverageTable({
     <div>
       {(error && fallback) || usingFallback ? (
         <p className="portfolioMuted" style={{ fontSize: "0.85rem", color: "var(--muted)", margin: "0 0 8px" }}>
-          Showing core holdings while the deeper read coverage finishes.
+          Showing holdings immediately; saved views and priced reads fill in as soon as they are available.
         </p>
       ) : null}
       {cov && (
@@ -144,7 +144,7 @@ export function CoverageTable({
                     {v?.stance
                       ? <><b style={{ textTransform: "uppercase" }}>{v.stance}</b> <span style={muted}>{fmtDate(v.created_at)}</span>{v.revisit ? <span style={line2}>revisit: {v.revisit}</span> : null}</>
                       : usingFallback
-                        ? <span style={muted}>checking saved view…</span>
+                        ? <span style={{ ...muted, color: "var(--accent-text, var(--accent))" }}>open read →</span>
                         : <span style={{ ...muted, color: "var(--accent-text, var(--accent))" }}>no view recorded →</span>}
                   </td>
                 </tr>

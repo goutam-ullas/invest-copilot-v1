@@ -60,9 +60,10 @@ describe("the coverage table", () => {
       { symbol: "NVDA", qty: 25, mkt_value: 5450, current_weight: 5.7, unrealized_pnl_pct: 156.7 },
       { symbol: "UBER", qty: 60, mkt_value: 4300, current_weight: 4.4, unrealized_pnl_pct: 5.4 },
     ] as any} />);
-    expect(await screen.findByText(/Showing core holdings/)).toBeTruthy();
+    expect(await screen.findByText(/Showing holdings immediately/)).toBeTruthy();
     expect(screen.getByText("NVDA")).toBeTruthy();
     expect(screen.getByText("UBER")).toBeTruthy();
+    expect(screen.getAllByText(/open read/).length).toBe(2);
     expect(document.body.textContent).not.toContain("Coverage could not be loaded");
   });
 });

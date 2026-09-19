@@ -42,7 +42,8 @@ export default function OAuthConsentPage() {
       }
       const { data, error: e } = await supabase.auth.oauth.getAuthorizationDetails(id);
       if (e || !data) { setError(e?.message || "The authorization request could not be read; it may have expired. Start again from the connector."); return; }
-      if (data.redirect_url) { window.location.replace(data.redirect_url); return; }   // already consented
+      const redirectUrl = "redirect_url" in data && typeof data.redirect_url === "string" ? data.redirect_url : null;
+      if (redirectUrl) { window.location.replace(redirectUrl); return; }   // already consented
       setDetails(data as unknown as Details);
     })().catch((e) => setError(e?.message || "Something went wrong reading the request."));
   }, []);

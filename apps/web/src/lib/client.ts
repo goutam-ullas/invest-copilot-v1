@@ -5597,6 +5597,7 @@ export type TrueConcentration = {
   understated_by?: number;
   headline: string;
   lookthrough_available?: boolean;
+  lookthrough_status?: "available" | "no_funds" | "unavailable" | string;
   basis: string;
 };
 

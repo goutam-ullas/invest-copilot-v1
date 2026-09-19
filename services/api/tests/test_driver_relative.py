@@ -59,6 +59,20 @@ def test_relative_never_raises_without_data(db_engine):
     assert rel["lines"] == [] and rel["text"] is None
 
 
+def test_uber_uses_curated_platform_peers_not_broad_sector_padding(db_engine, monkeypatch):
+    import app.engines.comps_engine as CE
+    monkeypatch.setattr(CE, "build_peer_group", lambda *a, **k: (_ for _ in ()).throw(AssertionError("fallback should not run")))
+    mults = {"DASH": 22.0, "LYFT": 12.0, "ABNB": 18.0, "BKNG": 14.0, "NOW": 80.0, "AMD": 45.0}
+    monkeypatch.setattr(R, "_current_multiple", lambda conn, sym, region: mults.get(sym))
+    with db_engine.connect() as c:
+        peers = R.peer_multiples(c, "UBER", "us", max_peers=12)
+    names = [p["symbol"] for p in peers["names"]]
+    assert peers["label"] == "Platform peers"
+    assert names == ["DASH", "LYFT", "ABNB", "BKNG"]
+    assert "NOW" not in names and "AMD" not in names
+    assert peers["median"] == pytest.approx(16.0)
+
+
 def test_share_counts_are_put_on_todays_basis_across_splits():
     # a 10:1 in 2024 and a 4:1 in 2021, neither restated; buybacks in between
     shares = {"2025-12-31": 24.5e9, "2024-12-31": 24.9e9, "2023-12-31": 2.50e9, "2022-12-31": 2.52e9, "2021-12-31": 2.55e9, "2020-12-31": 0.64e9}

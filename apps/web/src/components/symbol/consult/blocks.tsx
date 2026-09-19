@@ -227,7 +227,10 @@ export function DriverTable({ c, userValues, onUserValue, editable, reprice, rep
             {rows.map(({ id, row, span }) => {
               const t0 = row.trend?.path?.[0] ?? null;
               const pi = row.price_implied;
-              const unpriceable = !!row.trend?.unpriceable;
+              const admission = row.analysis_admission;
+              const blocked = !!admission?.status && admission.status !== "admitted";
+              const unpriceable = !!row.trend?.unpriceable || blocked;
+              const piValue = blocked ? null : pi?.value;
               const reportedTitle = row.reported?.basis || "";
               return (
                 <tr key={id} style={{ borderTop: "1px solid var(--border-soft, rgba(255,255,255,0.06))", opacity: unpriceable ? 0.6 : 1 }}>
@@ -247,8 +250,11 @@ export function DriverTable({ c, userValues, onUserValue, editable, reprice, rep
                   <td style={{ padding: "7px 6px", textAlign: "right" }} title={row.trend?.basis || ""}>
                     {unpriceable ? <span style={muted}>unpriceable until observed</span> : fmtLevel(t0, row.unit)}
                   </td>
-                  <td style={{ padding: "7px 6px", textAlign: "right", color: "var(--accent, #1A8FD4)", fontWeight: 600 }} title={pi?.basis || ""}>
-                    {pi?.value != null ? fmtLevel(pi.value, row.unit) : <span style={{ ...muted, fontWeight: 400 }}>{shortBasis(pi?.basis)}</span>}
+                  <td style={{ padding: "7px 6px", textAlign: "right", color: "var(--accent, #1A8FD4)", fontWeight: 600 }}
+                      title={blocked ? admissionStatusTitle(admission?.status) : pi?.basis || ""}>
+                    {piValue != null
+                      ? fmtLevel(piValue, row.unit)
+                      : <span style={{ ...muted, fontWeight: 400 }}>{blocked ? admissionStatusLabel(admission?.status) : shortBasis(pi?.basis)}</span>}
                   </td>
                   <td style={{ padding: "7px 6px" }} title={row.evidence_implied?.basis || ""}>
                     <EvidenceLean ev={row.evidence_implied} />
@@ -322,6 +328,19 @@ function shortBasis(b?: string | null): string {
   if (b.startsWith("the price does not respond")) return "no response";
   if (b.startsWith("unpriceable")) return "unpriceable";
   return b.slice(0, 24);
+}
+
+function admissionStatusLabel(status?: string | null): string {
+  if (status === "base_line_unobserved") return "needs mapping";
+  if (status === "no_company_print" || status === "unobserved") return "unobserved";
+  return "—";
+}
+
+function admissionStatusTitle(status?: string | null): string {
+  if (status === "base_line_unobserved") return "blocked until the underlying reported line is mapped";
+  if (status === "no_company_print") return "blocked until a company print is on file";
+  if (status === "unobserved") return "blocked until observed";
+  return "this line is not admitted as a standalone price solve";
 }
 
 /** The evidence column: a lean word with its count, never a number the reader could mistake for a magnitude. */
@@ -417,7 +436,8 @@ function CaseMathAnchor({ c, ids, side }: { c: DriverConsultation; ids?: string[
   const id = caseDriverId(c, ids);
   const row = id ? c.drivers?.[id] : null;
   if (!id || !row) return null;
-  const need = row.price_implied?.value;
+  const blocked = !!row.analysis_admission?.status && row.analysis_admission.status !== "admitted";
+  const need = blocked ? null : row.price_implied?.value;
   const trend = row.trend?.path?.[0];
   const last = row.reported?.value;
   const ev = row.evidence_implied;
@@ -428,7 +448,7 @@ function CaseMathAnchor({ c, ids, side }: { c: DriverConsultation; ids?: string[
   const premise = side === "bear" ? "Bear has to explain" : "Bull has to prove";
   const bar = need != null
     ? `price needs ${fmtLevel(need, row.unit)}`
-    : "this line cannot reach today's price alone";
+    : blocked ? "this line is not admitted until the reported line is mapped" : "this line cannot reach today's price alone";
   return (
     <p style={{ ...muted, margin: "8px 0 0", lineHeight: 1.45 }}>
       <b style={{ color: "var(--text)" }}>{premise} {label}.</b>{" "}

@@ -29,6 +29,13 @@ _DEBT = ["LongTermDebt", "LongTermDebtNoncurrent", "DebtCurrent", "LongTermDebtA
 _CASH = ["CashAndCashEquivalentsAtCarryingValue", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "Cash"]
 _SHARES = ["CommonStockSharesOutstanding", "WeightedAverageNumberOfDilutedSharesOutstanding", "WeightedAverageNumberOfSharesOutstandingBasic"]
 
+_CURATED_PEERS: dict[str, dict[str, Any]] = {
+    # UBER is a mobility/delivery marketplace with scaled platform economics.
+    # Broad same-sector matching can pull unrelated software and semiconductor
+    # names into the read, which is less useful than a smaller coherent set.
+    "UBER": {"label": "Platform peers", "symbols": ["DASH", "LYFT", "ABNB", "BKNG", "EXPE", "MELI", "CPNG"]},
+}
+
 
 def _fy_values(conn, symbol: str, concepts: list[str]) -> dict[str, float]:
     """{period_end: value} at fiscal year ends, the first concept with rows winning."""
@@ -138,18 +145,27 @@ def _current_multiple(conn, symbol: str, region: str) -> float | None:
 
 def peer_multiples(conn, symbol: str, region: str = "us", max_peers: int = 12) -> dict[str, Any]:
     """The sector peer set's current EV/EBITDA: median, count, and each name."""
-    try:
-        from ..comps_engine import build_peer_group
-        peers = [p for p in build_peer_group(symbol, conn, max_peers=max_peers) if p and p.upper() != symbol.upper()]
-    except Exception as e:
-        log.debug("peers %s: %s", symbol, e)
-        peers = []
+    sym = symbol.upper()
+    curated = _CURATED_PEERS.get(sym)
+    if curated:
+        peers = [p for p in curated["symbols"] if p and p.upper() != sym][:max_peers]
+        peer_label = str(curated.get("label") or "Business peers")
+        peer_basis = "curated business-model peers"
+    else:
+        try:
+            from ..comps_engine import build_peer_group
+            peers = [p for p in build_peer_group(symbol, conn, max_peers=max_peers) if p and p.upper() != sym]
+        except Exception as e:
+            log.debug("peers %s: %s", symbol, e)
+            peers = []
+        peer_label = "Sector peers"
+        peer_basis = "same-sector market-cap peer set"
     rows = []
     for p in peers:
         m = _current_multiple(conn, p, region)
         if m is not None and 0 < m < 200:
             rows.append({"symbol": p, "multiple": m})
-    out: dict[str, Any] = {"n": len(rows), "names": rows, "peers_considered": len(peers)}
+    out: dict[str, Any] = {"n": len(rows), "names": rows, "peers_considered": len(peers), "label": peer_label, "basis": peer_basis}
     if rows:
         out["median"] = round(st.median([r["multiple"] for r in rows]), 1)
     return out
@@ -222,9 +238,10 @@ def relative(conn, symbol: str, region: str = "us", spot: float | None = None) -
                           "detail": f"{cur:.1f}x trailing EV/EBITDA today against a {own['median']:.1f}x median over {own['n']} fiscal year-ends"
                                     + (f" ({own['low']:.1f}x to {own['high']:.1f}x)" if own.get("low") is not None else "")})
         if cur is not None and peers.get("median") is not None:
-            lines.append({"context": "peers", "label": "Sector peers", "current": cur, "reference": peers["median"],
+            peer_label = peers.get("label") or "Sector peers"
+            lines.append({"context": "peers", "label": peer_label, "current": cur, "reference": peers["median"],
                           "state": _state(cur, peers["median"]),
-                          "detail": f"{cur:.1f}x against a {peers['median']:.1f}x median across {peers['n']} sector peers ({', '.join(r['symbol'] for r in peers['names'][:6])}{'…' if peers['n'] > 6 else ''})"})
+                          "detail": f"{cur:.1f}x against a {peers['median']:.1f}x median across {peers['n']} {str(peer_label).lower()} ({', '.join(r['symbol'] for r in peers['names'][:6])}{'…' if peers['n'] > 6 else ''})"})
         for t in themes:
             if cur is not None and t.get("median_multiple") is not None:
                 lines.append({"context": "theme", "label": f"Theme: {t['theme']}", "current": cur, "reference": t["median_multiple"],

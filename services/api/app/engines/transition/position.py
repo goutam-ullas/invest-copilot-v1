@@ -195,6 +195,21 @@ def _largest_company(holdings: list[dict]) -> dict | None:
     return None
 
 
+def _lookthrough_candidates(holdings: list[dict], symbol: str) -> list[dict]:
+    target = symbol.strip().upper()
+    candidates = [
+        h for h in holdings
+        if str(h.get("symbol") or "").strip().upper() != target
+    ]
+    pooled = _pooled_lookup([str(h["symbol"]).strip().upper() for h in candidates])
+    candidates = sorted(
+        (h for h in candidates
+         if str(h["symbol"]).strip().upper() in pooled),
+        key=lambda h: -float(h.get("market_value") or 0.0),
+    )[:MAX_LOOKTHROUGH_FUNDS]
+    return candidates
+
+
 def _lookthrough_weight(holdings: list[dict], symbol: str, total: float) -> float | None:
     """How much of `symbol` the funds in this portfolio hold on your behalf.
 
@@ -215,16 +230,7 @@ def _lookthrough_weight(holdings: list[dict], symbol: str, total: float) -> floa
     # surface that renders when the page opens. `_pooled_lookup` answers the
     # whole book in one batched query, and the largest few funds carry
     # essentially all of the lookthrough anyway.
-    candidates = [
-        h for h in holdings
-        if str(h.get("symbol") or "").strip().upper() != target
-    ]
-    pooled = _pooled_lookup([str(h["symbol"]).strip().upper() for h in candidates])
-    candidates = sorted(
-        (h for h in candidates
-         if str(h["symbol"]).strip().upper() in pooled),
-        key=lambda h: -float(h.get("market_value") or 0.0),
-    )[:MAX_LOOKTHROUGH_FUNDS]
+    candidates = _lookthrough_candidates(holdings, target)
 
     found_any = False
     value = 0.0
@@ -320,6 +326,7 @@ def true_concentration(user_id: str, account_id: str | None = None) -> dict:
             if grant_total else broker_weight
         )
         via_funds = _lookthrough_weight(holdings, symbol, grant_total)
+        lookthrough_status = "available" if via_funds is not None else ("no_funds" if not _lookthrough_candidates(holdings, symbol) else "unavailable")
 
         combined = true_weight + (via_funds or 0.0)
         parts = [f"Your broker shows {broker_weight * 100:.0f}% in {symbol}"]
@@ -342,6 +349,7 @@ def true_concentration(user_id: str, account_id: str | None = None) -> dict:
             "understated_by": round(combined - broker_weight, 6),
             "headline": ". ".join(parts) + ".",
             "lookthrough_available": via_funds is not None,
+            "lookthrough_status": lookthrough_status,
             "basis": (
                 "Broker value plus the unvested share-equivalent of any grants "
                 "you have entered, plus what the funds you hold own of the same "

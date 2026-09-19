@@ -54,19 +54,24 @@ function marketBarCopy(c: DriverConsultation, driverId: string | null): string {
   if (sentence) return sentence;
   const row = driverId ? c.drivers?.[driverId] : null;
   if (!row) return "Dawo can price the model, but no single driver clearly carries the read.";
-  const need = finite(row.price_implied?.value);
+  const blocked = !!row.analysis_admission?.status && row.analysis_admission.status !== "admitted";
+  const need = blocked ? null : finite(row.price_implied?.value);
   const trend = finite(row.trend?.path?.[0]);
   return need != null
     ? `${row.label || humanize(driverId || "")}: today's price needs ${fmtLevel(need, row.unit)} versus trend ${fmtLevel(trend, row.unit)}.`
-    : `${row.label || humanize(driverId || "")}: this line cannot reproduce today's price on its own.`;
+    : blocked
+      ? `${row.label || humanize(driverId || "")}: this line is not admitted as a standalone price solve until its reported line is mapped.`
+      : `${row.label || humanize(driverId || "")}: this line cannot reproduce today's price on its own.`;
 }
 
 function plausibilityCopy(row: DriverRow | null | undefined, driverId: string | null): string {
   if (!row || !driverId) return "No dominant priced driver is available yet, so the read should be treated as incomplete.";
-  const need = finite(row.price_implied?.value);
+  const blocked = !!row.analysis_admission?.status && row.analysis_admission.status !== "admitted";
+  const need = blocked ? null : finite(row.price_implied?.value);
   const trend = finite(row.trend?.path?.[0]);
   const last = finite(row.reported?.value);
   const label = row.label || humanize(driverId);
+  if (blocked) return `${label} has computed sensitivity, but Dawo is holding back the standalone solve until the reported line is mapped cleanly.`;
   if (need == null) return `${label} cannot carry today's price alone; the useful question is which combination of drivers would.`;
   const refs = [trend, last].filter((v): v is number => v != null);
   if (!refs.length) return `${label} has a price-implied bar, but not enough observed history to judge whether that bar is demanding.`;

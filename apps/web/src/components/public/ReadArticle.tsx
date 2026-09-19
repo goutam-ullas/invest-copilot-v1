@@ -12,10 +12,13 @@ const fmt = (v: number | null | undefined, unit?: string | null, d = 1) =>
   v == null || Number.isNaN(v) ? "—" : unit === "ratio" ? `${(v * 100).toFixed(d)}%` : `${v >= 0 ? "+" : ""}${(v * 100).toFixed(d)}%`;
 const money = (v: number | null | undefined) => (v == null ? "—" : `$${v.toFixed(2)}`);
 const day = (s: string | null | undefined) => (s ? String(s).slice(0, 10) : null);
+const admitted = (row: any) => !row?.analysis_admission?.status || row.analysis_admission.status === "admitted";
+const blockedLabel = (status?: string | null) =>
+  status === "base_line_unobserved" ? "needs mapping" : status === "no_company_print" || status === "unobserved" ? "unobserved" : "can't reach it alone";
 
 export function ReadArticle({ c, asOf, frontier, history }: { c: DriverConsultation; asOf?: string | null; frontier?: FrontierResponse | null; history?: BarHistory | null }) {
   const drivers = Object.entries(c.drivers ?? {}).filter(([id]) => !id.startsWith("__"));
-  const priced = drivers.filter(([, r]) => (r as any)?.price_implied?.value != null);
+  const priced = drivers.filter(([, r]) => (r as any)?.price_implied?.value != null && admitted(r));
   const spot = c.price?.spot ?? null;
   const atTrend = c.price?.at_trend ?? null;
   const common = c.price?.needs_common_growth_delta?.value ?? null;
@@ -35,8 +38,10 @@ export function ReadArticle({ c, asOf, frontier, history }: { c: DriverConsultat
           {c.symbol}: what today&apos;s price assumes, in the company&apos;s own numbers
         </h1>
         <p style={{ ...p, fontSize: "1.02rem", color: "var(--text)" }} data-testid="lede">
-          {spot != null && common != null
-            ? <>At {money(spot)}, the price is right if every growth driver {c.symbol} reports runs {fmt(common, "pct")} a year against its own trend. At trend the model prices the name at {money(atTrend)}.</>
+          {spot != null && atTrend != null
+            ? <>At {money(spot)}, the model at each driver&apos;s own trend prices {c.symbol} at {money(atTrend)}. The read below shows which reported driver, if any, closes that gap alone.</>
+            : spot != null && common != null
+              ? <>At {money(spot)}, the common-growth read needs {fmt(common, "pct")} a year against trend across priced growth lines.</>
             : <>The read for {c.symbol}, from the drivers the company reports.</>}
           {/* The sentence block below carries the driver; the lede repeats it only when there is no sentence. */}
           {fragile && !c.expectations?.sentence?.text ? <> The driver that carries it is <b>{fragile.label}</b>: the price needs {fmt(fragile.price_implied, "pct")} against a {fmt(fragile.trend, "pct")} trend.</> : null}
@@ -59,13 +64,14 @@ export function ReadArticle({ c, asOf, frontier, history }: { c: DriverConsultat
           <tbody>
             {drivers.map(([id, r]) => {
               const row = r as any; const ev = c.evidence?.[id];
-              const pi = row?.price_implied?.value;
+              const pi = admitted(row) ? row?.price_implied?.value : null;
+              const status = row?.analysis_admission?.status;
               return (
                 <tr key={id}>
                   <td style={{ ...td, color: "var(--text)", fontWeight: 500 }}>{row?.label ?? id}</td>
                   <td style={num}>{fmt(row?.reported?.value, row?.unit)}{row?.reported?.period_end ? <div style={{ fontSize: "0.68rem", color: "var(--muted)" }}>{day(row.reported.period_end)}</div> : null}</td>
                   <td style={num}>{fmt(row?.trend?.path?.[0], row?.unit)}</td>
-                  <td style={{ ...num, color: pi != null ? "var(--accent-text)" : "var(--muted)", fontWeight: pi != null ? 600 : 400 }}>{pi != null ? fmt(pi, row?.unit) : "can't reach it alone"}</td>
+                  <td style={{ ...num, color: pi != null ? "var(--accent-text)" : "var(--muted)", fontWeight: pi != null ? 600 : 400 }}>{pi != null ? fmt(pi, row?.unit) : blockedLabel(status)}</td>
                   <td style={td}>{ev && (ev.for || ev.against) ? <span style={{ color: (ev.net ?? 0) > 0 ? "var(--tone-good)" : (ev.net ?? 0) < 0 ? "var(--tone-bad)" : "var(--muted)" }}>{(ev.net ?? 0) > 0 ? "↑ leans higher" : (ev.net ?? 0) < 0 ? "↓ leans lower" : "even"} · {ev.for ?? 0} for, {ev.against ?? 0} against</span> : <span style={{ color: "var(--muted)" }}>no claims yet</span>}</td>
                 </tr>
               );

@@ -90,6 +90,7 @@ const FAQS = [
   { q: "Where does Dawo get its data?", a: "SEC EDGAR for financial statements and insider filings, plus tier-1 market data and consensus feeds for price history, analyst estimates, and ratings. AI analysis runs on Anthropic's Claude models — several of them, matched to the job. Every data point is traceable to its source." },
   { q: "Can I use Dawo with index funds / ETFs?", a: "Yes. Dawo analyzes equity ETFs (like QQQ, VOO, SPY) with full research views including expense ratios, tracking error, and holdings overlap. Bond, cash, and alternative ETFs get rule-based assessments. Your portfolio view shows everything together." },
 ];
+const LANDING_FAQS = FAQS.slice(0, 5);
 
 // 2026-06-18 — real tickers on the hero (founder decision). Each card is an
 // ILLUSTRATIVE research example: real names so the output reads as genuine, but
@@ -443,14 +444,14 @@ export function LandingPage() {
       {/* ── FAQ ───────────────────────────────────────────────── */}
       <section id="faq" className="landingSection">
         <h2 className="landingSectionTitle">Frequently asked questions</h2>
-        <FaqAccordion faqs={FAQS} />
+        <FaqAccordion faqs={LANDING_FAQS} />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
             __html: JSON.stringify({
               "@context": "https://schema.org",
               "@type": "FAQPage",
-              mainEntity: FAQS.map((f) => ({
+              mainEntity: LANDING_FAQS.map((f) => ({
                 "@type": "Question",
                 name: f.q,
                 acceptedAnswer: { "@type": "Answer", text: f.a },

@@ -96,7 +96,9 @@ export function PositionHeadline({ onAct, onSetLimit }: { onAct?: (step: NextSte
 
             {/* One line in secondary ink; how it is counted folds beneath (legibility pass 1). */}
             <div style={{ ...TYPE.caption, lineHeight: 1.5 }}>
-              {!conc.lookthrough_available
+              {conc.lookthrough_status === "no_funds"
+                ? <>No fund look-through is added because this portfolio&apos;s largest single-company exposure comes from direct holdings and grants.</>
+                : !conc.lookthrough_available
                 ? <>Fund holdings could not be read for this portfolio, so nothing is counted for them: unknown, not zero.</>
                 : <>Broker value, plus unvested grants you entered, plus what your funds hold of the same company.</>}
             </div>

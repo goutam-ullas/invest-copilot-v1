@@ -273,6 +273,9 @@ def _fragile(table_drivers: dict, sens: list[dict], variant: dict, limit: int = 
     out = []
     for did, v in variant.items():
         row = table_drivers.get(did) or {}
+        admission = row.get("analysis_admission") or {}
+        if admission.get("status") and admission.get("status") != "admitted":
+            continue
         out.append({"driver_id": did, "label": row.get("label") or did, "trend": v["trend"], "price_implied": v["price_implied"],
                     "delta": v["delta"], "span_pct": span.get(did, 0.0), "score": abs(v["delta"]) * (span.get(did, 0.0) or 0.0),
                     "reported": (row.get("reported") or {}).get("value"), "n_observations": (row.get("reported") or {}).get("n_observations")})
@@ -282,6 +285,9 @@ def _fragile(table_drivers: dict, sens: list[dict], variant: dict, limit: int = 
         top_id, top_span = max(span.items(), key=lambda kv: kv[1])
         if top_id and top_span and top_id not in {x.get("driver_id") for x in selected}:
             row = table_drivers.get(top_id) or {}
+            admission = row.get("analysis_admission") or {}
+            if admission.get("status") and admission.get("status") != "admitted":
+                return selected
             trend_path = (row.get("trend") or {}).get("path") or []
             trend = trend_path[0] if trend_path else None
             price_implied = (row.get("price_implied") or {}).get("value")
@@ -417,7 +423,7 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
         user_ctx = _user_context(sym, region, conn, user_id)
         read = {"ok": True, "symbol": sym, "structure": {"version": row["version"]}, "drivers": table["drivers"],
                 "sensitivities": sens, "evidence": evidence, "variant_perception": variant,
-                "fragile": _fragile(table["drivers"], sens, variant), "price": {"spot": ctx.get("spot"), "at_trend": table.get("trend_price"),
+                "fragile": [], "price": {"spot": ctx.get("spot"), "at_trend": table.get("trend_price"),
                                                                                 "needs_common_growth_delta": table.get("common_growth_delta"),
                                                                                 "street_total": table.get("street_total"),
                                                                                 "levers": levers, "relative": rel}}
@@ -428,11 +434,17 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
         # says the same thing.
         from . import expectations as X
         read_for_x = {**read, "watches": _watches(sym, region, conn, structure)}
+        admissions = X.driver_admissions(read_for_x)
+        for did, meta in admissions.items():
+            if did in table.get("drivers", {}):
+                table["drivers"][did]["analysis_admission"] = meta
+        read["fragile"] = _fragile(table["drivers"], sens, variant)
+        read_for_x = {**read, "drivers": table["drivers"], "watches": _watches(sym, region, conn, structure)}
         expectations = X.build(read_for_x, ctx)
         out = {"ok": True, "symbol": sym,
                 "case": case,
                 "expectations": expectations,
-                "fragile": _fragile(table["drivers"], sens, variant),
+                "fragile": read["fragile"],
                 **user_ctx,
                 "structure": {"archetype": structure.get("archetype"), "status": row["status"], "version": row["version"],
                               "authored_by": row.get("authored_by"), "reviewed_by": row.get("reviewed_by"),
@@ -510,6 +522,12 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
         except Exception as e:
             log.warning("consult(%s): audit failed: %s", sym, e)
             out["audit"] = {"flags": [], "n_high": 0, "n_medium": 0, "checks": {"error": str(e)[:120]}}
+        if persist:
+            try:
+                from .public_read import store_public_read
+                store_public_read(out, region, conn=conn)
+            except Exception as e:
+                log.debug("consult(%s): public read cache skipped: %s", sym, e)
         return out
     except Exception as e:
         log.exception("consult(%s): %s", sym, e)

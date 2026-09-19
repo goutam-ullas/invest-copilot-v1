@@ -1216,15 +1216,15 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
     // Forensic quality flags (high-severity).
     for (const h of flaggedHoldings) {
       const detail =
-        h.forensic_detail === "manipulation_flag" ? "Beneish M-Score flags possible earnings manipulation." :
-        h.forensic_detail === "quality_flag" ? "Low Piotroski F-Score — weak financial quality." :
-        h.forensic_detail === "accruals_flag" ? "High accruals ratio — earnings quality concern." :
+        h.forensic_detail === "manipulation_flag" ? "Beneish M-Score is above the manipulation-risk threshold; inspect receivables growth, margin deterioration, accruals and sales-growth inputs before relying on earnings quality." :
+        h.forensic_detail === "quality_flag" ? "Piotroski F-Score is low; inspect profitability, leverage/liquidity and operating-efficiency sub-signals before relying on financial quality." :
+        h.forensic_detail === "accruals_flag" ? "Accruals are elevated; inspect cash conversion and working-capital drivers before relying on reported earnings quality." :
         h.forensic_detail || "Forensic quality flag detected.";
       list.push({
         severity: "high",
         type: "forensic",
         symbol: h.symbol,
-        title: `${h.symbol} — Quality Flag`,
+        title: `${h.symbol} — Forensic Quality Screen`,
         description: detail,
         cta: {
           label: "Deep forensic →",

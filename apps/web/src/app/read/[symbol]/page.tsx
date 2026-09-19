@@ -53,9 +53,11 @@ export async function generateMetadata({ params }: { params: Promise<{ symbol: s
   const sym = clean((await params).symbol);
   if (!sym) return { title: "Read" };
   const c = await load(sym);
-  const common = c?.price?.needs_common_growth_delta?.value;
-  const desc = c && common != null
-    ? `What ${sym}'s price assumes: every growth driver ${sym} reports running ${common >= 0 ? "+" : ""}${(common * 100).toFixed(1)}% a year against its own trend. Each driver's last print, trend and the rate the price needs, from the filings.`
+  const spot = c?.price?.spot;
+  const atTrend = c?.price?.at_trend;
+  const driver = c?.expectations?.sentence?.parts?.label;
+  const desc = c && spot != null && atTrend != null
+    ? `What ${sym}'s price assumes: spot versus the model at each driver trend, plus the reported driver${driver ? ` (${driver})` : ""} that closes the gap alone.`
     : `What ${sym}'s price assumes, driver by driver, from the company's own filings.`;
   return {
     title: `${sym}: what the price assumes`,

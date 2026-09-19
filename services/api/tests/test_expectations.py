@@ -81,6 +81,56 @@ def test_the_ruler_orders_by_sensitivity_and_flags_the_lines_that_cannot_reach_a
     assert top["scale"]["min"] <= 0.2246 and top["scale"]["max"] >= 0.40
 
 
+def test_unobserved_base_line_blocks_growth_twin_from_carrying_the_read():
+    r = _read()
+    r["drivers"] = {
+        "edge_computing_revenue_growth": {
+            "label": "Edge Computing revenue growth", "unit": "pct", "kind": "growth",
+            "reported": {"value": 0.40, "period_end": "2026-04-26", "n_observations": 1},
+            "trend": {"path": [0.40, 0.35, 0.30, 0.25, 0.20]},
+            "consensus": {"path": [None] * 5},
+            "price_implied": {"value": 1.38, "basis": "solved"},
+            "evidence_implied": {"lean": "higher"},
+        },
+        "edge_computing_revenue": {
+            "label": "Edge Computing revenue", "unit": "usd", "kind": "level",
+            "reported": {"value": None, "period_end": None, "n_observations": 0},
+            "trend": {"path": [], "unpriceable": True},
+            "consensus": {"path": []},
+            "price_implied": {"value": None, "basis": "unpriceable until observed"},
+            "evidence_implied": {},
+        },
+    }
+    r["sensitivities"] = [{"driver_id": "edge_computing_revenue_growth", "shock_size": 0.05, "price_up": 300, "price_down": 200, "span_pct": 0.5}]
+    admissions = X.driver_admissions(r)
+    assert admissions["edge_computing_revenue_growth"]["status"] == "base_line_unobserved"
+    s = X.sentence(r)
+    assert s["parts"].get("driver_id") is None
+    rows = X.ruler(r)
+    assert rows[0]["driver_id"] == "edge_computing_revenue_growth"
+    assert rows[0]["price_needs"] is None
+    assert rows[0]["blocked_price_needs"] == pytest.approx(1.38)
+    assert rows[0]["analysis_admission"] == "base_line_unobserved"
+
+
+def test_ratio_driver_can_carry_the_price_needs_level():
+    r = _read()
+    r["drivers"]["data_center_revenue_growth"]["price_implied"]["value"] = None
+    r["drivers"]["gaap_gross_margin"]["price_implied"]["value"] = 0.504
+    r["drivers"]["gaap_gross_margin"]["kind"] = "margin"
+    r["sensitivities"] = [
+        {"driver_id": "gaap_gross_margin", "shock_size": 0.05, "price_up": 400.0, "price_down": 320.0, "span_pct": 0.9},
+        {"driver_id": "data_center_revenue_growth", "shock_size": 0.05, "price_up": 300.0, "price_down": 250.0, "span_pct": 0.3},
+    ]
+    s = X.sentence(r)
+    assert s["parts"]["driver_id"] == "gaap_gross_margin"
+    assert "GAAP Gross Margin has to hold at about 50.4% for the whole horizon" in s["text"]
+    rows = X.ruler(r)
+    assert rows[0]["driver_id"] == "gaap_gross_margin"
+    assert rows[0]["price_needs"] == pytest.approx(0.504)
+    assert rows[0]["unpriceable"] is False
+
+
 def test_the_path_fades_the_bar_like_the_trend_and_carries_the_last_print():
     p = X.path(_read())
     assert p["driver_id"] == "data_center_revenue_growth" and p["years"] == [1, 2, 3, 4, 5]
