@@ -534,6 +534,12 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
             elif code in CASE_USEFULNESS_WARNING_CODES:
                 case_action = next((a for a in actions if a.get("kind") == "refresh_driver_case"), None)
                 status = str(((case_action or {}).get("after") or {}).get("repair_status") or "case_rebuild_required")
+            elif code == "usefulness_missing_evidence":
+                status = "evidence_tagging_rebuild_required"
+            elif code == "usefulness_missing_price_needs_summary":
+                status = "price_needs_sentence_rebuild_required"
+            elif code == "usefulness_missing_scenario":
+                status = "scenario_surface_rebuild_required"
             elif code in {"usefulness_missing_sensitivity_map", "usefulness_top_driver_hidden", "usefulness_top_driver_unsupported"}:
                 status = "decision_surface_rebuild_required"
             else:

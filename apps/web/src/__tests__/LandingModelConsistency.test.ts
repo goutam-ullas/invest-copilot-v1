@@ -27,9 +27,34 @@ const DEMO_SRC = readFileSync(
   "utf8",
 );
 
+const CONTRACT_SRC = readFileSync(
+  join(__dirname, "..", "lib", "productContract.ts"),
+  "utf8",
+);
+
 /** The nav and mobile menu live here; they link into LandingPage's sections. */
 const INTERACTIVE = readFileSync(
   join(__dirname, "..", "components", "landing", "LandingInteractive.tsx"),
+  "utf8",
+);
+
+const PUBLIC_NAV = readFileSync(
+  join(__dirname, "..", "lib", "publicNav.ts"),
+  "utf8",
+);
+
+const LEGAL_NAV = readFileSync(
+  join(__dirname, "..", "components", "legal", "LegalNav.tsx"),
+  "utf8",
+);
+
+const PUBLIC_FOOTER = readFileSync(
+  join(__dirname, "..", "components", "landing", "PublicFooter.tsx"),
+  "utf8",
+);
+
+const INTERNAL_ACCURACY = readFileSync(
+  join(__dirname, "..", "app", "accuracy", "internal", "page.tsx"),
   "utf8",
 );
 
@@ -87,6 +112,21 @@ describe("the public site has one nav", () => {
     expect(src).not.toMatch(/href="\/#(how|depth|sample)"/);
   });
 
+  it("drives desktop nav, mobile menu, legal nav and public footer from shared public navigation", () => {
+    expect(PUBLIC_NAV).toContain('href: "/ledger"');
+    expect(PUBLIC_NAV).toContain('href: "/trust"');
+    expect(SRC).toContain("PUBLIC_FOOTER_LINKS.map");
+    expect(INTERACTIVE).toContain("PUBLIC_NAV_LINKS.map");
+    expect(INTERACTIVE).toContain("PUBLIC_SECONDARY_LINKS.map");
+    expect(INTERACTIVE).not.toContain('href="#faq"');
+    expect(LEGAL_NAV).toContain("PUBLIC_NAV_LINKS.map");
+    expect(LEGAL_NAV).not.toContain('/#sample');
+    expect(PUBLIC_FOOTER).toContain("PUBLIC_FOOTER_LINKS.map");
+    expect(INTERNAL_ACCURACY).toContain("PUBLIC_NAV_LINKS.map");
+    expect(INTERNAL_ACCURACY).not.toMatch(/href="\/#(how|sample|faq)"/);
+    expect(INTERNAL_ACCURACY).not.toContain("Get started free");
+  });
+
   it("keeps contact off the site nav, like signing in", () => {
     // Getting in touch is an errand, not a destination.
     const src = readFileSync(join(__dirname, "..", "app/contact/page.tsx"), "utf8");
@@ -139,15 +179,18 @@ describe("the landing page stays lean", () => {
 
   it("keeps the hero headline unpilled and weighted toward showing its work", () => {
     expect(SRC).toContain("HERO_HEADLINE");
-    expect(SRC).toContain("Investment research that shows its work.");
-    expect(SRC).toContain("For concentrated portfolios where every move has tax consequences.");
-    expect(SRC).toContain("Dawo turns your portfolio and any ticker into a sourced decision read");
+    expect(SRC).toContain("PRODUCT_CONTRACT.headline");
+    expect(SRC).toContain("PRODUCT_CONTRACT.audience");
+    expect(SRC).toContain("PRODUCT_CONTRACT.promise");
+    expect(CONTRACT_SRC).toContain("Investment research that shows its work.");
+    expect(CONTRACT_SRC).toContain("For concentrated portfolios where every move has tax consequences.");
+    expect(CONTRACT_SRC).toContain("Dawo turns your portfolio and any ticker into a sourced decision read");
     expect(SRC).toContain("Inputs are sourced; model outputs are labeled.");
     expect(betaBranchOnly(SRC)).not.toContain("Every number is a print.");
     expect(SRC).toContain("landingHeroHeadlinePrimary");
     expect(SRC).toContain("landingHeroHeadlineSecondary");
     expect(SRC).not.toContain("landingHeroEyebrow");
-    const headline = SRC.match(/const HERO_HEADLINE = "([^"]+)"/)?.[1] ?? "";
+    const headline = CONTRACT_SRC.match(/headline:\s*"([^"]+)"/)?.[1] ?? "";
     expect(headline.length).toBeLessThan(90);
     expect(headline.endsWith(".")).toBe(true);
   });

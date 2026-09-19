@@ -1,5 +1,5 @@
 /**
- * ActionRow — per-holding recommended action (trim/add/swap/hold) + the weight
+ * ActionRow — per-holding research path (trim/add/swap/hold) + the weight
  * transition behind it. Presentational; reads EnrichedHolding fields the
  * Portfolio enrichment already provides (zero new backend). Reusable in a
  * future Portfolio ActionsPanel. Phase: mobile parity v1.
@@ -11,12 +11,12 @@ import { Card, Txt, Pill } from "../ui";
 type PillTone = "good" | "warn" | "bad" | "info" | "muted";
 
 const ACTION: Record<string, { tone: PillTone; label: string }> = {
-  trim: { tone: "warn", label: "Consider trimming" },
-  reduce: { tone: "warn", label: "Consider trimming" },
+  trim: { tone: "warn", label: "Reduction path" },
+  reduce: { tone: "warn", label: "Reduction path" },
   add: { tone: "good", label: "Room to add" },
-  buy: { tone: "good", label: "Buy candidate" },
-  swap: { tone: "warn", label: "Swap candidate" },
-  hold: { tone: "info", label: "Hold" },
+  buy: { tone: "good", label: "Addition path" },
+  swap: { tone: "warn", label: "Compare path" },
+  hold: { tone: "info", label: "Monitor" },
 };
 
 export function ActionRow({ h }: { h: EnrichedHolding }) {
@@ -34,7 +34,7 @@ export function ActionRow({ h }: { h: EnrichedHolding }) {
     <Card>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: cur != null ? 8 : 0 }}>
         <Txt variant="caption" tone="muted" weight="700" style={{ textTransform: "uppercase", letterSpacing: 0.6 }}>
-          Suggested action
+          Research path
         </Txt>
         {meta ? <Pill tone={meta.tone}>{meta.label}</Pill> : <Pill tone="muted">No change</Pill>}
       </View>

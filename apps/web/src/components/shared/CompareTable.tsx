@@ -17,9 +17,9 @@ type SymbolData = {
 };
 
 function verdictLabel(view: string | undefined | null) {
-  if (view === "POSITIVE") return "Undervalued";
-  if (view === "NEGATIVE") return "Overvalued";
-  if (view === "NEUTRAL") return "Fair value";
+  if (view === "POSITIVE") return "Model above price";
+  if (view === "NEGATIVE") return "Model below price";
+  if (view === "NEUTRAL") return "Near model range";
   return "—";
 }
 
@@ -57,8 +57,8 @@ type MetricRow = {
 };
 
 const METRIC_ROWS: MetricRow[] = [
-  { label: "Verdict", key: "verdict", format: verdictLabel, colorFn: verdictColor },
-  { label: "Conviction", key: "conviction", format: (v) => (v != null ? `${v}%` : "—"), higherIsBetter: true },
+  { label: "Model gap", key: "verdict", format: verdictLabel, colorFn: verdictColor },
+  { label: "Evidence score", key: "conviction", format: (v) => (v != null ? `${v}%` : "—"), higherIsBetter: true },
   { label: "Upside", key: "upside_pct", format: fmtPct, higherIsBetter: true },
   { label: "Fwd P/E", key: "pe_fwd", format: (v) => fmtNum(v), higherIsBetter: false },
   { label: "EV/EBITDA", key: "ev_ebitda", format: (v) => fmtNum(v), higherIsBetter: false },

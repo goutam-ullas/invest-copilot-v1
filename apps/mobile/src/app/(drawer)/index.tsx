@@ -20,7 +20,7 @@ import { useAuth } from "../../auth/AuthProvider";
 const QUICK_CHIPS = [
   "Review my portfolio",
   "What does my largest position assume?",
-  "Build a tax-aware path",
+  "Build a tax-cost map",
   "Research NVDA",
 ];
 
@@ -155,7 +155,7 @@ export default function HomeScreen() {
             value={input}
             onChangeText={setInput}
             onSubmit={go}
-            placeholder="Ask about your portfolio, a ticker, or a tax-aware path…"
+            placeholder="Ask about your portfolio, a ticker, or a tax-cost map..."
             chips={QUICK_CHIPS}
             onChipPress={go}
           />

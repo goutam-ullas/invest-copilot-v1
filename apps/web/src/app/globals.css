@@ -7965,7 +7965,7 @@ body.dawo-app-active .landing {
 }
 
 /* Demo decision strip — the public demo should prove the product's real wedge:
-   portfolio exposure first, ticker read second, tax-aware path third. */
+   portfolio exposure first, ticker read second, tax-cost map third. */
 .demoDecisionStrip {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.9fr);

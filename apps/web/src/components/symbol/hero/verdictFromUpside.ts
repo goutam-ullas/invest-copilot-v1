@@ -1,12 +1,12 @@
 /**
- * verdictFromUpside — the single source of truth for the UNDERVALUED / FAIR
- * VALUE / OVERVALUED label from an expected price vs the live price.
+ * verdictFromUpside — the single source of truth for the model-gap label from
+ * an expected price vs the live price.
  *
  * Used by BOTH Dawo's call and the user's "Your View" twin so the two labels
  * can never drift (a ±10% band, matching the hero's own threshold).
  */
 
-export type VerdictLabel = "UNDERVALUED" | "FAIR VALUE" | "OVERVALUED";
+export type VerdictLabel = "MODEL ABOVE PRICE" | "NEAR MODEL RANGE" | "MODEL BELOW PRICE";
 
 export function verdictFromUpside(
   expected: number | null | undefined,
@@ -16,9 +16,9 @@ export function verdictFromUpside(
     expected == null || currentPrice == null ||
     !Number.isFinite(expected) || !Number.isFinite(currentPrice) || currentPrice <= 0
   ) {
-    return { label: "FAIR VALUE", upsidePct: null };
+    return { label: "NEAR MODEL RANGE", upsidePct: null };
   }
   const up = expected / currentPrice - 1;
-  const label: VerdictLabel = up >= 0.10 ? "UNDERVALUED" : up <= -0.10 ? "OVERVALUED" : "FAIR VALUE";
+  const label: VerdictLabel = up >= 0.10 ? "MODEL ABOVE PRICE" : up <= -0.10 ? "MODEL BELOW PRICE" : "NEAR MODEL RANGE";
   return { label, upsidePct: up * 100 };
 }

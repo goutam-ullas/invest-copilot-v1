@@ -111,9 +111,9 @@ export function YourViewCard({
 }) {
   const [open, setOpen] = useState(false);
   const { label, upsidePct } = verdictFromUpside(yourView.expected, currentPrice);
-  const toneColor = label === "UNDERVALUED" ? "var(--tone-good)" : label === "OVERVALUED" ? "var(--tone-bad)" : "var(--text)";
-  const toneBg = label === "UNDERVALUED" ? "var(--tone-good-bg, rgba(74,222,128,0.15))" : label === "OVERVALUED" ? "var(--tone-bad-bg, rgba(248,113,113,0.15))" : "var(--card2, rgba(127,127,127,0.08))";
-  const toneBorder = label === "UNDERVALUED" ? "var(--tone-good-border, rgba(74,222,128,0.3))" : label === "OVERVALUED" ? "var(--tone-bad-border, rgba(248,113,113,0.3))" : "var(--border)";
+  const toneColor = label === "MODEL ABOVE PRICE" ? "var(--tone-good)" : label === "MODEL BELOW PRICE" ? "var(--tone-bad)" : "var(--text)";
+  const toneBg = label === "MODEL ABOVE PRICE" ? "var(--tone-good-bg, rgba(74,222,128,0.15))" : label === "MODEL BELOW PRICE" ? "var(--tone-bad-bg, rgba(248,113,113,0.15))" : "var(--card2, rgba(127,127,127,0.08))";
+  const toneBorder = label === "MODEL ABOVE PRICE" ? "var(--tone-good-border, rgba(74,222,128,0.3))" : label === "MODEL BELOW PRICE" ? "var(--tone-bad-border, rgba(248,113,113,0.3))" : "var(--border)";
 
   const dawo = yourView.dawoExpected;
   const deltaVsDawo = (yourView.expected != null && dawo != null && dawo) ? (yourView.expected / dawo - 1) * 100 : null;
@@ -132,7 +132,7 @@ export function YourViewCard({
   const verdictPhrase = flips
     ? `flips your read to ${label.toLowerCase()} (Dawo: ${(dawoLabel || "").toLowerCase()})`
     : `keeps it ${label.toLowerCase()}`;
-  const whatChanged = `${summarizeDrivers(changed)} — fair value ${deltaWord}${deltaWord ? ", " : ""}${verdictPhrase}.`;
+  const whatChanged = `${summarizeDrivers(changed)} — model value ${deltaWord}${deltaWord ? ", " : ""}${verdictPhrase}.`;
 
   return (
     <div

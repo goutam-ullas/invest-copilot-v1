@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { PUBLIC_NAV_LINKS, PUBLIC_PRIMARY_CTA } from "@/lib/publicNav";
 
 /**
  * Auth-aware navigation for legal pages (terms, privacy).
@@ -24,6 +25,9 @@ export default function LegalNav() {
     <nav className="legalNav">
       <a href="/" className="legalNavBrand">Dawo</a>
       <div className="legalNavLinks">
+        {PUBLIC_NAV_LINKS.map((link) => (
+          <a key={link.href} href={link.href} className="legalNavLink">{link.label}</a>
+        ))}
         {authed ? (
           <>
             <a href="/" className="legalNavLink">Portfolio</a>
@@ -31,9 +35,8 @@ export default function LegalNav() {
           </>
         ) : (
           <>
-            <a href="/#sample" className="legalNavLink">Sample</a>
             <a href="/login" className="legalNavLink">Sign in</a>
-            <a href="/login" className="legalNavCta">Get started free</a>
+            <a href={PUBLIC_PRIMARY_CTA.href} className="legalNavCta">{PUBLIC_PRIMARY_CTA.label}</a>
           </>
         )}
       </div>

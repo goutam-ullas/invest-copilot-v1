@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
 import { EvidenceBar } from "@/components/charts/Bars";
+import { PUBLIC_NAV_LINKS, PUBLIC_PRIMARY_CTA, PUBLIC_SECONDARY_LINKS } from "@/lib/publicNav";
 
 function useReducedMotion() {
   const [reduced, setReduced] = useState(false);
@@ -410,12 +411,13 @@ export function MobileMenuToggle() {
       </button>
       {open && (
         <div className="landingMobileMenu" onClick={() => setOpen(false)}>
-          <a href="/methodology">Methodology</a>
-          <a href="/blog">Blog</a>
-          <a href="#faq">FAQ</a>
-          <a href="/login">Sign in</a>
-          <a href="/contact">Get in touch</a>
-          <a href="/demo" className="landingNavCta" style={{ marginTop: 8, textAlign: "center" }}>See it live</a>
+          {PUBLIC_NAV_LINKS.map((link) => (
+            <a key={link.href} href={link.href}>{link.label}</a>
+          ))}
+          {PUBLIC_SECONDARY_LINKS.map((link) => (
+            <a key={link.href} href={link.href}>{link.label}</a>
+          ))}
+          <a href={PUBLIC_PRIMARY_CTA.href} className="landingNavCta" style={{ marginTop: 8, textAlign: "center" }}>{PUBLIC_PRIMARY_CTA.label}</a>
         </div>
       )}
     </>

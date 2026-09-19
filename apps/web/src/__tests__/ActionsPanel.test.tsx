@@ -8,6 +8,10 @@ vi.mock('@/providers/ChatProvider', () => ({
   useChat: () => ({ streaming: false, sendMessage: mockSendMessage }),
 }))
 
+vi.mock('@/providers/AuthProvider', () => ({
+  useAuth: () => ({ planTier: 'pro' }),
+}))
+
 describe('ActionsPanel', () => {
   const defaultProps = {
     positions: [] as any[],
@@ -32,25 +36,25 @@ describe('ActionsPanel', () => {
     expect(onToggle).toHaveBeenCalled()
   })
 
-  it('renders expanded state with Actions title', () => {
+  it('renders expanded state with Research Paths title', () => {
     render(<ActionsPanel {...defaultProps} />)
-    expect(screen.getByText('Actions')).toBeInTheDocument()
+    expect(screen.getByText('Research Paths')).toBeInTheDocument()
   })
 
   it('shows current section tabs', () => {
     render(<ActionsPanel {...defaultProps} />)
     const tabs = Array.from(document.querySelectorAll('.actionsTabBtn')).map((el) => el.textContent)
-    expect(tabs).toEqual(['Recommended', 'Plan'])
+    expect(tabs).toEqual(['Examine', 'Plan'])
   })
 
   it('shows upload prompt when no positions and data loaded', () => {
     render(<ActionsPanel {...defaultProps} positions={[]} dataLoaded={true} />)
-    expect(screen.getByText('Upload a portfolio to get personalized recommendations.')).toBeInTheDocument()
+    expect(screen.getByText('Upload a portfolio to get portfolio-specific research.')).toBeInTheDocument()
   })
 
   it('shows loading message when data not loaded', () => {
     render(<ActionsPanel {...defaultProps} dataLoaded={false} />)
-    expect(screen.getByText('Loading recommendations...')).toBeInTheDocument()
+    expect(screen.getByText('Loading research notes...')).toBeInTheDocument()
   })
 
   it('renders attention items as cards', () => {
@@ -67,7 +71,7 @@ describe('ActionsPanel', () => {
     const tabBtn = document.querySelector('.actionsTabBtn:nth-child(2)')
     expect(tabBtn).not.toBeNull()
     fireEvent.click(tabBtn!)
-    expect(screen.getByText("No trades in your plan yet. Add an action from a recommendation when you're ready.")).toBeInTheDocument()
+    expect(screen.getByText("No tested paths in your notes yet. Add a path from an item when you're ready.")).toBeInTheDocument()
   })
 
   it('does not render the retired Simulate and Screen tabs', () => {
@@ -98,7 +102,7 @@ describe('ActionsPanel', () => {
   it('shows empty plan message', () => {
     render(<ActionsPanel {...defaultProps} />)
     fireEvent.click(screen.getByText('Plan'))
-    expect(screen.getByText("No trades in your plan yet. Add an action from a recommendation when you're ready.")).toBeInTheDocument()
+    expect(screen.getByText("No tested paths in your notes yet. Add a path from an item when you're ready.")).toBeInTheDocument()
   })
 
   it('derives concentration flags from positions when no attention items', () => {

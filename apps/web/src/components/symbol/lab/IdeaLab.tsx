@@ -9,7 +9,7 @@ import { getPublicRead } from "@/lib/client";
  *
  *   A) PINNED OUTPUT (sticky on top, full-width, COMPACT):
  *        • a comparison TRIAD — Dawo · Your · Street — three DawoCallCards in
- *          `dense` mode so they read apples-to-apples (verdict chip → fair value /
+ *          `dense` mode so they read apples-to-apples (model-gap chip → model value /
  *          consensus → $ → % → bear/base/bull rail). The Your slot is always
  *          present (a dashed placeholder until edited); the Street card (the muted
  *          sell-side consensus reference) appears only when a usable consensus
@@ -20,7 +20,7 @@ import { getPublicRead } from "@/lib/client";
  *          with the Distribution/Ladder toggle anchored to its top-right corner,
  *          and — once edited — the user's client-side "Your view (est.)" density
  *          overlaid as a single accent curve;
- *        • a one-line readout — Your view · Dawo · Δ vs Dawo · Your verdict —
+ *        • a one-line readout — Your view · Dawo · Δ vs Dawo · Your model label —
  *          with the Reset/Revert/Save buttons. (No "Live output…" header line.)
  *
  *   B) CONTROL STACK (full-width, below the pin) — FLAT, breathable sections,
@@ -79,17 +79,6 @@ export type IdeaLabProps = {
    *  here lights the Brief hero's ThreeWayCompare "You" curve on Lab close. */
   onYourViewChange?: (v: YourViewSummary | null) => void;
 };
-
-/** Map the price-vs-fair-value verdict to the mockup's Positive/Neutral/Negative
- *  wording. UNDERVALUED → Positive, OVERVALUED → Negative, else Neutral. */
-function verdictWord(label: "UNDERVALUED" | "FAIR VALUE" | "OVERVALUED"): {
-  word: string;
-  color: string;
-} {
-  if (label === "UNDERVALUED") return { word: "Positive", color: "var(--tone-good)" };
-  if (label === "OVERVALUED") return { word: "Negative", color: "var(--tone-bad)" };
-  return { word: "Neutral", color: "var(--text-2)" };
-}
 
 /**
  * Resample a source density `src` (the REAL Monte Carlo's own `kde.x`/`kde.y`)
@@ -228,7 +217,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
   );
 
   // ─── Dawo-card inputs (mirror SymbolHero's derivation EXACTLY; the hero is the
-  //     canonical source of truth for what the user sees as "Dawo's fair value").
+  //     canonical source of truth for what the user sees as Dawo's model value).
   //     The published headline is `target_range.expected` (the probability-
   //     weighted blend of the bear/base/bull rail) when present, else the DCF
   //     base case — NEVER `ck.stress_summary.expected_price`, which is the
@@ -248,9 +237,9 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
 
   // ─── Street-card inputs (the third, muted reference twin) ───────────────────
   // A compact apples-to-apples anchor: the sell-side consensus mean ($) +
-  // low/high as the bear/base/bull rail, with the verdict chip derived from
-  // consensus-vs-price (UNDERVALUED/FAIR/OVERVALUED) exactly like the Dawo/Your
-  // cards. Rendered ONLY when `ck.sell_side_pt` is a usable positive number; else
+  // low/high as the bear/base/bull rail, with the model-gap chip derived from
+  // consensus-vs-price exactly like the Dawo/Your cards. Rendered ONLY when
+  // `ck.sell_side_pt` is a usable positive number; else
   // the grid gracefully falls back to the 2-card layout. This is the lightweight
   // comparison anchor — the DEEP Street module (ratings/estimates/dispersion)
   // stays in the Street area, unchanged. Mirrors SymbolHero's `ck.sell_side_pt`
@@ -268,12 +257,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
     hasStreet && typeof price === "number" && price > 0
       ? ((streetMean! - price) / price) * 100
       : null;
-  // Verdict chip from consensus vs price (same UNDERVALUED/FAIR/OVERVALUED → view
-  // mapping the Your card uses below: DawoCallCard's `view` prop is POSITIVE/
-  // NEUTRAL/NEGATIVE, which `viewTone` re-labels to UNDERVALUED/FAIR/OVERVALUED).
-  const streetVerdictLabel: string = "FAIR VALUE";   // no verdict word (driver-model plan, Phase 4)
-  const streetView: string =
-    streetVerdictLabel === "UNDERVALUED" ? "POSITIVE" : streetVerdictLabel === "OVERVALUED" ? "NEGATIVE" : "NEUTRAL";
+  const streetView = "NEUTRAL";
   // Analyst-count header note: prefer the canonical `sell_side_count`, else sum
   // whatever buy/hold/sell counts are present, else a plain "Consensus" label.
   const streetAnalystCount: number | null = (() => {
@@ -316,7 +300,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
 
   const hasEdits = Boolean(yourView?.hasEdits && yourView?.expected != null);
 
-  // Your-view vs Dawo delta + verdict for the compact pinned readout.
+  // Your-view vs Dawo delta + model-gap label for the compact pinned readout.
   const youDelta =
     hasEdits &&
     yourView!.expected != null &&
@@ -345,9 +329,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
   //     driver-only edits leave it null, so we fall back to Dawo's ladder so the
   //     rail still renders with the moved expected. ──────────────────────────
   const yourExpected = hasEdits ? yourView!.expected : null;
-  const yourVerdictLabel: string = "FAIR VALUE";
-  const yourView_view =
-    yourVerdictLabel === "UNDERVALUED" ? "POSITIVE" : yourVerdictLabel === "OVERVALUED" ? "NEGATIVE" : "NEUTRAL";
+  const yourView_view = "NEUTRAL";
   const yourBear = (yourView?.bear ?? null) ?? bearPrice;
   const yourBase = (yourView?.base ?? null) ?? targetBase;
   const yourBull = (yourView?.bull ?? null) ?? targetHigh;
@@ -413,7 +395,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
 
   // ─── A) PINNED OUTPUT ─────────────────────────────────────────────────────
   // Two side-by-side cards (Dawo's view | Your view) using the brief's
-  // DawoCallCard template (dense + shared "Fair value" label), a labelled
+  // DawoCallCard template (dense + shared "Model value" label), a labelled
   // price-probability chart (the "pin" variant) with the Distribution/Ladder
   // toggle anchored top-right and — once edited — the user's "Your view (est.)"
   // density overlaid, and a one-line readout + Reset/Save.
@@ -595,7 +577,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
           Distribution/Ladder toggle moved onto the chart (#4). */}
 
       {/* The comparison triad — Dawo · Your · Street — three compact DawoCallCards
-          so the call reads apples-to-apples (verdict chip → fair value/consensus →
+          so the call reads apples-to-apples (model-gap chip → model value/consensus →
           $ → % → bear/base/bull rail). Order is always Dawo | Your(or placeholder)
           | Street so the layout is stable as edits land. The Your slot is always
           present (a dashed placeholder until the user edits) and the Street card
@@ -611,8 +593,8 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
         }}
       >
         {/* #3 — both twins are dense (single-line row 1) and show the SAME
-            "Fair value" label so they read apples-to-apples: verdict chip →
-            "Fair value" → $price → upside% → bear/base/bull rail. */}
+            "Model value" label so they read apples-to-apples: model-gap chip →
+            "Model value" → $price → upside% → bear/base/bull rail. */}
         <FairValueTile
           symbol={symbol}
           view={view}
@@ -627,7 +609,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
           viewLabel={driverAtTrend != null ? "Dawo's read" : "Dawo's view"}
           accentColor="dawo"
           dense
-          fairValueLabel="Fair value"
+          fairValueLabel="Model value"
           headerNote={driverAtTrend != null
             ? <span data-testid="published-number-note" style={{ fontSize: "0.62rem", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--accent-text, var(--accent))" }}>the driver read</span>
             : undefined}
@@ -655,7 +637,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
             viewLinkHref={null}
             accentColor="you"
             dense
-            fairValueLabel="Fair value"
+            fairValueLabel="Model value"
             // Header parity — a muted "Your model" chip mirrors Dawo's conviction
             // chip so the two card headers are structurally symmetric.
             headerNote={
@@ -700,7 +682,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
         )}
         {/* Street — the third, muted reference twin: the sell-side consensus mean
             ($) with low/high as its bear/base/bull rail. Same dense apples-to-
-            apples template (verdict chip → "Consensus" → $ → % → rail). No
+            apples template (model-gap chip → "Consensus" → $ → % → rail). No
             conviction (consensus has none) and no thesis link (it's external).
             Rendered only when a usable consensus exists; else the grid stays 2-up. */}
         {hasStreet && (
@@ -783,7 +765,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
 
   // The PINNED strip — the ONLY sticky part of the output. The cards + chart
   // above scroll away as you edit; this thin live-output row (Your view · Dawo ·
-  // Δ · verdict + Reset/Save) stays pinned so the headline + actions are always
+  // Δ · model label + Reset/Save) stays pinned so the headline + actions are always
   // in view while you work the controls below.
   const pinnedStrip = (
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -832,7 +814,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
             )}
             {yourVerdict && (
               <span>
-                · Your verdict{" "}
+                · Your model label{" "}
                 <b style={{ color: yourVerdict.color }}>{yourVerdict.word}</b>
               </span>
             )}
@@ -1121,7 +1103,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
   return (
     // #1 — right gutter: the Lab content (3-up triad cards, the full-width
     // method-weight bar with its right-aligned $ contributions, the "Blended
-    // fair value … matches analyst base" line) used to clip at the board
+    // model value matches analyst base line used to clip at the board
     // column's right edge because this zone carries ZERO horizontal padding.
     // Add a symmetric horizontal gutter (a touch more on the right) so nothing
     // reaches the edge. Scoped to the Lab outer container only — the Brief
@@ -1131,7 +1113,7 @@ export function IdeaLab({ symbol, data, lazyLoad, onAskDawo, onYourViewChange }:
     <div className="rd-motion" style={{ padding: "4px 18px 32px 14px" }}>
       {/* Vertical layout: the comparison triad + chart (`scrollOutput`) lead but
           scroll away as you edit; ONLY the thin live-output strip (`pinnedStrip`
-          — Your view · Dawo · Δ · verdict + Reset/Save) stays pinned, so editing
+          — Your view · Dawo · Δ · model label + Reset/Save) stays pinned, so editing
           gets the vertical space while the headline + actions stay in view. The
           "what changed" detail now lives as a collapsed expander inside
           `scrollOutput` (after the chart); the control stack runs full-width

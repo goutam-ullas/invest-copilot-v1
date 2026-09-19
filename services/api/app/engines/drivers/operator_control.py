@@ -324,6 +324,30 @@ def slack_action_specs(
                 provider="Dawo watch engine",
                 style="primary" if not actions else None,
             ))
+        if "usefulness_missing_evidence" in codes or "evidence_tagging_rebuild_required" in statuses:
+            _append_action_once(actions, _operator_button(
+                payload,
+                label="Evidence retagged - recheck read",
+                fix_type="evidence_tags_rebuilt",
+                provider="Dawo evidence engine",
+                style="primary" if not actions else None,
+            ))
+        if "usefulness_missing_price_needs_summary" in codes or "price_needs_sentence_rebuild_required" in statuses:
+            _append_action_once(actions, _operator_button(
+                payload,
+                label="Summary rebuilt - recheck read",
+                fix_type="price_needs_sentence_rebuilt",
+                provider="Dawo read composer",
+                style="primary" if not actions else None,
+            ))
+        if "usefulness_missing_scenario" in codes or "scenario_surface_rebuild_required" in statuses:
+            _append_action_once(actions, _operator_button(
+                payload,
+                label="Scenario rebuilt - recheck read",
+                fix_type="scenario_surface_rebuilt",
+                provider="Dawo scenario engine",
+                style="primary" if not actions else None,
+            ))
         if codes & {"kernel_gap_unexplained", "kernel_inputs_reconciliation_required"} or "kernel_reconciliation_required" in statuses:
             _append_action_once(actions, _operator_button(
                 payload,

@@ -381,15 +381,15 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail, onOpenGoal
           <div className="todayCard todayCardAllClear" style={{ marginTop: 8 }}>
             <div className="todayStatusIcon">✓</div>
             <div>
-              <h3 className="todayCardTitle">No changes recommended</h3>
-              <p className="todayCardDetail">Your portfolio is well-positioned. Dawo will notify you when something needs attention.</p>
+              <h3 className="todayCardTitle">Nothing material to examine</h3>
+              <p className="todayCardDetail">Your portfolio has no high-priority research paths right now. Dawo will flag material changes.</p>
             </div>
           </div>
         ) : (
           <>
             <p className="strategySectionDesc" style={{ marginBottom: 16 }}>
-              {allTrades.length} recommendation{allTrades.length !== 1 ? "s" : ""}, ordered by impact.
-              {impact.capital_freed > 0 && ` Executing all would free $${impact.capital_freed.toLocaleString(undefined, { maximumFractionDigits: 0 })}.`}
+              {allTrades.length} research path{allTrades.length !== 1 ? "s" : ""}, ordered by impact.
+              {impact.capital_freed > 0 && ` Testing all would show $${impact.capital_freed.toLocaleString(undefined, { maximumFractionDigits: 0 })} of potential capital freed.`}
             </p>
 
             {/* Priority 1: Reduce concentration */}
@@ -398,11 +398,11 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail, onOpenGoal
                 <div className="recommendationGroupHeader">
                   <span className="priorityBadge priorityBadge1">1</span>
                   <div>
-                    <h3 className="recommendationGroupTitle">Reduce concentration</h3>
+                    <h3 className="recommendationGroupTitle">Concentration paths</h3>
                     <p className="recommendationGroupDesc">
                       {trimTrades.length === 1
                         ? `${trimTrades[0].symbol} is ${trimTrades[0].current_weight_pct?.toFixed(0)}% of your portfolio — significant single-stock risk.`
-                        : `Your top ${trimTrades.length} positions are overweight. Trimming reduces single-stock risk.`}
+                        : `Your top ${trimTrades.length} positions are overweight. A reduction path shows the single-stock risk change before any action.`}
                     </p>
                   </div>
                 </div>
@@ -418,9 +418,9 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail, onOpenGoal
                 <div className="recommendationGroupHeader">
                   <span className="priorityBadge priorityBadge2">{trimTrades.length > 0 ? 2 : 1}</span>
                   <div>
-                    <h3 className="recommendationGroupTitle">Upgrade holdings</h3>
+                    <h3 className="recommendationGroupTitle">Compare holdings</h3>
                     <p className="recommendationGroupDesc">
-                      {swaps.length} holding{swaps.length > 1 ? "s have" : " has"} higher-conviction alternatives in the same sector.
+                      {swaps.length} holding{swaps.length > 1 ? "s have" : " has"} same-sector alternatives with stronger evidence in the current read.
                     </p>
                   </div>
                 </div>
@@ -432,7 +432,7 @@ export function StrategyScreen({ onOpenResearch, onOpenHoldingDetail, onOpenGoal
                       <div className="insightHeader" onClick={() => toggle(id)}>
                         <div>
                           <span className="insightHeadline">
-                            Consider {s.buy_symbol} instead of {s.sell_symbol}
+                            Compare {s.buy_symbol} with {s.sell_symbol}
                           </span>
                           <span className="insightSub">
                             {s.sector} · Conv {Math.round(s.sell_conviction)} → {Math.round(s.buy_conviction)}

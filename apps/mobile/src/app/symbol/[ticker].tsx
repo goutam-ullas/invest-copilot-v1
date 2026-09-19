@@ -403,7 +403,7 @@ function ValuationTab({
       ) : fwd ? (
         <>
           {fwd.intrinsic_value_json ? (
-            <Section title="Fair value by scenario">
+            <Section title="Model-implied value by scenario">
               <Card>
                 {([
                   ["Bear", "bear_iv", "upside_bear", "bad"],

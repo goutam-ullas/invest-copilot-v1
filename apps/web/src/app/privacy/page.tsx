@@ -65,7 +65,7 @@ export default function PrivacyPage() {
       <Section title="3. Legal basis for processing (GDPR)">
         <p>We process your data under the following legal bases as defined by Article 6 of the GDPR:</p>
         <ul style={ulStyle}>
-          <li><strong>Contract performance (Art. 6(1)(b))</strong> — Processing necessary to provide the Dawo service you signed up for, including portfolio analysis, AI chat, and strategy recommendations.</li>
+          <li><strong>Contract performance (Art. 6(1)(b))</strong> — Processing necessary to provide the Dawo service you signed up for, including portfolio analysis, AI chat, sourced research reads, and user-directed scenario or tax-cost calculations.</li>
           <li><strong>Legitimate interest (Art. 6(1)(f))</strong> — Security monitoring, fraud prevention, service improvement through anonymized usage analytics.</li>
           <li><strong>Consent (Art. 6(1)(a))</strong> — Marketing communications, optional data sharing, and any processing beyond core service delivery.</li>
         </ul>
@@ -110,7 +110,7 @@ export default function PrivacyPage() {
               ["Stripe", "Subscription billing & wallet top-ups", "Stripe customer/subscription IDs (no card data stored)"],
               ["SnapTrade", "Brokerage account linking", "Encrypted OAuth tokens, broker account IDs"],
               ["OpenAI", "AI analysis & chat (fallback when Claude unavailable)", "Your questions, portfolio symbols, and analysis context. We do not send your email or auth tokens. OpenAI retains prompts for up to 30 days for abuse monitoring per their DPA."],
-              ["Anthropic (Claude)", "AI analysis, chat, & portfolio strategy (primary)", "Your questions, portfolio symbols, holdings context, thesis text. We do not send your email or auth tokens. Anthropic retains prompts for up to 30 days for abuse monitoring per their DPA."],
+              ["Anthropic (Claude)", "AI analysis, chat, and research synthesis (primary)", "Your questions, portfolio symbols, holdings context, thesis text. We do not send your email or auth tokens. Anthropic retains prompts for up to 30 days for abuse monitoring per their DPA."],
               ["FMP / Polygon / Finnhub / SEC EDGAR / API Ninjas", "Market data + filings", "Stock symbols only — no user identifiers"],
             ].map(([svc, purpose, data]) => (
               <tr key={svc} style={{ borderBottom: "1px solid var(--border-soft)" }}>

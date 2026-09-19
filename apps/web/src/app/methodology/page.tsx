@@ -26,6 +26,7 @@
  */
 
 import { LandingNav } from "@/components/landing/LandingNav";
+import { PublicFooter } from "@/components/landing/PublicFooter";
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -324,6 +325,11 @@ export default function TrackRecordPage() {
           what the company printed next, is{" "}
           <a href="/ledger" style={{ color: "var(--accent-text)" }}>the ledger</a>. Both are reachable from Claude or ChatGPT through{" "}
           <a href="/connect" style={{ color: "var(--accent-text)" }}>the connector</a>.
+        </p>
+        <p style={{ fontSize: "0.86rem", color: "var(--muted)", lineHeight: 1.55, margin: "10px 0 0" }}>
+          Historical proof is labeled point-in-time only when every source used by the replay was available by the
+          anchor date and marked point-in-time safe. If a source is missing availability metadata, or uses a current
+          snapshot replayed backward, Dawo labels the run a retrospective replay instead of a backtest.
         </p>
       </div>
 
@@ -782,27 +788,10 @@ export default function TrackRecordPage() {
 
       </main>
 
-      {/* Footer — uses landing page CSS classes for consistency with the
-          other external-facing pages. */}
-      <footer className="landingFooter">
-        <div className="landingFooterLinks">
-          <a href="/">Home</a>
-          <a href="/accuracy">Accuracy</a>
-          <a href="/contact">Contact</a>
-          <a href="/terms">Terms</a>
-          <a href="/privacy">Privacy</a>
-        </div>
-        <div className="landingFooterCopy">&copy; 2026 Dawo</div>
-        <div className="landingFooterBeta">
-          <span className="landingFooterBetaTag">BETA</span>
-          <span>Feedback shapes the roadmap.</span>
-          <a href="/contact" className="landingFooterBetaLink">Send feedback →</a>
-        </div>
-        <p className="landingDisclaimer">
-          Dawo provides data-driven portfolio analysis for informational and educational purposes only.
-          Nothing on this page constitutes investment advice. Past performance does not guarantee future results.
-        </p>
-      </footer>
+      <PublicFooter
+        betaText="Feedback shapes the roadmap."
+        disclaimer="Dawo provides data-driven investment research for informational and educational purposes only. Nothing on this page constitutes investment advice. Past performance does not guarantee future results."
+      />
     </div>
   );
 }

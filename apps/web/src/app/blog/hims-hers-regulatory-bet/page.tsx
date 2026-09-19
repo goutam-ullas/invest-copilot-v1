@@ -1,5 +1,6 @@
 /* eslint-disable react/no-unescaped-entities */
 import { LandingNav } from "@/components/landing/LandingNav";
+import { PublicFooter } from "@/components/landing/PublicFooter";
 import Link from "next/link";
 
 const SVG_GROWTH = `<svg viewBox="0 0 720 320" style="width:100%;height:auto;display:block;border-radius:10px" role="img" aria-label="HIMS delivered a 64.5% revenue CAGR from FY22 to FY25; today's price implies roughly 50% annual growth for the next five years.">
@@ -395,18 +396,7 @@ export default function HimsRegulatoryBetPost() {
         </article>
       </div>
 
-      <footer className="landingFooter" style={{ marginTop: 80 }}>
-        <div className="landingFooterLinks">
-          <a href="/demo">Demo</a>
-          <a href="/methodology">Methodology</a>
-          <a href="/blog">Blog</a>
-          <a href="/glossary">Glossary</a>
-          <a href="/contact">Contact</a>
-          <a href="/terms">Terms</a>
-          <a href="/privacy">Privacy</a>
-        </div>
-        <div className="landingFooterCopy">&copy; 2026 Dawo</div>
-      </footer>
+      <PublicFooter style={{ marginTop: 80 }} />
     </div>
   );
 }

@@ -16,6 +16,8 @@ describe("the methodology page", () => {
     expect(a).toBeGreaterThan(-1);
     expect(b).toBeGreaterThan(a);
     expect(PAGE).toContain("The engine&apos;s forward track");
+    expect(PAGE).toContain("point-in-time");
+    expect(PAGE).toContain("retrospective replay");
     expect(PAGE).not.toContain("Every verdict is scored");
   });
   it("separates sourced inputs from model outputs and carries no verdict", () => {

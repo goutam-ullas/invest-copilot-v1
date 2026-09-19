@@ -11,16 +11,17 @@
  */
 
 import { MobileMenuToggle } from "./LandingInteractive";
+import { PUBLIC_NAV_LINKS, PUBLIC_PRIMARY_CTA, PUBLIC_SECONDARY_LINKS, type PublicNavPage } from "@/lib/publicNav";
 
-export type NavPage = "home" | "methodology" | "blog" | "ledger";
+export type NavPage = PublicNavPage;
 
-const LINKS: { href: string; label: string; page?: NavPage; cls: string }[] = [
-  { href: "/methodology", label: "Methodology", page: "methodology", cls: "landingNavLink" },
-  { href: "/ledger", label: "Ledger", page: "ledger", cls: "landingNavLink" },
-  { href: "/blog", label: "Blog", page: "blog", cls: "landingNavLink" },
-  { href: "/login", label: "Sign in", cls: "landingNavLink" },
-  { href: "/contact", label: "Get in touch", cls: "landingNavGhost" },
-  { href: "/demo", label: "See it live", cls: "landingNavCta" },
+const SIGN_IN_LINK = PUBLIC_SECONDARY_LINKS[0]!;
+const CONTACT_LINK = PUBLIC_SECONDARY_LINKS[1]!;
+const LINKS = [
+  ...PUBLIC_NAV_LINKS.map((link) => ({ ...link, cls: "landingNavLink" })),
+  { ...SIGN_IN_LINK, cls: "landingNavLink" },
+  { ...CONTACT_LINK, cls: "landingNavGhost" },
+  { ...PUBLIC_PRIMARY_CTA, cls: "landingNavCta" },
 ];
 
 export function LandingNav({ current }: { current?: NavPage }) {

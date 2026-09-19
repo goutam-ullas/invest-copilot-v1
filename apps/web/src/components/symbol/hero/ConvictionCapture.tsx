@@ -8,7 +8,7 @@
  * the evidence; the user authors the decision. This records a first-class
  * user-authored conviction artifact — NOT advice. The copy is deliberately
  * "you decide, Dawo keeps the record and tells you if the facts change",
- * never "Dawo recommends X".
+ * never "Dawo tells you to buy or sell X".
  *
  * A lightweight INLINE form (not a modal) that lives on the symbol Brief hero,
  * right after the verdict + the variant-perception lede ("what the Street is

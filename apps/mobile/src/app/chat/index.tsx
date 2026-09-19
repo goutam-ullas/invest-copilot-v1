@@ -44,7 +44,7 @@ const TOOL_LABELS: Record<string, string> = {
   position_sizing: "Calculating the right amount",
   get_la_verdict: "Dawo Research",
   refresh_la_verdict: "Refreshing analysis",
-  valuation_deep_dive: "Figuring out fair value",
+  valuation_deep_dive: "Reading model-implied value",
   quick_dcf: "Running valuation model",
   forensic_check: "Checking the books",
   filing_evidence: "Reading SEC filings",
@@ -85,26 +85,26 @@ function msgId(): string {
 /* ── Context-aware suggestions ───────────────────────────────────── */
 const PORTFOLIO_SUGGESTIONS = [
   "How's my portfolio doing?",
-  "Which holding looks most overvalued?",
-  "What should I consider trimming?",
+  "Which holding has the largest model-implied gap?",
+  "Which concentration should I examine first?",
   "Show me my risk exposure",
 ];
 const SYMBOL_SUGGESTIONS = (sym: string) => [
   `What's your take on ${sym}?`,
-  `Is ${sym} overvalued right now?`,
+  `What does ${sym}'s price already assume?`,
   `What are the key risks for ${sym}?`,
   `Compare ${sym} to its peers`,
 ];
 const OPPORTUNITIES_SUGGESTIONS = [
   "What stocks look interesting right now?",
-  "Find me undervalued tech stocks",
+  "Show tech names to examine with sourced rationale",
   "What sectors are trending?",
   "Any earnings plays this week?",
 ];
 const GENERAL_SUGGESTIONS = [
   "How's my portfolio doing?",
-  "Which holding looks most overvalued?",
-  "Find me undervalued growth stocks",
+  "Which holding has the largest model-implied gap?",
+  "Show growth names to examine with sourced rationale",
 ];
 
 /* ── Progressive chip logic ──────────────────────────────────────── */
@@ -118,13 +118,13 @@ function getChips(
     return [
       `Deep dive on ${activeSymbol}`,
       `Compare ${activeSymbol} to peers`,
-      "What's the fair value?",
+      "What's the model-implied value?",
       "Key risks?",
     ];
   }
   if (screen === "portfolio" || msgCount <= 2) {
     return [
-      "What should I do next?",
+      "What should I examine next?",
       "Run a stress test",
       "Show risk breakdown",
       "Any red flags?",

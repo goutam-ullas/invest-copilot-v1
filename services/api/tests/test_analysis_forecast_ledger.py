@@ -37,6 +37,22 @@ def _read() -> dict:
         "audit": {
             "gate": {"status": "pass", "blockers": [], "warnings": []},
             "polish": {"grade": "showcase"},
+            "checks": {
+                "analysis_usefulness": {
+                    "evaluated": True,
+                    "top_driver_id": "revenue_growth",
+                    "top_driver_share": 1.0,
+                    "top_decision_driver": {
+                        "front_surface": True,
+                        "support_surface": True,
+                        "evidence": True,
+                        "scenario": True,
+                        "watch": True,
+                        "case": True,
+                        "price_needs_summary": True,
+                    },
+                }
+            },
             "flags": [],
         },
         "coverage": {"share_with_4_quarterly": 1.0},
@@ -270,6 +286,34 @@ def test_quality_baseline_rolls_up_operator_attention():
     assert metrics["operator_attention"]["task_providers"]["Dawo valuation kernel"] == 1
     assert rows["ACME"]["operator_attention"] is None
     assert rows["UBER"]["operator_attention"]["codes"] == ["kernel_gap_unexplained"]
+
+
+def test_quality_baseline_rolls_up_analysis_usefulness():
+    degraded = _read()
+    degraded["symbol"] = "BETA"
+    degraded["audit"]["gate"] = {
+        "status": "degraded",
+        "blockers": [],
+        "warnings": [
+            {
+                "code": "usefulness_missing_scenario",
+                "driver_id": "revenue_growth",
+                "text": "Revenue growth lacks a scenario surface.",
+            }
+        ],
+    }
+    degraded["audit"]["checks"]["analysis_usefulness"]["top_decision_driver"]["scenario"] = False
+
+    baseline = FL.build_quality_baseline([_read(), degraded], scope="demo_portfolio")
+    usefulness = baseline["metrics"]["analysis_usefulness"]
+    rows = {r["symbol"]: r for r in baseline["rows"]}
+
+    assert usefulness["evaluated"] == 2
+    assert usefulness["status"] == {"degraded": 1, "pass": 1}
+    assert usefulness["warning_codes"] == {"usefulness_missing_scenario": 1}
+    assert usefulness["top_driver_visible_rate"] == 1.0
+    assert usefulness["top_driver_scenario_rate"] == 0.5
+    assert rows["BETA"]["usefulness"]["top_driver_scenario"] is False
 
 
 def test_operator_attention_has_tasks_without_repair_object():

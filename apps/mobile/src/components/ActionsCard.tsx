@@ -61,7 +61,7 @@ export function ActionsCard({ accountId }: { accountId?: string | null }) {
         onPress={() => setExpanded((e) => !e)}
         style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}
       >
-        <Txt weight="700">Actions</Txt>
+        <Txt weight="700">Research paths</Txt>
         <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>
           {trims.length > 0 ? (
             <Pill tone="bad">{trims.length} trim</Pill>

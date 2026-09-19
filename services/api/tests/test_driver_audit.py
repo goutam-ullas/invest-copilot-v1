@@ -431,6 +431,45 @@ def test_usefulness_gate_passes_when_top_driver_is_actionable(db_engine):
     assert not any(w["code"].startswith("usefulness_") for w in out["gate"]["warnings"])
 
 
+def test_usefulness_gate_requires_top_driver_evidence():
+    read = _investor_useful_read()
+    read["evidence"] = {}
+
+    gate = A._analysis_usefulness_gate(read)
+
+    codes = {w["code"] for w in gate["warnings"]}
+    assert gate["status"] == "degraded"
+    assert "usefulness_missing_evidence" in codes
+    assert gate["checks"]["top_decision_driver"]["evidence"] is False
+
+
+def test_usefulness_gate_requires_price_needs_summary_on_top_driver():
+    read = _investor_useful_read()
+    read["expectations"] = {}
+    read["fragile"] = [{"driver_id": "mobility_growth", "reason": "largest dependency"}]
+
+    gate = A._analysis_usefulness_gate(read)
+
+    codes = {w["code"] for w in gate["warnings"]}
+    assert gate["status"] == "degraded"
+    assert "usefulness_missing_price_needs_summary" in codes
+    assert "usefulness_top_driver_hidden" not in codes
+    assert gate["checks"]["top_decision_driver"]["price_needs_summary"] is False
+
+
+def test_usefulness_gate_requires_scenario_surface_for_top_driver():
+    read = _investor_useful_read()
+    read["drivers"]["mobility_growth"].pop("price_implied", None)
+    read["sensitivities"] = [{"driver_id": "mobility_growth", "span_pct": 0.50}]
+
+    gate = A._analysis_usefulness_gate(read)
+
+    codes = {w["code"] for w in gate["warnings"]}
+    assert gate["status"] == "degraded"
+    assert "usefulness_missing_scenario" in codes
+    assert gate["checks"]["top_decision_driver"]["scenario"] is False
+
+
 def test_street_gap_with_variant_bridge_is_not_gate_degrading(db_engine):
     read = _read(mobility_growth=0.40)
     read["price"]["street_total"] = {"path": [0.12, 0.10], "basis": "street revenue estimates"}

@@ -208,14 +208,14 @@ function DemoPortfolioDecisionStrip({
         <div className="demoDecisionEyebrow">See it live</div>
         <h2 className="demoDecisionTitle rd-display">Start with the portfolio, then drill into the name that matters.</h2>
         <p className="demoDecisionText">
-          This sample portfolio is concentrated in AI infrastructure. Dawo starts from exposure, then shows what the key ticker price assumes, what evidence supports each driver, and what a tax-aware path would cost.
+          This sample portfolio is concentrated in AI infrastructure. Dawo starts from exposure, then shows what the key ticker price assumes, what evidence supports each driver, and what a tax-aware cost map would show.
         </p>
         <div className="demoDecisionActions">
           <button type="button" className="demoDecisionPrimary" onClick={openNvda}>
             Open {nvda.symbol} read
           </button>
           <button type="button" className="demoDecisionSecondary" onClick={openPlan}>
-            See tax-aware path
+            See tax-cost map
           </button>
           <button type="button" className="demoDecisionSecondary" onClick={() => {
             try { trackEvent("demo_portfolio_decision_strip_ask", { source: "portfolio_first_demo" }); } catch { /* ignore analytics failures */ }

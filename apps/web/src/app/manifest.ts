@@ -1,13 +1,13 @@
 import type { MetadataRoute } from "next";
+import { PRODUCT_CONTRACT } from "@/lib/productContract";
 
 // Web app manifest — PWA installability + Lighthouse best-practices.
 // Next auto-wires <link rel="manifest"> into the document head.
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Dawo — Investment Research & Portfolio Strategy",
+    name: "Dawo - Investment research that shows its work",
     short_name: "Dawo",
-    description:
-      "Know what you actually own, decide what your portfolio should be, and see what the move would cost in tax — every number traced to a dated source.",
+    description: PRODUCT_CONTRACT.manifestDescription,
     start_url: "/",
     display: "standalone",
     background_color: "#0a0b0d",

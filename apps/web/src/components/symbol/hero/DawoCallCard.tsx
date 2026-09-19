@@ -3,8 +3,8 @@
 /**
  * DawoCallCard — Dawo's view on a stock.
  *
- *   Header: "DAWO'S VIEW"  · conviction side-note  · "View thesis ▸"
- *   Body row 1: [UNDERVALUED]    12-mo target  $281.55  +26.6%
+ *   Header: "DAWO'S VIEW"  · evidence side-note  · "View thesis ▸"
+ *   Body row 1: [MODEL ABOVE PRICE]    12-mo target  $281.55  +26.6%
  *   Body row 2: Bear / Base / Bull / Now mini-rail with prices
  *
  * Row 1 mirrors StreetConsensusCard's row 1 structure
@@ -91,16 +91,16 @@ export type DawoCallCardProps = {
 function viewTone(view?: string | null): { color: string; label: string } {
   const v = String(view || "").toUpperCase();
   if (v === "POSITIVE" || v === "BUY")
-    return { color: "var(--tone-good, #4ade80)", label: "UNDERVALUED" };
+    return { color: "var(--tone-good, #4ade80)", label: "MODEL ABOVE PRICE" };
   if (v === "NEGATIVE" || v === "SELL")
-    return { color: "var(--tone-bad, #f87171)", label: "OVERVALUED" };
-  return { color: "var(--tone-warn, #fbbf24)", label: "FAIR VALUE" };
+    return { color: "var(--tone-bad, #f87171)", label: "MODEL BELOW PRICE" };
+  return { color: "var(--tone-warn, #fbbf24)", label: "NEAR MODEL RANGE" };
 }
 
 function convictionTone(pct: number): { color: string; label: string } {
-  if (pct >= 70) return { color: "var(--tone-good, #4ade80)", label: "High conviction" };
-  if (pct >= 40) return { color: "var(--tone-warn, #fbbf24)", label: "Medium conviction" };
-  return { color: "var(--tone-bad, #f87171)", label: "Low conviction" };
+  if (pct >= 70) return { color: "var(--tone-good, #4ade80)", label: "Strong evidence" };
+  if (pct >= 40) return { color: "var(--tone-warn, #fbbf24)", label: "Mixed evidence" };
+  return { color: "var(--tone-bad, #f87171)", label: "Thin evidence" };
 }
 
 // Compact rail with inline labels under each marker.
@@ -246,8 +246,8 @@ export function DawoCallCard(props: DawoCallCardProps) {
   // Where the per-method read exists, show what our methods actually say
   // about today's price; fall back to the old chip only on legacy rows.
   const stanceTone: Record<string, { label: string; color: string }> = {
-    not_supported: { label: "BELOW PRICE", color: "var(--tone-bad)" },
-    supported:     { label: "ABOVE PRICE", color: "var(--tone-good)" },
+    not_supported: { label: "MODEL BELOW PRICE", color: "var(--tone-bad)" },
+    supported:     { label: "MODEL ABOVE PRICE", color: "var(--tone-good)" },
     split:         { label: "METHODS SPLIT", color: "var(--tone-warn)" },
   };
   const stance = methodsVsPrice?.stance;
@@ -268,7 +268,7 @@ export function DawoCallCard(props: DawoCallCardProps) {
         const t = convictionTone(conviction);
         return (
           <span
-            title={`Conviction ${Math.round(conviction)} / 100`}
+            title={`Evidence score ${Math.round(conviction)} / 100`}
             style={{
               display: "inline-flex",
               alignItems: "center",

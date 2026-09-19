@@ -228,12 +228,12 @@ export default function PortfolioScreen() {
               <Card>
                 <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                   <View style={{ flex: 1, minWidth: 0 }}>
-                    <Txt variant="small" weight="700">Plan the next dollar</Txt>
+                    <Txt variant="small" weight="700">Map the next dollar</Txt>
                     <Txt variant="caption" tone="muted" style={{ marginTop: 2 }}>
                       See where a move best improves balance before you add more exposure.
                     </Txt>
                   </View>
-                  <Txt variant="caption" tone="accent" weight="700">Plan →</Txt>
+                  <Txt variant="caption" tone="accent" weight="700">Map →</Txt>
                 </View>
               </Card>
             </Pressable>

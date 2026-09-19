@@ -853,8 +853,8 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
       <section className="rptSection">
         <h2 className="rptSectionTitle rd-display">Exposure</h2>
         <p className="rptNarrative">
-          {hasGeo && intlPct < 5 && `Your portfolio is almost entirely US-exposed (${usPct.toFixed(0)}% domestic). Most advisors recommend 15-20% international allocation for diversification. `}
-          {hasGeo && intlPct >= 5 && intlPct < 15 && `International exposure is ${intlPct.toFixed(1)}% — below the commonly recommended 15-20% target. `}
+          {hasGeo && intlPct < 5 && `Your portfolio is almost entirely US-exposed (${usPct.toFixed(0)}% domestic). A common diversification reference range is 15-20% international exposure; the right level depends on your circumstances. `}
+          {hasGeo && intlPct >= 5 && intlPct < 15 && `International exposure is ${intlPct.toFixed(1)}% - below a common 15-20% diversification reference range. `}
           {hasGeo && intlPct >= 15 && `International exposure is ${intlPct.toFixed(1)}% by company domicile. Actual revenue exposure may be higher for US multinationals. `}
           {hasAssetClass && assetClassWeights.length > 1 && `${assetClassWeights[0].asset_class} dominant at ${assetClassWeights[0].weight.toFixed(0)}%. `}
           {hasMarketCap && `Market cap spread across ${marketCapDist.length} tiers.`}

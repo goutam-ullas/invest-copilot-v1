@@ -1,5 +1,6 @@
 "use client";
 
+import { PUBLIC_NAV_LINKS, PUBLIC_PRIMARY_CTA } from "@/lib/publicNav";
 import { useEffect, useState } from "react";
 
 // ── Benchmark catalog: matches backend BENCHMARK_CATALOG exactly ──────────
@@ -498,12 +499,13 @@ export default function BenchmarksPage() {
       <nav style={{ position: "sticky", top: 0, zIndex: 100, background: "rgba(10,12,16,0.85)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)", borderBottom: "1px solid var(--border-soft)", padding: "14px 28px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <a href="/" style={{ color: "#e4e4e7", fontWeight: 700, fontSize: "1.3rem", textDecoration: "none", letterSpacing: "-0.02em" }}>Dawo</a>
         <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-          <a href="/#how" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>How it works</a>
-          <a href="/#sample" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>Sample</a>
+          {PUBLIC_NAV_LINKS.map((link) => (
+            <a key={link.href} href={link.href} style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>{link.label}</a>
+          ))}
+          <a href="/demo" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>Demo</a>
           <a href="/accuracy" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>Accuracy</a>
-          <a href="/#faq" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>FAQ</a>
           <a href="/login" style={{ fontSize: "0.85rem", fontWeight: 500, color: "#a1a1aa", textDecoration: "none", padding: "6px 10px", borderRadius: 6 }}>Sign in</a>
-          <a href="/login" style={{ fontSize: "0.85rem", fontWeight: 700, color: "#fff", background: "#1578B5", textDecoration: "none", padding: "8px 18px", borderRadius: 8, marginLeft: 6 }}>Get started free</a>
+          <a href={PUBLIC_PRIMARY_CTA.href} style={{ fontSize: "0.85rem", fontWeight: 700, color: "#fff", background: "#1578B5", textDecoration: "none", padding: "8px 18px", borderRadius: 8, marginLeft: 6 }}>{PUBLIC_PRIMARY_CTA.label}</a>
         </div>
       </nav>
 

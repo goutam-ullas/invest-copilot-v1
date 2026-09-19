@@ -62,9 +62,9 @@ export function LeadAnalystProcess() {
           before it was useful.
         </p>
         <p style={{ ...sub, fontSize: "0.9rem" }}>
-          The output is an Undervalued / Fairly valued / Overvalued assessment with a conviction
-          score, bear, base and bull price scenarios, and a stated view on what the market may be
-          missing. It is an assessment of value, not an instruction to buy or sell.
+          The output is a sourced research read with price-needs, scenario ranges, driver evidence,
+          and what would change the picture. It is an assessment of model inputs and evidence,
+          not an instruction to buy or sell.
         </p>
       </div>
 

@@ -1,7 +1,7 @@
 /**
- * Put cash to work — the new-money allocator.
+ * Research paths — the new-money allocator.
  *
- * "I have $X to deploy" → Dawo suggests where the new cash should go to improve
+ * "I have $X to test" -> Dawo maps where new cash would change
  * the portfolio's balance (concentration dilution, missing sectors, bond carve-out
  * for near-term goals). Research, not stock tips. Pro-gated on the backend; a 403
  * renders an upgrade card. Reached from the Portfolio tab.
@@ -48,8 +48,8 @@ export default function AllocateScreen() {
     <Screen edges={[]}>
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl }}>
         <Txt variant="small" tone="muted">
-          Tell Dawo how much new cash you're adding — it suggests where to put it to balance your
-          portfolio. Research, not stock tips.
+          Tell Dawo how much new cash you want to test. It maps where that cash would change your
+          portfolio balance. Research, not stock tips.
         </Txt>
 
         {/* amount input */}
@@ -73,7 +73,7 @@ export default function AllocateScreen() {
               style={{ flex: 1, color: t.text, fontSize: fontSize.subtitle, paddingVertical: 12, marginLeft: 4 }}
             />
           </View>
-          <Button title="Plan it" onPress={submitInput} disabled={!input.trim()} />
+          <Button title="Map it" onPress={submitInput} disabled={!input.trim()} />
         </View>
 
         {/* quick amounts */}
@@ -97,8 +97,8 @@ export default function AllocateScreen() {
           <Card style={{ borderColor: t.accentBorder }}>
             <Txt variant="small" weight="800" style={{ marginBottom: 4 }}>Pro feature</Txt>
             <Txt variant="caption" tone="muted" style={{ marginBottom: 12 }}>
-              The new-money allocator is part of Dawo Pro — see exactly where to deploy cash to
-              balance your portfolio.
+              The new-money allocator is part of Dawo Pro. It shows where new cash would change
+              portfolio balance before you decide.
             </Txt>
             <Button title="Upgrade" onPress={() => Linking.openURL("https://dawo.ai/#upgrade")} />
           </Card>
@@ -121,7 +121,7 @@ export default function AllocateScreen() {
                 <Txt tone="muted" variant="small">
                   {data?.reason === "feature_disabled"
                     ? "Allocation isn't available right now."
-                    : "No suggestions — your portfolio already looks well-balanced."}
+                    : "No paths to show - your portfolio already looks well-balanced."}
                 </Txt>
               </Card>
             ) : (

@@ -12,6 +12,8 @@
  */
 
 import { LandingNav } from "@/components/landing/LandingNav";
+import { PublicFooter } from "@/components/landing/PublicFooter";
+import { PUBLIC_PRIMARY_CTA } from "@/lib/publicNav";
 import { useEffect, useState } from "react";
 
 // ── Benchmark catalog: matches backend BENCHMARK_CATALOG exactly ──────────
@@ -927,35 +929,19 @@ export default function BenchmarksPage() {
             Every number is validated against the original academic paper. See the difference yourself.
           </p>
           <div style={{ display: "flex", justifyContent: "center", gap: 12 }}>
-            <a href="/login" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "var(--accent)", color: "#fff", borderRadius: 8, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>
-              Get started free
+            <a href={PUBLIC_PRIMARY_CTA.href} style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "var(--accent)", color: "#fff", borderRadius: 8, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>
+              {PUBLIC_PRIMARY_CTA.label}
             </a>
-            <a href="/demo" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "transparent", border: "1px solid var(--border)", color: "var(--text)", borderRadius: 8, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>
-              Try demo
+            <a href="/login" style={{ display: "inline-flex", alignItems: "center", padding: "10px 24px", background: "transparent", border: "1px solid var(--border)", color: "var(--text)", borderRadius: 8, fontWeight: 600, fontSize: "0.9rem", textDecoration: "none" }}>
+              Sign in
             </a>
           </div>
         </div>
 
-        {/* Footer — uses landing page CSS classes for consistency */}
-        <footer className="landingFooter">
-          <div className="landingFooterLinks">
-            <a href="/">Home</a>
-            <a href="/accuracy">Accuracy</a>
-            <a href="/terms">Terms</a>
-            <a href="/privacy">Privacy</a>
-          </div>
-          <div className="landingFooterCopy">&copy; 2026 Dawo</div>
-          {/* Phase 7.53 — beta indicator. */}
-          <div className="landingFooterBeta">
-            <span className="landingFooterBetaTag">BETA</span>
-            <span>Feedback shapes the roadmap.</span>
-            <a href="/contact" className="landingFooterBetaLink">Send feedback →</a>
-          </div>
-          <p className="landingDisclaimer">
-            Dawo provides data-driven portfolio analysis for informational and educational purposes only.
-            Nothing on this page constitutes investment advice. Past performance does not guarantee future results.
-          </p>
-        </footer>
+        <PublicFooter
+          betaText="Feedback shapes the roadmap."
+          disclaimer="Dawo provides data-driven investment research for informational and educational purposes only. Nothing on this page constitutes investment advice. Past performance does not guarantee future results."
+        />
       </div>
     </div>
   );

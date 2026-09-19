@@ -4,6 +4,7 @@ import { Schibsted_Grotesk, Source_Sans_3 } from "next/font/google";
 import type { Metadata, Viewport } from "next";
 import { ConsentProvider } from "@/providers/ConsentProvider";
 import { PostHogProvider } from "@/providers/PostHogProvider";
+import { PRODUCT_CONTRACT, SITE_TITLE } from "@/lib/productContract";
 
 // Type (2026-09-09): Schibsted Grotesk for display and the wordmark, a
 // newsroom grotesk with an editorial voice that is rare in product UI;
@@ -30,18 +31,18 @@ const schibsted = Schibsted_Grotesk({
 const REDESIGN_ON = process.env.NEXT_PUBLIC_REDESIGN !== "0";
 
 const SITE_URL = "https://www.dawo.ai";
-const DESCRIPTION = "Investment research that shows its work for concentrated, taxable portfolios: what you actually own, what the price assumes, the evidence behind each driver, and what a move would cost in tax. Research, not advice.";
+const DESCRIPTION = PRODUCT_CONTRACT.shortDescription;
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: { default: "Dawo - Investment Research & Portfolio Strategy", template: "%s - Dawo" },
+  title: { default: SITE_TITLE, template: "%s - Dawo" },
   description: DESCRIPTION,
   robots: { index: true, follow: true },
   // NOTE: no global canonical here — a root default leaks to every child route
   // (it was making /research/*, /track-record, /pricing all canonical to "/").
   // Each page sets its own self-referential canonical; the homepage sets "/" in page.tsx.
   openGraph: {
-    title: "Dawo - Investment Research & Portfolio Strategy",
+    title: SITE_TITLE,
     description: DESCRIPTION,
     type: "website",
     siteName: "Dawo",
@@ -52,7 +53,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Dawo - Investment Research & Portfolio Strategy",
+    title: SITE_TITLE,
     description: DESCRIPTION,
     // See the openGraph note above — twitter-image.tsx supplies this.
   },
@@ -96,7 +97,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 { "@type": "Offer", name: "Beta", price: "0", priceCurrency: "USD" },
               ],
               description:
-                "Investment research that shows its work for concentrated, taxable portfolios",
+                PRODUCT_CONTRACT.headline.replace(/\.$/, "") + " for concentrated, taxable portfolios",
             }),
           }}
         />

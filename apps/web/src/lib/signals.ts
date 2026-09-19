@@ -157,8 +157,8 @@ export function streetRatingLabel(rating: number | null | undefined): string {
  * The Lead Analyst emits POSITIVE/NEUTRAL/NEGATIVE valuation
  * assessments. These render as Dawo's *read* of the name — research
  * output, never a personalized buy/sell call. The prior
- * UNDERVALUED/OVERVALUED wording whispered a trade instruction next to
- * the conviction bar; the bare directional word (paired with its
+ * old valuation-verdict wording whispered a trade instruction next to
+ * the evidence bar; the bare directional word (paired with its
  * "View"/"Dawo" context label at the render site) keeps it an
  * assessment.
  */

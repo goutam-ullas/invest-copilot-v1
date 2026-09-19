@@ -241,10 +241,10 @@ function buildGeoExplanation(chartData: { name: string; value: number }[]): stri
   const usWeight = chartData.find((d) => d.name === "United States")?.value || 0;
   const intlWeight = 100 - usWeight;
   if (intlWeight < 5) {
-    return `Nearly all US-exposed (${usWeight.toFixed(0)}%). Most advisors recommend 15–20% international for diversification.`;
+    return `Nearly all US-exposed (${usWeight.toFixed(0)}%). A common diversification reference range is 15-20% international exposure; the right level depends on your circumstances.`;
   }
   if (intlWeight < 15) {
-    return `${intlWeight.toFixed(0)}% international — below the commonly recommended 15–20% target.`;
+    return `${intlWeight.toFixed(0)}% international - below a common 15-20% diversification reference range.`;
   }
   return `${intlWeight.toFixed(0)}% international by company domicile. Actual revenue exposure may be higher for US multinationals.`;
 }

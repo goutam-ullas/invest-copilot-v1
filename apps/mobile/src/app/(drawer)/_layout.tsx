@@ -3,7 +3,7 @@
  *
  * The app opens on the conversation home (the `index` route — greeting +
  * composer). The burger opens a clean slide-in menu: the Dawo wordmark, New
- * chat, recent conversations, then the surfaces (Portfolio · Plan ·
+ * chat, recent conversations, then the surfaces (Portfolio · Research paths ·
  * Research · Today · Settings), with the account pinned at the bottom. The top
  * bar carries the section title (center) + the notification bell + the ✦
  * shortcut to /chat on the right.
@@ -25,7 +25,7 @@ import { useAuth } from "../../auth/AuthProvider";
 // import. NAV_ITEMS mirrors the Drawer.Screen routes below. Monochrome Ionicons outlines.
 const NAV_ITEMS: { name: string; label: string; icon: keyof typeof Ionicons.glyphMap; href?: string }[] = [
   { name: "portfolio", label: "Portfolio", icon: "briefcase-outline" },
-  { name: "plan", label: "Plan", icon: "map-outline", href: "/allocate" },
+  { name: "plan", label: "Research paths", icon: "map-outline", href: "/allocate" },
   { name: "opportunities", label: "Research", icon: "search-outline" },
   { name: "today", label: "Today", icon: "today-outline" },
   { name: "settings", label: "Settings", icon: "settings-outline" },

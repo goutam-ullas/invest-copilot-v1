@@ -1145,6 +1145,36 @@ def _operator_attention(read: dict[str, Any], region: str) -> dict[str, Any]:
     }
 
 
+def _analysis_usefulness_summary(audit: dict[str, Any]) -> dict[str, Any]:
+    gate = audit.get("gate") or {}
+    checks = audit.get("checks") or {}
+    useful = checks.get("analysis_usefulness") or {}
+    warning_codes = [
+        str(w.get("code"))
+        for w in (gate.get("warnings") or [])
+        if isinstance(w, dict) and str(w.get("code") or "").startswith("usefulness_")
+    ]
+    top = useful.get("top_decision_driver") or {}
+    return {
+        "evaluated": bool(useful.get("evaluated")),
+        "status": "degraded" if warning_codes else ("pass" if useful.get("evaluated") else "not_evaluated"),
+        "warning_codes": warning_codes,
+        "top_driver_id": useful.get("top_driver_id"),
+        "top_driver_share": useful.get("top_driver_share"),
+        "top_driver_visible": bool(top.get("front_surface")) if top else False,
+        "top_driver_supported": bool(top.get("support_surface")) if top else False,
+        "top_driver_evidenced": bool(top.get("evidence")) if top else False,
+        "top_driver_scenario": bool(top.get("scenario")) if top else False,
+        "top_driver_watch": bool(top.get("watch")) if top else False,
+        "top_driver_case": bool(top.get("case")) if top else False,
+        "top_driver_price_needs_summary": bool(top.get("price_needs_summary")) if top else False,
+    }
+
+
+def _rate(n: int, d: int) -> float | None:
+    return round(n / d, 4) if d else None
+
+
 def build_quality_baseline(reads: list[dict[str, Any]], *, scope: str, region: str = "us") -> dict[str, Any]:
     """Summarize a batch of UI-equivalent reads into a repeatable baseline."""
     rows: list[dict[str, Any]] = []
@@ -1154,6 +1184,7 @@ def build_quality_baseline(reads: list[dict[str, Any]], *, scope: str, region: s
         polish = audit.get("polish") or ((audit.get("checks") or {}).get("polish") or {})
         flags = audit.get("flags") or []
         attention = _operator_attention(read, region)
+        usefulness = _analysis_usefulness_summary(audit)
         rows.append({
             "symbol": read.get("symbol"),
             "ok": bool(read.get("ok")),
@@ -1166,6 +1197,7 @@ def build_quality_baseline(reads: list[dict[str, Any]], *, scope: str, region: s
             "medium_flags": [f.get("code") for f in flags if isinstance(f, dict) and f.get("severity") == "medium"],
             "coverage": (read.get("coverage") or {}).get("share_with_4_quarterly"),
             "operator_attention": attention or None,
+            "usefulness": usefulness,
         })
     attention_rows = [r["operator_attention"] for r in rows if isinstance(r.get("operator_attention"), dict)]
     task_rows = [
@@ -1174,6 +1206,9 @@ def build_quality_baseline(reads: list[dict[str, Any]], *, scope: str, region: s
         for t in (attention.get("operator_tasks") or [])
         if isinstance(t, dict)
     ]
+    useful_rows = [r.get("usefulness") or {} for r in rows]
+    evaluated_useful = [u for u in useful_rows if u.get("evaluated")]
+    evaluated_n = len(evaluated_useful)
     metrics = {
         "symbols": len(rows),
         "ok": sum(1 for r in rows if r["ok"]),
@@ -1191,6 +1226,18 @@ def build_quality_baseline(reads: list[dict[str, Any]], *, scope: str, region: s
             "repair_statuses": _counter(s for a in attention_rows for s in (a.get("repair_statuses") or [])),
             "task_providers": _counter(t.get("provider") for t in task_rows),
             "task_sources": _counter(t.get("source") for t in task_rows),
+        },
+        "analysis_usefulness": {
+            "evaluated": evaluated_n,
+            "status": _counter(u.get("status") for u in useful_rows),
+            "warning_codes": _counter(c for u in useful_rows for c in (u.get("warning_codes") or [])),
+            "top_driver_visible_rate": _rate(sum(1 for u in evaluated_useful if u.get("top_driver_visible")), evaluated_n),
+            "top_driver_supported_rate": _rate(sum(1 for u in evaluated_useful if u.get("top_driver_supported")), evaluated_n),
+            "top_driver_evidenced_rate": _rate(sum(1 for u in evaluated_useful if u.get("top_driver_evidenced")), evaluated_n),
+            "top_driver_scenario_rate": _rate(sum(1 for u in evaluated_useful if u.get("top_driver_scenario")), evaluated_n),
+            "top_driver_watch_rate": _rate(sum(1 for u in evaluated_useful if u.get("top_driver_watch")), evaluated_n),
+            "top_driver_case_rate": _rate(sum(1 for u in evaluated_useful if u.get("top_driver_case")), evaluated_n),
+            "top_driver_price_needs_summary_rate": _rate(sum(1 for u in evaluated_useful if u.get("top_driver_price_needs_summary")), evaluated_n),
         },
     }
     return {

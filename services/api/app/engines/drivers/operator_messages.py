@@ -30,7 +30,10 @@ OPERATOR_WARNING_CODES = {
     "kernel_inputs_reconciliation_required",
     "provider_contradiction",
     "usefulness_case_misses_top_driver",
+    "usefulness_missing_evidence",
     "usefulness_missing_case",
+    "usefulness_missing_price_needs_summary",
+    "usefulness_missing_scenario",
     "usefulness_missing_sensitivity_map",
     "usefulness_missing_watch",
     "usefulness_stale_case",
@@ -301,6 +304,30 @@ def _operator_tasks(repair: dict[str, Any] | None, items: list[dict[str, Any]] |
             "Rebuild the price-needs sentence, fragility map, and support tags around the largest measured valuation driver.",
             reason="The read passes arithmetic checks but hides or undersupports the assumption that moves valuation most.",
             source="decision surface",
+            severity="medium",
+        ))
+    if "price_needs_sentence_rebuild_required" in blob or "usefulness_missing_price_needs_summary" in item_codes:
+        tasks.append(_task(
+            "Dawo read composer",
+            "Rebuild the price-needs summary so it names the largest valuation driver and the exact assumption today's price requires.",
+            reason="The read is numerically clean but the headline summary is not bound to the load-bearing driver.",
+            source="price-needs sentence",
+            severity="medium",
+        ))
+    if "evidence_tagging_rebuild_required" in blob or "usefulness_missing_evidence" in item_codes:
+        tasks.append(_task(
+            "Dawo evidence engine",
+            "Retag evidence for the largest valuation driver before allowing the read to pass usefulness.",
+            reason="The load-bearing valuation driver is not backed by tagged source evidence in the investor-facing read.",
+            source="driver evidence",
+            severity="medium",
+        ))
+    if "scenario_surface_rebuild_required" in blob or "usefulness_missing_scenario" in item_codes:
+        tasks.append(_task(
+            "Dawo scenario engine",
+            "Rebuild the price-implied solve and scenario/reprice surface for the largest valuation driver.",
+            reason="The read does not let the investor test the assumption that moves valuation most.",
+            source="scenario surface",
             severity="medium",
         ))
     seen: set[tuple[str, str]] = set()

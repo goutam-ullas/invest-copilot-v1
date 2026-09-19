@@ -1,4 +1,5 @@
 import { LandingNav } from "@/components/landing/LandingNav";
+import { PublicFooter } from "@/components/landing/PublicFooter";
 import Link from "next/link";
 
 const POSTS = [
@@ -70,18 +71,7 @@ export default function BlogIndex() {
         </div>
       </main>
 
-      <footer className="landingFooter" style={{ marginTop: 80 }}>
-        <div className="landingFooterLinks">
-          <a href="/demo">Demo</a>
-          <a href="/methodology">Methodology</a>
-          <a href="/blog">Blog</a>
-          <a href="/glossary">Glossary</a>
-          <a href="/contact">Contact</a>
-          <a href="/terms">Terms</a>
-          <a href="/privacy">Privacy</a>
-        </div>
-        <div className="landingFooterCopy">&copy; 2026 Dawo</div>
-      </footer>
+      <PublicFooter style={{ marginTop: 80 }} />
     </div>
   );
 }

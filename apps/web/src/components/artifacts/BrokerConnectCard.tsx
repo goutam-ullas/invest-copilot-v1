@@ -196,7 +196,7 @@ export function BrokerConnectCard() {
           {connections.length > 0 ? "Add another account" : "Connect your brokerage"}
         </div>
         <div style={{ fontSize: "0.84rem", color: "var(--muted)", marginBottom: 18, lineHeight: 1.5 }}>
-          Link your brokerage to automatically import holdings, track P&L, and get personalized recommendations.
+          Link your brokerage to automatically import holdings, track P&L, and get portfolio-specific research.
         </div>
 
         {/* Pro/Advisor: account picker */}

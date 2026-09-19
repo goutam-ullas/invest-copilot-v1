@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * ViewGauge — compact conviction gauge.
+ * ViewGauge — compact evidence gauge.
  *
  * Phase 7.7 — supports two variants:
  *
@@ -15,7 +15,7 @@
  *       in ViewPanel. Kept for backward compat; no longer the default.
  *
  * Band color follows the view tone (POSITIVE green / NEUTRAL amber /
- * NEGATIVE red) and the conviction band label (Low / Moderate / High)
+ * NEGATIVE red) and the evidence band label (Thin / Mixed / Strong)
  * is rendered below the gauge in both variants.
  *
  * Pure SVG/CSS, no dependencies.
@@ -47,9 +47,9 @@ function gaugeColor(view?: string | null): string {
 }
 
 function bandLabel(conv: number): string {
-  if (conv >= 70) return "High conviction";
-  if (conv >= 50) return "Moderate conviction";
-  return "Low conviction";
+  if (conv >= 70) return "Strong evidence";
+  if (conv >= 50) return "Mixed evidence";
+  return "Thin evidence";
 }
 
 /** Describe a 180° arc from the left-bottom to the right-bottom of a semicircle. */

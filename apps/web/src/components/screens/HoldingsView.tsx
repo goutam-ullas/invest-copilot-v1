@@ -340,7 +340,7 @@ export function HoldingsView({ onOpenResearch }: Props) {
           const pnl = h.unrealized_pnl || h.pnl || 0;
           const conviction = h.conviction || 0;
           const view = (h.analyst_view_raw || "").toUpperCase();
-          const verdictLabel = view === "POSITIVE" ? "UNDERVALUED" : view === "NEGATIVE" ? "OVERVALUED" : view === "NEUTRAL" ? "FAIR VALUE" : "";
+          const verdictLabel = view === "POSITIVE" ? "MODEL ABOVE PRICE" : view === "NEGATIVE" ? "MODEL BELOW PRICE" : view === "NEUTRAL" ? "NEAR MODEL RANGE" : "";
           const verdictClass = view === "POSITIVE" ? "verdictBuy" : view === "NEGATIVE" ? "verdictTrim" : "verdictHold";
 
           return (

@@ -511,6 +511,47 @@ def _case_mentions_driver(read: dict, driver_id: str) -> bool:
     return any(n and n in blob for n in needles)
 
 
+def _price_needs_summary_mentions_driver(read: dict, driver_id: str) -> bool:
+    sentence = ((read.get("expectations") or {}).get("sentence") or {})
+    if not isinstance(sentence, dict):
+        return False
+    parts = sentence.get("parts") or {}
+    if isinstance(parts, dict) and str(parts.get("driver_id") or "") == driver_id:
+        return True
+    if str(sentence.get("driver_id") or "") == driver_id:
+        return True
+    row = (read.get("drivers") or {}).get(driver_id) or {}
+    label = str(row.get("label") or "").strip().lower()
+    needles = [driver_id.lower()]
+    if label:
+        needles.append(label)
+    text = " ".join(
+        str(sentence.get(k) or "")
+        for k in ("text", "headline", "body", "summary")
+    ).lower()
+    return any(n and n in text for n in needles)
+
+
+def _has_scenario_surface_for_driver(read: dict, driver_id: str) -> bool:
+    row = (read.get("drivers") or {}).get(driver_id) or {}
+    pi = row.get("price_implied") or {}
+    if _num(pi.get("value")) is not None and (
+        _num(pi.get("price_at")) is not None
+        or _num(pi.get("price_down")) is not None
+        or _num(pi.get("price_up")) is not None
+    ):
+        return True
+    vp = (read.get("variant_perception") or {}).get(driver_id) or {}
+    if isinstance(vp, dict) and any(_num(vp.get(k)) is not None for k in ("price_implied", "trend", "delta")):
+        return True
+    for s in read.get("sensitivities") or []:
+        if not isinstance(s, dict) or str(s.get("driver_id") or "") != driver_id:
+            continue
+        if any(_num(s.get(k)) is not None for k in ("price_down", "price_up", "price_at")):
+            return True
+    return False
+
+
 def _case_quality(read: dict, top_driver_id: str | None = None) -> dict[str, Any]:
     case = read.get("case") or {}
     if not isinstance(case, dict) or not case:
@@ -547,10 +588,12 @@ def _decision_surface_context(read: dict, driver_id: str, share: float) -> dict[
     watch_hit = any((w or {}).get("driver_id") == did for w in (read.get("watches") or []) if isinstance(w, dict))
     evidence_hit = _has_evidence_for_driver(read, did)
     case_hit = _case_mentions_driver(read, did)
+    summary_hit = _price_needs_summary_mentions_driver(read, did)
+    scenario_hit = _has_scenario_surface_for_driver(read, did)
     explained_by = list(base.get("explained_by") or [])
     if case_hit:
         explained_by.append("two_sided_case")
-    front = sentence_driver == did or fragile_hit
+    front = sentence_driver == did or fragile_hit or summary_hit
     support = evidence_hit or watch_hit or case_hit
     return {
         **base,
@@ -558,6 +601,9 @@ def _decision_surface_context(read: dict, driver_id: str, share: float) -> dict[
         "explained_by": explained_by,
         "front_surface": bool(front),
         "support_surface": bool(support),
+        "price_needs_summary": bool(summary_hit),
+        "evidence": bool(evidence_hit),
+        "scenario": bool(scenario_hit),
         "watch": bool(watch_hit),
         "case": bool(case_hit),
     }
@@ -619,6 +665,33 @@ def _analysis_usefulness_gate(read: dict, sensitivity_shares: dict[str, float] |
             driver_id=top_id,
             root_cause="top_sensitivity_driver_lacks_decision_support",
             repair="attach tagged evidence, a watch condition, or bull/bear case support to the largest valuation driver",
+        ))
+
+    if not surface.get("price_needs_summary"):
+        warnings.append(_gate_item(
+            "usefulness_missing_price_needs_summary",
+            f"{label}: the read does not tie the price-needs summary to the largest valuation driver.",
+            driver_id=top_id,
+            root_cause="price_needs_summary_not_bound_to_top_driver",
+            repair="rebuild the price-needs sentence so it names the top valuation driver and the model-implied assumption",
+        ))
+
+    if not surface.get("evidence"):
+        warnings.append(_gate_item(
+            "usefulness_missing_evidence",
+            f"{label}: the largest valuation driver has no tagged evidence in the read.",
+            driver_id=top_id,
+            root_cause="top_sensitivity_driver_lacks_tagged_evidence",
+            repair="rebuild evidence tagging for the top valuation driver before publishing the read",
+        ))
+
+    if not surface.get("scenario"):
+        warnings.append(_gate_item(
+            "usefulness_missing_scenario",
+            f"{label}: the read does not expose a scenario or reprice surface for the largest valuation driver.",
+            driver_id=top_id,
+            root_cause="top_sensitivity_driver_not_repriceable_for_user",
+            repair="rerun the price-implied solve and sensitivity surface for the top valuation driver",
         ))
 
     if not surface.get("watch"):

@@ -1,6 +1,8 @@
 import { FaqAccordion, HashScroller } from "./LandingInteractive";
 import { LandingNav } from "./LandingNav";
 import { BuildBar, CompareBars, Swatch } from "@/components/charts/Bars";
+import { PRODUCT_CONTRACT } from "@/lib/productContract";
+import { PUBLIC_FOOTER_LINKS } from "@/lib/publicNav";
 
 // Beta access model — everything free, one line: anonymous vs account.
 //
@@ -14,10 +16,9 @@ import { BuildBar, CompareBars, Swatch } from "@/components/charts/Bars";
 // BETA_ALL_FREE=0 on the API in the same change, or they part company again.
 const PRICING_V2 = process.env.NEXT_PUBLIC_PRICING_V2 !== "0";
 
-const HERO_HEADLINE = "Investment research that shows its work.";
-const HERO_PROMISE = "For concentrated portfolios where every move has tax consequences.";
-const HERO_SUBCOPY =
-  "Dawo turns your portfolio and any ticker into a sourced decision read: true exposure, market-implied growth, the evidence behind each driver, and a tax-aware path from today's holdings to the plan you meant to build.";
+const HERO_HEADLINE = PRODUCT_CONTRACT.headline;
+const HERO_PROMISE = PRODUCT_CONTRACT.audience;
+const HERO_SUBCOPY = PRODUCT_CONTRACT.promise;
 
 // ─── The "plan half" demo data ───────────────────────────────────────────────
 // One illustrative $420k portfolio runs through all three sections below, so
@@ -81,7 +82,7 @@ const DEMO_TAX = [
 
 const FAQS = [
   { q: "Can I import my existing portfolio?", a: "Yes - connect via SnapTrade (Fidelity, Vanguard, Schwab, IBKR, Robinhood, and more), or upload a CSV or screenshot. All your accounts merge into one unified portfolio so Dawo can analyze your full picture." },
-  { q: "What does Dawo cost?", a: "Nothing, during beta. Every part of it is free - the research, the strategy lab, the portfolio work, the tax-aware transition path. No credit card, no trial clock, no feature held back for a paid tier. There will be a paid plan eventually, and we haven't settled what sits in it; what we can say is that we're not going to take away something you're already relying on." },
+  { q: "What does Dawo cost?", a: "Nothing, during beta. Every part of it is free - the research, the strategy lab, the portfolio work, and the tax-aware cost maps for moves you choose to test. No credit card, no trial clock, no feature held back for a paid tier. There will be a paid plan eventually, and we haven't settled what sits in it; what we can say is that we're not going to take away something you're already relying on." },
   { q: "Why do I need an account?", a: "So Dawo can save your work. The strategy lab and the portfolio check both run without one. An account stores the things that are yours - a saved mix, a target allocation, a decision you recorded - and lets Dawo work from your actual holdings. The email address is used to notify you when something you decided to watch actually changes." },
   { q: "How is this different from sell-side research?", a: "Sell-side research covers the names a desk covers, for institutional clients, and hands you a rating and a price target. Dawo works on what you actually own, and instead of a rating it gives you the evidence: what today's price needs from the drivers the company reports, where the filings and calls lean, each figure dated and one click from its source. The view is yours to write, and Dawo keeps the record and tells you when a print changes it." },
   { q: "Will Dawo tell me what stocks to buy?", a: "No. Dawo does not hand out buy or sell signals, and it does not give you a verdict to adopt. It shows what today's price needs from the drivers the company reports, where the evidence leans, and what would change the picture. You write down what you believe; Dawo keeps the record and tells you when the facts change." },
@@ -283,7 +284,7 @@ export function LandingPage() {
             </p>
           </div>
 
-          {/* Right — the tax-aware path */}
+          {/* Right - the tax-cost map */}
           <div>
             <h2 className="landingColTitle">The reason it stays that way is the tax. Here&apos;s the number.</h2>
             <p className="landingColSub">
@@ -480,15 +481,9 @@ export function LandingPage() {
           🏆 Best Project — Product Faculty AI PM Demo Day · judged by OpenAI, Anthropic &amp; Menlo Ventures
         </div>
         <div className="landingFooterLinks">
-          <a href="/demo">Demo</a>
-          <a href="/read">Reads</a>
-          <a href="/ledger">Ledger</a>
-          <a href="/methodology">Methodology</a>
-          <a href="/blog">Blog</a>
-          <a href="/glossary">Glossary</a>
-          <a href="/contact">Contact</a>
-          <a href="/terms">Terms</a>
-          <a href="/privacy">Privacy</a>
+          {PUBLIC_FOOTER_LINKS.map((link) => (
+            <a key={link.href} href={link.href}>{link.label}</a>
+          ))}
         </div>
         <div className="landingFooterCopy">&copy; 2026 Dawo</div>
         <div className="landingFooterBeta">

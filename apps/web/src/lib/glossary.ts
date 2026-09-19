@@ -1221,7 +1221,7 @@ export const GLOSSARY = {
     definition:
       "A composite score combining analyst coverage depth, estimate dispersion, revision breadth, and beat/miss history into a single high/medium/low label.",
     why_it_matters:
-      "High conviction = many analysts, broad agreement, directional revisions, consistent beats. Low = thin coverage or wide disagreement.",
+      "Strong evidence = many analysts, broad agreement, directional revisions, consistent beats. Thin evidence = thin coverage or wide disagreement.",
     domain: "valuation",
   },
   superinvestor: {

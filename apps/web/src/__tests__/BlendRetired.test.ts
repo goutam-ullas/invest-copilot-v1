@@ -101,7 +101,7 @@ describe("the verdict label", () => {
     // Every one of the eight demo symbols read NEUTRAL while expected upside
     // ran from -15.8% to +42.8%. The chip now reports something with content.
     expect(card).toContain("stanceTone");
-    expect(card).toContain("BELOW PRICE");
+    expect(card).toContain("MODEL BELOW PRICE");
     expect(card).toContain("METHODS SPLIT");
   });
 
