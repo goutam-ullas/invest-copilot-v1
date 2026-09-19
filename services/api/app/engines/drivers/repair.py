@@ -312,11 +312,59 @@ def _reported_number_position(value: float | None, unit: str | None, quote_norm:
     return None
 
 
+def _looks_like_computed_xbrl_ratio(driver: dict, unit: str | None, source: str | None, quote: str) -> bool:
+    if str(source or "").lower() != "xbrl":
+        return False
+    if (unit or driver.get("unit") or "") != "ratio":
+        return False
+    q = str(quote or "")
+    ql = q.lower()
+    return "/" in q and any(tok in ql for tok in ("revenue", "revenues", "salesrevenuenet", "revenuefromcontract"))
+
+
+def _looks_like_deterministic_derived_row(source: str | None, quote: str) -> bool:
+    if str(source or "").lower() != "derived":
+        return False
+    q = str(quote or "").lower()
+    return q.startswith("identity:") or q.startswith("derived:")
+
+
+def _looks_like_driver_table_row(driver: dict, quote: str) -> bool:
+    if "|" not in str(quote or ""):
+        return False
+    try:
+        from . import observations as O
+
+        qn = O._norm(quote)
+        phrases = [
+            str(driver.get("stated_as") or ""),
+            str(driver.get("label") or ""),
+            str(driver.get("id") or "").replace("_", " "),
+        ]
+        for phrase in phrases:
+            pn = O._norm(phrase)
+            if pn and pn in qn:
+                return True
+        words: list[str] = []
+        for phrase in phrases:
+            for word in re.split(r"[^a-z0-9]+", phrase.lower()):
+                if len(word) > 2 and word not in _LOCALITY_GENERIC and word not in words:
+                    words.append(word)
+        return bool(words) and all(w in qn for w in words[:4])
+    except Exception:
+        return False
+
+
 def _bad_observation_reason(driver: dict, value: float | None, unit: str | None, source: str | None, quote: str | None) -> str | None:
     q = str(quote or "").strip()
     label = str(driver.get("label") or driver.get("id") or "")
     if "(rest of segment)" in label.lower() and source != "company_segments":
         return "rest_of_segment_requires_company_segments_source"
+    if _looks_like_computed_xbrl_ratio(driver, unit, source, q):
+        return None
+    if _looks_like_deterministic_derived_row(source, q):
+        return None
+    table_row_ok = _looks_like_driver_table_row(driver, q)
     if (
         source == "company_segments"
         and (unit or driver.get("unit") or "pct") == "pct"
@@ -331,7 +379,7 @@ def _bad_observation_reason(driver: dict, value: float | None, unit: str | None,
             from . import observations as O
 
             qn = O._norm(q)
-            if not O._states_the_quantity(driver, qn):  # deterministic row-level repair; validator owns the rule
+            if not table_row_ok and not O._states_the_quantity(driver, qn):  # deterministic row-level repair; validator owns the rule
                 return "quote_not_specific_to_driver"
             kind = str(driver.get("kind") or "growth").lower()
             u = unit or driver.get("unit") or "pct"
@@ -364,7 +412,7 @@ def _quarantine_invalid_provider_observations(symbol: str, region: str, read: di
     driver_ids = sorted({
         str(w.get("driver_id"))
         for w in warnings
-        if isinstance(w, dict) and w.get("code") in {"provider_contradiction", "provider_conflict"} and w.get("driver_id")
+        if isinstance(w, dict) and w.get("code") in {"provider_contradiction", "provider_conflict", "invalid_displayed_observation"} and w.get("driver_id")
     })
     if not driver_ids:
         return {"ok": True, "deleted": 0, "drivers": []}
@@ -501,6 +549,8 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
             if code == "math_price_implied_miss":
                 unfixed.append({**b, "repair_status": "rerun_after_structural_repairs"})
                 continue
+            if code == "invalid_displayed_observation":
+                continue
             unfixed.append({**b, "repair_status": "no_deterministic_repair"})
 
         handled_warning_codes = {"stale_material_driver"}
@@ -519,9 +569,11 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
                 handled_warning_codes.update(CASE_USEFULNESS_WARNING_CODES)
 
         provider_items = (
-            [x for x in warnings if isinstance(x, dict) and x.get("code") == "provider_contradiction"]
+            [x for x in blockers if isinstance(x, dict) and x.get("code") == "invalid_displayed_observation"]
+            +
+            [x for x in warnings if isinstance(x, dict) and x.get("code") in {"provider_contradiction", "invalid_displayed_observation"}]
             + [x for x in (read.get("audit") or {}).get("flags") or []
-               if isinstance(x, dict) and x.get("code") == "provider_conflict"]
+               if isinstance(x, dict) and x.get("code") in {"provider_conflict", "invalid_displayed_observation"}]
         )
         if provider_items:
             after = _quarantine_invalid_provider_observations(sym, region, read, conn, st, provider_items)
@@ -532,6 +584,11 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
             })
             if after.get("ok") and int(after.get("deleted") or 0) > 0:
                 handled_warning_codes.add("provider_contradiction")
+                handled_warning_codes.add("invalid_displayed_observation")
+            elif any(isinstance(x, dict) and x.get("code") == "invalid_displayed_observation" for x in provider_items):
+                for x in provider_items:
+                    if isinstance(x, dict) and x.get("code") == "invalid_displayed_observation":
+                        unfixed.append({**x, "repair_status": "invalid_observation_quarantine_required"})
 
         rationale_items = [x for x in warnings if isinstance(x, dict) and x.get("code") == "read_rationale_stale_or_contradictory"]
         if rationale_items:
@@ -560,6 +617,8 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
                 status = "calibration_rebuild_required"
             elif code == "provider_contradiction":
                 status = "provider_reconciliation_required"
+            elif code == "invalid_displayed_observation":
+                status = "invalid_observation_quarantine_required"
             elif code == "read_rationale_stale_or_contradictory":
                 status = "rationale_rewrite_required"
             elif code == "material_definition_missing":

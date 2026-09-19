@@ -360,6 +360,33 @@ def test_provider_contradiction_degrades_material_driver_readiness(db_engine):
     assert any(f["code"] == "provider_conflict" and f["severity"] == "high" for f in out["flags"])
 
 
+def test_invalid_displayed_observation_blocks_the_integrity_gate(db_engine):
+    read = _investor_useful_read()
+    read["drivers"]["mobility_growth"]["reported"] = {
+        "period_end": "2026-06-30",
+        "cadence": "quarterly",
+        "source": "transcript",
+        "value": 0.17,
+    }
+    with db_engine.begin() as c:
+        c.execute(text("""
+            INSERT INTO driver_kpi_observations
+              (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote)
+            VALUES
+              ('UBER', 'us', 'mobility_growth', '2026-06-30', 'quarterly', 0.17, 'pct', 'transcript', 'wrong-topic',
+               'John Ternus: Thanks, Tim, and thanks to everyone on the call. Stepping into the role of CEO is an honor.')
+        """))
+
+    with db_engine.connect() as c:
+        obs = V.observations("UBER", c, "us")
+        out = A.audit(read, c, "us", observations=obs)
+
+    assert out["gate"]["status"] == "blocked"
+    assert any(b["code"] == "invalid_displayed_observation" and b["driver_id"] == "mobility_growth"
+               for b in out["gate"]["blockers"])
+    assert out["checks"]["displayed_observation_validation"]["invalid"][0]["reason"] == "quote_not_specific_to_driver"
+
+
 def test_provider_conflict_ignores_different_cadence_than_reported_read(db_engine):
     with db_engine.begin() as c:
         c.execute(text("""

@@ -429,6 +429,48 @@ def test_medium_provider_conflict_triggers_quarantine_repair(db_engine):
     assert [r[0] for r in rows] == ["good"]
 
 
+def test_invalid_displayed_observation_triggers_quarantine_repair(db_engine):
+    driver_id = "mac_growth"
+    st = _structure("adjusted_ebitda_margin")
+    st["segments"][0]["drivers"][0].update({
+        "id": driver_id,
+        "label": "Mac revenue growth",
+        "stated_as": "Mac revenue",
+        "history_source": "company_segments",
+    })
+    st["segments"][0]["growth_expr"] = driver_id
+    read = {
+        "audit": {"gate": {"status": "blocked", "blockers": [{
+            "code": "invalid_displayed_observation",
+            "driver_id": driver_id,
+            "text": "bad displayed row",
+        }]}}
+    }
+    with db_engine.connect() as conn:
+        store_structure(conn, "AAPL", "us", st, status="active", identity={"ok": True}, authored_by="test")
+        conn.execute(text("""
+            INSERT INTO driver_kpi_observations
+              (symbol, region, driver_id, period_end, value, unit, source, source_ref, quote)
+            VALUES
+              ('AAPL', 'us', :driver_id, '2026-03-28', 0.17, 'pct', 'transcript', 'bad',
+               'John Ternus: Thanks, Tim, and thanks to everyone on the call. Stepping into the role of CEO is an honor.'),
+              ('AAPL', 'us', :driver_id, '2025-06-28', 0.071, 'pct', 'company_segments', 'good',
+               'segment revenue 7,391,000,000 vs 6,900,000,000 in the year earlier quarter')
+        """), {"driver_id": driver_id})
+        out = R.repair_read("AAPL", "us", read, conn)
+        rows = conn.execute(text("""
+            SELECT source_ref
+            FROM driver_kpi_observations
+            WHERE symbol = 'AAPL' AND region = 'us' AND driver_id = :driver_id
+            ORDER BY source_ref
+        """), {"driver_id": driver_id}).fetchall()
+
+    assert out["ok"] is True and out["changed"] is True
+    action = next(a for a in out["actions"] if a["kind"] == "quarantine_invalid_provider_observations")
+    assert action["after"]["deleted"] == 1
+    assert [r[0] for r in rows] == ["good"]
+
+
 def test_provider_quarantine_keeps_computed_company_segment_growth():
     driver = {
         "id": "mobility_growth",
@@ -440,6 +482,59 @@ def test_provider_quarantine_keeps_computed_company_segment_growth():
     quote = "segment revenue 29,670,000,000 vs 25,087,000,000 in the prior fiscal year"
 
     assert R._bad_observation_reason(driver, 0.18268426, "pct", "company_segments", quote) is None
+
+
+def test_provider_quarantine_keeps_computed_xbrl_ratio():
+    driver = {
+        "id": "opex_ratio",
+        "label": "GAAP operating expenses to revenue",
+        "unit": "ratio",
+        "kind": "cost",
+        "history_source": "xbrl",
+    }
+    quote = "GrossProfit-ProfitLossFromOperatingActivities = 123000000 / Revenue 1000000000"
+
+    assert R._bad_observation_reason(driver, 0.123, "ratio", "xbrl", quote) is None
+
+
+def test_provider_quarantine_keeps_driver_specific_release_table_row():
+    driver = {
+        "id": "third_party_seller_services_growth",
+        "label": "Third-party seller services revenue growth",
+        "unit": "pct",
+        "kind": "growth",
+        "history_source": "press_release",
+    }
+    quote = "Third-party seller services (3) | $45,103 | $38,251 | 18 | %"
+
+    assert R._bad_observation_reason(driver, 0.18, "pct", "press_release", quote) is None
+
+
+def test_provider_quarantine_keeps_deterministic_derived_identity_row():
+    driver = {
+        "id": "mobility_revenue_margin_change",
+        "label": "Mobility Revenue Margin",
+        "unit": "pct",
+        "kind": "mix",
+        "history_source": "derived",
+    }
+    quote = "identity:mobility:2026-06-30"
+
+    assert R._bad_observation_reason(driver, -0.166667, "pct", "derived", quote) is None
+
+
+def test_provider_quarantine_rejects_wrong_topic_transcript_row():
+    driver = {
+        "id": "ipad_growth",
+        "label": "iPad revenue growth",
+        "stated_as": "iPad revenue",
+        "unit": "pct",
+        "kind": "growth",
+        "history_source": "company_segments",
+    }
+    quote = "John Ternus: Thanks, Tim, and thanks to everyone on the call. Stepping into the role of CEO is an honor."
+
+    assert R._bad_observation_reason(driver, 0.17, "pct", "transcript", quote) == "quote_not_specific_to_driver"
 
 
 def test_provider_quarantine_rejects_total_revenue_number_before_driver_label():

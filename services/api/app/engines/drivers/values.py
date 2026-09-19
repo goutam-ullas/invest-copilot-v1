@@ -312,32 +312,94 @@ def price_drivers(ctx: dict, structure: dict, driver_paths: dict[str, list[float
 # Sources
 # ---------------------------------------------------------------------------
 def observations(symbol: str, conn, region: str = "us") -> dict[str, list[dict]]:
-    """{driver_id: [{period_end, value, cadence, source}, ...]} newest last."""
+    """{driver_id: [{period_end, value, cadence, source, unit, quote}, ...]} newest last."""
     rows = conn.execute(text("""
-        SELECT driver_id, period_end, value, cadence, source FROM driver_kpi_observations
+        SELECT driver_id, period_end, value, cadence, source, unit, source_ref, quote FROM driver_kpi_observations
         WHERE symbol = :s AND region = :r ORDER BY driver_id, period_end"""), {"s": symbol.upper(), "r": region}).fetchall()
     out: dict[str, list[dict]] = {}
-    for did, pe, v, cad, src in rows:
-        out.setdefault(did, []).append({"period_end": str(pe)[:10], "value": float(v), "cadence": cad, "source": src})
+    for did, pe, v, cad, src, unit, ref, quote in rows:
+        out.setdefault(did, []).append({
+            "period_end": str(pe)[:10],
+            "value": float(v),
+            "cadence": cad,
+            "source": src,
+            "unit": unit,
+            "source_ref": ref,
+            "quote": quote,
+        })
     return out
 
 
 _SOURCE_RANK = {"xbrl": 0, "company_segments": 1, "filing": 2, "press_release": 3, "transcript": 4, "derived": 5}
 
 
-def reported_value(obs: list[dict]) -> tuple[float | None, dict]:
+def _display_observation_issue(driver: dict | None, observation: dict) -> str | None:
+    if not driver:
+        return None
+    try:
+        from .repair import _bad_observation_reason
+
+        return _bad_observation_reason(
+            driver,
+            observation.get("value"),
+            observation.get("unit") or driver.get("unit"),
+            observation.get("source"),
+            observation.get("quote"),
+        )
+    except Exception as e:
+        log.debug("display observation validation skipped for %s: %s", driver.get("id"), e)
+        return None
+
+
+def _invalid_observation_detail(observation: dict, reason: str) -> dict[str, Any]:
+    return {k: v for k, v in {
+        "period_end": observation.get("period_end"),
+        "cadence": observation.get("cadence"),
+        "source": observation.get("source"),
+        "source_ref": observation.get("source_ref"),
+        "value": observation.get("value"),
+        "reason": reason,
+    }.items() if v is not None}
+
+
+def _valid_display_observations(obs: list[dict], driver: dict | None) -> tuple[list[dict], list[dict[str, Any]]]:
+    if not driver:
+        return obs, []
+    valid: list[dict] = []
+    invalid: list[dict[str, Any]] = []
+    for o in obs:
+        reason = _display_observation_issue(driver, o)
+        if reason:
+            invalid.append(_invalid_observation_detail(o, reason))
+        else:
+            valid.append(o)
+    return valid, invalid
+
+
+def reported_value(obs: list[dict], driver: dict | None = None) -> tuple[float | None, dict]:
     """The last print: the observation for the NEWEST period. At that period a
     full-year figure beats a quarterly one and a statement beats a document.
     (The first rule preferred any annual figure within fifteen months, so a
     January fiscal year hid the July quarter's print.)"""
     if not obs:
         return None, {"basis": "no observations"}
-    latest = max(o["period_end"] for o in obs)
-    at = [o for o in obs if o["period_end"] == latest]
+    usable, invalid = _valid_display_observations(obs, driver)
+    if not usable:
+        return None, {
+            "basis": "no valid observations; invalid source rows were suppressed",
+            "validation_status": "no_valid_observations",
+            "skipped_invalid_observations": invalid[:5],
+        }
+    latest = max(o["period_end"] for o in usable)
+    at = [o for o in usable if o["period_end"] == latest]
     a = min(at, key=lambda o: (0 if o.get("cadence") == "annual" else 1, _SOURCE_RANK.get(o.get("source"), 9)))
     what = "annual observation" if a.get("cadence") == "annual" else "quarterly print"
-    return a["value"], {"basis": f"{what} for {a['period_end']} ({a['source']})", "period_end": a["period_end"],
-                        "cadence": a.get("cadence"), "source": a.get("source")}
+    meta = {"basis": f"{what} for {a['period_end']} ({a['source']})", "period_end": a["period_end"],
+            "cadence": a.get("cadence"), "source": a.get("source"), "source_ref": a.get("source_ref")}
+    if invalid:
+        meta["skipped_invalid_observations"] = invalid[:5]
+        meta["validation_status"] = "valid_after_suppressing_invalid_rows"
+    return a["value"], {k: v for k, v in meta.items() if v is not None}
 
 
 def growth_bounds(ctx: dict | None = None) -> tuple[float, float]:
@@ -376,7 +438,7 @@ def trend_path(driver: dict, obs: list[dict], ctx: dict, segment_hint: float | N
     growth when it is the segment's first driver (the decomposition is then
     'carried' by it, said so in the basis), else zero change."""
     unit = driver.get("unit") or "pct"
-    last, basis = reported_value(obs)
+    last, basis = reported_value(obs, driver=driver)
     long_run = float((ctx.get("baseline") or {}).get("terminal_growth") or DEFAULTS["pct"])
     if unit == "ratio":
         if last is None:
@@ -660,7 +722,7 @@ def build_table(symbol: str, conn, structure: dict, ctx: dict, region: str = "us
         if (d.get("unit") or "pct") == "ratio" or (d.get("history_source") in ("xbrl", "company_segments") and not seg_growth_line):
             stmt = [o for o in d_obs if o.get("source") in ("xbrl", "company_segments")]
             d_obs = stmt or d_obs
-        rep_v, rep_b = reported_value(d_obs)
+        rep_v, rep_b = reported_value(d_obs, driver=d)
         tp, tb = trend_path(d, d_obs, ctx, segment_hint=hint)
         tp, tb = _apply_forecast_bias_adjustment(symbol, conn, region, d, tp, tb, ctx)
         trend[did] = tp

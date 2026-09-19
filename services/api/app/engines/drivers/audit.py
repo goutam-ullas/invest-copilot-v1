@@ -982,6 +982,82 @@ def _sync_gate_status(gate: dict[str, Any]) -> None:
     gate["status"] = "blocked" if gate.get("blockers") else ("degraded" if gate.get("warnings") else "pass")
 
 
+def _reported_matches_observation(reported: dict, obs: dict) -> bool:
+    if str(reported.get("period_end") or "")[:10] != str(obs.get("period_end") or "")[:10]:
+        return False
+    if str(reported.get("source") or "") and str(reported.get("source") or "") != str(obs.get("source") or ""):
+        return False
+    if str(reported.get("cadence") or "") and str(reported.get("cadence") or "") != str(obs.get("cadence") or ""):
+        return False
+    rv = _num(reported.get("value"))
+    ov = _num(obs.get("value"))
+    if rv is None or ov is None:
+        return rv is None and ov is None
+    return abs(rv - ov) <= max(1e-9, abs(rv) * 1e-6)
+
+
+def _displayed_observation_findings(read: dict, observations: dict[str, list[dict]] | None,
+                                   sensitivity_shares: dict[str, float]) -> dict[str, Any]:
+    """Re-check the exact reported rows shown in the read against their source quote.
+
+    Values.py should suppress bad rows before they reach the UI. This audit pass
+    is the independent integrity gate so future selector changes cannot silently
+    reintroduce wrong-topic observations.
+    """
+    if not observations:
+        return {"checked": 0, "invalid": [], "suppressed": []}
+    try:
+        from .repair import _bad_observation_reason
+    except Exception as e:
+        return {"checked": 0, "invalid": [], "suppressed": [], "error": str(e)[:120]}
+
+    invalid: list[dict[str, Any]] = []
+    suppressed: list[dict[str, Any]] = []
+    checked = 0
+    for did, row in (read.get("drivers") or {}).items():
+        reported = row.get("reported") or {}
+        for item in reported.get("skipped_invalid_observations") or []:
+            if isinstance(item, dict):
+                suppressed.append({**item, "driver_id": did, "label": row.get("label") or did})
+        if reported.get("value") is None:
+            if reported.get("validation_status") == "no_valid_observations":
+                invalid.append({
+                    "driver_id": did,
+                    "label": row.get("label") or did,
+                    "reason": "no_valid_observations",
+                    "material": _material_driver(row, sensitivity_shares.get(did, 0.0)),
+                    "source": None,
+                    "period_end": None,
+                    "suppressed": reported.get("skipped_invalid_observations") or [],
+                })
+            continue
+        candidates = [o for o in observations.get(did) or [] if _reported_matches_observation(reported, o)]
+        if not candidates:
+            continue
+        checked += 1
+        reasons = []
+        for obs in candidates:
+            reason = _bad_observation_reason(row, _num(obs.get("value")), obs.get("unit") or row.get("unit"),
+                                             obs.get("source"), obs.get("quote"))
+            if not reason:
+                reasons = []
+                break
+            reasons.append((obs, reason))
+        for obs, reason in reasons[:1]:
+            invalid.append({
+                "driver_id": did,
+                "label": row.get("label") or did,
+                "reason": reason,
+                "material": _material_driver(row, sensitivity_shares.get(did, 0.0)),
+                "period_end": obs.get("period_end"),
+                "cadence": obs.get("cadence"),
+                "source": obs.get("source"),
+                "source_ref": obs.get("source_ref"),
+                "value": obs.get("value"),
+            })
+    return {"checked": checked, "invalid": invalid, "suppressed": suppressed[:20]}
+
+
 def _driver_observation_diagnostics(conn, symbol: str, region: str) -> dict[str, dict[str, Any]]:
     rows = _q(conn, """SELECT driver_id, period_end, cadence, source, source_ref
                        FROM driver_kpi_observations
@@ -1226,6 +1302,26 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
         checks["analysis_usefulness"] = usefulness.get("checks") or {}
         for w in usefulness.get("warnings") or []:
             _add_gate_warning(gate, w)
+        displayed_obs = _displayed_observation_findings(read, observations, sensitivity_shares)
+        gate.setdefault("checks", {})["displayed_observation_validation"] = displayed_obs
+        checks["displayed_observation_validation"] = displayed_obs
+        for finding in displayed_obs.get("invalid") or []:
+            item = _gate_item(
+                "invalid_displayed_observation",
+                (
+                    f"{finding.get('label') or finding.get('driver_id')}: the reported row is not supported by "
+                    "a source quote specific to that driver."
+                    if finding.get("source")
+                    else f"{finding.get('label') or finding.get('driver_id')}: all candidate source rows failed observation validation."
+                ),
+                driver_id=finding.get("driver_id"),
+                root_cause=str(finding.get("reason") or "observation_quote_failed_driver_validation"),
+                repair="quarantine the invalid observation rows, refresh the source pipeline for this driver, and publish only a row whose quote states the driver and value",
+            )
+            if finding.get("source"):
+                gate.setdefault("blockers", []).append(item)
+            elif finding.get("material"):
+                _add_gate_warning(gate, item)
         # 1. freshness -------------------------------------------------------
         newest = _newest_reported_period(conn, sym)
         checks["newest_reported_period"] = newest

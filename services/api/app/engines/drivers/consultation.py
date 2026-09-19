@@ -345,6 +345,7 @@ _ACTIONABLE_GATE_WARNING_CODES = {
     "street_gap_unexplained",
     "forecast_calibration_bias",
     "kernel_inputs_reconciliation_required",
+    "invalid_displayed_observation",
     "provider_contradiction",
     "read_rationale_stale_or_contradictory",
     "usefulness_case_misses_top_driver",
