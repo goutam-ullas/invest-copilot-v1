@@ -149,10 +149,14 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain("requestTaxCostMapFocus();");
     expect(PORTFOLIO_SCREEN_SRC).toContain('window.location.hash = "strategy"');
     expect(PORTFOLIO_SCREEN_SRC).toContain("portfolio_decision_header_open_tax_cost_map");
-    expect(PLAN_SCREEN_SRC).toContain("consumeTaxCostMapFocus()");
+    expect(PLAN_SCREEN_SRC).toContain("hasTaxCostMapFocus()");
+    expect(PLAN_SCREEN_SRC).toContain("clearTaxCostMapFocus()");
+    expect(PLAN_SCREEN_SRC).toContain("TAX_COST_MAP_FOCUS_EVENT");
     expect(PLAN_SCREEN_SRC).toContain('setStage(shouldFocusTaxCostMap ? "lab"');
     expect(PLAN_SCREEN_SRC).toContain("TAX_COST_MAP_SELECTOR");
-    expect(PLAN_SCREEN_SRC).toContain("scrollIntoView");
+    expect(PLAN_SCREEN_SRC).toContain('root!.querySelector<HTMLElement>(TAX_COST_MAP_SELECTOR)');
+    expect(PLAN_SCREEN_SRC).toContain("rootVisible");
+    expect(PLAN_SCREEN_SRC).toContain("target.scrollIntoView");
     expect(COST_TO_REDUCE_SRC).toContain("data-tax-cost-map");
   });
 

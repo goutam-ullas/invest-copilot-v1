@@ -31,7 +31,12 @@ import { PolicyStage } from "@/components/plan/PolicyStage";
 import { PathStage } from "@/components/plan/PathStage";
 import { TrackingStage } from "@/components/plan/TrackingStage";
 import { ErrorNote } from "@/components/plan/shared";
-import { consumeTaxCostMapFocus, TAX_COST_MAP_SELECTOR } from "@/lib/taxCostFocus";
+import {
+  clearTaxCostMapFocus,
+  hasTaxCostMapFocus,
+  TAX_COST_MAP_FOCUS_EVENT,
+  TAX_COST_MAP_SELECTOR,
+} from "@/lib/taxCostFocus";
 
 export function PlanScreen({
   onOpenResearch,
@@ -54,12 +59,13 @@ export function PlanScreen({
   const [error, setError] = React.useState<any>(null);
   const [loading, setLoading] = React.useState(true);
   const [focusTaxCostMap, setFocusTaxCostMap] = React.useState(false);
+  const rootRef = React.useRef<HTMLDivElement | null>(null);
 
   React.useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const shouldFocusTaxCostMap = consumeTaxCostMapFocus();
+        const shouldFocusTaxCostMap = hasTaxCostMapFocus();
         const existing = await listTransitionPlans();
         const first = existing.plans[0];
         const loaded = first
@@ -81,6 +87,15 @@ export function PlanScreen({
   }, []);
 
   React.useEffect(() => {
+    const onFocusTaxCostMap = () => {
+      setStage("lab");
+      setFocusTaxCostMap(true);
+    };
+    window.addEventListener(TAX_COST_MAP_FOCUS_EVENT, onFocusTaxCostMap);
+    return () => window.removeEventListener(TAX_COST_MAP_FOCUS_EVENT, onFocusTaxCostMap);
+  }, []);
+
+  React.useEffect(() => {
     if (!focusTaxCostMap || loading || stage !== "lab") return;
     let cancelled = false;
     let attempts = 0;
@@ -88,19 +103,25 @@ export function PlanScreen({
 
     const tryFocus = () => {
       if (cancelled) return;
-      const target = document.querySelector<HTMLElement>(TAX_COST_MAP_SELECTOR);
+      const root = rootRef.current;
+      const rootVisible = Boolean(root && root.getClientRects().length > 0 && window.getComputedStyle(root).display !== "none");
+      const target = rootVisible ? root!.querySelector<HTMLElement>(TAX_COST_MAP_SELECTOR) : null;
       if (target) {
         target.scrollIntoView({ behavior: "smooth", block: "start" });
+        window.setTimeout(() => {
+          if (!cancelled) target.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 180);
         try {
           target.focus({ preventScroll: true });
         } catch {
           /* focus is only an accessibility affordance */
         }
+        clearTaxCostMapFocus();
         setFocusTaxCostMap(false);
         return;
       }
       attempts += 1;
-      if (attempts < 30) {
+      if (attempts < 120) {
         timeout = window.setTimeout(tryFocus, 100);
       } else {
         setFocusTaxCostMap(false);
@@ -166,6 +187,7 @@ export function PlanScreen({
 
   return (
     <Frame>
+      <div ref={rootRef} data-plan-screen>
       <StageRail
         active={stage}
         reached={plan.stage as StageKey}
@@ -212,6 +234,7 @@ export function PlanScreen({
           <PathStage planId={plan.id} currency={plan.base_currency} onNext={() => goTo("tracking")} />
         )}
         {stage === "tracking" && <TrackingStage plan={plan} currency={plan.base_currency} />}
+      </div>
       </div>
     </Frame>
   );
