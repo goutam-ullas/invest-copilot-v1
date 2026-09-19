@@ -148,12 +148,21 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
   it("routes the portfolio tax-cost CTA to the actual map, not the generic plan tab", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain("requestTaxCostMapFocus();");
     expect(PORTFOLIO_SCREEN_SRC).toContain('window.location.hash = "strategy"');
-    expect(PORTFOLIO_SCREEN_SRC).toContain("demo_portfolio_decision_strip_open_tax_cost_map");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("portfolio_decision_header_open_tax_cost_map");
     expect(PLAN_SCREEN_SRC).toContain("consumeTaxCostMapFocus()");
     expect(PLAN_SCREEN_SRC).toContain('setStage(shouldFocusTaxCostMap ? "lab"');
     expect(PLAN_SCREEN_SRC).toContain("TAX_COST_MAP_SELECTOR");
     expect(PLAN_SCREEN_SRC).toContain("scrollIntoView");
     expect(COST_TO_REDUCE_SRC).toContain("data-tax-cost-map");
+  });
+
+  it("keeps the portfolio-first decision header in the real product, not just demo", () => {
+    expect(PORTFOLIO_SCREEN_SRC).toContain("function PortfolioDecisionHeader");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("const hasRealPortfolio = !sampleActive && !isSampleHoldings(holdings) && holdings.length > 0");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("const showDecisionHeader = !holdingsOnly && (isDemoSession || hasRealPortfolio)");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("isDemo={isDemoSession}");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("Portfolio first");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("Start with ${focusSymbol}");
   });
 
   it("keeps the mobile drawer on the current product spine", () => {

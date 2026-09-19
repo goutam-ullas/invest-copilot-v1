@@ -7964,9 +7964,9 @@ body.dawo-app-active .landing {
   padding: 0 0 8px;
 }
 
-/* Demo decision strip — the public demo should prove the product's real wedge:
+/* Portfolio decision header — proves the product's real wedge:
    portfolio exposure first, ticker read second, tax-cost map third. */
-.demoDecisionStrip {
+.portfolioDecisionHeader {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.9fr);
   gap: 18px;
@@ -7977,8 +7977,8 @@ body.dawo-app-active .landing {
   border-radius: 10px;
   background: color-mix(in srgb, var(--card2) 82%, transparent);
 }
-.demoDecisionCopy { min-width: 0; }
-.demoDecisionEyebrow {
+.portfolioDecisionCopy { min-width: 0; }
+.portfolioDecisionEyebrow {
   margin-bottom: 6px;
   color: var(--accent-text, var(--accent));
   font-size: 0.7rem;
@@ -7986,28 +7986,28 @@ body.dawo-app-active .landing {
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
-.demoDecisionTitle {
+.portfolioDecisionTitle {
   margin: 0;
   color: var(--text);
   font-size: clamp(1.05rem, 1.6vw, 1.35rem);
   line-height: 1.18;
   font-weight: 750;
 }
-.demoDecisionText {
+.portfolioDecisionText {
   margin: 8px 0 0;
   max-width: 760px;
   color: var(--text-2, var(--muted));
   font-size: var(--fs-app-small, 0.86rem);
   line-height: 1.5;
 }
-.demoDecisionActions {
+.portfolioDecisionActions {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
   margin-top: 14px;
 }
-.demoDecisionPrimary,
-.demoDecisionSecondary {
+.portfolioDecisionPrimary,
+.portfolioDecisionSecondary {
   appearance: none;
   display: inline-flex;
   align-items: center;
@@ -8019,53 +8019,53 @@ body.dawo-app-active .landing {
   font-weight: 700;
   cursor: pointer;
 }
-.demoDecisionPrimary {
+.portfolioDecisionPrimary {
   border: 1px solid var(--accent, #1A8FD4);
   background: var(--accent, #1A8FD4);
   color: #fff;
 }
-.demoDecisionSecondary {
+.portfolioDecisionSecondary {
   border: 1px solid var(--border);
   background: transparent;
   color: var(--text);
 }
-.demoDecisionSecondary:hover { border-color: var(--accent); color: var(--accent-text, var(--accent)); }
-.demoDecisionFacts {
+.portfolioDecisionSecondary:hover { border-color: var(--accent); color: var(--accent-text, var(--accent)); }
+.portfolioDecisionFacts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
-.demoDecisionFact {
+.portfolioDecisionFact {
   min-width: 0;
   padding: 10px;
   border-radius: 8px;
   border: 1px solid var(--border-soft, var(--border));
   background: var(--card);
 }
-.demoDecisionFact span,
-.demoDecisionFact em {
+.portfolioDecisionFact span,
+.portfolioDecisionFact em {
   display: block;
   color: var(--muted);
   font-size: 0.68rem;
   line-height: 1.3;
   font-style: normal;
 }
-.demoDecisionFact strong {
+.portfolioDecisionFact strong {
   display: block;
   margin: 3px 0 2px;
   color: var(--text);
   font-size: 1rem;
   line-height: 1.2;
 }
-.demoDecisionFactWarn strong { color: var(--tone-warn-text, var(--tone-warn)); }
+.portfolioDecisionFactWarn strong { color: var(--tone-warn-text, var(--tone-warn)); }
 @media (max-width: 900px) {
-  .demoDecisionStrip { grid-template-columns: 1fr; }
+  .portfolioDecisionHeader { grid-template-columns: 1fr; }
 }
 @media (max-width: 620px) {
-  .demoDecisionStrip { padding: 14px; margin-bottom: 10px; border-radius: 8px; }
-  .demoDecisionFacts { grid-template-columns: 1fr; }
-  .demoDecisionActions { display: grid; grid-template-columns: 1fr; }
-  .demoDecisionPrimary, .demoDecisionSecondary { width: 100%; }
+  .portfolioDecisionHeader { padding: 14px; margin-bottom: 10px; border-radius: 8px; }
+  .portfolioDecisionFacts { grid-template-columns: 1fr; }
+  .portfolioDecisionActions { display: grid; grid-template-columns: 1fr; }
+  .portfolioDecisionPrimary, .portfolioDecisionSecondary { width: 100%; }
 }
 /* ── Portfolio Section Tabs (inside sticky header) ────────────── */
 .portfolioSectionTabs {
