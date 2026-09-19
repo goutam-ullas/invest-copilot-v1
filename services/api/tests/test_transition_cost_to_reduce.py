@@ -11,10 +11,13 @@ cost while silently failing to raise the amount asked for.
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from app.compliance.perimeter import assert_no_recommendation
 from app.engines.transition import path as path_engine
+from app.routes import transition as transition_route
 
 
 def _lot(lot_id, value, gain, term="long"):
@@ -140,6 +143,66 @@ def test_it_never_raises(monkeypatch, wired):
 
 def test_it_does_not_read_as_a_recommendation(wired):
     assert_no_recommendation(path_engine.cost_to_reduce("u1", "ACME", 0.20))
+
+
+def test_tax_cost_map_uses_the_same_math_as_the_point_calculator(wired):
+    result = path_engine.tax_cost_map("u1", "ACME")
+    assert result["ok"] is True
+    assert result["map_version"] == "tax_cost_map:v1"
+    assert result["current_weight"] == pytest.approx(0.40)
+    assert result["data_quality"]["status"] == "pass"
+    assert result["data_quality"]["lot_coverage"] == pytest.approx(1.0)
+
+    weights = [row["to_weight"] for row in result["frontier"]]
+    assert weights == pytest.approx([0.40, 0.25, 0.20, 0.15, 0.10, 0.05, 0.0])
+
+    row_20 = next(row for row in result["frontier"] if row["to_weight"] == pytest.approx(0.20))
+    point_20 = path_engine.cost_to_reduce("u1", "ACME", 0.20)
+    assert row_20["sell_value"] == pytest.approx(point_20["sell_value"])
+    assert row_20["realised_gain"] == pytest.approx(point_20["realised_gain"])
+    assert row_20["estimated_tax"] == pytest.approx(point_20["estimated_tax"])
+    assert row_20["total_cost"] == pytest.approx(point_20["total_cost"])
+
+    sale_values = [row["sell_value"] for row in result["frontier"]]
+    assert sale_values == sorted(sale_values)
+    assert len(result["lot_waterfall"]) == 3
+    assert_no_recommendation(result)
+
+
+def test_tax_cost_map_names_missing_purchase_history(monkeypatch, wired):
+    monkeypatch.setattr(path_engine, "_open_lots",
+                        lambda *a, **k: {"lots": [], "unconvertible": []})
+    result = path_engine.tax_cost_map("u1", "ACME")
+    assert result["ok"] is False
+    assert result["error"] == "no_lots"
+    assert result["data_quality"]["status"] == "missing_lots"
+    assert "purchase history" in result["detail"]
+
+
+def test_tax_cost_map_route_calls_the_map_engine(monkeypatch):
+    calls = []
+    monkeypatch.setattr(transition_route, "_require_feature", lambda user_id, feature: calls.append(("feature", user_id, feature)))
+
+    def _map(user_id, symbol, **kwargs):
+        calls.append(("map", user_id, symbol, kwargs))
+        return {
+            "ok": True, "symbol": symbol, "currency": "USD",
+            "current_weight": 0.4, "current_value": 40000.0,
+            "points": [], "frontier": [], "data_quality": {"status": "pass"},
+        }
+
+    monkeypatch.setattr(transition_route.path_engine, "tax_cost_map", _map)
+    payload = transition_route.TaxCostMapRequest(
+        symbol="acme", weights=[0.2, 0.1], account_id="A", residence="us",
+    )
+    result = asyncio.run(transition_route.position_tax_cost_map(payload, user_id="u1"))
+    assert result["ok"] is True
+    assert result["authority"]["computation_only"] is True
+    assert calls[0] == ("feature", "u1", "transition_path")
+    assert calls[1][0:3] == ("map", "u1", "acme")
+    assert calls[1][3]["weights"] == [0.2, 0.1]
+    assert calls[1][3]["account_id"] == "A"
+    assert calls[1][3]["residence"] == "us"
 
 
 # ── The lots behind the figure, and the timing choice ────────────────────────

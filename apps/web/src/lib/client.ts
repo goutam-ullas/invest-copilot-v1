@@ -5783,6 +5783,54 @@ export type ReduceIfWaited = {
   basis: string;
 };
 
+export type TaxCostMapFrontierPoint = {
+  to_weight: number;
+  nothing_to_do: boolean;
+  sell_value: number;
+  realised_gain: number;
+  estimated_tax: number;
+  trading_cost: number;
+  total_cost: number;
+  shortfall: number;
+  lots_used: number;
+  cost_per_pound_moved: number | null;
+  exposure_points_moved: number;
+  cost_per_weight_point: number | null;
+};
+
+export type TaxCostMap = {
+  ok: boolean;
+  map_version?: string;
+  symbol: string;
+  currency?: string;
+  current_weight: number;
+  current_value?: number;
+  points: ReduceCost[];
+  frontier: TaxCostMapFrontierPoint[];
+  lot_waterfall?: ReduceLot[];
+  timing_cliffs?: Array<{
+    to_weight: number;
+    days: number;
+    lots_crossing: number;
+    total_cost_today: number;
+    total_cost_if_waited: number;
+    delta: number;
+    basis?: string;
+  }>;
+  data_quality?: {
+    status: string;
+    holding_value: number;
+    mapped_lot_value: number;
+    unmapped_value: number;
+    overmapped_value: number;
+    lot_coverage: number;
+    lot_count: number;
+    unconvertible_lots: number;
+  };
+  cost_assumption?: { basis_points: number; basis: string };
+  basis?: string;
+};
+
 /** What trimming one holding would actually cost, lot by lot — the tax path
  *  without needing a target. This is the question that stops people acting. */
 export async function getCostToReduce(body: {
@@ -5791,6 +5839,18 @@ export async function getCostToReduce(body: {
   residence?: string | null;
 }): Promise<ReduceCost> {
   return fetchJson("/transition/position/cost-to-reduce", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function getTaxCostMap(body: {
+  symbol: string;
+  weights?: number[];
+  residence?: string | null;
+}): Promise<TaxCostMap> {
+  return fetchJson("/transition/position/tax-cost-map", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),

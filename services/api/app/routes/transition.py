@@ -590,6 +590,14 @@ class ReduceCostRequest(BaseModel):
     residence: str | None = Field(None, max_length=4)
 
 
+class TaxCostMapRequest(BaseModel):
+    symbol: str = Field(..., min_length=1, max_length=16)
+    weights: list[float] | None = Field(None, max_length=16)
+    account_id: str | None = None
+    account_type: str | None = None
+    residence: str | None = Field(None, max_length=4)
+
+
 @router.post("/position/cost-to-reduce")
 async def position_cost_to_reduce(
     payload: ReduceCostRequest = Body(...),
@@ -605,6 +613,22 @@ async def position_cost_to_reduce(
     _require_feature(user_id, "transition_path")
     return _or_400(path_engine.cost_to_reduce(
         user_id, payload.symbol, payload.to_weight,
+        account_id=payload.account_id,
+        account_type=payload.account_type,
+        residence=payload.residence,
+    ))
+
+
+@router.post("/position/tax-cost-map")
+async def position_tax_cost_map(
+    payload: TaxCostMapRequest = Body(...),
+    user_id: str = Depends(get_authenticated_user_id),
+) -> dict:
+    """A lot-backed map of tax drag across possible exposure levels."""
+    _require_feature(user_id, "transition_path")
+    return _or_400(path_engine.tax_cost_map(
+        user_id, payload.symbol,
+        weights=payload.weights,
         account_id=payload.account_id,
         account_type=payload.account_type,
         residence=payload.residence,

@@ -89,6 +89,11 @@ COST_NOTE = (
     "once in total."
 )
 
+# The neutral grid for a single-position tax map. These are not model targets
+# and do not rank the choices; they are fixed exposure levels a reader can scan
+# to see where tax drag starts to bite.
+DEFAULT_TAX_MAP_WEIGHTS = (0.25, 0.20, 0.15, 0.10, 0.05, 0.0)
+
 
 def _today() -> date:
     return datetime.now(timezone.utc).date()
@@ -1592,4 +1597,216 @@ def cost_to_reduce(
         }
     except Exception as exc:
         log.exception("cost_to_reduce failed: %s", exc)
+        return {"ok": False, "error": str(exc)}
+
+
+def _tax_map_weights(current_weight: float, weights: list[float] | None = None) -> list[float]:
+    """A stable scan grid at or below the current position weight."""
+    raw = weights if weights is not None else list(DEFAULT_TAX_MAP_WEIGHTS)
+    if len(raw) > 16:
+        raise ValueError("too_many_weights")
+    out = [current_weight, 0.0]
+    for value in raw:
+        try:
+            weight = float(value)
+        except (TypeError, ValueError):
+            raise ValueError("bad_weight") from None
+        if not (0.0 <= weight < 1.0):
+            raise ValueError("bad_weight")
+        if weight <= current_weight + 0.0005:
+            out.append(max(0.0, min(weight, current_weight)))
+    return sorted({round(weight, 6) for weight in out}, reverse=True)
+
+
+def _tax_map_data_quality(current_value: float, lots: list[dict], unconvertible: list[dict]) -> dict:
+    mapped = sum(max(0.0, float(lot.get("market_value") or 0.0)) for lot in lots)
+    unmapped = max(0.0, current_value - mapped)
+    overmapped = max(0.0, mapped - current_value)
+    coverage = min(1.0, mapped / current_value) if current_value > 0 else 0.0
+    status = "pass"
+    if not lots:
+        status = "missing_lots"
+    elif unconvertible or unmapped > max(1.0, current_value * 0.005):
+        status = "partial"
+    elif overmapped > max(1.0, current_value * 0.02):
+        status = "stale_lots"
+    return {
+        "status": status,
+        "holding_value": round(current_value, 2),
+        "mapped_lot_value": round(mapped, 2),
+        "unmapped_value": round(unmapped, 2),
+        "overmapped_value": round(overmapped, 2),
+        "lot_coverage": round(coverage, 4),
+        "lot_count": len(lots),
+        "unconvertible_lots": len(unconvertible),
+    }
+
+
+def _tax_map_point_summary(point: dict, current_weight: float) -> dict:
+    moved = max(0.0, (float(current_weight) - float(point.get("to_weight") or 0.0)) * 100.0)
+    total_cost = float(point.get("total_cost") or 0.0)
+    return {
+        "to_weight": point.get("to_weight"),
+        "nothing_to_do": bool(point.get("nothing_to_do")),
+        "sell_value": point.get("sell_value", 0.0),
+        "realised_gain": point.get("realised_gain", 0.0),
+        "estimated_tax": point.get("estimated_tax", 0.0),
+        "trading_cost": point.get("trading_cost", 0.0),
+        "total_cost": point.get("total_cost", 0.0),
+        "shortfall": point.get("shortfall", 0.0),
+        "lots_used": point.get("lots_used", 0),
+        "cost_per_pound_moved": point.get("cost_per_pound_moved"),
+        "exposure_points_moved": round(moved, 2),
+        "cost_per_weight_point": round(total_cost / moved, 2) if moved > 0 else None,
+    }
+
+
+def tax_cost_map(
+    user_id: str,
+    symbol: str,
+    weights: list[float] | None = None,
+    account_id: str | None = None,
+    account_type: str | None = None,
+    residence: str | None = None,
+    cost_bps: float = DEFAULT_COST_BPS,
+) -> dict:
+    """A position-level map of tax drag across exposure levels.
+
+    This is deliberately an orchestration layer over ``cost_to_reduce``. The
+    single point and the visible frontier are therefore the same arithmetic:
+    same lot order, same tax engine, same missing-lot treatment.
+    """
+    try:
+        from . import plan as plan_engine
+
+        symbol = (symbol or "").strip().upper()
+        if not symbol:
+            return {"ok": False, "error": "no_symbol"}
+
+        snapshot = plan_engine.build_position_snapshot(user_id, account_id=account_id)
+        if not snapshot.get("ok"):
+            return snapshot
+
+        holdings = snapshot["holdings"]
+        total = float(snapshot["total_value"])
+        held = next((h for h in holdings if h["symbol"].upper() == symbol), None)
+        if held is None:
+            return {"ok": False, "error": "not_held", "symbol": symbol}
+
+        current_value = float(held["market_value"])
+        current_weight = current_value / total if total else 0.0
+        try:
+            grid = _tax_map_weights(current_weight, weights)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+
+        tax_ccy = _tax_currency(residence)
+        opened = _open_lots(user_id, account_id, [symbol], tax_currency=tax_ccy)
+        lots = opened.get("lots") or []
+        unconvertible = opened.get("unconvertible") or []
+        data_quality = _tax_map_data_quality(current_value, lots, unconvertible)
+        if not lots:
+            return {
+                "ok": False,
+                "error": "no_lots",
+                "symbol": symbol,
+                "currency": tax_ccy,
+                "current_weight": round(current_weight, 6),
+                "current_value": round(current_value, 2),
+                "data_quality": data_quality,
+                "detail": (
+                    "No purchase history on file for this holding, so the tax "
+                    "map cannot be computed. Import transactions to map the "
+                    "sale cost across exposure levels."
+                ),
+                "unconvertible_lots": unconvertible,
+            }
+
+        points = []
+        for weight in grid:
+            if weight >= current_weight - 0.0005:
+                point = {
+                    "ok": True,
+                    "engine_version": ENGINE_VERSION,
+                    "symbol": symbol,
+                    "currency": tax_ccy,
+                    "current_weight": round(current_weight, 6),
+                    "current_value": round(current_value, 2),
+                    "to_weight": round(current_weight, 6),
+                    "nothing_to_do": True,
+                    "sell_value": 0.0,
+                    "shortfall": 0.0,
+                    "realised_gain": 0.0,
+                    "estimated_tax": 0.0,
+                    "trading_cost": 0.0,
+                    "total_cost": 0.0,
+                    "cost_per_pound_moved": None,
+                    "lots_used": 0,
+                    "lots": [],
+                    "if_waited": None,
+                    "detail": "Current exposure; nothing is sold at this point on the map.",
+                }
+            else:
+                point = cost_to_reduce(
+                    user_id, symbol, weight,
+                    account_id=account_id,
+                    account_type=account_type,
+                    residence=residence,
+                    cost_bps=cost_bps,
+                )
+                if not point.get("ok"):
+                    return {
+                        "ok": False,
+                        "error": "map_point_failed",
+                        "symbol": symbol,
+                        "to_weight": round(weight, 6),
+                        "detail": point,
+                        "data_quality": data_quality,
+                    }
+            points.append(point)
+
+        frontier = [_tax_map_point_summary(point, current_weight) for point in points]
+        deepest = next((point for point in reversed(points) if not point.get("nothing_to_do")), None)
+        timing = []
+        for point in points:
+            waited = point.get("if_waited")
+            if not waited:
+                continue
+            today = float(point.get("total_cost") or 0.0)
+            later = float(waited.get("total_cost") or 0.0)
+            timing.append({
+                "to_weight": point.get("to_weight"),
+                "days": waited.get("days"),
+                "lots_crossing": waited.get("lots_crossing"),
+                "total_cost_today": round(today, 2),
+                "total_cost_if_waited": round(later, 2),
+                "delta": round(today - later, 2),
+                "basis": waited.get("basis"),
+            })
+
+        return {
+            "ok": True,
+            "engine_version": ENGINE_VERSION,
+            "map_version": "tax_cost_map:v1",
+            "symbol": symbol,
+            "currency": tax_ccy,
+            "current_weight": round(current_weight, 6),
+            "current_value": round(current_value, 2),
+            "points": points,
+            "frontier": frontier,
+            "lot_waterfall": (deepest or {}).get("lots") or [],
+            "timing_cliffs": timing,
+            "data_quality": data_quality,
+            "cost_assumption": {
+                "basis_points": cost_bps,
+                "basis": COST_NOTE.format(bps=cost_bps),
+            },
+            "basis": (
+                "Each row is the same lot-selection and tax calculation run at "
+                "a different exposure level. Lots are drawn cheapest-gain-first; "
+                "rows are computations, not ranked choices."
+            ),
+        }
+    except Exception as exc:
+        log.exception("tax_cost_map failed: %s", exc)
         return {"ok": False, "error": str(exc)}
