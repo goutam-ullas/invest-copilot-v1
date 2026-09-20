@@ -115,6 +115,8 @@ describe("the public site has one nav", () => {
   it("drives desktop nav, mobile menu, legal nav and public footer from shared public navigation", () => {
     expect(PUBLIC_NAV).toContain('href: "/ledger"');
     expect(PUBLIC_NAV).toContain('href: "/trust"');
+    expect(PUBLIC_NAV).toContain('label: "Data & access"');
+    expect(PUBLIC_NAV).not.toContain('label: "Trust"');
     expect(SRC).toContain("PUBLIC_FOOTER_LINKS.map");
     expect(INTERACTIVE).toContain("PUBLIC_NAV_LINKS.map");
     expect(INTERACTIVE).toContain("PUBLIC_SECONDARY_LINKS.map");

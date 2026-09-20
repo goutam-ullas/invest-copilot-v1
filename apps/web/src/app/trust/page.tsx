@@ -4,7 +4,7 @@ import { PRODUCT_CONTRACT } from "@/lib/productContract";
 import { BROKER_CONNECTOR, TRUST_FACTS } from "@/lib/trust";
 
 export const metadata: Metadata = {
-  title: "Trust & Security",
+  title: "Data & Access",
   description:
     "How Dawo handles broker access, portfolio data, AI processing, deletion, and point-in-time proof.",
   alternates: { canonical: "/trust" },
@@ -36,7 +36,7 @@ export default function TrustPage() {
       <main style={{ maxWidth: 1060, margin: "0 auto", padding: "44px 24px 88px", display: "grid", gap: 28 }}>
         <header style={{ maxWidth: "72ch", display: "grid", gap: 10 }}>
           <div style={{ fontSize: "0.66rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--accent-text)", fontWeight: 800 }}>
-            Trust & security
+            Data & access
           </div>
           <h1 style={{ margin: 0, fontSize: "2.1rem", lineHeight: 1.12, letterSpacing: "-0.02em" }}>
             Dawo reads your portfolio. It cannot touch it.

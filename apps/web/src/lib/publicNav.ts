@@ -9,7 +9,7 @@ export type PublicNavLink = {
 export const PUBLIC_NAV_LINKS: PublicNavLink[] = [
   { href: "/methodology", label: "Methodology", page: "methodology" },
   { href: "/ledger", label: "Ledger", page: "ledger" },
-  { href: "/trust", label: "Trust", page: "trust" },
+  { href: "/trust", label: "Data & access", page: "trust" },
   { href: "/blog", label: "Blog", page: "blog" },
 ];
 
@@ -27,7 +27,7 @@ export const PUBLIC_FOOTER_LINKS: PublicNavLink[] = [
   { href: "/demo", label: "Demo" },
   { href: "/read", label: "Reads" },
   { href: "/ledger", label: "Ledger", page: "ledger" },
-  { href: "/trust", label: "Trust", page: "trust" },
+  { href: "/trust", label: "Data & access", page: "trust" },
   { href: "/methodology", label: "Methodology", page: "methodology" },
   { href: "/blog", label: "Blog", page: "blog" },
   { href: "/glossary", label: "Glossary" },
