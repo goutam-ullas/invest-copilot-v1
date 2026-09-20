@@ -25,6 +25,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from . import validity as DV
+
 log = logging.getLogger(__name__)
 
 # Positional words. Distances are in points of the driver's own unit.
@@ -107,6 +109,9 @@ def _price_admission(read: dict, driver_id: str, row: dict) -> tuple[bool, str |
     pi = (row.get("price_implied") or {}).get("value")
     if pi is None:
         return False, None
+    validity = row.get("issuer_driver_validity") or DV.driver_validity(driver_id, row)
+    if not validity.get("price_needs_allowed"):
+        return False, str(validity.get("root_cause") or "issuer_driver_invalid")
     if bool((row.get("trend") or {}).get("unpriceable")):
         return False, "unobserved"
     if not _has_company_print(row):
@@ -135,6 +140,7 @@ def driver_admissions(read: dict) -> dict[str, dict[str, Any]]:
         out[did] = {
             "status": "admitted" if admitted else reason,
             "blocked_price_needs": pi if pi is not None and not admitted else None,
+            "issuer_driver_validity": row.get("issuer_driver_validity") or DV.driver_validity(did, row),
         }
     return out
 

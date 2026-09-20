@@ -98,9 +98,13 @@ def build_pack(consultation: dict, claims_by_driver: dict[str, list[dict]] | Non
     ev = c.get("evidence") or {}
     rows = []
     for did, row in drivers.items():
+        validity = row.get("issuer_driver_validity") or {}
+        if validity and not validity.get("case_allowed", False):
+            continue
         e = ev.get(did) or {}
         claims = [{"text": k.get("text"), "polarity": k.get("polarity"), "tier": k.get("tier"), "source": k.get("source")}
                   for k in (sorted(e.get("claims") or [], key=lambda k: -(k.get("weight") or 0))[:cap] if cap else sorted(e.get("claims") or [], key=lambda k: -(k.get("weight") or 0)))]
+        price_allowed = True if not validity else bool(validity.get("price_needs_allowed"))
         rows.append({
             "driver_id": did, "label": row.get("label"), "unit": row.get("unit"), "kind": row.get("kind"),
             "segment": row.get("segment"), "carrier": bool(row.get("carrier")),
@@ -108,7 +112,7 @@ def build_pack(consultation: dict, claims_by_driver: dict[str, list[dict]] | Non
             "n_observations": (row.get("reported") or {}).get("n_observations"),
             "trend": _r(((row.get("trend") or {}).get("path") or [None])[0]),
             "unpriceable": bool((row.get("trend") or {}).get("unpriceable")),
-            "price_needs": _r((row.get("price_implied") or {}).get("value")),
+            "price_needs": _r((row.get("price_implied") or {}).get("value")) if price_allowed else None,
             "price_needs_basis": (row.get("price_implied") or {}).get("basis"),
             "price_move_for_1sd": _r(sens.get(did, {}).get("span_pct")),
             "evidence_lean": e.get("lean"), "claims_for": e.get("for"), "claims_against": e.get("against"),

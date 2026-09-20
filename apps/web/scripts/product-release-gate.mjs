@@ -107,6 +107,114 @@ function driverRows(read) {
   return Object.entries(read?.drivers || {}).map(([driverId, row]) => ({ driverId, row }));
 }
 
+function driverValidity(read, driverId, row = undefined) {
+  return row?.issuer_driver_validity
+    || row?.analysis_admission?.issuer_driver_validity
+    || read?.audit?.gate?.checks?.issuer_driver_validity?.[driverId]
+    || null;
+}
+
+function admissionStatus(row) {
+  const a = row?.analysis_admission;
+  return typeof a === "string" ? a : a?.status;
+}
+
+function collectKnownDriverRefs(value, knownIds, out = new Set()) {
+  if (!value) return out;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (typeof item === "string" && knownIds.has(item)) out.add(item);
+      else collectKnownDriverRefs(item, knownIds, out);
+    }
+    return out;
+  }
+  if (typeof value === "object") {
+    for (const [key, item] of Object.entries(value)) {
+      if ((key === "driver_id" || key === "id") && typeof item === "string" && knownIds.has(item)) out.add(item);
+      else collectKnownDriverRefs(item, knownIds, out);
+    }
+  }
+  return out;
+}
+
+function assertIssuerDriverValidity(symbol, read) {
+  const validityChecks = read?.audit?.gate?.checks?.issuer_driver_validity;
+  assertBlock(
+    validityChecks && typeof validityChecks === "object",
+    `read_${symbol}_issuer_validity_contract`,
+    `${symbol} read must carry issuer-driver validity checks from the backend gate.`
+  );
+  const taxonomy = read?.structure?.taxonomy_admission;
+  if (!taxonomy) {
+    issue("warning", `read_${symbol}_taxonomy_admission_missing`, `${symbol} read should carry issuer-driver taxonomy admission metadata.`);
+  } else if (taxonomy.status !== "pass") {
+    issue("blocker", `read_${symbol}_taxonomy_admission_blocked`, `${symbol} read has blocked issuer-driver taxonomy admission.`, {
+      status: taxonomy.status,
+      blockers: taxonomy.blockers || [],
+      repairs: taxonomy.repairs || [],
+    });
+  } else {
+    pass(`read_${symbol}_taxonomy_admission`, `${symbol} issuer-driver taxonomy admission passes.`, {
+      repairs: taxonomy.repairs || [],
+    });
+  }
+
+  const knownIds = new Set(driverRows(read).map(({ driverId }) => driverId));
+  for (const { driverId, row } of driverRows(read)) {
+    const validity = driverValidity(read, driverId, row);
+    if (!validity) {
+      issue("blocker", `read_${symbol}_${driverId}_validity_missing`, `${symbol} ${driverId} must carry issuer-driver validity metadata.`);
+      continue;
+    }
+    const admitted = admissionStatus(row) === "admitted";
+    if (admitted && validity.price_needs_allowed !== true) {
+      issue("blocker", `read_${symbol}_${driverId}_invalid_admitted`, `${symbol} ${row?.label || driverId} is admitted without issuer-valid price-needs lineage.`, {
+        validity,
+        analysis_admission: row?.analysis_admission,
+      });
+    }
+    const reported = row?.reported || {};
+    if (admitted && (reported.value == null || !reported.period_end || Number(reported.n_observations ?? 0) <= 0)) {
+      issue("blocker", `read_${symbol}_${driverId}_admitted_missing_print`, `${symbol} ${row?.label || driverId} is admitted without a dated reported print and observation count.`, {
+        reported,
+      });
+    }
+  }
+
+  const headlineDriver = read?.expectations?.sentence?.parts?.driver_id || read?.expectations?.sentence?.driver_id;
+  if (headlineDriver) {
+    const validity = driverValidity(read, headlineDriver, read?.drivers?.[headlineDriver]);
+    if (!validity || validity.headline_allowed !== true) {
+      issue("blocker", `read_${symbol}_${headlineDriver}_invalid_headline`, `${symbol} headline references a driver that is not issuer-valid.`);
+    }
+  }
+
+  const pathDriver = read?.expectations?.path?.driver_id;
+  if (pathDriver) {
+    const validity = driverValidity(read, pathDriver, read?.drivers?.[pathDriver]);
+    if (!validity || validity.price_needs_allowed !== true) {
+      issue("blocker", `read_${symbol}_${pathDriver}_invalid_path`, `${symbol} path chart references a driver that is not issuer-valid for price-needs.`);
+    }
+  }
+
+  for (const row of read?.expectations?.ruler || []) {
+    const driverId = row?.driver_id;
+    if (!driverId) continue;
+    const priced = row?.price_needs != null || row?.analysis_admission === "admitted";
+    const validity = driverValidity(read, driverId, read?.drivers?.[driverId]);
+    if (priced && (!validity || validity.price_needs_allowed !== true)) {
+      issue("blocker", `read_${symbol}_${driverId}_invalid_ruler`, `${symbol} ruler admits a driver that is not issuer-valid.`);
+    }
+  }
+
+  for (const driverId of collectKnownDriverRefs(read?.case, knownIds)) {
+    const validity = driverValidity(read, driverId, read?.drivers?.[driverId]);
+    if (validity && validity.case_allowed !== true) {
+      issue("blocker", `read_${symbol}_${driverId}_invalid_case`, `${symbol} bull/bear case references a driver without a dated issuer print.`);
+    }
+  }
+}
+
 async function checkLiveLanding() {
   const html = await fetch(`${siteBase}/?gate=${Date.now()}`).then((r) => r.text());
   measurements.landingHtmlBytes = html.length;
@@ -226,6 +334,29 @@ async function checkPublicReads(symbols) {
       });
     } else {
       pass(`read_${symbol}_integrity_gate`, `${symbol} read integrity gate passes.`, { ms: res.ms });
+    }
+    assertIssuerDriverValidity(symbol, read);
+
+    const frontier = await timed(`driver frontier ${symbol}`, () => api(`/engines/drivers/${encodeURIComponent(symbol)}/frontier?region=us`));
+    if (!frontier.ok || !frontier.value?.ok) {
+      issue("blocker", `frontier_${symbol}_load`, `${symbol} driver frontier must load.`, {
+        ms: frontier.ms,
+        error: frontier.error?.message,
+        reason: frontier.value?.reason,
+      });
+    } else {
+      const axes = [frontier.value?.frontier?.axes?.a, frontier.value?.frontier?.axes?.b].filter(Boolean);
+      for (const axis of axes) {
+        const driverId = axis?.driver_id;
+        const validity = driverValidity(read, driverId, read?.drivers?.[driverId]);
+        if (!driverId || !validity || validity.display_allowed !== true) {
+          issue("blocker", `frontier_${symbol}_${driverId || "unknown"}_invalid_axis`, `${symbol} frontier axis must be backed by an issuer-valid displayed driver.`, {
+            axis,
+            validity,
+          });
+        }
+      }
+      pass(`frontier_${symbol}_issuer_valid_axes`, `${symbol} frontier axes are issuer-valid.`, { axes: axes.map((a) => a?.driver_id) });
     }
 
     for (const { driverId, row } of driverRows(read)) {

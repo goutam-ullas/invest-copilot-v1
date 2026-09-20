@@ -27,6 +27,7 @@ from typing import Any
 from sqlalchemy import text
 
 from . import archetypes as A
+from . import taxonomy as TAX
 from .model import (all_drivers, identity_check, operating_margin_by_fy, reported_segment_growth,
                     segment_layer_from_data, validate_structure)
 from .store import ensure_fallback, latest_structure, store_structure
@@ -688,7 +689,18 @@ def author_structure(symbol: str, region: str = "us", *, conn=None, force: bool 
         if nonlinear:
             structure["nonlinear"] = nonlinear
             structure["rationale"] = ((structure.get("rationale") or "") + " " + "; ".join(nonlinear)).strip()
+        taxonomy = TAX.admit_structure(sym, region, conn, structure, stated=pack.get("stated_kpis") or {},
+                                       layer=pack.get("_layer") or {}, repair=True)
+        if taxonomy.get("repairs"):
+            repair_text = "; ".join(
+                f"{r.get('segment')}: {', '.join(r.get('driver_ids') or [])} -> {r.get('replacement')}"
+                if r.get("segment") else f"{', '.join(r.get('driver_ids') or [])} -> {r.get('replacement')}"
+                for r in taxonomy.get("repairs") or []
+            )
+            structure["rationale"] = ((structure.get("rationale") or "") + " Taxonomy admission: " + repair_text).strip()
         problems = validate_structure(structure)
+        for item in taxonomy.get("blockers") or []:
+            problems.append(f"taxonomy: {item.get('driver_id') or item.get('segment')}: {item.get('root_cause')}")
         layer = pack["_layer"]
         reported = reported_segment_growth(layer)
         reported["operating_margin"] = operating_margin_by_fy(sym, conn)
@@ -785,8 +797,22 @@ def collapse_unobserved(symbol: str, region: str = "us", *, conn=None, min_obser
                 + ("; margin on operating margin (" + ", ".join(dropped) + " unobserved)" if dropped else "")
                 + ("; " + "; ".join(nonlinear) if nonlinear else ""))
         structure["rationale"] = ((structure.get("rationale") or "") + " " + note).strip()
-        problems = validate_structure(structure)
         pack = build_pack(sym, conn)
+        taxonomy = TAX.admit_structure(sym, region, conn, structure, stated=stated if 'stated' in locals() else {},
+                                       layer=pack.get("_layer") or {}, repair=True)
+        if taxonomy.get("repairs"):
+            structure["rationale"] = (
+                (structure.get("rationale") or "")
+                + " Taxonomy admission: "
+                + "; ".join(
+                    f"{r.get('segment')}: {', '.join(r.get('driver_ids') or [])} -> {r.get('replacement')}"
+                    if r.get("segment") else f"{', '.join(r.get('driver_ids') or [])} -> {r.get('replacement')}"
+                    for r in taxonomy.get("repairs") or []
+                )
+            ).strip()
+        problems = validate_structure(structure)
+        for item in taxonomy.get("blockers") or []:
+            problems.append(f"taxonomy: {item.get('driver_id') or item.get('segment')}: {item.get('root_cause')}")
         layer = pack["_layer"]
         reported = reported_segment_growth(layer)
         reported["operating_margin"] = operating_margin_by_fy(sym, conn)

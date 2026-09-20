@@ -657,8 +657,45 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
                     "repair": "operator_data_gap_message",
                 })
 
+        taxonomy_items = [b for b in blockers if isinstance(b, dict) and b.get("code") == "issuer_driver_taxonomy_blocked"]
+        if taxonomy_items:
+            try:
+                from . import taxonomy as TAX
+                before_taxonomy = copy.deepcopy(st)
+                report = TAX.admit_structure(sym, region, conn, st, repair=True)
+                if report.get("status") == "pass":
+                    actions.append({
+                        "kind": "repair_taxonomy_admission",
+                        "root_cause": "structure contained priced drivers that were not admitted by the issuer-driver taxonomy",
+                        "after": {
+                            "status": report.get("status"),
+                            "repairs": report.get("repairs") or [],
+                            "blockers": report.get("blockers") or [],
+                        },
+                    })
+                else:
+                    st = before_taxonomy
+                    unfixed.append({
+                        **taxonomy_items[0],
+                        "repair_status": "taxonomy_generation_repair_unavailable",
+                        "after": {
+                            "status": report.get("status"),
+                            "blockers": report.get("blockers") or [],
+                            "repairs": report.get("repairs") or [],
+                        },
+                    })
+            except Exception as e:
+                conn.rollback()
+                unfixed.append({
+                    **taxonomy_items[0],
+                    "repair_status": "taxonomy_generation_repair_failed",
+                    "repair_error": str(e)[:160],
+                })
+
         for b in blockers:
             code, did = b.get("code"), b.get("driver_id")
+            if code == "issuer_driver_taxonomy_blocked":
+                continue
             if code == "accounting_identity_failed":
                 st, identity, action = _identity_fallback(sym, conn)
                 actions.append(action)
@@ -800,7 +837,7 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
                     "version": cur.get("version"), "status": cur.get("status")}
 
         problems = M.validate_structure(st)
-        if identity is None or any(a.get("kind") in ("collapse_to_identity_safe_total_model", "rewrite_single_driver_growth_expr") for a in actions):
+        if identity is None or any(a.get("kind") in ("collapse_to_identity_safe_total_model", "rewrite_single_driver_growth_expr", "repair_taxonomy_admission") for a in actions):
             identity = _identity_for(sym, conn, st)
         if not problems and identity and not identity.get("ok"):
             problems.append(str(identity.get("reason") or "identity failed"))

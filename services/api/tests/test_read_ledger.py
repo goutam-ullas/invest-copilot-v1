@@ -20,9 +20,9 @@ def db_engine(tmp_path, monkeypatch):
 
 TABLE = {"drivers": {
     "data_center_revenue_growth": {"label": "Data Center revenue", "unit": "pct", "kind": "growth",
-        "reported": {"value": 1.17, "period_end": "2026-07-26"}, "trend": {"path": [0.40, 0.3]}, "price_implied": {"value": 0.24}},
+        "reported": {"value": 1.17, "period_end": "2026-07-26", "n_observations": 8, "source": "press_release"}, "trend": {"path": [0.40, 0.3]}, "price_implied": {"value": 0.24}},
     "gaming_revenue_growth": {"label": "Gaming revenue", "unit": "pct", "kind": "growth",
-        "reported": {"value": 0.41, "period_end": "2026-07-26"}, "trend": {"path": [0.40]}, "price_implied": {"value": None}},
+        "reported": {"value": 0.41, "period_end": "2026-07-26", "n_observations": 6, "source": "press_release"}, "trend": {"path": [0.40]}, "price_implied": {"value": None}},
 }}
 
 
@@ -60,7 +60,7 @@ def test_the_next_print_scores_the_read(db_engine, monkeypatch):
 def test_backfill_from_persisted_values(db_engine):
     import json
     with db_engine.begin() as c:
-        for src, h, v, b in (("reported", 0, 1.17, {"period_end": "2026-07-26"}), ("trend", 1, 0.40, {}), ("price_implied", 1, 0.24, {})):
+        for src, h, v, b in (("reported", 0, 1.17, {"period_end": "2026-07-26", "n_observations": 8, "source": "press_release"}), ("trend", 1, 0.40, {}), ("price_implied", 1, 0.24, {})):
             c.execute(text("INSERT INTO driver_values (symbol, region, model_version, driver_id, source, horizon_idx, value, basis_json, as_of) VALUES ('NVDA','us',12,'data_center_revenue_growth',:s,:h,:v,:b,'2026-09-10')"),
                       {"s": src, "h": h, "v": v, "b": json.dumps(b)})
         c.execute(text("INSERT INTO driver_values (symbol, region, model_version, driver_id, source, horizon_idx, value, basis_json, as_of) VALUES ('NVDA','us',12,'__context__','context',0,230.36,'{}','2026-09-10')"))

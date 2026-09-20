@@ -38,6 +38,8 @@ from typing import Any
 
 from sqlalchemy import text
 
+from . import validity as DV
+
 log = logging.getLogger(__name__)
 
 STREET_BAND = 0.10                 # at-trend revenue vs consensus, either of the next two fiscal years
@@ -1195,9 +1197,34 @@ def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
     checks: dict[str, Any] = {}
     price = read.get("price") or {}
     spot = _num(price.get("spot"))
+    try:
+        DV.annotate_read(read)
+    except Exception as e:
+        checks["issuer_driver_validity_error"] = str(e)[:120]
     drivers = read.get("drivers") or {}
     sensitivities = read.get("sensitivities") or []
     sensitivity_shares = _sensitivity_shares(sensitivities)
+    validity_by_driver: dict[str, dict[str, Any]] = {}
+    for did, row in drivers.items():
+        if str(did).startswith("__") or not isinstance(row, dict):
+            continue
+        meta = row.get("issuer_driver_validity") or DV.driver_validity(str(did), row)
+        row["issuer_driver_validity"] = meta
+        validity_by_driver[str(did)] = meta
+    checks["issuer_driver_validity"] = validity_by_driver
+
+    def _invalid_driver_item(code: str, did: str, surface: str, *, price_surface: bool = True) -> dict[str, Any]:
+        row = drivers.get(did) or {}
+        meta = validity_by_driver.get(did) or DV.driver_validity(did, row)
+        label = row.get("label") or did
+        required = "a dated issuer print and observation lineage" if price_surface else "a dated issuer print"
+        return _gate_item(
+            code,
+            f"{label}: {surface} references a driver that lacks {required}.",
+            driver_id=did,
+            root_cause=str(meta.get("root_cause") or "issuer_driver_invalid"),
+            repair=str(meta.get("repair") or f"remove {label} from {surface} until the driver has issuer-valid source lineage"),
+        )
 
     identity = (read.get("structure") or {}).get("identity") or {}
     if identity.get("ok") is False:
@@ -1207,6 +1234,34 @@ def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
             root_cause="segment_taxonomy_or_partition_mismatch",
             repair="collapse to the finest revenue partition that reconciles, or fall back to total revenue until the segment layer is clean",
         ))
+
+    taxonomy = (read.get("structure") or {}).get("taxonomy_admission")
+    if isinstance(taxonomy, dict):
+        checks["taxonomy_admission"] = taxonomy
+        if taxonomy.get("status") != "pass":
+            rejected = taxonomy.get("blockers") or [{
+                "root_cause": "taxonomy_admission_not_pass",
+                "repair": "rerun issuer-driver taxonomy admission and repair before publishing the read",
+            }]
+            for item in rejected:
+                if not isinstance(item, dict):
+                    continue
+                did = str(item.get("driver_id") or "")
+                row = drivers.get(did) or {}
+                label = row.get("label") or did or item.get("segment") or "Driver taxonomy"
+                blockers.append(_gate_item(
+                    "issuer_driver_taxonomy_blocked",
+                    f"{label}: the structure tried to price a driver that is not born from a reported issuer line or stated operating KPI.",
+                    driver_id=did or None,
+                    root_cause=str(item.get("root_cause") or "driver_not_born_from_issuer_source"),
+                    repair=str(item.get("repair") or "collapse to the issuer-reported segment growth line, attach a verified product-line share, or demote the theme to evidence"),
+                ))
+    else:
+        checks["taxonomy_admission"] = {
+            "status": "missing",
+            "root_cause": "structure_authored_before_taxonomy_gate",
+            "repair": "reauthor or repair the structure so every priced driver carries taxonomy admission status",
+        }
 
     try:
         from . import coherence as COH
@@ -1222,6 +1277,16 @@ def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
         checks["read_rationale_coherence_error"] = str(e)[:120]
 
     for did, row in drivers.items():
+        meta = validity_by_driver.get(str(did)) or {}
+        admission = row.get("analysis_admission") or {}
+        admission_status = admission.get("status") if isinstance(admission, dict) else admission
+        if admission_status == "admitted" and not meta.get("price_needs_allowed"):
+            blockers.append(_invalid_driver_item(
+                "issuer_driver_invalid_admitted",
+                str(did),
+                "the admitted price-needs table",
+            ))
+
         pi = row.get("price_implied") or {}
         price_at = _num(pi.get("price_at"))
         if spot and price_at is not None and abs(price_at / spot - 1.0) > PRICE_SOLVE_TOLERANCE:
@@ -1256,6 +1321,70 @@ def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
                 driver_id=did,
                 root_cause="missing_driver_denominator",
                 repair="attach a denominator/basis definition to the driver row",
+            ))
+
+    expectations = read.get("expectations") or {}
+    sentence = expectations.get("sentence") or {}
+    sentence_parts = sentence.get("parts") or {}
+    sentence_driver = str(sentence_parts.get("driver_id") or sentence.get("driver_id") or "")
+    if sentence_driver:
+        meta = validity_by_driver.get(sentence_driver)
+        if not meta:
+            blockers.append(_gate_item(
+                "issuer_driver_unknown_headline",
+                f"The headline sentence references {sentence_driver}, which is not in the active driver table.",
+                driver_id=sentence_driver,
+                root_cause="headline_driver_not_in_table",
+                repair="rebuild expectations from the active driver table before publishing the read",
+            ))
+        elif not meta.get("headline_allowed"):
+            blockers.append(_invalid_driver_item(
+                "issuer_driver_invalid_headline",
+                sentence_driver,
+                "the headline sentence",
+            ))
+
+    path_driver = str(((expectations.get("path") or {}).get("driver_id")) or "")
+    if path_driver and not (validity_by_driver.get(path_driver) or {}).get("price_needs_allowed"):
+        blockers.append(_invalid_driver_item(
+            "issuer_driver_invalid_path",
+            path_driver,
+            "the price-needs path",
+        ))
+
+    for row in expectations.get("ruler") or []:
+        if not isinstance(row, dict):
+            continue
+        did = str(row.get("driver_id") or "")
+        if not did:
+            continue
+        priced = _num(row.get("price_needs")) is not None
+        admitted = str(row.get("analysis_admission") or "") == "admitted"
+        if (priced or admitted) and not (validity_by_driver.get(did) or {}).get("price_needs_allowed"):
+            blockers.append(_invalid_driver_item(
+                "issuer_driver_invalid_ruler",
+                did,
+                "the price-needs ruler",
+            ))
+
+    for did in sorted(_case_driver_ids(read.get("case") or {})):
+        if did in validity_by_driver and not validity_by_driver[did].get("case_allowed"):
+            blockers.append(_invalid_driver_item(
+                "issuer_driver_invalid_case_reference",
+                did,
+                "the bull/bear case",
+                price_surface=False,
+            ))
+
+    for item in read.get("fragile") or []:
+        if not isinstance(item, dict):
+            continue
+        did = str(item.get("driver_id") or "")
+        if did and did in validity_by_driver and not validity_by_driver[did].get("price_needs_allowed"):
+            blockers.append(_invalid_driver_item(
+                "issuer_driver_invalid_fragility",
+                did,
+                "the fragile-assumption surface",
             ))
 
     sens_by_driver = {s.get("driver_id"): s for s in sensitivities if s.get("driver_id")}

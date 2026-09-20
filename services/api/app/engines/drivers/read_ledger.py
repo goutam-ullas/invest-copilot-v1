@@ -45,6 +45,9 @@ def record_reads(conn, symbol: str, version: int | None, table: dict, spot: floa
     for did, row in (table.get("drivers") or {}).items():
         if did.startswith("__"):
             continue
+        from . import validity as DV
+        if not DV.price_needs_allowed(did, row):
+            continue
         pi = (row.get("price_implied") or {}).get("value")
         if pi is None:
             continue                       # 'can't reach it alone' is not a claim about the print
@@ -162,7 +165,14 @@ def backfill_from_values(conn, region: str = "us") -> dict:
                 continue
             d = table.setdefault(did, {"label": labels.get(did, did), "reported": {}, "trend": {"path": []}, "price_implied": {}})
             if src == "reported":
-                d["reported"] = {"value": val, "period_end": b.get("period_end")}
+                d["reported"] = {
+                    "value": val,
+                    "period_end": b.get("period_end"),
+                    "n_observations": b.get("n_observations"),
+                    "source": b.get("source"),
+                    "source_ref": b.get("source_ref"),
+                    "cadence": b.get("cadence"),
+                }
             elif src == "trend" and int(h) == 1:
                 d["trend"]["path"] = [val]
             elif src == "price_implied" and int(h) == 1:

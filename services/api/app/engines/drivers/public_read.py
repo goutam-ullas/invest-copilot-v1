@@ -42,10 +42,38 @@ def _payload(out: dict) -> dict:
         read, _ = repair_read_payload(read)
     except Exception:
         pass
+    try:
+        from . import validity as DV
+        DV.annotate_read(read)
+    except Exception:
+        pass
     read["public"] = True
     read["note"] = ("Research, not advice. Every figure is a dated print from a filing or release you can open; "
                     "nothing here is a verdict to adopt, and the view on any name is yours to write.")
     return read
+
+
+def _has_validity_contract(read: dict) -> bool:
+    """Public-cache schema guard for the issuer-driver validity gate.
+
+    Old cached reads can have already-rendered expectations/cases that mention
+    a driver the new gate would suppress. Reuse only payloads whose audit was
+    produced with the validity check present.
+    """
+    if not isinstance(read, dict):
+        return False
+    drivers = read.get("drivers") or {}
+    if not isinstance(drivers, dict) or not drivers:
+        return False
+    gate_checks = (((read.get("audit") or {}).get("gate") or {}).get("checks") or {})
+    if not isinstance(gate_checks.get("issuer_driver_validity"), dict):
+        return False
+    for did, row in drivers.items():
+        if str(did).startswith("__"):
+            continue
+        if not isinstance(row, dict) or not isinstance(row.get("issuer_driver_validity"), dict):
+            return False
+    return True
 
 
 def _ensure_cache_table(conn) -> None:
@@ -91,7 +119,9 @@ def _load_persistent(conn, symbol: str, region: str, version: int) -> dict | Non
         payload = json.loads(row[0] or "{}")
         if isinstance(payload, dict):
             payload = _payload(payload)
-        return payload if isinstance(payload, dict) and payload.get("ok") else None
+        if isinstance(payload, dict) and payload.get("ok") and _has_validity_contract(payload):
+            return payload
+        return None
     except Exception as e:
         log.debug("public_read cache load skipped for %s: %s", symbol, e)
         try:
@@ -229,7 +259,9 @@ def public_read(symbol: str, region: str = "us") -> dict:
     key = f"{region}:{sym}"
     hit = _CACHE.get(key)
     if hit and _MEMORY_TTL_S and time.time() - hit[0] < _MEMORY_TTL_S:
-        return hit[1]
+        if _has_validity_contract(hit[1]):
+            return hit[1]
+        _CACHE.pop(key, None)
     try:
         from .store import latest_structure
         from ...db import get_engine

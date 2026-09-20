@@ -45,10 +45,10 @@ def _read(at_trend=56.16, spot=71.67, mobility_growth=0.183):
                       "margin_bridge": {"label": "GAAP operating margin", "kernel_y5": 0.133},
                       "stamp": {"hist": {"latest_revenue": 52.0e9},
                                 "baseline": {"revenue_cagr": 0.09, "ebitda_margin_y5": 0.18}}},
-            "drivers": {"mobility_growth": {"label": "Mobility revenue", "unit": "pct", "reported": {"period_end": "2025-12-31", "value": mobility_growth}, "trend": {"path": fade(mobility_growth)}},
-                        "delivery_growth": {"label": "Delivery revenue", "unit": "pct", "reported": {"period_end": "2025-12-31", "value": 0.254}, "trend": {"path": fade(0.254)}},
-                        "freight_growth": {"label": "Freight", "unit": "pct", "reported": {"period_end": "2025-12-31", "value": -0.008}, "trend": {"path": fade(-0.008), "unpriceable": False}},
-                        "operating_margin": {"label": "GAAP operating margin", "unit": "ratio", "reported": {"period_end": "2026-06-30", "value": 0.133}, "trend": {"path": [0.133] * 10}}},
+            "drivers": {"mobility_growth": {"label": "Mobility revenue", "unit": "pct", "reported": {"period_end": "2025-12-31", "value": mobility_growth, "n_observations": 8, "source": "company_segments"}, "trend": {"path": fade(mobility_growth)}},
+                        "delivery_growth": {"label": "Delivery revenue", "unit": "pct", "reported": {"period_end": "2025-12-31", "value": 0.254, "n_observations": 8, "source": "company_segments"}, "trend": {"path": fade(0.254)}},
+                        "freight_growth": {"label": "Freight", "unit": "pct", "reported": {"period_end": "2025-12-31", "value": -0.008, "n_observations": 8, "source": "company_segments"}, "trend": {"path": fade(-0.008), "unpriceable": False}},
+                        "operating_margin": {"label": "GAAP operating margin", "unit": "ratio", "reported": {"period_end": "2026-06-30", "value": 0.133, "n_observations": 8, "source": "xbrl"}, "trend": {"path": [0.133] * 10}}},
             "sensitivities": [{"driver_id": "operating_margin", "shock_size": 0.3545, "shock_basis": "1 sd of 34 observations"},
                               {"driver_id": "mobility_growth", "shock_size": 0.05, "shock_basis": "archetype default (+5% absolute)"}],
             "coverage": {"n_drivers": 4, "n_meeting": 1}}
@@ -467,6 +467,7 @@ def test_provider_contradiction_degrades_material_driver_readiness(db_engine):
     read["coverage"] = {"n_drivers": 4, "n_meeting": 4}
     read["drivers"]["mobility_growth"]["reported"]["period_end"] = "2026-06-30"
     read["drivers"]["mobility_growth"]["reported"]["value"] = 0.18
+    read["drivers"]["mobility_growth"]["reported"]["source"] = "xbrl"
     read["drivers"]["mobility_growth"]["definition"] = {
         "text": "Year-over-year segment revenue growth.",
         "denominator": "prior-period segment revenue",
@@ -581,6 +582,7 @@ def test_fragile_surface_includes_top_sensitivity_driver_without_variant_delta()
 
 def test_usefulness_gate_degrades_clean_read_that_hides_the_top_driver(db_engine):
     read = _investor_useful_read()
+    read["drivers"]["delivery_growth"]["price_implied"] = {"value": 0.20}
     read["expectations"] = {"sentence": {"parts": {"driver_id": "delivery_growth"}}}
     read["fragile"] = []
     read["watches"] = []
@@ -608,6 +610,72 @@ def test_usefulness_gate_passes_when_top_driver_is_actionable(db_engine):
     assert out["gate"]["status"] == "pass"
     assert out["checks"]["analysis_usefulness"]["top_decision_driver"]["watch"] is True
     assert not any(w["code"].startswith("usefulness_") for w in out["gate"]["warnings"])
+
+
+def test_taxonomy_admission_blocks_unborn_priced_driver(db_engine):
+    read = _investor_useful_read()
+    read["structure"]["taxonomy_admission"] = {
+        "status": "blocked",
+        "blockers": [{
+            "driver_id": "edge_computing_revenue_growth",
+            "root_cause": "company_segments_source_claim_without_segment_carrier_or_verified_line_share",
+            "repair": "collapse mobility to mobility_growth",
+        }],
+    }
+
+    with db_engine.connect() as c:
+        out = A.audit(read, c, "us", observations={})
+
+    assert out["gate"]["status"] == "blocked"
+    assert any(b["code"] == "issuer_driver_taxonomy_blocked"
+               and b["root_cause"] == "company_segments_source_claim_without_segment_carrier_or_verified_line_share"
+               for b in out["gate"]["blockers"])
+
+
+def test_taxonomy_repair_collapses_unborn_driver_to_segment_carrier(db_engine):
+    from app.engines.drivers.store import latest_structure, store_structure
+
+    bad = {
+        "archetype": "general_segments",
+        "segments": [{
+            "id": "mobility",
+            "label": "Mobility",
+            "weight": 1.0,
+            "drivers": [
+                {"id": "mobility_growth", "label": "Mobility revenue growth", "unit": "pct", "kind": "growth",
+                 "history_source": "company_segments"},
+                {"id": "edge_computing_revenue_growth", "label": "Edge computing revenue growth", "unit": "pct",
+                 "kind": "growth", "history_source": "company_segments"},
+            ],
+            "growth_expr": "0.9 * mobility_growth + 0.1 * edge_computing_revenue_growth",
+        }],
+        "margin_drivers": [{"id": "operating_margin", "label": "Operating margin", "unit": "ratio", "kind": "rate",
+                            "history_source": "xbrl"}],
+        "margin_expr": "operating_margin",
+        "constants": {},
+    }
+    with db_engine.begin() as c:
+        c.execute(text("""
+            INSERT INTO company_facts (symbol, concept, unit, value, period_end, fy, fp, form)
+            VALUES ('UBER', 'Revenues', 'USD', 44.0e9, '2024-12-31', 2024, 'FY', '10-K')
+        """))
+    with db_engine.connect() as c:
+        store_structure(c, "UBER", "us", bad, status="active", identity={"ok": True}, authored_by="test")
+        read = _investor_useful_read()
+        read["audit"] = {"gate": {"blockers": [{
+            "code": "issuer_driver_taxonomy_blocked",
+            "driver_id": "edge_computing_revenue_growth",
+            "root_cause": "company_segments_source_claim_without_segment_carrier_or_verified_line_share",
+        }], "warnings": []}, "flags": []}
+
+        out = R.repair_read("UBER", "us", read, c)
+        fixed = latest_structure(c, "UBER", "us")
+
+    assert out["changed"] is True
+    assert any(a["kind"] == "repair_taxonomy_admission" for a in out["actions"])
+    assert fixed["structure"]["segments"][0]["growth_expr"] == "mobility_growth"
+    assert [d["id"] for d in fixed["structure"]["segments"][0]["drivers"]] == ["mobility_growth"]
+    assert fixed["structure"]["taxonomy_admission"]["status"] == "pass"
 
 
 def test_usefulness_gate_requires_top_driver_evidence():
@@ -884,6 +952,29 @@ def test_integrity_gate_blocks_price_needed_that_does_not_reproduce_spot(db_engi
         out = A.audit(read, c, "us", observations={})
     assert out["gate"]["status"] == "blocked"
     assert any(b["code"] == "math_price_implied_miss" for b in out["gate"]["blockers"])
+
+
+def test_integrity_gate_blocks_issuer_invalid_driver_on_public_surfaces(db_engine):
+    read = _investor_useful_read()
+    row = read["drivers"]["mobility_growth"]
+    row["reported"] = {"value": 0.18, "period_end": None, "n_observations": 0}
+    row["analysis_admission"] = {"status": "admitted"}
+    read["expectations"] = {
+        "sentence": {"parts": {"driver_id": "mobility_growth"}},
+        "ruler": [{"driver_id": "mobility_growth", "price_needs": 0.18, "analysis_admission": "admitted"}],
+        "path": {"driver_id": "mobility_growth"},
+    }
+    read["case"] = {"bear_drivers": ["mobility_growth"], "bull_drivers": ["mobility_growth"]}
+
+    with db_engine.connect() as c:
+        out = A.audit(read, c, "us", observations={})
+
+    codes = {b["code"] for b in out["gate"]["blockers"]}
+    assert out["gate"]["status"] == "blocked"
+    assert "issuer_driver_invalid_admitted" in codes
+    assert "issuer_driver_invalid_headline" in codes
+    assert "issuer_driver_invalid_ruler" in codes
+    assert out["gate"]["checks"]["issuer_driver_validity"]["mobility_growth"]["price_needs_allowed"] is False
 
 
 def test_integrity_gate_blocks_impossible_ratio(db_engine):

@@ -13,7 +13,7 @@ from app.engines.drivers import expectations as X
 def _read(bar=0.2246, trend=0.40, last=1.17, others_priced=False, cons=None, lean="higher"):
     def row(label, unit="pct", kind="growth", pi=None, t=0.40, rep=None, period="2026-07-26", consensus=None):
         return {"label": label, "unit": unit, "kind": kind,
-                "reported": {"value": rep, "period_end": period, "n_observations": 8},
+                "reported": {"value": rep, "period_end": period, "n_observations": 8, "source": "press_release"},
                 "trend": {"path": [t, t * 0.815, t * 0.669, t * 0.55, t * 0.46]},
                 "consensus": {"path": consensus or [None] * 5},
                 "price_implied": {"value": pi, "basis": "solved" if pi is not None else "no value between -50% and +150%"},
@@ -86,7 +86,7 @@ def test_unobserved_base_line_blocks_growth_twin_from_carrying_the_read():
     r["drivers"] = {
         "edge_computing_revenue_growth": {
             "label": "Edge Computing revenue growth", "unit": "pct", "kind": "growth",
-            "reported": {"value": 0.40, "period_end": "2026-04-26", "n_observations": 1},
+            "reported": {"value": 0.40, "period_end": "2026-04-26", "n_observations": 1, "source": "company_segments"},
             "trend": {"path": [0.40, 0.35, 0.30, 0.25, 0.20]},
             "consensus": {"path": [None] * 5},
             "price_implied": {"value": 1.38, "basis": "solved"},
@@ -111,6 +111,31 @@ def test_unobserved_base_line_blocks_growth_twin_from_carrying_the_read():
     assert rows[0]["price_needs"] is None
     assert rows[0]["blocked_price_needs"] == pytest.approx(1.38)
     assert rows[0]["analysis_admission"] == "base_line_unobserved"
+
+
+def test_issuer_invalid_driver_cannot_carry_the_price_needs_read():
+    r = _read()
+    r["drivers"] = {
+        "edge_computing_revenue_growth": {
+            "label": "Edge Computing revenue growth", "unit": "pct", "kind": "growth",
+            "reported": {"value": 0.40, "period_end": None, "n_observations": 0},
+            "trend": {"path": [0.40, 0.35, 0.30, 0.25, 0.20]},
+            "consensus": {"path": [None] * 5},
+            "price_implied": {"value": 1.38, "basis": "solved"},
+            "evidence_implied": {"lean": "higher"},
+        },
+    }
+    r["sensitivities"] = [{"driver_id": "edge_computing_revenue_growth", "shock_size": 0.05, "price_up": 300, "price_down": 200, "span_pct": 0.5}]
+    admissions = X.driver_admissions(r)
+    assert admissions["edge_computing_revenue_growth"]["status"] == "driver_missing_dated_print"
+    assert admissions["edge_computing_revenue_growth"]["issuer_driver_validity"]["price_needs_allowed"] is False
+    s = X.sentence(r)
+    assert s["parts"].get("driver_id") is None
+    rows = X.ruler(r)
+    assert rows[0]["driver_id"] == "edge_computing_revenue_growth"
+    assert rows[0]["price_needs"] is None
+    assert rows[0]["blocked_price_needs"] == pytest.approx(1.38)
+    assert rows[0]["analysis_admission"] == "driver_missing_dated_print"
 
 
 def test_ratio_driver_can_carry_the_price_needs_level():
@@ -185,7 +210,7 @@ def test_the_path_carries_the_streets_total_revenue_growth_for_a_segment_driver(
     from app.engines.drivers import expectations as X
     read = {"symbol": "UBER", "sensitivities": [{"driver_id": "mobility_growth", "price_up": 60, "price_down": 52}],
             "price": {"spot": 71.67, "at_trend": 56.16, "street_total": {"path": [0.111, 0.155, 0.13] + [None] * 7, "basis": "street revenue estimates for 2026-12-31, 2027-12-31, 2028-12-31 chained from the latest reported revenue"}},
-            "drivers": {"mobility_growth": {"label": "Mobility revenue", "unit": "pct", "reported": {"value": 0.18, "period_end": "2025-12-31"},
+            "drivers": {"mobility_growth": {"label": "Mobility revenue", "unit": "pct", "reported": {"value": 0.18, "period_end": "2025-12-31", "n_observations": 8, "source": "company_segments"},
                                             "trend": {"path": [0.18, 0.15, 0.13, 0.11, 0.10, 0.09, 0.08, 0.07, 0.06, 0.06]},
                                             "price_implied": {"value": 0.457}, "consensus": {"path": [None] * 10}}}}
     p = X.path(read, None)

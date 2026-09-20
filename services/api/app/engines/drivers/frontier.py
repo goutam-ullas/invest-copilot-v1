@@ -98,9 +98,11 @@ def _levels(center: float, step: float, unit: str, anchors: list[Any] | None = N
 
 def _top_two_all(table: dict, sens: list[dict]) -> list[tuple[str, dict, dict]]:
     """The top two without the second-axis rule (to name the line that was dropped)."""
+    from . import validity as DV
     spans = {s.get("driver_id"): s for s in sens if s.get("driver_id") and s.get("span_pct") is not None}
     rows = [(did, row, spans[did]) for did, row in (table.get("drivers") or {}).items()
             if not str(did).startswith("__") and not (row.get("trend") or {}).get("unpriceable")
+            and DV.display_allowed(str(did), row)
             and ((row.get("trend") or {}).get("path") or [None])[0] is not None and did in spans]
     rows.sort(key=lambda t: (0 if (t[1].get("price_implied") or {}).get("value") is not None else 1, -float(t[2]["span_pct"])))
     return rows[:2]
@@ -109,10 +111,13 @@ def _top_two_all(table: dict, sens: list[dict]) -> list[tuple[str, dict, dict]]:
 def _top_two(table: dict, sens: list[dict]) -> list[tuple[str, dict, dict]]:
     """The two drivers with the largest price move per shock that have a path
     to shock; the priced one (the bar) first when there is one."""
+    from . import validity as DV
     spans = {s.get("driver_id"): s for s in sens if s.get("driver_id") and s.get("span_pct") is not None}
     rows = []
     for did, row in (table.get("drivers") or {}).items():
         if str(did).startswith("__") or (row.get("trend") or {}).get("unpriceable"):
+            continue
+        if not DV.display_allowed(str(did), row):
             continue
         tp = (row.get("trend") or {}).get("path") or []
         if not tp or tp[0] is None:

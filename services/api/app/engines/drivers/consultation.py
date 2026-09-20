@@ -15,6 +15,8 @@ from . import model as M
 from . import sensitivity as S
 from . import values as V
 from . import margin_basis as MB
+from . import taxonomy as TAX
+from . import validity as DV
 from .observations import coverage
 from .structure_author import ensure_structure
 
@@ -391,6 +393,20 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
         if not row:
             return {"ok": False, "symbol": sym, "reason": "no structure"}
         structure = row["structure"]
+        try:
+            TAX.admit_structure(sym, region, conn, structure, repair=False)
+        except Exception as e:
+            log.warning("consult(%s): taxonomy admission failed: %s", sym, e)
+            structure["taxonomy_admission"] = {
+                "status": "blocked",
+                "blockers": [{
+                    "status": "rejected",
+                    "root_cause": "taxonomy_admission_failed",
+                    "repair": "rerun taxonomy admission after refreshing stated KPIs and the issuer segment layer",
+                    "error": str(e)[:160],
+                }],
+                "repairs": [],
+            }
         ctx = V.pricing_context(sym, conn, region)
         ctx = V.enrich_pricing_context(sym, conn, structure, ctx, region)
         if not ctx:
@@ -419,14 +435,6 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
             except Exception as e:
                 log.warning("consult(%s): persist failed: %s", sym, e)
                 conn.rollback()
-            # The read ledger: today's claim per priced driver, appended once a
-            # day and never edited; the next print scores it.
-            try:
-                from . import read_ledger as RL
-                RL.record_reads(conn, sym, row["version"], table, ctx.get("spot"), region)
-            except Exception as e:
-                log.warning("consult(%s): read ledger failed: %s", sym, e)
-                conn.rollback()
         user_ctx = _user_context(sym, region, conn, user_id)
         read = {"ok": True, "symbol": sym, "structure": {"version": row["version"]}, "drivers": table["drivers"],
                 "sensitivities": sens, "evidence": evidence, "variant_perception": variant,
@@ -434,7 +442,7 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
                                                                                 "needs_common_growth_delta": table.get("common_growth_delta"),
                                                                                 "street_total": table.get("street_total"),
                                                                                 "levers": levers, "relative": rel}}
-        case = _case_v2(read, region, conn) or _case(sym, region, conn)
+        DV.annotate_read(read)
         # What the Price Needs (release 1): the sentence, the ruler, the path
         # and the yardsticks against the bar -- deterministic views of this
         # same read, attached so every surface (app, public page, connector)
@@ -448,6 +456,17 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
         read["fragile"] = _fragile(table["drivers"], sens, variant)
         read_for_x = {**read, "drivers": table["drivers"], "watches": _watches(sym, region, conn, structure)}
         expectations = X.build(read_for_x, ctx)
+        case = _case_v2(read_for_x, region, conn) or _case(sym, region, conn)
+        if persist:
+            # The read ledger: today's claim per priced driver, appended once a
+            # day and never edited; the next print scores it. It runs only after
+            # issuer-driver validity and admission metadata are attached.
+            try:
+                from . import read_ledger as RL
+                RL.record_reads(conn, sym, row["version"], table, ctx.get("spot"), region)
+            except Exception as e:
+                log.warning("consult(%s): read ledger failed: %s", sym, e)
+                conn.rollback()
         out = {"ok": True, "symbol": sym,
                 "case": case,
                 "expectations": expectations,
@@ -458,6 +477,7 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
                               "segments": structure.get("segments"), "margin_expr": structure.get("margin_expr"),
                               "margin_basis": MB.basis_of(structure),
                               "collapsed": structure.get("collapsed") or [], "rationale": structure.get("rationale"),
+                              "taxonomy_admission": structure.get("taxonomy_admission"),
                               "identity": row.get("identity")},
                 "price": {"spot": ctx.get("spot"), "model_baseline": ctx.get("baseline_price"),
                           "at_trend": table.get("trend_price"), "wacc": ctx.get("wacc"), "terminal": ctx.get("terminal"),

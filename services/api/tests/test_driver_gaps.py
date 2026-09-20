@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, text
 from app.engines.drivers import observations as O
 from app.engines.drivers import structure_author as SA
 from app.engines.drivers import tagging as T
+from app.engines.drivers import taxonomy as TAX
 from app.engines.drivers.store import latest_structure, store_structure
 from tests.test_driver_model import _seed  # noqa: F401
 
@@ -247,6 +248,61 @@ def test_a_renamed_segment_carrier_is_canonicalised(db_engine, monkeypatch):
         row = latest_structure(c, "ACME", statuses=("draft", "rejected"))
     cloud = next(s for s in row["structure"]["segments"] if s["id"] == "cloud")
     assert cloud["drivers"][0]["id"] == "cloud_growth" and cloud["growth_expr"] == "cloud_growth"
+
+
+def test_taxonomy_admission_rejects_company_segments_driver_that_is_not_the_segment_carrier():
+    st = {"archetype": "general_segments",
+          "segments": [{"id": "data_center", "label": "Data Center", "weight": 1.0,
+                        "drivers": [{"id": "data_center_growth", "label": "Data Center revenue growth", "unit": "pct", "kind": "growth", "history_source": "company_segments"},
+                                    {"id": "edge_computing_revenue_growth", "label": "Edge Computing revenue growth", "unit": "pct", "kind": "growth", "history_source": "company_segments"}],
+                        "growth_expr": "0.8 * data_center_growth + 0.2 * edge_computing_revenue_growth"}],
+          "margin_drivers": [{"id": "operating_margin", "label": "Operating margin", "unit": "ratio", "kind": "rate", "history_source": "xbrl"}],
+          "margin_expr": "operating_margin", "constants": {}}
+    layer = {"segments": [{"id": "data_center", "label": "Data Center", "weight": 1.0}]}
+
+    out = TAX.admit_structure("NVDA", "us", None, st, stated={}, layer=layer, repair=True)
+
+    seg = st["segments"][0]
+    assert out["status"] == "pass"
+    assert out["repairs"][0]["driver_ids"] == ["edge_computing_revenue_growth"]
+    assert [d["id"] for d in seg["drivers"]] == ["data_center_growth"]
+    assert seg["growth_expr"] == "data_center_growth"
+    assert seg["drivers"][0]["taxonomy_kind"] == "company_segment_line"
+
+
+def test_taxonomy_admission_allows_meta_ad_impressions_only_when_the_issuer_states_it():
+    stated = {"ad impressions growth": {"name": "Ad impressions growth", "unit": "pct", "n_releases_stated": 4},
+              "average price per ad growth": {"name": "Average price per ad growth", "unit": "pct", "n_releases_stated": 4}}
+    st = {"archetype": "marketplace",
+          "segments": [{"id": "foa", "label": "Family of Apps", "weight": 1.0,
+                        "drivers": [{"id": "ad_impressions_growth", "label": "Ad impressions growth", "unit": "pct", "kind": "volume", "history_source": "press_release"},
+                                    {"id": "average_price_per_ad_growth", "label": "Average price per ad growth", "unit": "pct", "kind": "price", "history_source": "press_release"}],
+                        "growth_expr": "(1 + ad_impressions_growth) * (1 + average_price_per_ad_growth) - 1"}],
+          "margin_drivers": [{"id": "operating_margin", "label": "Operating margin", "unit": "ratio", "kind": "rate", "history_source": "xbrl"}],
+          "margin_expr": "operating_margin", "constants": {}}
+
+    out = TAX.admit_structure("META", "us", None, st, stated=stated, layer={"segments": [{"id": "foa"}]}, repair=True)
+
+    assert out["status"] == "pass" and out["repairs"] == []
+    assert out["drivers"]["ad_impressions_growth"]["matched_metric"] == "ad impressions growth"
+    assert st["segments"][0]["drivers"][0]["taxonomy_kind"] == "reported_issuer_kpi"
+
+
+def test_taxonomy_admission_demotes_unstated_ad_impressions_to_segment_growth():
+    st = {"archetype": "marketplace",
+          "segments": [{"id": "foa", "label": "Family of Apps", "weight": 1.0,
+                        "drivers": [{"id": "ad_impressions_growth", "label": "Ad impressions growth", "unit": "pct", "kind": "volume", "history_source": "press_release"},
+                                    {"id": "average_price_per_ad_growth", "label": "Average price per ad growth", "unit": "pct", "kind": "price", "history_source": "press_release"}],
+                        "growth_expr": "(1 + ad_impressions_growth) * (1 + average_price_per_ad_growth) - 1"}],
+          "margin_drivers": [{"id": "operating_margin", "label": "Operating margin", "unit": "ratio", "kind": "rate", "history_source": "xbrl"}],
+          "margin_expr": "operating_margin", "constants": {}}
+
+    out = TAX.admit_structure("META", "us", None, st, stated={}, layer={"segments": [{"id": "foa"}]}, repair=True)
+
+    assert out["status"] == "pass"
+    assert out["repairs"][0]["replacement"] == "foa_growth"
+    assert [d["id"] for d in st["segments"][0]["drivers"]] == ["foa_growth"]
+    assert st["segments"][0]["growth_expr"] == "foa_growth"
 
 
 def test_a_statement_driver_ignores_document_observations(db_engine, monkeypatch):

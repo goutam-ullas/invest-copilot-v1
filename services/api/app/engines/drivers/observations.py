@@ -1005,6 +1005,8 @@ def validate_extraction(item: dict, transcript: str, drivers: dict[str, dict]) -
             except ValueError:
                 stated_period_rate = None
             if stated_period_rate is not None and abs(abs(value) - abs(stated_period_rate)) > 0.0005:
+                if str(item.get("comparison") or "").lower() == "sequential" or _SEQUENTIAL.search(quote):
+                    return False, "the quoted row contains multiple periods including a sequential rate; not the stated year-over-year period rate"
                 return False, "the quoted row contains multiple periods; not the stated period's rate"
     # (b) a forward figure is not a print, whatever period the copyist labelled it
     if re.search(r"\b(expect|expects|expected|guidance|outlook|anticipate|anticipates|forecast|will be)\b", quote, re.I):

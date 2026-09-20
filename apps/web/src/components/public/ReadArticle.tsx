@@ -12,9 +12,16 @@ const fmt = (v: number | null | undefined, unit?: string | null, d = 1) =>
   v == null || Number.isNaN(v) ? "—" : unit === "ratio" ? `${(v * 100).toFixed(d)}%` : `${v >= 0 ? "+" : ""}${(v * 100).toFixed(d)}%`;
 const money = (v: number | null | undefined) => (v == null ? "—" : `$${v.toFixed(2)}`);
 const day = (s: string | null | undefined) => (s ? String(s).slice(0, 10) : null);
-const admitted = (row: any) => !row?.analysis_admission?.status || row.analysis_admission.status === "admitted";
+const validity = (row: any) => row?.issuer_driver_validity || row?.analysis_admission?.issuer_driver_validity || null;
+const admitted = (row: any) => {
+  const status = typeof row?.analysis_admission === "string" ? row.analysis_admission : row?.analysis_admission?.status;
+  const v = validity(row);
+  return (!status || status === "admitted") && (!v || v.price_needs_allowed === true);
+};
 const blockedLabel = (status?: string | null) =>
-  status === "base_line_unobserved" ? "needs mapping" : status === "no_company_print" || status === "unobserved" ? "unobserved" : "can't reach it alone";
+  status === "base_line_unobserved" ? "needs mapping"
+    : status === "driver_missing_dated_print" || status === "driver_missing_issuer_source" || status === "issuer_driver_invalid" ? "needs source"
+      : status === "no_company_print" || status === "unobserved" ? "unobserved" : "can't reach it alone";
 
 export function ReadArticle({ c, asOf, frontier, history }: { c: DriverConsultation; asOf?: string | null; frontier?: FrontierResponse | null; history?: BarHistory | null }) {
   const drivers = Object.entries(c.drivers ?? {}).filter(([id]) => !id.startsWith("__"));

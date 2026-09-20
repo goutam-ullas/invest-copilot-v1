@@ -35,6 +35,7 @@ function horizonLabel(unit: string): string {
 
 function blockedNeedsLabel(status?: string | null, unpriceable?: boolean): string {
   if (status === "base_line_unobserved") return "needs mapping";
+  if (status === "driver_missing_dated_print" || status === "driver_missing_issuer_source" || status === "issuer_driver_invalid") return "needs source";
   if (status === "no_company_print" || status === "unobserved") return "unobserved";
   if (unpriceable) return "unobserved";
   return "—";
