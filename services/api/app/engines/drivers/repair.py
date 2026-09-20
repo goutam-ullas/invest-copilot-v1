@@ -266,6 +266,38 @@ _NEGATIVE_GROWTH = re.compile(r"\b(decreased|declined|down|fell|dropped|lower)\b
 _MARGIN_METRIC = re.compile(r"\b(gross margin|operating margin|ebitda margin|margin was|margin of|gross profit|operating income|income from operations)\b", re.I)
 _LOCALITY_GENERIC = {"growth", "revenue", "revenues", "change", "rate", "ratio", "margin", "the", "and", "of", "in", "per",
                      "total", "net", "annual", "quarterly", "year", "operating", "gross", "services", "products"}
+_ALIAS_STOPWORDS = (_LOCALITY_GENERIC - {"services", "products"}) | {
+    "sales", "sale", "growth", "grow", "grows", "grew", "yoy", "yo", "over", "yearly",
+    "segment", "line", "business", "reported", "constant", "currency",
+}
+_REVENUE_MEASURE = re.compile(r"\b(revenue|revenues|sales|net sales)\b", re.I)
+
+
+def _driver_alias_word_sets(driver: dict) -> list[list[str]]:
+    phrases = [
+        str(driver.get("stated_as") or ""),
+        str(driver.get("label") or ""),
+        str(driver.get("id") or "").replace("_", " "),
+        str(driver.get("segment") or "").replace("_", " "),
+    ]
+    out: list[list[str]] = []
+    for phrase in phrases:
+        words = []
+        for word in re.split(r"[^a-z0-9]+", phrase.lower()):
+            if len(word) > 2 and word not in _ALIAS_STOPWORDS and word not in words:
+                words.append(word)
+        if words and words not in out:
+            out.append(words)
+    return out
+
+
+def _quote_matches_driver_alias(driver: dict, quote_norm: str) -> bool:
+    for words in _driver_alias_word_sets(driver):
+        if len(words) == 1 and words[0] in quote_norm:
+            return True
+        if len(words) >= 2 and all(w in quote_norm for w in words):
+            return True
+    return False
 
 
 def _driver_anchor_position(driver: dict, quote_norm: str) -> int | None:
@@ -282,9 +314,9 @@ def _driver_anchor_position(driver: dict, quote_norm: str) -> int | None:
             if p and p in quote_norm:
                 return quote_norm.find(p)
         words: list[str] = []
-        for phrase in phrases:
-            for word in re.split(r"[^a-z0-9]+", phrase.lower()):
-                if len(word) > 2 and word not in _LOCALITY_GENERIC and word not in words:
+        for word_set in _driver_alias_word_sets(driver):
+            for word in word_set:
+                if word not in words:
                     words.append(word)
         positions = [quote_norm.find(w) for w in words if quote_norm.find(w) >= 0]
         if len(positions) >= min(2, len(words)) and positions:
@@ -329,6 +361,33 @@ def _looks_like_deterministic_derived_row(source: str | None, quote: str) -> boo
     return q.startswith("identity:") or q.startswith("derived:")
 
 
+def _looks_like_company_segment_growth_row(driver: dict, unit: str | None, source: str | None, quote: str) -> bool:
+    if str(source or "").lower() != "company_segments":
+        return False
+    if (unit or driver.get("unit") or "pct") != "pct":
+        return False
+    if str(driver.get("kind") or "growth").lower() != "growth":
+        return False
+    if str(driver.get("history_source") or "") != "company_segments":
+        return False
+    q = str(quote or "")
+    qn = re.sub(r"\s+", " ", re.sub(r"[^a-z0-9%$.]+", " ", q.lower())).strip()
+    if " vs " not in q.lower() or not _REVENUE_MEASURE.search(q):
+        return False
+    return "segment revenue" in q.lower() or _quote_matches_driver_alias(driver, qn)
+
+
+def _quote_contains_reported_number(value: float | None, unit: str | None, quote_norm: str) -> bool:
+    if value is None:
+        return False
+    try:
+        from . import observations as O
+
+        return any((O._norm(tok) or tok) in quote_norm for tok in O._number_tokens(float(value), unit or "pct"))
+    except Exception:
+        return False
+
+
 def _looks_like_driver_table_row(driver: dict, quote: str) -> bool:
     if "|" not in str(quote or ""):
         return False
@@ -336,21 +395,7 @@ def _looks_like_driver_table_row(driver: dict, quote: str) -> bool:
         from . import observations as O
 
         qn = O._norm(quote)
-        phrases = [
-            str(driver.get("stated_as") or ""),
-            str(driver.get("label") or ""),
-            str(driver.get("id") or "").replace("_", " "),
-        ]
-        for phrase in phrases:
-            pn = O._norm(phrase)
-            if pn and pn in qn:
-                return True
-        words: list[str] = []
-        for phrase in phrases:
-            for word in re.split(r"[^a-z0-9]+", phrase.lower()):
-                if len(word) > 2 and word not in _LOCALITY_GENERIC and word not in words:
-                    words.append(word)
-        return bool(words) and all(w in qn for w in words[:4])
+        return _quote_matches_driver_alias(driver, qn)
     except Exception:
         return False
 
@@ -365,24 +410,19 @@ def _bad_observation_reason(driver: dict, value: float | None, unit: str | None,
     if _looks_like_deterministic_derived_row(source, q):
         return None
     table_row_ok = _looks_like_driver_table_row(driver, q)
-    if (
-        source == "company_segments"
-        and (unit or driver.get("unit") or "pct") == "pct"
-        and str(driver.get("kind") or "growth").lower() == "growth"
-        and str(driver.get("history_source") or "") == "company_segments"
-        and "segment revenue" in q.lower()
-        and " vs " in q.lower()
-    ):
+    if _looks_like_company_segment_growth_row(driver, unit, source, q):
         return None
     if q:
         try:
             from . import observations as O
 
             qn = O._norm(q)
+            u = unit or driver.get("unit") or "pct"
+            if table_row_ok and not _quote_contains_reported_number(value, u, qn):
+                return "reported_number_not_in_quote"
             if not table_row_ok and not O._states_the_quantity(driver, qn):  # deterministic row-level repair; validator owns the rule
                 return "quote_not_specific_to_driver"
             kind = str(driver.get("kind") or "growth").lower()
-            u = unit or driver.get("unit") or "pct"
             if u == "pct" and kind == "growth":
                 if (
                     "revenue" in label.lower()

@@ -376,6 +376,29 @@ def _valid_display_observations(obs: list[dict], driver: dict | None) -> tuple[l
     return valid, invalid
 
 
+def _invalid_observation_summary(invalid: list[dict[str, Any]], reported_period: str | None = None) -> dict[str, Any]:
+    if not invalid:
+        return {"rows": [], "reason_counts": {}}
+    rp = str(reported_period or "")[:10]
+
+    def _rank(item: dict[str, Any]) -> tuple[int, str, int]:
+        pe = str(item.get("period_end") or "")[:10]
+        newer = 1 if rp and pe > rp else 0
+        return (newer, pe, -_SOURCE_RANK.get(item.get("source"), 9))
+
+    rows = sorted(invalid, key=_rank, reverse=True)
+    counts: dict[str, int] = {}
+    for item in invalid:
+        reason = str(item.get("reason") or "unknown")
+        counts[reason] = counts.get(reason, 0) + 1
+    return {
+        "rows": rows[:5],
+        "reason_counts": dict(sorted(counts.items())),
+        "latest": rows[0] if rows else None,
+        "n": len(invalid),
+    }
+
+
 def reported_value(obs: list[dict], driver: dict | None = None) -> tuple[float | None, dict]:
     """The last print: the observation for the NEWEST period. At that period a
     full-year figure beats a quarterly one and a statement beats a document.
@@ -385,10 +408,14 @@ def reported_value(obs: list[dict], driver: dict | None = None) -> tuple[float |
         return None, {"basis": "no observations"}
     usable, invalid = _valid_display_observations(obs, driver)
     if not usable:
+        summary = _invalid_observation_summary(invalid)
         return None, {
             "basis": "no valid observations; invalid source rows were suppressed",
             "validation_status": "no_valid_observations",
-            "skipped_invalid_observations": invalid[:5],
+            "skipped_invalid_observations": summary["rows"],
+            "invalid_observation_reason_counts": summary["reason_counts"],
+            "latest_invalid_observation": summary["latest"],
+            "n_invalid_observations": summary["n"],
         }
     latest = max(o["period_end"] for o in usable)
     at = [o for o in usable if o["period_end"] == latest]
@@ -397,7 +424,11 @@ def reported_value(obs: list[dict], driver: dict | None = None) -> tuple[float |
     meta = {"basis": f"{what} for {a['period_end']} ({a['source']})", "period_end": a["period_end"],
             "cadence": a.get("cadence"), "source": a.get("source"), "source_ref": a.get("source_ref")}
     if invalid:
-        meta["skipped_invalid_observations"] = invalid[:5]
+        summary = _invalid_observation_summary(invalid, a.get("period_end"))
+        meta["skipped_invalid_observations"] = summary["rows"]
+        meta["invalid_observation_reason_counts"] = summary["reason_counts"]
+        meta["latest_invalid_observation"] = summary["latest"]
+        meta["n_invalid_observations"] = summary["n"]
         meta["validation_status"] = "valid_after_suppressing_invalid_rows"
     return a["value"], {k: v for k, v in meta.items() if v is not None}
 

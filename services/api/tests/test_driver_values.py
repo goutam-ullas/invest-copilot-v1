@@ -113,6 +113,8 @@ def test_reported_value_suppresses_invalid_newer_observation_for_display():
         "history_source": "company_segments",
     }
     obs = [
+        {"period_end": "2024-12-28", "value": 0.04, "cadence": "quarterly", "source": "transcript",
+         "unit": "pct", "source_ref": "transcript:old-wrong", "quote": "Thanks to everyone on the call. We are excited about our new products."},
         {"period_end": "2025-06-28", "value": 0.071, "cadence": "quarterly", "source": "company_segments",
          "unit": "pct", "source_ref": "segments:mac", "quote": "segment revenue 7,391,000,000 vs 6,900,000,000 in the year earlier quarter"},
         {"period_end": "2026-03-28", "value": 0.17, "cadence": "quarterly", "source": "transcript",
@@ -125,6 +127,10 @@ def test_reported_value_suppresses_invalid_newer_observation_for_display():
     assert value == pytest.approx(0.071)
     assert basis["period_end"] == "2025-06-28"
     assert basis["validation_status"] == "valid_after_suppressing_invalid_rows"
+    assert basis["n_invalid_observations"] == 2
+    assert basis["invalid_observation_reason_counts"] == {"quote_not_specific_to_driver": 2}
+    assert basis["latest_invalid_observation"]["period_end"] == "2026-03-28"
+    assert basis["skipped_invalid_observations"][0]["period_end"] == "2026-03-28"
     assert basis["skipped_invalid_observations"][0]["reason"] == "quote_not_specific_to_driver"
     assert path[0] == pytest.approx(0.071)
     assert "2025-06-28" in trend_basis["basis"]

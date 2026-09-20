@@ -510,6 +510,77 @@ def test_provider_quarantine_keeps_driver_specific_release_table_row():
     assert R._bad_observation_reason(driver, 0.18, "pct", "press_release", quote) is None
 
 
+def test_provider_quarantine_accepts_net_sales_driver_sourced_as_revenue():
+    driver = {
+        "id": "third_party_seller_services_growth",
+        "label": "Third-Party Seller Services net sales growth",
+        "unit": "pct",
+        "kind": "growth",
+        "history_source": "company_segments",
+        "segment": "third_party_seller_services",
+    }
+    segment_quote = "Third-Party Seller Services revenue 46,780,000,000 vs 40,348,000,000 a year earlier"
+    table_quote = "Third-party seller services (3) | $ | 41,578 | | $ | 46,780 | | 16 | %"
+
+    assert R._bad_observation_reason(driver, 0.1594131, "pct", "company_segments", segment_quote) is None
+    assert R._bad_observation_reason(driver, 0.16, "pct", "press_release", table_quote) is None
+
+
+def test_provider_quarantine_accepts_yoy_suffix_segment_aliases():
+    semi = {
+        "id": "semiconductor_solutions_growth",
+        "label": "Semiconductor solutions revenue growth YoY",
+        "unit": "pct",
+        "kind": "growth",
+        "history_source": "company_segments",
+        "segment": "semiconductor_solutions",
+    }
+    infra = {
+        "id": "infrastructure_software_growth",
+        "label": "Infrastructure software revenue growth YoY",
+        "unit": "pct",
+        "kind": "growth",
+        "history_source": "company_segments",
+        "segment": "infrastructure_software",
+    }
+
+    assert R._bad_observation_reason(
+        semi,
+        1.2735108,
+        "pct",
+        "company_segments",
+        "Semiconductor Solutions revenue 20,839,000,000 vs 9,166,000,000 a year earlier",
+    ) is None
+    assert R._bad_observation_reason(
+        infra,
+        0.28971413,
+        "pct",
+        "company_segments",
+        "Infrastructure Software revenue 8,752,000,000 vs 6,786,000,000 a year earlier",
+    ) is None
+    assert R._bad_observation_reason(
+        infra,
+        0.29,
+        "pct",
+        "press_release",
+        "Infrastructure software | | 8,752 | | | 30 | | | | | | | | 6,786 | | | 43 | | | +29 | %",
+    ) is None
+
+
+def test_provider_quarantine_rejects_table_alias_without_reported_number():
+    driver = {
+        "id": "third_party_seller_services_growth",
+        "label": "Third-Party Seller Services net sales growth",
+        "unit": "pct",
+        "kind": "growth",
+        "history_source": "press_release",
+        "segment": "third_party_seller_services",
+    }
+    quote = "Third-party seller services (3) | $ | 41,578 | | $ | 46,780 | | 16 | %"
+
+    assert R._bad_observation_reason(driver, 0.25, "pct", "press_release", quote) == "reported_number_not_in_quote"
+
+
 def test_provider_quarantine_keeps_deterministic_derived_identity_row():
     driver = {
         "id": "mobility_revenue_margin_change",

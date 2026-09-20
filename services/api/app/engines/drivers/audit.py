@@ -1055,7 +1055,13 @@ def _displayed_observation_findings(read: dict, observations: dict[str, list[dic
                 "source_ref": obs.get("source_ref"),
                 "value": obs.get("value"),
             })
-    return {"checked": checked, "invalid": invalid, "suppressed": suppressed[:20]}
+    suppressed.sort(key=lambda x: str(x.get("period_end") or "")[:10], reverse=True)
+    reason_counts: dict[str, int] = {}
+    for item in suppressed:
+        reason = str(item.get("reason") or "unknown")
+        reason_counts[reason] = reason_counts.get(reason, 0) + 1
+    return {"checked": checked, "invalid": invalid, "suppressed": suppressed[:20],
+            "suppressed_reason_counts": dict(sorted(reason_counts.items()))}
 
 
 def _driver_observation_diagnostics(conn, symbol: str, region: str) -> dict[str, dict[str, Any]]:
@@ -1092,6 +1098,13 @@ def _freshness_root_cause(diag: dict[str, Any], row: dict) -> str:
     history_source = str(row.get("history_source") or "")
     if not diag:
         return "missing_driver_observations"
+    reported = row.get("reported") or {}
+    reported_period = str(reported.get("period_end") or "")[:10]
+    latest_period = str(diag.get("latest_period") or "")[:10]
+    for item in reported.get("skipped_invalid_observations") or []:
+        pe = str((item or {}).get("period_end") or "")[:10]
+        if pe and latest_period and pe >= latest_period and (not reported_period or pe > reported_period):
+            return "validator_rejected_current_candidates"
     if "company_segments" in latest_sources or history_source == "company_segments":
         return "segment_refresh_or_quarterly_segment_mapping_gap"
     if latest_sources & {"filing", "press_release", "transcript"}:

@@ -214,6 +214,34 @@ def test_material_driver_one_quarter_behind_latest_report_is_not_showcase(db_eng
     assert diag["freshness_threshold_quarters"] == 1
 
 
+def test_stale_driver_diagnosis_names_validator_rejected_current_candidates(db_engine):
+    read = _read()
+    read["drivers"]["mobility_growth"]["price_implied"] = {"value": 0.18, "price_at": 71.67}
+    read["drivers"]["mobility_growth"]["reported"]["period_end"] = "2025-12-31"
+    read["drivers"]["mobility_growth"]["reported"]["skipped_invalid_observations"] = [{
+        "period_end": "2026-06-30",
+        "cadence": "quarterly",
+        "source": "company_segments",
+        "source_ref": "company_segments:2026-06-30",
+        "value": 0.18,
+        "reason": "quote_not_specific_to_driver",
+    }]
+    read["sensitivities"] = [{"driver_id": "mobility_growth", "span_pct": 0.20, "price_up": 80.0, "price_down": 60.0}]
+    with db_engine.begin() as c:
+        c.execute(text("""INSERT INTO driver_kpi_observations
+                          (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote)
+                          VALUES ('UBER', 'us', 'mobility_growth', '2026-06-30', 'quarterly', 0.18, 'pct',
+                                  'company_segments', 'company_segments:2026-06-30', 'Mobility revenue 1 vs 1 a year earlier')"""))
+
+    with db_engine.connect() as c:
+        r = A.audit(read, c, "us", observations={})
+
+    diag = [d for d in r["checks"]["driver_freshness"] if d["driver_id"] == "mobility_growth"][0]
+    assert diag["root_cause"] == "validator_rejected_current_candidates"
+    warning = next(w for w in r["gate"]["warnings"] if w["code"] == "stale_material_driver")
+    assert warning["root_cause"] == "validator_rejected_current_candidates"
+
+
 def test_resolved_forecast_bias_degrades_material_driver_readiness(db_engine):
     with db_engine.begin() as c:
         for i in range(5):
