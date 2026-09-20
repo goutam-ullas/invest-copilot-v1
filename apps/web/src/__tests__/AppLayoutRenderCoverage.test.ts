@@ -32,6 +32,10 @@ const APP_RAIL_SRC = readFileSync(
   join(__dirname, "..", "components", "layout", "AppRail.tsx"),
   "utf8",
 );
+const DEMO_PAGE_SRC = readFileSync(
+  join(__dirname, "..", "app", "demo", "page.tsx"),
+  "utf8",
+);
 const AUTH_PROVIDER_SRC = readFileSync(
   join(__dirname, "..", "providers", "AuthProvider.tsx"),
   "utf8",
@@ -50,6 +54,10 @@ const PLAN_SCREEN_SRC = readFileSync(
 );
 const COST_TO_REDUCE_SRC = readFileSync(
   join(__dirname, "..", "components", "plan", "CostToReduce.tsx"),
+  "utf8",
+);
+const EXPECTATIONS_SRC = readFileSync(
+  join(__dirname, "..", "components", "symbol", "consult", "expectations.tsx"),
   "utf8",
 );
 const EMPTY_STATE_SRC = readFileSync(
@@ -207,6 +215,13 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(COST_TO_REDUCE_SRC).toContain("data-tax-cost-map-ready");
   });
 
+  it("preserves /demo#tax-cost-map through demo session creation", () => {
+    expect(DEMO_PAGE_SRC).toContain("window.location.hash.replace");
+    expect(DEMO_PAGE_SRC).toContain("requestedHash === TAX_COST_MAP_HASH");
+    expect(DEMO_PAGE_SRC).toContain("requestTaxCostMapFocus();");
+    expect(DEMO_PAGE_SRC).toContain("route = `/#${TAX_COST_MAP_HASH}`");
+  });
+
   it("renders portfolio holdings before slow analysis enrichment finishes", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain("const secondaryPromise = Promise.allSettled");
     expect(PORTFOLIO_SCREEN_SRC).toContain("portfolioXray(acct).catch(() => null)");
@@ -247,6 +262,17 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain("Start with ${focusSymbol}");
   });
 
+  it("keeps the portfolio page in investor workflow language", () => {
+    expect(PORTFOLIO_SCREEN_SRC).toContain('label: "What changed"');
+    expect(PORTFOLIO_SCREEN_SRC).toContain('label: "What matters"');
+    expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Holdings & reads"');
+    expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Open questions"');
+    expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Exposure map"');
+    expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Stress & risk"');
+    expect(PORTFOLIO_SCREEN_SRC).toContain(">What matters</h2>");
+    expect(PORTFOLIO_SCREEN_SRC).toContain(">Holdings and reads</h2>");
+  });
+
   it("keeps the mobile drawer on the current product spine", () => {
     const drawer = SRC.slice(SRC.indexOf('className="mobileMenuSheetBrand"'));
     expect(drawer).toContain('railNavigate("portfolio")');
@@ -260,9 +286,18 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(drawer).not.toMatch(/>\s*Deploy\s*<\/button>/);
     expect(drawer).not.toContain(">Opportunities</button>");
     expect(drawer).toContain("Product");
+    expect(drawer).toContain("Workspace");
     expect(drawer).toContain("Setup actions");
+    expect(drawer.indexOf("Product")).toBeLessThan(drawer.indexOf("Workspace"));
+    expect(drawer.indexOf("Workspace")).toBeLessThan(drawer.indexOf("Setup actions"));
     expect(SRC).toContain("Ask about research…");
     expect(SRC).not.toContain("Ask about ideas…");
+  });
+
+  it("keeps desktop rail product-first before chat workspace controls", () => {
+    expect(APP_RAIL_SRC.indexOf("{railItems.map")).toBeGreaterThan(-1);
+    expect(APP_RAIL_SRC.indexOf("navRailWorkspaceGroup")).toBeGreaterThan(APP_RAIL_SRC.indexOf("{railItems.map"));
+    expect(APP_RAIL_SRC).toContain("Portfolio / Plan / Research first");
   });
 
   it("does not expose Today as primary chrome after the portfolio-first nav cleanup", () => {
@@ -311,6 +346,13 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(dock).toContain('selectedSymbol ? `Ask about ${selectedSymbol.symbol}…`');
     expect(dock).toContain('compareSyms ? `Ask about ${compareSyms.join(" vs. ")}…`');
     expect(SRC).not.toContain("!selectedSymbol && !compareSyms && (");
+  });
+
+  it("keeps public read copy free of internal model-version language", () => {
+    expect(EXPECTATIONS_SRC).not.toContain("earlier days measured a different line");
+    expect(EXPECTATIONS_SRC).not.toContain("m.rederived.from_version");
+    expect(EXPECTATIONS_SRC).not.toMatch(/v\d+\s*→\s*v\d+/);
+    expect(EXPECTATIONS_SRC).toContain("The model was refreshed on");
   });
 
   it("keeps the demo portfolio proof-first on desktop without changing saved chat width", () => {

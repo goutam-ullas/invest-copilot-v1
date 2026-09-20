@@ -607,7 +607,7 @@ export function BarOverTime({ h }: { h: BarHistory | null | undefined }) {
       <p style={{ ...muted, margin: 0 }}>
         {h.n_days} trading {h.n_days === 1 ? "day" : "days"} on record since {h.first_read}.
         {m ? <> Since {m.since} the bar moved from {fmt(m.from, unit)} to {fmt(m.to, unit)}{m.material ? ", more than half the prints' own spread" : ", within the prints' own spread"}.</> : null}
-        {m?.rederived ? <> The model was re-derived on {m.rederived.on} (v{m.rederived.from_version} → v{m.rederived.to_version}); earlier days measured a different line.</> : null}
+        {m?.rederived ? <> The model was refreshed on {m.rederived.on}; earlier bars may not compare one-for-one after the driver set changed.</> : null}
       </p>
       <p style={{ ...muted, margin: 0, fontSize: "0.7rem" }}>{h.basis}</p>
     </div>

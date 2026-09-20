@@ -846,7 +846,7 @@ body.dawo-app-active .landing {
 
 .landingSampleLabel {
   font-size: 0.75rem;
-  letter-spacing: 0.08em;
+  letter-spacing: 0;
   text-transform: uppercase;
   color: var(--muted);
   font-weight: 600;
@@ -5273,6 +5273,17 @@ body.dawo-app-active .landing {
 .navRailPopoverItem:hover { background: var(--accent-bg); }
 .navRailPopoverItem svg { color: var(--muted); flex-shrink: 0; }
 .navRailGroup { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.navRailGroupLabel {
+  width: 100%;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: uppercase;
+  line-height: 1;
+  margin-bottom: 1px;
+}
 .navRailDivider { width: 24px; height: 1px; background: var(--border); margin: 5px 0; flex-shrink: 0; }
 
 /* Always-on portfolio metrics atop the chat panel (replaces the header strip). */

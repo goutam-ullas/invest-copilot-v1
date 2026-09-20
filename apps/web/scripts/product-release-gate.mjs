@@ -15,7 +15,10 @@ const warnTaxMs = Number(process.env.DAWO_GATE_TAX_WARN_MS || 20_000);
 const blockTaxMs = Number(process.env.DAWO_GATE_TAX_BLOCK_MS || 40_000);
 const maxTaxUsefulReadyMs = Number(process.env.DAWO_GATE_TAX_USEFUL_READY_MS || 6000);
 const maxDriverPrintAgeDays = Number(process.env.DAWO_GATE_MAX_DRIVER_PRINT_AGE_DAYS || 135);
+const maxLowAnalyticalFlags = Number(process.env.DAWO_GATE_MAX_LOW_ANALYTICAL_FLAGS || 12);
+const requireBrowserJourney = process.env.DAWO_GATE_REQUIRE_BROWSER === "1";
 const fallbackSymbols = ["META", "MSFT", "AAPL", "TSM", "UBER", "GOOGL", "AMZN", "NVDA", "AVGO"];
+const TAX_COST_MAP_HASH = "tax-cost-map";
 
 const blockers = [];
 const warnings = [];
@@ -371,6 +374,7 @@ async function checkDemoApiAndReads() {
 
 async function checkPublicReads(symbols) {
   const readSummaries = {};
+  const lowAnalyticalFlags = [];
   for (const symbol of symbols) {
     const res = await timed(`public read ${symbol}`, () => api(`/engines/public/read/${encodeURIComponent(symbol)}?region=us`));
     if (!res.ok || !res.value?.ok) {
@@ -394,7 +398,22 @@ async function checkPublicReads(symbols) {
       pass(`read_${symbol}_integrity_gate`, `${symbol} read integrity gate passes.`, { ms: res.ms });
     }
     const polish = read.audit?.polish || read.audit?.checks?.polish || {};
-    const mediumFlags = (read.audit?.flags || []).filter((f) => f?.severity === "medium").map((f) => f?.code).filter(Boolean);
+    const auditFlags = Array.isArray(read.audit?.flags) ? read.audit.flags : [];
+    const mediumFlags = auditFlags.filter((f) => f?.severity === "medium").map((f) => f?.code).filter(Boolean);
+    const lowFlags = auditFlags.filter((f) => f?.severity === "low");
+    for (const flag of lowFlags) {
+      lowAnalyticalFlags.push({
+        symbol,
+        code: flag?.code || null,
+        driver_id: flag?.driver_id || null,
+        text: flag?.text || null,
+      });
+      if (!flag?.code || !flag?.text) {
+        issue("blocker", `read_${symbol}_low_flag_unactionable`, `${symbol} low analytical flags must be actionable for the operator dashboard.`, {
+          flag,
+        });
+      }
+    }
     if (polish.grade !== "showcase" || mediumFlags.length > 0) {
       issue("blocker", `read_${symbol}_showcase_polish`, `${symbol} demo read must be showcase-polished with no medium public defects.`, {
         polish,
@@ -452,24 +471,43 @@ async function checkPublicReads(symbols) {
     }
   }
   measurements.reads = readSummaries;
+  measurements.operatorLowAnalyticalFlags = lowAnalyticalFlags;
+  if (lowAnalyticalFlags.length > maxLowAnalyticalFlags) {
+    issue("blocker", "operator_low_flags_budget", `Operator-only low analytical flags exceeded ${maxLowAnalyticalFlags}.`, {
+      count: lowAnalyticalFlags.length,
+      flags: lowAnalyticalFlags,
+    });
+  } else {
+    pass("operator_low_flags_tracked", "Low analytical flags are tracked as operator-only quality debt and below budget.", {
+      count: lowAnalyticalFlags.length,
+      flags: lowAnalyticalFlags,
+    });
+  }
 }
 
 function checkSourceProductShape() {
   const appLayoutPath = "apps/web/src/components/layout/AppLayout.tsx";
+  const appRailPath = "apps/web/src/components/layout/AppRail.tsx";
   const costPath = "apps/web/src/components/plan/CostToReduce.tsx";
   const authProviderPath = "apps/web/src/providers/AuthProvider.tsx";
   const authLoaderPath = "apps/web/src/components/AuthenticatedAppLoader.tsx";
   const productContractPath = "apps/web/src/lib/productContract.ts";
   const homePath = "apps/web/src/app/page.tsx";
+  const demoPath = "apps/web/src/app/demo/page.tsx";
+  const expectationsPath = "apps/web/src/components/symbol/consult/expectations.tsx";
   const portfolioPath = "apps/web/src/components/screens/PortfolioScreen.tsx";
   const clientPath = "apps/web/src/lib/client.ts";
 
   const appLayout = readSource(appLayoutPath);
+  const appRail = readSource(appRailPath);
   const mobileMenuStart = appLayout.indexOf("{mobileMoreOpen &&");
   const mobileAskStart = appLayout.indexOf("mobileAskDock", mobileMenuStart);
   const mobileMenu = mobileMenuStart >= 0 && mobileAskStart > mobileMenuStart
     ? appLayout.slice(mobileMenuStart, mobileAskStart)
     : "";
+  const productIdx = mobileMenu.indexOf("Product");
+  const workspaceIdx = mobileMenu.indexOf("Workspace");
+  const setupIdx = mobileMenu.indexOf("Setup actions");
 
   assertBlock(
     /railNavigate\("portfolio"\)/.test(mobileMenu) && /railNavigate\("strategy"\)/.test(mobileMenu) && /railNavigate\("opportunities"\)/.test(mobileMenu),
@@ -482,6 +520,20 @@ function checkSourceProductShape() {
     "mobile_menu_grouped_product_and_setup",
     "Mobile menu must distinguish core product surfaces from setup actions.",
     { file: rel(path.join(repoRoot, appLayoutPath)) }
+  );
+  assertBlock(
+    productIdx >= 0 && workspaceIdx > productIdx && setupIdx > workspaceIdx,
+    "mobile_menu_product_first_order",
+    "Mobile menu must open product-first, then workspace, then setup actions.",
+    { file: rel(path.join(repoRoot, appLayoutPath)) }
+  );
+  const railProductIdx = appRail.indexOf("{railItems.map");
+  const railWorkspaceIdx = appRail.indexOf("navRailWorkspaceGroup");
+  assertBlock(
+    railProductIdx >= 0 && railWorkspaceIdx > railProductIdx,
+    "desktop_rail_product_first_order",
+    "Desktop rail must present Portfolio, Plan, Research before New/History workspace controls.",
+    { file: rel(path.join(repoRoot, appRailPath)) }
   );
   assertBlock(
     !/railNavigate\("updates"\)/.test(mobileMenu) && !/>\s*Today\s*</.test(mobileMenu),
@@ -524,11 +576,24 @@ function checkSourceProductShape() {
   );
   const portfolio = readSource(portfolioPath);
   const client = readSource(clientPath);
+  const demo = readSource(demoPath);
   assertBlock(
     /preloadTaxCostMap/.test(portfolio) && /_taxCostMapInflight/.test(client) && /tax-cost-map:/.test(client),
     "tax_map_preload_and_cache_source",
     "Portfolio tax-cost CTA must preload a deduped cached tax map request.",
     { files: [rel(path.join(repoRoot, portfolioPath)), rel(path.join(repoRoot, clientPath))] }
+  );
+  assertBlock(
+    /window\.location\.hash\.replace/.test(demo) && /requestedHash === TAX_COST_MAP_HASH/.test(demo) && /requestTaxCostMapFocus\(\)/.test(demo),
+    "demo_preserves_tax_map_deeplink",
+    "/demo#tax-cost-map must preserve the requested tax-cost map destination through demo session creation.",
+    { file: rel(path.join(repoRoot, demoPath)) }
+  );
+  assertBlock(
+    /What changed/.test(portfolio) && /What matters/.test(portfolio) && /Holdings & reads/.test(portfolio) && /Stress & risk/.test(portfolio),
+    "portfolio_guided_section_spine",
+    "Portfolio sections must read as a guided investor workflow, not raw dashboard modules.",
+    { file: rel(path.join(repoRoot, portfolioPath)) }
   );
   assertBlock(
     !/minWidth:\s*6\d\d/.test(cost) && !/minWidth:\s*["']6\d\d/.test(cost),
@@ -566,6 +631,87 @@ function checkSourceProductShape() {
     "Product contract must contain current hero copy and no retired tagline variants.",
     { file: rel(path.join(repoRoot, productContractPath)) }
   );
+  const expectations = readSource(expectationsPath);
+  assertBlock(
+    !/v\{m\.rederived\.from_version\}|earlier days measured a different line|v\d+\s*→\s*v\d+/i.test(expectations),
+    "public_read_no_internal_version_copy",
+    "Public reads must not expose raw model-version language in investor-facing copy.",
+    { file: rel(path.join(repoRoot, expectationsPath)) }
+  );
+  assertBlock(
+    appLayout.includes("mobileAskDock") &&
+      appLayout.includes("mobileContentZone") &&
+      appLayout.includes('aria-hidden={!isMobileViewport}') &&
+      appLayout.includes('data-active-surface={isMobileViewport ? "mobile" : undefined}'),
+    "mobile_source_visual_readiness_contract",
+    "Mobile app shell must keep one active surface and the persistent Ask Dawo dock.",
+    { file: rel(path.join(repoRoot, appLayoutPath)) }
+  );
+}
+
+async function checkOptionalBrowserJourneys() {
+  let playwright = null;
+  try {
+    playwright = await import("playwright");
+  } catch (error) {
+    const detail = {
+      reason: "playwright_not_installed",
+      requireBrowserJourney,
+      install: "Install playwright and set DAWO_GATE_REQUIRE_BROWSER=1 to make this a mandatory visual journey gate.",
+    };
+    if (requireBrowserJourney) {
+      issue("blocker", "browser_journey_unavailable", "Browser journey gate is required but Playwright is unavailable.", detail);
+    } else {
+      pass("browser_journey_optional_unavailable", "Browser journey gate is optional in this environment; source and API journey gates still ran.", detail);
+    }
+    return;
+  }
+
+  const browser = await playwright.chromium.launch({ headless: true });
+  try {
+    const desktop = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    const page = await desktop.newPage();
+    await page.goto(`${siteBase}/`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    await page.getByText(/Investment research that shows its work/i).first().waitFor({ timeout: 15_000 });
+    pass("journey_landing_desktop", "Desktop landing renders the current product promise.");
+
+    await page.goto(`${siteBase}/demo#${TAX_COST_MAP_HASH}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    await page.locator('[data-tax-cost-map-ready="true"]').first().waitFor({ timeout: 30_000 });
+    const demoTaxUrl = page.url();
+    assertBlock(
+      demoTaxUrl.includes(`#${TAX_COST_MAP_HASH}`),
+      "journey_demo_tax_map_deeplink",
+      "/demo#tax-cost-map must land directly on a ready tax-cost map.",
+      { url: demoTaxUrl }
+    );
+
+    await page.getByRole("button", { name: /Exit demo/i }).first().click({ timeout: 10_000 });
+    await page.waitForURL((url) => url.origin === new URL(siteBase).origin && url.pathname === "/" && !url.hash, { timeout: 15_000 });
+    pass("journey_demo_exit", "Demo exit returns to the public landing without looping.");
+    await desktop.close();
+
+    const mobile = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      deviceScaleFactor: 2,
+    });
+    const mpage = await mobile.newPage();
+    await mpage.goto(`${siteBase}/`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    await mpage.getByText(/Investment research that shows its work/i).first().waitFor({ timeout: 15_000 });
+    const overflow = await mpage.evaluate(() => Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth));
+    assertBlock(overflow <= 2, "journey_mobile_landing_no_overflow", "Mobile landing must not horizontally overflow.", { overflow });
+    await mpage.goto(`${siteBase}/demo`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    await mpage.locator(".mobileAskDock, .mobileChatScreenActive").first().waitFor({ timeout: 30_000 });
+    pass("journey_mobile_demo_chat_entry", "Mobile demo exposes the persistent Dawo chat entry.");
+    await mobile.close();
+  } catch (error) {
+    issue("blocker", "browser_journey_failed", "Live browser product journey failed.", {
+      error: error?.stack || error?.message || String(error),
+    });
+  } finally {
+    await browser.close().catch(() => {});
+  }
 }
 
 async function main() {
@@ -580,6 +726,9 @@ async function main() {
   } catch (error) {
     issue("blocker", "source_shape_gate_crashed", "Source product-shape gate crashed.", { error: error.stack || error.message });
   }
+  await checkOptionalBrowserJourneys().catch((error) => {
+    issue("blocker", "browser_journey_gate_crashed", "Browser journey gate crashed.", { error: error.stack || error.message });
+  });
 
   const result = {
     ok: blockers.length === 0,
@@ -593,6 +742,8 @@ async function main() {
       blockTaxMs,
       maxTaxUsefulReadyMs,
       maxDriverPrintAgeDays,
+      maxLowAnalyticalFlags,
+      requireBrowserJourney,
     },
     counts: {
       blockers: blockers.length,

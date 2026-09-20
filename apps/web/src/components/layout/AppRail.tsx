@@ -120,24 +120,6 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
           <span className="navRailWordmark rd-display">Dawo</span>
         </button>
 
-        {/* Conversation controls — New + History (no "chat"; this surface IS Dawo) */}
-        {(onNewChat || onToggleSessions) && (
-          <div className="navRailGroup">
-            {onNewChat && (
-              <button type="button" className="navRailBtn" onClick={onNewChat} title="New conversation" aria-label="New conversation">
-                <RailIcon name="newChatPlus" />
-                <span className="navRailLabel rd-display">New</span>
-              </button>
-            )}
-            {onToggleSessions && (
-              <button type="button" className={`navRailBtn${sessionsOpen ? " navRailBtnActive" : ""}`} onClick={onToggleSessions} title={sessionsOpen ? "Back to Dawo" : "Conversation history"} aria-label="Conversation history">
-                <RailIcon name="sessions" />
-                <span className="navRailLabel rd-display">History</span>
-              </button>
-            )}
-          </div>
-        )}
-
         <div className="navRailDivider" />
 
         {/* Primary navigation (SIMPLE_NAV trims IPOs + Sectors → "More" below).
@@ -160,6 +142,29 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
             </button>
           );
         })}
+
+        {/* Workspace controls live after the product spine so the rail reads
+            Portfolio / Plan / Research first, not chat-first. */}
+        {(onNewChat || onToggleSessions) && (
+          <>
+            <div className="navRailDivider" />
+            <div className="navRailGroup navRailWorkspaceGroup" aria-label="Workspace">
+              <span className="navRailGroupLabel rd-display">Workspace</span>
+              {onNewChat && (
+                <button type="button" className="navRailBtn" onClick={onNewChat} title="New conversation" aria-label="New conversation">
+                  <RailIcon name="newChatPlus" />
+                  <span className="navRailLabel rd-display">New</span>
+                </button>
+              )}
+              {onToggleSessions && (
+                <button type="button" className={`navRailBtn${sessionsOpen ? " navRailBtnActive" : ""}`} onClick={onToggleSessions} title={sessionsOpen ? "Back to Dawo" : "Conversation history"} aria-label="Conversation history">
+                  <RailIcon name="sessions" />
+                  <span className="navRailLabel rd-display">History</span>
+                </button>
+              )}
+            </div>
+          </>
+        )}
       </div>
 
       <div className="navRailBottom">

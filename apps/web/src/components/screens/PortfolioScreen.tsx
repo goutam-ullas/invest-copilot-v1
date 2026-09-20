@@ -348,12 +348,12 @@ const SECTIONS: { id: SectionId; label: string }[] = [
   // block, health, then the holdings (2026-09-07: the coverage table, which
   // of these have you decided about), then the findings and the diagnostics
   // behind them.
-  { id: "overview", label: "Performance" },
-  { id: "health", label: "Health" },
-  { id: "holdings", label: "Holdings" },
-  { id: "findings", label: "Findings" },
-  { id: "exposure", label: "Breakdown" },
-  { id: "risk", label: "Risk" },
+  { id: "overview", label: "What changed" },
+  { id: "health", label: "What matters" },
+  { id: "holdings", label: "Holdings & reads" },
+  { id: "findings", label: "Open questions" },
+  { id: "exposure", label: "Exposure map" },
+  { id: "risk", label: "Stress & risk" },
 ];
 
 export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadCSV, onSetGoal, onConnectBroker, onAnalysisDataReady, onOpenTaxCostMap, holdingsOnly }: Props & { holdingsOnly?: boolean }) {
@@ -1860,10 +1860,10 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           (#updates), its daily home. Portfolio stays focused on holdings. */}
 
       {/* ══════════════════════════════════════════
-          SECTION 3: PORTFOLIO HEALTH SCORECARD
+          SECTION 3: WHAT MATTERS SCORECARD
           ══════════════════════════════════════════ */}
       <section className="strategySection portfolioScrollAnchor" ref={healthRef}>
-        <h2 className="strategySectionTitle rd-display">Health</h2>
+        <h2 className="strategySectionTitle rd-display">What matters</h2>
         <div className="healthScorecard">
           <MetricTile
             label="Effective Concentration"
@@ -2001,7 +2001,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       </section>
 
       <section id="holdings-coverage" ref={coverageRef} className="strategySection portfolioScrollAnchor">
-        <h2 className="strategySectionTitle rd-display">Holdings</h2>
+        <h2 className="strategySectionTitle rd-display">Holdings and reads</h2>
         <CoverageTable onOpen={(sym) => onOpenResearch?.(sym)} fallbackHoldings={holdings} isDemo={isDemoSession} />
       </section>
 

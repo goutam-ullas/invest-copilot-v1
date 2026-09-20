@@ -1558,11 +1558,6 @@ export function AppLayout() {
                   <span className="mobileMenuSheetWordmark rd-display">Dawo</span>
                   <span className="mobileMenuSheetTag">Research, not advice</span>
                 </div>
-                <button className="mobileMenuSheetItem" onClick={goChatHome}>
-                  <Icon name="newChat" size={18} strokeWidth={1.5} />
-                  New chat
-                </button>
-                <div className="mobileMenuSheetDivider" />
                 <div className="mobileMenuSheetGroupLabel">Product</div>
                 <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); railNavigate("portfolio"); if (chatDrawerOpen) toggleChatDrawer(); }}>
                   <Icon name="portfolio" size={18} strokeWidth={1.5} />
@@ -1575,6 +1570,12 @@ export function AppLayout() {
                 <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); railNavigate("opportunities"); if (chatDrawerOpen) toggleChatDrawer(); }}>
                   <Icon name="ideas" size={18} strokeWidth={1.5} />
                   Research
+                </button>
+                <div className="mobileMenuSheetDivider" />
+                <div className="mobileMenuSheetGroupLabel">Workspace</div>
+                <button className="mobileMenuSheetItem" onClick={goChatHome}>
+                  <Icon name="newChat" size={18} strokeWidth={1.5} />
+                  New chat
                 </button>
                 <div className="mobileMenuSheetDivider" />
               </>
