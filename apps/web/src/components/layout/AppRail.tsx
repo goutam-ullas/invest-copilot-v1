@@ -148,8 +148,7 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
         {(onNewChat || onToggleSessions) && (
           <>
             <div className="navRailDivider" />
-            <div className="navRailGroup navRailWorkspaceGroup" aria-label="Workspace">
-              <span className="navRailGroupLabel rd-display">Workspace</span>
+            <div className="navRailGroup navRailWorkspaceGroup" aria-label="Conversation controls">
               {onNewChat && (
                 <button type="button" className="navRailBtn" onClick={onNewChat} title="New conversation" aria-label="New conversation">
                   <RailIcon name="newChatPlus" />
