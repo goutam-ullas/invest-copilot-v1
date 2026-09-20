@@ -48,6 +48,10 @@ const PORTFOLIO_SCREEN_SRC = readFileSync(
   join(__dirname, "..", "components", "screens", "PortfolioScreen.tsx"),
   "utf8",
 );
+const ANALYSIS_TERMINAL_SRC = readFileSync(
+  join(__dirname, "..", "components", "screens", "AnalysisTerminal.tsx"),
+  "utf8",
+);
 const PLAN_SCREEN_SRC = readFileSync(
   join(__dirname, "..", "components", "screens", "PlanScreen.tsx"),
   "utf8",
@@ -102,6 +106,10 @@ const PAGE_SRC = readFileSync(
 );
 const GLOBALS_SRC = readFileSync(
   join(__dirname, "..", "app", "globals.css"),
+  "utf8",
+);
+const APP_CSS_SRC = readFileSync(
+  join(__dirname, "..", "app", "app.css"),
   "utf8",
 );
 
@@ -269,8 +277,31 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Open questions"');
     expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Exposure map"');
     expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Stress & risk"');
+    expect(PORTFOLIO_SCREEN_SRC).toContain(">What changed</h2>");
     expect(PORTFOLIO_SCREEN_SRC).toContain(">What matters</h2>");
-    expect(PORTFOLIO_SCREEN_SRC).toContain(">Holdings and reads</h2>");
+    expect(PORTFOLIO_SCREEN_SRC).toContain(">Holdings &amp; reads</h2>");
+    expect(ANALYSIS_TERMINAL_SRC).toContain('embedded ? "Open questions"');
+    expect(ANALYSIS_TERMINAL_SRC).toContain('embedded ? "Exposure map"');
+    expect(ANALYSIS_TERMINAL_SRC).toContain('embedded ? "Stress & risk"');
+  });
+
+  it("keeps the portfolio scroll-spy in the same order as the section menu", () => {
+    const sectionEls = PORTFOLIO_SCREEN_SRC.slice(
+      PORTFOLIO_SCREEN_SRC.indexOf("const sectionEls"),
+      PORTFOLIO_SCREEN_SRC.indexOf("const getScrollParents"),
+    );
+    const order = ["overview", "health", "holdings", "findings", "exposure", "risk"]
+      .map((id) => sectionEls.indexOf(`id: "${id}"`));
+    expect(order.every((idx) => idx >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it("carries the landing hero product-proof visual language into portfolio surfaces", () => {
+    expect(APP_CSS_SRC).toContain("Portfolio product-proof visual language");
+    expect(APP_CSS_SRC).toContain(".portfolioDecisionHeader::before");
+    expect(APP_CSS_SRC).toContain(".portfolioScreen .perfChartContainer");
+    expect(APP_CSS_SRC).toContain(".portfolioScreen .coverageTableFrame");
+    expect(APP_CSS_SRC).toContain("color-mix(in srgb, var(--card) 96%, var(--accent) 4%)");
   });
 
   it("keeps the mobile drawer on the current product spine", () => {

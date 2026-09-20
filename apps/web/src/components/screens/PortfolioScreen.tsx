@@ -461,7 +461,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     [holdings],
   );
 
-  // Section refs for scroll-to and IntersectionObserver. After the
+  // Section refs for scroll-to and the active-section tracker. After the
   // 2026-05-19 Portfolio+Analysis merge, the embedded AnalysisTerminal
   // owns the divs for performance/exposure/risk/findings — we look
   // those up by `document.getElementById(id)` since AnalysisTerminal
@@ -480,19 +480,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   // Mobile: the section tabs share one row with the title and scroll
   // horizontally, so keep the scroll-spy active tab in view.
   const sectionTabsRef = useRef<HTMLDivElement>(null);
-  // Scroll to section on tab click — find the scrollable .contentZone ancestor
-  // Find the nearest scrollable ancestor
-  const findScrollParent = (el: HTMLElement | null): HTMLElement | null => {
-    if (!el) return null;
-    let p = el.parentElement;
-    while (p) {
-      const style = getComputedStyle(p);
-      if (style.overflowY === "auto" || style.overflowY === "scroll") return p;
-      p = p.parentElement;
-    }
-    return null;
-  };
-
   const scrollToSection = (id: SectionId) => {
     // Overview/Health/Holdings have local refs; Exposure/Risk/Findings are
     // rendered by the embedded <AnalysisTerminal> and resolve by id only once
@@ -538,30 +525,39 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     return () => { cancelled = true; };
   }, []);
 
-  // IntersectionObserver-style scroll tracking. Mixed source: Portfolio
-  // owns refs for overview/health/holdings; embedded AnalysisTerminal
-  // contributes performance/exposure/risk/findings via id lookups.
+  // Active-section tracking. Mixed source: Portfolio owns refs for
+  // overview/health/holdings; embedded AnalysisTerminal contributes
+  // findings/exposure/risk via scoped id lookups.
   useEffect(() => {
     const q = (sel: string) => rootRef.current?.querySelector<HTMLElement>(sel) ?? null;
     const sectionEls = (): { id: SectionId; el: HTMLElement | null }[] => [
       { id: "overview", el: overviewRef.current },
       { id: "health", el: healthRef.current },
-      // Performance section retired — PerformanceSection renders inside Overview.
-      // Scoped to this instance's root (not global) — see scrollToSection.
+      { id: "holdings", el: coverageRef.current ?? holdingsRef.current },
+      { id: "findings", el: q("#findings") },
       { id: "exposure", el: q("#exposure") },
       { id: "risk", el: q("#risk") },
-      { id: "findings", el: q("#findings") },
-      { id: "holdings", el: coverageRef.current ?? holdingsRef.current },
     ];
-    // Viewport-relative so the active tab tracks regardless of WHICH element
-    // actually scrolls (the left-rail relayout changed the scroll container).
-    const handleScroll = () => {
-      const offset = 100; // just below the sticky tab bar
+    const getScrollParents = (el: HTMLElement | null): HTMLElement[] => {
+      const parents: HTMLElement[] = [];
+      let p = el?.parentElement ?? null;
+      while (p) {
+        const style = getComputedStyle(p);
+        if (/(auto|scroll|overlay)/.test(style.overflowY)) parents.push(p);
+        p = p.parentElement;
+      }
+      return parents;
+    };
+    let raf = 0;
+    const updateActiveSection = () => {
+      raf = 0;
+      const stickyBottom = stickyHeaderRef.current?.getBoundingClientRect().bottom ?? 0;
+      const offset = Math.max(88, stickyBottom + 10);
       const entries = sectionEls();
       let active: SectionId = "overview";
       for (let i = entries.length - 1; i >= 0; i--) {
         const el = entries[i].el;
-        if (el && el.offsetParent !== null) {
+        if (el && el.offsetParent !== null && el.getBoundingClientRect().height > 0) {
           if (el.getBoundingClientRect().top <= offset) {
             active = entries[i].id;
             break;
@@ -570,15 +566,23 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       }
       setActiveSection(active);
     };
-    // Listen on the detected scroll container AND window (capture) so scroll
-    // events bubble up from whichever element is the real scroller.
-    const root = findScrollParent(overviewRef.current as HTMLElement | null);
-    root?.addEventListener("scroll", handleScroll, { passive: true });
-    window.addEventListener("scroll", handleScroll, { passive: true, capture: true });
-    handleScroll();
+    const scheduleActiveSectionUpdate = () => {
+      if (raf || typeof window === "undefined") return;
+      raf = window.requestAnimationFrame(updateActiveSection);
+    };
+    const scrollParents = getScrollParents(rootRef.current);
+    scrollParents.forEach((el) => el.addEventListener("scroll", scheduleActiveSectionUpdate, { passive: true }));
+    window.addEventListener("scroll", scheduleActiveSectionUpdate, { passive: true, capture: true });
+    window.addEventListener("resize", scheduleActiveSectionUpdate, { passive: true });
+    const observer = rootRef.current ? new MutationObserver(scheduleActiveSectionUpdate) : null;
+    observer?.observe(rootRef.current!, { childList: true, subtree: true });
+    scheduleActiveSectionUpdate();
     return () => {
-      root?.removeEventListener("scroll", handleScroll);
-      window.removeEventListener("scroll", handleScroll, { capture: true } as EventListenerOptions);
+      if (raf) window.cancelAnimationFrame(raf);
+      observer?.disconnect();
+      scrollParents.forEach((el) => el.removeEventListener("scroll", scheduleActiveSectionUpdate));
+      window.removeEventListener("scroll", scheduleActiveSectionUpdate, { capture: true } as EventListenerOptions);
+      window.removeEventListener("resize", scheduleActiveSectionUpdate);
     };
   }, [loading]);
 
@@ -1828,7 +1832,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           true. Two places asking for the same first decision is one place too
           many, and this tab opens on the performance chart instead. */}
 
-      <section className="portfolioScrollAnchor" ref={overviewRef}>
+      <section className="strategySection portfolioOverviewSection portfolioScrollAnchor" ref={overviewRef}>
+        <h2 className="strategySectionTitle rd-display">What changed</h2>
         <PerformanceChart
           onUploadCSV={onUploadCSV}
           // 2026-05-19 — keep PerformanceSection's tiles in sync with
@@ -2001,7 +2006,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       </section>
 
       <section id="holdings-coverage" ref={coverageRef} className="strategySection portfolioScrollAnchor">
-        <h2 className="strategySectionTitle rd-display">Holdings and reads</h2>
+        <h2 className="strategySectionTitle rd-display">Holdings &amp; reads</h2>
         <CoverageTable onOpen={(sym) => onOpenResearch?.(sym)} fallbackHoldings={holdings} isDemo={isDemoSession} />
       </section>
 
@@ -2012,7 +2017,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           renders in `embedded` mode here, contributing the four
           diagnostic sections without its own jump-bar or snapshot.
           Each div carries an id ("performance", "exposure", "risk",
-          "findings") so this screen's IntersectionObserver can pick
+          "findings") so this screen's active-section tracker can pick
           them up and the jump-bar can scroll to them.
           The old Portfolio Allocation section is gone — its donuts
           live inside AnalysisTerminal's Exposure section, which is

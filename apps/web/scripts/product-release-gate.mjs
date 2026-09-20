@@ -497,7 +497,9 @@ function checkSourceProductShape() {
   const demoPath = "apps/web/src/app/demo/page.tsx";
   const expectationsPath = "apps/web/src/components/symbol/consult/expectations.tsx";
   const portfolioPath = "apps/web/src/components/screens/PortfolioScreen.tsx";
+  const analysisTerminalPath = "apps/web/src/components/screens/AnalysisTerminal.tsx";
   const clientPath = "apps/web/src/lib/client.ts";
+  const appCssPath = "apps/web/src/app/app.css";
 
   const appLayout = readSource(appLayoutPath);
   const appRail = readSource(appRailPath);
@@ -576,6 +578,8 @@ function checkSourceProductShape() {
     { file: rel(path.join(repoRoot, costPath)) }
   );
   const portfolio = readSource(portfolioPath);
+  const analysisTerminal = readSource(analysisTerminalPath);
+  const appCss = readSource(appCssPath);
   const client = readSource(clientPath);
   const demo = readSource(demoPath);
   assertBlock(
@@ -595,6 +599,42 @@ function checkSourceProductShape() {
     "portfolio_guided_section_spine",
     "Portfolio sections must read as a guided investor workflow, not raw dashboard modules.",
     { file: rel(path.join(repoRoot, portfolioPath)) }
+  );
+  assertBlock(
+    />What changed<\/h2>/.test(portfolio) &&
+      />What matters<\/h2>/.test(portfolio) &&
+      />Holdings &amp; reads<\/h2>/.test(portfolio) &&
+      /embedded \? "Open questions"/.test(analysisTerminal) &&
+      /embedded \? "Exposure map"/.test(analysisTerminal) &&
+      /embedded \? "Stress & risk"/.test(analysisTerminal),
+    "portfolio_body_titles_match_section_nav",
+    "Portfolio body section titles must exactly match the updated section menu labels.",
+    { files: [rel(path.join(repoRoot, portfolioPath)), rel(path.join(repoRoot, analysisTerminalPath))] }
+  );
+  const sectionElsStart = portfolio.indexOf("const sectionEls");
+  const sectionElsEnd = portfolio.indexOf("const getScrollParents", sectionElsStart);
+  const sectionEls = sectionElsStart >= 0 && sectionElsEnd > sectionElsStart
+    ? portfolio.slice(sectionElsStart, sectionElsEnd)
+    : "";
+  const sectionOrder = ["overview", "health", "holdings", "findings", "exposure", "risk"]
+    .map((id) => sectionEls.indexOf(`id: "${id}"`));
+  assertBlock(
+    sectionOrder.every((idx) => idx >= 0) &&
+      sectionOrder.every((idx, i) => i === 0 || idx > sectionOrder[i - 1]) &&
+      /MutationObserver/.test(portfolio) &&
+      /getScrollParents/.test(portfolio),
+    "portfolio_scroll_spy_tracks_rendered_order",
+    "Portfolio scroll-spy must follow the rendered section order and listen to nested app scrollers.",
+    { file: rel(path.join(repoRoot, portfolioPath)) }
+  );
+  assertBlock(
+    /Portfolio product-proof visual language/.test(appCss) &&
+      /portfolioDecisionHeader::before/.test(appCss) &&
+      /portfolioScreen \.perfChartContainer/.test(appCss) &&
+      /portfolioScreen \.coverageTableFrame/.test(appCss),
+    "portfolio_uses_landing_product_visual_language",
+    "Portfolio surfaces must share the landing hero's clean product-proof visual language.",
+    { files: [rel(path.join(repoRoot, appCssPath)), rel(path.join(repoRoot, portfolioPath))] }
   );
   assertBlock(
     !/minWidth:\s*6\d\d/.test(cost) && !/minWidth:\s*["']6\d\d/.test(cost),

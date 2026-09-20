@@ -848,7 +848,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
     if (!hasGeo && !hasAssetClass && !hasMarketCap && !hasThemes && !hasQuality) {
       return (
         <section className="rptSection">
-          <h2 className="rptSectionTitle rd-display">Exposure</h2>
+          <h2 className="rptSectionTitle rd-display">{embedded ? "Exposure map" : "Exposure"}</h2>
           <p className="rptNarrative rptMuted">Exposure analysis loading...</p>
         </section>
       );
@@ -856,7 +856,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
 
     return (
       <section className="rptSection">
-        <h2 className="rptSectionTitle rd-display">Exposure</h2>
+        <h2 className="rptSectionTitle rd-display">{embedded ? "Exposure map" : "Exposure"}</h2>
         <p className="rptNarrative">
           {hasGeo && intlPct < 5 && `Your portfolio is almost entirely US-exposed (${usPct.toFixed(0)}% domestic). A common diversification reference range is 15-20% international exposure; the right level depends on your circumstances. `}
           {hasGeo && intlPct >= 5 && intlPct < 15 && `International exposure is ${intlPct.toFixed(1)}% - below a common 15-20% diversification reference range. `}
@@ -1364,7 +1364,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
     return (
       <section className="rptSection">
         <h2 className="rptSectionTitle rd-display">
-          {dedupedFindings.length === 0 ? "All Clear" : "Findings"}
+          {embedded ? "Open questions" : dedupedFindings.length === 0 ? "All Clear" : "Findings"}
           {dedupedFindings.length > 0 && <span className="rptBadgeCount rd-num">{dedupedFindings.length}</span>}
         </h2>
         {dedupedFindings.length === 0 && (
@@ -1535,7 +1535,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
   const riskDataAvailable = !!(var95 || risk?.portfolio_cvar_95);
   const renderRiskSection = () => (
     <section className="rptSection">
-      <h2 className="rptSectionTitle rd-display">Risk</h2>
+      <h2 className="rptSectionTitle rd-display">{embedded ? "Stress & risk" : "Risk"}</h2>
 
       {/* 2026-05-19 — TabSectionDivider macro groupings retired here.
           The two competing uppercase systems (TabSectionDivider for

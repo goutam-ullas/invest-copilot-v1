@@ -102,7 +102,7 @@ export function CoverageTable({
           )}
         </p>
       )}
-      <div style={{ overflowX: "auto" }}>
+      <div className="coverageTableFrame" style={{ overflowX: "auto" }}>
         <table className="landingStressTable" style={{ width: "100%", fontSize: "0.84rem" }} aria-label="holdings and recorded views">
           <thead>
             <tr>
