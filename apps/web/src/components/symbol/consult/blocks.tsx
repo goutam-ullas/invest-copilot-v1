@@ -14,7 +14,7 @@
  */
 import React, { useEffect, useMemo, useState } from "react";
 import { EvidenceBar } from "@/components/charts/Bars";
-import type { DriverConsultation, DriverRow, DriverSensitivity, DriverReprice, ExaminedConvictionRow } from "@/lib/types";
+import type { BarHistory, DriverConsultation, DriverRow, DriverSensitivity, DriverReprice, ExaminedConvictionRow } from "@/lib/types";
 import { getDriverClaims, overrideDriverTag, reviewDriverStructure, getWatchSeries, recordWatchPrint, recordVendorClaim } from "@/lib/client";
 import type { HoldingSnapshot } from "@/lib/signals";
 
@@ -112,6 +112,78 @@ export function OccasionLede({ occasion, holding, capture }: {
       <span style={{ ...muted, textTransform: "uppercase", letterSpacing: "0.05em", fontSize: "var(--fs-app-eyebrow, 0.7rem)", fontWeight: 700, marginRight: 8 }}>Occasion</span>
       {" "}{parts.join(" ")}
     </p>
+  );
+}
+
+function dateShort(raw?: string | null): string | null {
+  if (!raw) return null;
+  try {
+    return new Date(raw).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  } catch {
+    return raw;
+  }
+}
+
+export function ReadProofStrip({ c, history }: { c: DriverConsultation; history?: BarHistory | null }) {
+  const gate = c.audit?.gate;
+  const gateStatus = gate?.status || "not run";
+  const gateTone =
+    gateStatus === "pass" ? "var(--tone-good)"
+      : gateStatus === "blocked" ? "var(--tone-bad)"
+        : gateStatus === "degraded" ? "var(--tone-warn)"
+          : "var(--muted)";
+  const checked = dateShort(gate?.checked_at || c.audit?.audited_at);
+  const coverage = c.coverage;
+  const coverageText = coverage?.n_drivers
+    ? `${coverage.n_meeting ?? 0}/${coverage.n_drivers} drivers sourced`
+    : "coverage pending";
+  const sourceText = coverage?.share_with_4_quarterly != null
+    ? `${Math.round(Number(coverage.share_with_4_quarterly) * 100)}% with 4 quarterly prints`
+    : coverage?.n_drivers ? "print depth shown in model card" : "source map not loaded";
+  const st = c.structure;
+  const identity = st?.identity?.ok != null
+    ? st.identity.ok
+      ? `identity checked${st.identity.years_checked ? ` over ${st.identity.years_checked} FY` : ""}`
+      : `identity warning${st.identity.reason ? `: ${st.identity.reason}` : ""}`
+    : "identity check pending";
+  const ledgerText = history?.ok
+    ? history.n_days
+      ? `${history.n_days} day read ledger`
+      : history.first_read
+        ? `ledger since ${dateShort(history.first_read)}`
+        : "read ledger active"
+    : history?.error ? "ledger unavailable" : "ledger loading";
+  const repair = c.audit?.repair?.status || (c.audit?.repair?.changed ? "repaired" : null);
+  const tiles = [
+    { label: "Integrity gate", value: gateStatus, detail: checked ? `checked ${checked}` : "checked on build", tone: gateTone },
+    { label: "Source coverage", value: coverageText, detail: sourceText },
+    { label: "Structure", value: st ? `v${st.version} ${st.status}` : "not authored", detail: identity },
+    { label: "Ledger", value: ledgerText, detail: repair ? `repair status: ${repair}` : "sealed when the read is built" },
+  ];
+  return (
+    <section data-testid="read-proof-strip" aria-label="Read proof"
+             style={{ display: "grid", gap: 8, padding: "2px 0 4px" }}>
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+        <div style={{ fontSize: "0.7rem", letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--text-2, var(--muted))", fontWeight: 700 }}>
+          Why this read is showable
+        </div>
+        <a href="/methodology" target="_blank" rel="noopener noreferrer" style={{ fontSize: "0.78rem", color: "var(--accent-text)", fontWeight: 600 }}>
+          Methodology →
+        </a>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(165px, 1fr))", gap: 8 }}>
+        {tiles.map((tile) => (
+          <div key={tile.label}
+               style={{ borderTop: `2px solid ${tile.tone || "var(--border-strong, var(--border))"}`, padding: "8px 0 0" }}>
+            <div style={{ fontSize: "0.68rem", color: "var(--text-2, var(--muted))", textTransform: "uppercase", letterSpacing: "0.05em", fontWeight: 700, marginBottom: 3 }}>
+              {tile.label}
+            </div>
+            <div style={{ fontSize: "var(--fs-app-small, 0.86rem)", color: tile.tone || "var(--text)", fontWeight: 700, lineHeight: 1.35 }}>{tile.value}</div>
+            <div style={{ fontSize: "var(--fs-app-tick, 0.74rem)", color: "var(--text-2, var(--muted))", lineHeight: 1.35 }}>{tile.detail}</div>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -524,8 +596,9 @@ export function FragileAssumptions({ c }: { c: DriverConsultation }) {
 function CaseColumn({ head, text, tone, children }: { head: string; text: string; tone: string; children?: React.ReactNode }) {
   const m = /^(.+?[.!?])(\s+[\s\S]*)?$/.exec(text.trim());
   const lead = m ? m[1] : text, rest = m && m[2] ? m[2].trim() : "";
+  const id = head.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   return (
-    <div style={{ borderTop: `2px solid ${tone}`, paddingTop: 8 }}>
+    <div className="caseColumn" data-testid={`case-column-${id}`} role="group" aria-label={head} style={{ borderTop: `2px solid ${tone}`, paddingTop: 8 }}>
       <div style={{ ...eyebrow, color: tone }}>{head}</div>
       <p style={{ ...body, fontWeight: 600, margin: "0 0 6px" }}>{lead}</p>
       {rest && <p style={{ ...body, margin: 0 }}>{rest}</p>}

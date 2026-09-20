@@ -34,6 +34,7 @@ import { ErrorNote } from "@/components/plan/shared";
 import {
   clearTaxCostMapFocus,
   hasTaxCostMapFocus,
+  isTaxCostMapHash,
   TAX_COST_MAP_FOCUS_EVENT,
   TAX_COST_MAP_SELECTOR,
 } from "@/lib/taxCostFocus";
@@ -65,7 +66,7 @@ export function PlanScreen({
     let cancelled = false;
     (async () => {
       try {
-        const shouldFocusTaxCostMap = hasTaxCostMapFocus();
+        const shouldFocusTaxCostMap = hasTaxCostMapFocus() || isTaxCostMapHash();
         const existing = await listTransitionPlans();
         const first = existing.plans[0];
         const loaded = first

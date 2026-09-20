@@ -19,7 +19,6 @@ type Props = {
   onImportCsv?: () => void;
   onConnectBroker?: () => void;
   onSetGoal?: () => void;
-  onOpenDemoTour?: () => void;
   // Mobile chat-home (NEXT_PUBLIC_MOBILE_CHAT_HOME): a hamburger that opens the
   // full menu, + a home action so the wordmark returns to the conversation.
   onMobileMenu?: () => void;
@@ -33,7 +32,7 @@ type Props = {
   onCloseBoard?: () => void;
 };
 
-export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImportCsv, onConnectBroker, onSetGoal, onOpenDemoTour, metrics, rightView, onChangeView, boardSymbol, onCloseBoard, onMobileMenu, onMobileHome }: Props) {
+export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImportCsv, onConnectBroker, onSetGoal, metrics, rightView, onChangeView, boardSymbol, onCloseBoard, onMobileMenu, onMobileHome }: Props) {
   const { email, planTier, isDemoSession, endDemoSession } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
@@ -136,23 +135,6 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
       <div className="topNavRight">
         {isDemoSession ? (
           <>
-            {/* Phase D1 iteration 6 — persistent demo-tour re-entry.
-                Stays available throughout the demo session so users
-                can re-open the tour modal anytime. Sized + styled to
-                match the Exit-demo button next to it. */}
-            {onOpenDemoTour && (
-              <button
-                type="button"
-                onClick={onOpenDemoTour}
-                className="topNavExitDemoBtn"
-                aria-label="Show demo tour"
-                title="What can I do in this demo?"
-                style={{ paddingLeft: 10, paddingRight: 10 }}
-              >
-                <Icon name="tour" size={14} strokeWidth={2} />
-                Tour
-              </button>
-            )}
             {/* 2026-05-20 Phase C.1 — also surface running analyses
                 in the demo session so the same UX works during the
                 tour. */}

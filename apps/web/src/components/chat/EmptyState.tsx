@@ -346,8 +346,8 @@ export function EmptyState(props: Props) {
     <div className="chatEmpty">
       {props.isDemoSession && (
         <div className="chatEmptyDemoBanner">
-          You&rsquo;re exploring a sample 9-stock tech-heavy portfolio. When you&rsquo;re ready,{" "}
-          <a href="/signup">sign up free</a> to import your own holdings.
+          Sample portfolio mode.{" "}
+          <a href="/signup">Sign up free</a> to import your own holdings.
         </div>
       )}
       <div className="chatEmptyTitle rd-display">{heading}</div>

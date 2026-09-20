@@ -7652,7 +7652,7 @@ body.dawo-app-active .landing {
 }
 
 /* Path B follow-up (2026-05-17) — yellow demo banner cleanup on mobile.
-   Reported issue: text "You're exploring sample data · Sign up to
+   Reported issue: the old sample-data banner text plus sign-up / exit
    analyze your real portfolio (Esc to exit)" had `white-space: nowrap`
    and spilled past viewport edges on iPhone. Worse, the banner duplicated
    information already covered by:
@@ -8615,8 +8615,7 @@ body.dawo-app-active .landing {
 
 /* Path A C1 + P4 (2026-05-17) — TopNav at narrow widths.
    - <= 480px: tighten row gap + side padding so the right-side group fits.
-   - <= 380px: reduce signup/exit-demo padding further; hide the demo
-     "Tour" label (icon-only) since the row gets squeezed.
+   - <= 380px: reduce signup/exit-demo padding further.
    - Touch targets: bump the copilot + action buttons to 44px min on
      mobile for WCAG-AA. The signup + exit buttons are >= 32px tall;
      that's deliberately compact for the topbar density but still
@@ -8633,10 +8632,6 @@ body.dawo-app-active .landing {
      to ≥40px (min-height + centered flex); the visible text/padding is kept. */
   .topNavSignupBtn { padding: 5px 10px; font-size: 0.78rem; min-height: 40px; display: inline-flex; align-items: center; }
   .topNavExitDemoBtn { padding: 5px 8px; font-size: 0.78rem; gap: 3px; min-height: 40px; }
-  /* Hide the word "Tour" — the question-mark icon already conveys it. Keep a
-     ≥40px square hit area (mobile review D2). */
-  .topNavExitDemoBtn[aria-label="Show demo tour"] { font-size: 0; padding: 5px 12px; gap: 0; min-width: 40px; justify-content: center; }
-  .topNavExitDemoBtn[aria-label="Show demo tour"] svg { width: 16px; height: 16px; }
 }
 
 /* Path A C2 + C3 (2026-05-17) — shared key-value-caption row used by

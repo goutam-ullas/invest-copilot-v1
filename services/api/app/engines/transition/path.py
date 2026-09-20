@@ -404,6 +404,7 @@ def _open_lots(
         placeholders = ", ".join(f":s{i}" for i in range(len(symbols)))
         params = {f"s{i}": s for i, s in enumerate(symbols)}
         params["uid"] = user_id
+        params["price_region"] = "us"
         acct_clause = ""
         if account_id:
             acct_clause = "AND l.account_id = :acct"
@@ -411,24 +412,34 @@ def _open_lots(
 
         with eng.connect() as conn:
             rows = conn.execute(
-                text(
-                    "SELECT l.lot_id, l.account_id, l.symbol, l.price, l.trade_date, "
-                    "COALESCE(l.remaining_qty, l.qty) AS open_qty, "
-                    # Not every source fills mkt_price — CSV imports and the
-                    # demo seeder carry value and quantity but no unit price.
-                    # Deriving it is exact rather than approximate, and
-                    # requiring the column instead would silently drop every
-                    # lot for those users and report it as missing history.
-                    "COALESCE(p.mkt_price, CASE WHEN p.qty > 0 "
-                    "THEN p.mkt_value / p.qty ELSE NULL END) AS mkt_price "
-                    "FROM portfolio_lots l "
-                    f"LEFT JOIN portfolio_positions p ON {uid_cast} = l.user_id "
-                    "AND p.symbol = l.symbol AND p.account_id = l.account_id "
-                    "WHERE l.user_id = :uid AND l.action = 'buy' "
-                    "AND COALESCE(l.remaining_qty, l.qty) > 0 "
-                    f"AND l.symbol IN ({placeholders}) {acct_clause} "
-                    "ORDER BY l.symbol, l.trade_date"
-                ),
+                text(f"""
+                    WITH latest_price AS (
+                        SELECT p.symbol, p.close
+                        FROM market_price_daily p
+                        JOIN (
+                            SELECT symbol, MAX(ts) AS max_ts
+                            FROM market_price_daily
+                            WHERE region = :price_region
+                            GROUP BY symbol
+                        ) latest ON latest.symbol = p.symbol AND latest.max_ts = p.ts
+                        WHERE p.region = :price_region
+                    )
+                    SELECT l.lot_id, l.account_id, l.symbol, l.price, l.trade_date,
+                           COALESCE(l.remaining_qty, l.qty) AS open_qty,
+                           COALESCE(
+                               NULLIF(lp.close, 0.0),
+                               NULLIF(p.mkt_price, 0.0),
+                               CASE WHEN p.qty > 0 THEN p.mkt_value / p.qty ELSE NULL END
+                           ) AS mkt_price
+                    FROM portfolio_lots l
+                    LEFT JOIN portfolio_positions p ON {uid_cast} = l.user_id
+                        AND p.symbol = l.symbol AND p.account_id = l.account_id
+                    LEFT JOIN latest_price lp ON UPPER(lp.symbol) = UPPER(l.symbol)
+                    WHERE l.user_id = :uid AND l.action = 'buy'
+                      AND COALESCE(l.remaining_qty, l.qty) > 0
+                      AND l.symbol IN ({placeholders}) {acct_clause}
+                    ORDER BY l.symbol, l.trade_date
+                """),
                 params,
             ).fetchall()
 

@@ -35,6 +35,8 @@ describe("the consultation blocks", () => {
   it("presents v2 bull and bear weighting as colored side-by-side case columns", () => {
     expect(blocks).toContain('data-testid="case-weighting-columns"');
     expect(blocks).toContain('className="caseColumns"');
+    expect(blocks).toContain('className="caseColumn"');
+    expect(blocks).toContain('data-testid={`case-column-${id}`}');
     expect(blocks).toMatch(/cs\.bear_weighting[\s\S]*<CaseColumn head="Bear case"[\s\S]*tone="var\(--tone-bad\)"/);
     expect(blocks).toMatch(/cs\.bull_weighting[\s\S]*<CaseColumn head="Bull case"[\s\S]*tone="var\(--tone-good\)"/);
     expect(blocks).not.toContain("<b>Bear weighting.</b>");
@@ -45,9 +47,20 @@ describe("the consultation blocks", () => {
 
 describe("the symbol page", () => {
   const page = src("components/symbol/SymbolPage.tsx");
+  const consultation = src("components/symbol/consult/ConsultationPage.tsx");
+  const blocks = src("components/symbol/consult/blocks.tsx");
   it("mounts the consultation in the brief", () => {
     expect(page).toContain("<ConsultationPage");
     expect(page).toContain('import { ConsultationPage } from "./consult/ConsultationPage"');
+  });
+  it("surfaces read proof before the user is asked to act on the read", () => {
+    expect(consultation).toContain("ReadProofStrip");
+    expect(consultation.indexOf("<ReadProofStrip")).toBeLessThan(consultation.indexOf("<DecisionPaths"));
+    expect(blocks).toContain('data-testid="read-proof-strip"');
+    expect(blocks).toContain("Integrity gate");
+    expect(blocks).toContain("Source coverage");
+    expect(blocks).toContain("Ledger");
+    expect(blocks).toContain('href="/methodology"');
   });
   for (const retired of ["ImpliedExpectations", "ScenariosTab", "DawoCallCard", "ViewGauge", "verdictFromUpside", "AnalystVoiceLede", "RequiredPathLede", "YourViewCard"]) {
     it(`does not import ${retired}`, () => {

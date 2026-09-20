@@ -56,7 +56,7 @@ import {
   type Screen as HashScreen,
 } from "@/lib/hashRoute";
 import { CompareScreen } from "@/components/symbol/CompareScreen";
-import { requestTaxCostMapFocus } from "@/lib/taxCostFocus";
+import { requestTaxCostMapFocus, TAX_COST_MAP_HASH } from "@/lib/taxCostFocus";
 // BetaWelcomeModal retired — Pro trial now auto-activated during onboarding
 
 export type Screen = HashScreen;
@@ -583,6 +583,8 @@ export function AppLayout() {
         suppressHashSyncRef.current = false;
         return;
       }
+      const focusTaxCostMap = window.location.hash.replace(/^#/, "").trim().toLowerCase() === TAX_COST_MAP_HASH;
+      if (focusTaxCostMap) requestTaxCostMapFocus();
       const { screen: s, symbol: sym, compare: cmp } = parseHash();
       // `#compare/A,B` → the head-to-head overlay (precedence over symbol).
       if (cmp && cmp.length >= 2) {
@@ -919,6 +921,9 @@ export function AppLayout() {
     if (chatDrawerOpen) toggleChatDrawer();
     navigate("strategy");
     changeView("plan");
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", `#${TAX_COST_MAP_HASH}`);
+    }
   }, [chatDrawerOpen, toggleChatDrawer, navigate, changeView]);
 
   const [brokerGateOpen, setBrokerGateOpen] = useState(false);
@@ -1097,10 +1102,6 @@ export function AppLayout() {
         onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
         onMobileMenu={MOBILE_CHAT_HOME ? () => setMobileMoreOpen(true) : undefined}
         onMobileHome={MOBILE_CHAT_HOME ? goChatHome : undefined}
-        onOpenDemoTour={isDemoSession ? () => {
-          trackEvent("demo_tour_reopened", { source: "topnav" });
-          setDemoTourOpen(true);
-        } : undefined}
         metrics={headerMetrics}
         rightView={rightView}
         onChangeView={changeView}
@@ -1140,15 +1141,16 @@ export function AppLayout() {
             onImportCsv={() => setShowCsvModal(true)}
             onConnectBroker={handleConnectBroker}
             onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
-            onOpenDemoTour={isDemoSession ? () => {
-              trackEvent("demo_tour_reopened", { source: "rail" });
-              setDemoTourOpen(true);
-            } : undefined}
           />
         )}
         {/* Mobile content zone — full-screen, single column.
             Hidden on desktop via CSS; shows on ≤768px. */}
-        <div className="mobileContentZone">
+        <div
+          className="mobileContentZone"
+          aria-hidden={!isMobileViewport}
+          inert={!isMobileViewport ? true : undefined}
+          data-active-surface={isMobileViewport ? "mobile" : undefined}
+        >
           {canvasDefaultScreen}
         </div>
 
@@ -1181,7 +1183,12 @@ export function AppLayout() {
         <div className="resizeHandle" onMouseDown={handleResizeStart} />
 
         {/* View Panel (right half) — like Claude Code's right panel */}
-        <div className="desktopViewCol">
+        <div
+          className="desktopViewCol"
+          aria-hidden={isMobileViewport}
+          inert={isMobileViewport ? true : undefined}
+          data-active-surface={!isMobileViewport ? "desktop" : undefined}
+        >
           <div style={{ flex: 1, overflow: "auto" }}>
             {/* Single-focus working surface: a conversation-promoted (or
                 user-opened) tool artifact takes over the right panel as the
@@ -1605,6 +1612,19 @@ export function AppLayout() {
               <Icon name="settings" size={18} strokeWidth={1.5} />
               Settings
             </a>
+            {isDemoSession && (
+              <button
+                className="mobileMenuSheetItem"
+                onClick={() => {
+                  setMobileMoreOpen(false);
+                  trackEvent("demo_tour_reopened", { source: "mobile_menu" });
+                  setDemoTourOpen(true);
+                }}
+              >
+                <Icon name="tour" size={18} strokeWidth={1.5} />
+                Help
+              </button>
+            )}
             {MOBILE_CHAT_HOME && email && (
               <div className="mobileMenuSheetAccount">
                 <span className="mobileMenuSheetAccountAvatar">{(email[0] || "D").toUpperCase()}</span>

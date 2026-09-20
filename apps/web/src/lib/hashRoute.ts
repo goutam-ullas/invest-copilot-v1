@@ -6,6 +6,7 @@
  *   `#analysis`             → { screen: "portfolio" }  (legacy alias)
  *   `#research`             → { screen: "opportunities" }  (legacy alias)
  *   `#strategy`             → { screen: "strategy" }
+ *   `#tax-cost-map`         → { screen: "strategy" }  (Plan opens focused map)
  *   `#symbol/AAPL`          → { symbol: "AAPL" }
  *   `` (empty) / anything   → { screen: "portfolio" }
  *
@@ -31,6 +32,7 @@ export type HashState = {
 
 export const SYMBOL_HASH_PREFIX = "symbol/";
 export const COMPARE_HASH_PREFIX = "compare/";
+export const TAX_COST_MAP_HASH = "tax-cost-map";
 
 /**
  * Parse an arbitrary hash string (with or without leading `#`) into a
@@ -98,7 +100,7 @@ export function parseHash(raw?: string): HashState {
   // to break a URL somebody may already have open — and this one has now been
   // renamed twice, which is the argument for accepting both rather than
   // chasing whichever is current.
-  if (h === "strategy" || h === "plan") {
+  if (h === "strategy" || h === "plan" || h === TAX_COST_MAP_HASH) {
     return { screen: "strategy", symbol: null, researchTab: null };
   }
   if (h === "markets") {

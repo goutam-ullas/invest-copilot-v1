@@ -33,7 +33,7 @@ function takeHeroValues(symbol: string): Record<string, number> | null {
     return null;
   }
 }
-import { OccasionLede, FilingsBlock, DriverTable, FragileAssumptions, YourViewEditor, WatchPanel, RecordOnThisName, ModelCard, Block } from "./blocks";
+import { OccasionLede, FilingsBlock, DriverTable, FragileAssumptions, YourViewEditor, WatchPanel, RecordOnThisName, ModelCard, Block, ReadProofStrip } from "./blocks";
 import { ExpectationsBlocks } from "./expectations";
 
 function finite(v: unknown): number | null {
@@ -458,6 +458,7 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
       )}
       <OccasionLede occasion={c.occasion ?? null} holding={held} capture={c.capture ?? null} />
       <ExecutiveReadSummary c={c} holding={held} symbol={symbol} isDemo={isDemoSession} />
+      <ReadProofStrip c={c} history={history} />
       <DecisionPaths c={c} holding={held} symbol={symbol} />
       {/* What the Price Needs (release 1): the sentence, the ruler, the path and
           the yardsticks are the front door; the driver table folds beneath as

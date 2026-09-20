@@ -52,6 +52,22 @@ const COST_TO_REDUCE_SRC = readFileSync(
   join(__dirname, "..", "components", "plan", "CostToReduce.tsx"),
   "utf8",
 );
+const EMPTY_STATE_SRC = readFileSync(
+  join(__dirname, "..", "components", "chat", "EmptyState.tsx"),
+  "utf8",
+);
+const CHAT_PROVIDER_SRC = readFileSync(
+  join(__dirname, "..", "providers", "ChatProvider.tsx"),
+  "utf8",
+);
+const WELCOME_CARD_SRC = readFileSync(
+  join(__dirname, "..", "components", "onboarding", "WelcomeCard.tsx"),
+  "utf8",
+);
+const HEALTH_BEACON_SRC = readFileSync(
+  join(__dirname, "..", "components", "shared", "HealthBeaconBanner.tsx"),
+  "utf8",
+);
 const AUTH_LOADER_SRC = readFileSync(
   join(__dirname, "..", "components", "AuthenticatedAppLoader.tsx"),
   "utf8",
@@ -104,10 +120,22 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
 
   it("does not leave the mobile content zone empty", () => {
     const zone = SRC.match(
-      /<div className="mobileContentZone">([\s\S]*?)<\/div>/,
+      /<div\s+className="mobileContentZone"[\s\S]*?>([\s\S]*?)<\/div>/,
     );
     expect(zone, "mobileContentZone div not found").toBeTruthy();
     expect(zone![1].trim().length).toBeGreaterThan(0);
+  });
+
+  it("marks the inactive desktop/mobile surface inert so hidden duplicate CTAs are not interactive", () => {
+    const mobileZone = SRC.slice(SRC.indexOf('className="mobileContentZone"'), SRC.indexOf('{canvasDefaultScreen}'));
+    expect(mobileZone).toContain("aria-hidden={!isMobileViewport}");
+    expect(mobileZone).toContain("inert={!isMobileViewport ? true : undefined}");
+    expect(mobileZone).toContain('data-active-surface={isMobileViewport ? "mobile" : undefined}');
+
+    const desktopZone = SRC.slice(SRC.indexOf('className="desktopViewCol"'), SRC.indexOf('{!focusArtifact'));
+    expect(desktopZone).toContain("aria-hidden={isMobileViewport}");
+    expect(desktopZone).toContain("inert={isMobileViewport ? true : undefined}");
+    expect(desktopZone).toContain('data-active-surface={!isMobileViewport ? "desktop" : undefined}');
   });
 
   it("actually renders canvasDefaultScreen, not just define it", () => {
@@ -150,12 +178,18 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
 
   it("routes the portfolio tax-cost CTA to the actual map, not the generic plan tab", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain("requestTaxCostMapFocus();");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("TAX_COST_MAP_HASH");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("window.location.hash = TAX_COST_MAP_HASH");
     expect(SRC).toContain("const openTaxCostMap = useCallback");
     expect(SRC).toContain('navigate("strategy")');
     expect(SRC).toContain('changeView("plan")');
+    expect(SRC).toContain("TAX_COST_MAP_HASH");
+    expect(SRC).toContain('window.history.replaceState(null, "", `#${TAX_COST_MAP_HASH}`)');
+    expect(SRC).toContain("focusTaxCostMap");
     expect(PORTFOLIO_SCREEN_SRC).toContain("onOpenTaxCostMap");
     expect(PORTFOLIO_SCREEN_SRC).toContain("portfolio_decision_header_open_tax_cost_map");
     expect(PLAN_SCREEN_SRC).toContain("hasTaxCostMapFocus()");
+    expect(PLAN_SCREEN_SRC).toContain("isTaxCostMapHash()");
     expect(PLAN_SCREEN_SRC).toContain("clearTaxCostMapFocus()");
     expect(PLAN_SCREEN_SRC).toContain("TAX_COST_MAP_FOCUS_EVENT");
     expect(PLAN_SCREEN_SRC).toContain('setStage(shouldFocusTaxCostMap ? "lab"');
@@ -164,6 +198,24 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PLAN_SCREEN_SRC).toContain("rootVisible");
     expect(PLAN_SCREEN_SRC).toContain("target.scrollIntoView");
     expect(COST_TO_REDUCE_SRC).toContain("data-tax-cost-map");
+  });
+
+  it("renders portfolio holdings before slow analysis enrichment finishes", () => {
+    expect(PORTFOLIO_SCREEN_SRC).toContain("const secondaryPromise = Promise.allSettled");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("portfolioXray(acct).catch(() => null)");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("if (enriched.length > 0) setLoading(false)");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("positionsPromise");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("if (loading && !metricsReady)");
+    expect(PORTFOLIO_SCREEN_SRC).not.toContain("if (loading && (!metricsReady || !xray))");
+  });
+
+  it("checks backend health through the same API path and suppresses false alerts after successful API calls", () => {
+    expect(HEALTH_BEACON_SRC).toContain('return "/api/health"');
+    expect(HEALTH_BEACON_SRC).not.toContain("http://localhost:8080");
+    expect(HEALTH_BEACON_SRC).toContain('window.addEventListener("dawo:api-ok", onApiOk)');
+    expect(HEALTH_BEACON_SRC).toContain("coreApiRecentlyWorked");
+    expect(CLIENT_SRC).toContain("notifyApiOk(path)");
+    expect(CLIENT_SRC).toContain('new CustomEvent("dawo:api-ok"');
   });
 
   it("keeps the portfolio-first decision header in the real product, not just demo", () => {
@@ -186,6 +238,22 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(drawer).not.toContain(">Opportunities</button>");
     expect(SRC).toContain("Ask about research…");
     expect(SRC).not.toContain("Ask about ideas…");
+  });
+
+  it("keeps demo help secondary and removes stale demo-mode copy from primary chrome", () => {
+    expect(TOP_NAV_SRC).not.toContain("onOpenDemoTour");
+    expect(APP_RAIL_SRC).not.toContain("onOpenDemoTour");
+    expect(TOP_NAV_SRC).not.toContain("Show demo tour");
+    expect(APP_RAIL_SRC).not.toContain("Tour / Sign-up / Exit");
+    const drawer = SRC.slice(SRC.indexOf('className="mobileMenuSheetBrand"'));
+    expect(drawer).toContain('demo_tour_reopened", { source: "mobile_menu"');
+    expect(drawer).toMatch(/>\s*Help\s*<\/button>/);
+    expect(EMPTY_STATE_SRC).toContain("Sample portfolio mode");
+    expect(CHAT_PROVIDER_SRC).toContain("Sample portfolio mode.");
+    expect(WELCOME_CARD_SRC).toContain("Sample portfolio mode.");
+    expect(EMPTY_STATE_SRC).not.toContain("You're exploring");
+    expect(CHAT_PROVIDER_SRC).not.toContain("You're exploring");
+    expect(WELCOME_CARD_SRC).not.toContain("You're exploring");
   });
 
   it("does not mount the retired demo popup", () => {

@@ -179,6 +179,38 @@ def test_tax_cost_map_names_missing_purchase_history(monkeypatch, wired):
     assert "purchase history" in result["detail"]
 
 
+def test_open_lots_values_demo_lots_at_latest_market_price(db_engine, monkeypatch):
+    """Demo and CSV positions can carry stale stored value. The tax map should
+    still cover the full current holding when current market prices exist."""
+    from sqlalchemy import text
+
+    monkeypatch.setattr(path_engine, "get_engine", lambda: db_engine)
+    with db_engine.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO portfolio_positions
+                (account_id, user_id, symbol, qty, avg_cost, mkt_value, mkt_price, currency, local_currency)
+            VALUES
+                ('A', 'u-price', 'ACME', 100, 50, 5000, NULL, 'USD', 'USD')
+        """))
+        conn.execute(text("""
+            INSERT INTO portfolio_lots
+                (lot_id, user_id, account_id, symbol, action, qty, price, trade_date, remaining_qty)
+            VALUES
+                ('lot-1', 'u-price', 'A', 'ACME', 'buy', 100, 50, '2025-01-01', 100)
+        """))
+        conn.execute(text("""
+            INSERT INTO market_price_daily (symbol, region, ts, close, source)
+            VALUES ('ACME', 'us', '2026-09-18T00:00:00Z', 80, 'test')
+        """))
+
+    result = path_engine._open_lots("u-price", "A", ["ACME"])
+    assert result["unconvertible"] == []
+    assert len(result["lots"]) == 1
+    lot = result["lots"][0]
+    assert lot["market_price"] == pytest.approx(80.0)
+    assert lot["market_value"] == pytest.approx(8000.0)
+
+
 def test_tax_cost_map_route_calls_the_map_engine(monkeypatch):
     calls = []
     monkeypatch.setattr(transition_route, "_require_feature", lambda user_id, feature: calls.append(("feature", user_id, feature)))

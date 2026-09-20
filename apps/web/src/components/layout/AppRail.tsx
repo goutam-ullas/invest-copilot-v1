@@ -9,7 +9,7 @@
  *              primary nav (Today / Portfolio / Positions / Ideas / IPOs / Markets).
  *   • BOTTOM — Saved + Workspaces (the "library" pair), running analyses,
  *              notifications, a "+" actions popover (Goal/Import/Connect), and
- *              the account avatar. In a demo session this is Tour / Sign-up / Exit.
+ *              the account avatar. In a demo session this is Sign-up / Exit.
  *
  * The rail lives inside `.appLayoutBody` (overflow:hidden), so every menu it
  * opens uses `position: fixed` (`.navRailPopover`, and `railMenu` on the three
@@ -44,7 +44,6 @@ type Props = {
   onImportCsv?: () => void;
   onConnectBroker?: () => void;
   onSetGoal?: () => void;
-  onOpenDemoTour?: () => void;
 };
 
 type NavItem = { label: string; view: ViewId; screen?: Screen; icon: IconName };
@@ -88,7 +87,7 @@ function RailIcon({ name }: { name: IconName }) {
   return <Icon name={name} size={19} />;
 }
 
-export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat, onToggleSessions, sessionsOpen, onGoHome, onImportCsv, onConnectBroker, onSetGoal, onOpenDemoTour }: Props) {
+export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat, onToggleSessions, sessionsOpen, onGoHome, onImportCsv, onConnectBroker, onSetGoal }: Props) {
   const rd = useRedesign();
   const { email, planTier, isDemoSession, endDemoSession } = useAuth();
   const [menu, setMenu] = useState<null | "actions" | "account" | "more">(null);
@@ -176,12 +175,6 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
       <div className="navRailBottom">
         {isDemoSession ? (
           <>
-            {onOpenDemoTour && (
-              <button type="button" className="navRailBtn" onClick={onOpenDemoTour} title="What can I do in this demo?" aria-label="Demo tour">
-                <RailIcon name="tour" />
-                <span className="navRailLabel rd-display">Tour</span>
-              </button>
-            )}
             <RunningAnalysesBadge railMenu />
             <a href="/signup" className="navRailBtn" title="Create a free account" aria-label="Sign up free" style={{ color: "var(--accent)", textDecoration: "none" }}>
               <RailIcon name="signup" />

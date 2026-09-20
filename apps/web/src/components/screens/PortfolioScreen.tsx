@@ -35,7 +35,7 @@ import { WelcomeCard } from "@/components/onboarding/WelcomeCard";
 import { AnalysisTerminal, PortfolioSectionAsk } from "@/components/screens/AnalysisTerminal";
 import { PerformanceSection } from "@/components/portfolio/PerformanceSection";
 import { concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
-import { requestTaxCostMapFocus } from "@/lib/taxCostFocus";
+import { requestTaxCostMapFocus, TAX_COST_MAP_HASH } from "@/lib/taxCostFocus";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
@@ -264,7 +264,7 @@ function PortfolioDecisionHeader({
       return;
     }
     requestTaxCostMapFocus();
-    window.location.hash = "strategy";
+    window.location.hash = TAX_COST_MAP_HASH;
   };
   const askPrompt = isDemo
     ? "What is the first decision this demo portfolio should inspect, and why?"
@@ -600,6 +600,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setDataWarming(false);
     const acct = selectedAccount || undefined;
     (async () => {
       try {
@@ -650,162 +651,194 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           }).catch(() => {});
         }
 
-        const results = await Promise.allSettled([
-          portfolioMetrics(undefined, acct),
-          portfolioEnrichedHoldings(acct),
-          portfolioPositions(acct),
+        const metricsPromise = portfolioMetrics(undefined, acct);
+        const enrichedPromise = portfolioEnrichedHoldings(acct);
+        const positionsPromise = portfolioPositions(acct);
+        const secondaryPromise = Promise.allSettled([
           portfolioRiskAnalytics(acct).catch(() => null),
           portfolioFactorExposure(acct).catch(() => null),
           portfolioXray(acct).catch(() => null),
           portfolioPerformance("year").catch(() => null),
         ]);
+
+        const coreResults = await Promise.allSettled([
+          metricsPromise,
+          enrichedPromise,
+        ]);
         if (cancelled) return;
-        if (results[0].status === "fulfilled") { setMetrics(results[0].value); setMetricsReady(true); }
+        if (coreResults[0].status === "fulfilled") setMetrics(coreResults[0].value);
+        setMetricsReady(true);
 
         // Merge enriched holdings with positions day_change data. The positions
         // endpoint returns `positions`; older UI code only looked for `items`,
         // leaving the page blank when the deeper coverage call timed out.
         let enriched: EnrichedHolding[] = [];
-        if (results[1].status === "fulfilled") {
-          enriched = results[1].value?.holdings || results[1].value || [];
+        if (coreResults[1].status === "fulfilled") {
+          enriched = coreResults[1].value?.holdings || coreResults[1].value || [];
         }
-        let posItems: any[] = [];
-        if (results[2].status === "fulfilled") {
-          posItems = portfolioPositionItems(results[2].value);
-        }
-        if (enriched.length === 0 && posItems.length > 0) enriched = holdingsFromPositions(posItems);
-        enriched = mergePositionOverlay(enriched, posItems);
         setHoldings(enriched);
+        if (enriched.length > 0) setLoading(false);
 
-        if (results[3].status === "fulfilled" && results[3].value) setRisk(results[3].value);
-        if (results[4].status === "fulfilled" && results[4].value) setFactors(results[4].value);
-        if (results[6].status === "fulfilled" && results[6].value) setPerfData(results[6].value);
+        positionsPromise
+          .then((value) => {
+            if (cancelled) return;
+            const posItems = portfolioPositionItems(value);
+            if (posItems.length > 0) {
+              setHoldings((prev) => {
+                const base = prev.length > 0 ? prev : holdingsFromPositions(posItems);
+                return mergePositionOverlay(base, posItems);
+              });
+            }
+            setLoading(false);
+          })
+          .catch(() => {
+            if (!cancelled) setLoading(false);
+          });
 
-        // Determine if we need background retries.
-        // Trigger when:
-        //   (a) backend explicitly signals data_warming (sector_weights
-        //       missing or all "Unknown" — see /portfolio/xray route)
-        //   (b) xray call failed entirely (null result)
-        //   (c) we have positions but no signals AND no sector data —
-        //       i.e. signals haven't propagated for the seeded portfolio
-        // Avoids the previous fragile heuristic that triggered whenever
-        // pe/roe/div_yield were ALL falsy, which false-positives for any
-        // portfolio of zero-yield positions and held the warming banner
-        // for the full 59s retry window.
-        const needsWarmup = results[5].status === "fulfilled" && (results[5].value as any)?.data_warming;
-        const factorsMissing = !(results[4].status === "fulfilled" && (results[4].value as any)?.tilts_json);
-        const perfMissing = !(results[6].status === "fulfilled" && results[6].value);
-
-        if (results[5].status === "fulfilled" && results[5].value) {
-          setXray(results[5].value?.xray || results[5].value);
+        if (enriched.length === 0) {
+          window.setTimeout(() => {
+            if (!cancelled) setLoading(false);
+          }, 8000);
         }
 
-        const xrayVal: any = results[5].status === "fulfilled" ? (results[5].value?.xray || results[5].value) : null;
-        const xrayMissing = !xrayVal;
-        const haveSignals =
-          Number.isFinite(xrayVal?.valuation?.pe) ||
-          Number.isFinite(xrayVal?.quality?.roe) ||
-          Number.isFinite(xrayVal?.income?.div_yield) ||
-          (Array.isArray(xrayVal?.sector_weights) &&
-            xrayVal.sector_weights.some(
-              (s: any) => s?.sector && s.sector !== "Unknown" && (s.weight || s.weight_pct),
-            ));
+        secondaryPromise.then(results => {
+          if (cancelled) return;
 
-        // 2026-05-17 — show the warming banner ONLY when the xray data
-        // (the primary content of Portfolio Health) is missing. Factors
-        // + perf are slower-loading secondary data; they get retried in
-        // the background but don't block the warming banner from
-        // dismissing once xray is good. Previously the banner could
-        // stay up for ~70s while perf history caught up, even though
-        // the Portfolio Health tiles already had real data.
-        const xrayIncomplete = xrayMissing || (!haveSignals && !!xrayVal);
-        const needsRetry = Boolean(needsWarmup) || xrayIncomplete || factorsMissing || perfMissing;
-        if (xrayIncomplete) setDataWarming(true);
+          if (results[0].status === "fulfilled" && results[0].value) setRisk(results[0].value);
+          if (results[1].status === "fulfilled" && results[1].value) setFactors(results[1].value);
+          if (results[3].status === "fulfilled" && results[3].value) setPerfData(results[3].value);
 
-        if (needsRetry && !cancelled) {
-          // Shorter retry window now that xray data lands fast after
-          // the unit fix (no more 30-45s aggregation lag). Backoff up
-          // to ~25s — enough for any transient backend hiccup.
-          const retryDelays = [2000, 4000, 8000, 12000];
-          let attempt = 0;
-          const doRetry = () => {
-            if (cancelled || attempt >= retryDelays.length) {
-              if (!cancelled) setDataWarming(false);
-              return;
-            }
-            setTimeout(() => {
-              if (cancelled) return;
-              Promise.allSettled([
-                portfolioMetrics(undefined, acct),
-                portfolioEnrichedHoldings(acct),
-                portfolioXray(acct).catch(() => null),
-                portfolioRiskAnalytics(acct).catch(() => null),
-                portfolioFactorExposure(acct).catch(() => null),
-                portfolioPerformance("year").catch(() => null),
-              ]).then(retry => {
+          // Determine if we need background retries.
+          // Trigger when:
+          //   (a) backend explicitly signals data_warming (sector_weights
+          //       missing or all "Unknown" — see /portfolio/xray route)
+          //   (b) xray call failed entirely (null result)
+          //   (c) we have positions but no signals AND no sector data —
+          //       i.e. signals haven't propagated for the seeded portfolio
+          // Avoids the previous fragile heuristic that triggered whenever
+          // pe/roe/div_yield were ALL falsy, which false-positives for any
+          // portfolio of zero-yield positions and held the warming banner
+          // for the full 59s retry window.
+          const needsWarmup = results[2].status === "fulfilled" && (results[2].value as any)?.data_warming;
+          const factorsMissing = !(results[1].status === "fulfilled" && (results[1].value as any)?.tilts_json);
+          const perfMissing = !(results[3].status === "fulfilled" && results[3].value);
+
+          if (results[2].status === "fulfilled" && results[2].value) {
+            setXray(results[2].value?.xray || results[2].value);
+          }
+
+          const xrayVal: any = results[2].status === "fulfilled" ? (results[2].value?.xray || results[2].value) : null;
+          const xrayMissing = !xrayVal;
+          const haveSignals =
+            Number.isFinite(xrayVal?.valuation?.pe) ||
+            Number.isFinite(xrayVal?.quality?.roe) ||
+            Number.isFinite(xrayVal?.income?.div_yield) ||
+            (Array.isArray(xrayVal?.sector_weights) &&
+              xrayVal.sector_weights.some(
+                (s: any) => s?.sector && s.sector !== "Unknown" && (s.weight || s.weight_pct),
+              ));
+
+          // 2026-05-17 — show the warming banner ONLY when the xray data
+          // (the primary content of Portfolio Health) is missing. Factors
+          // + perf are slower-loading secondary data; they get retried in
+          // the background but don't block the warming banner from
+          // dismissing once xray is good. Previously the banner could
+          // stay up for ~70s while perf history caught up, even though
+          // the Portfolio Health tiles already had real data.
+          const xrayIncomplete = xrayMissing || (!haveSignals && !!xrayVal);
+          const needsRetry = Boolean(needsWarmup) || xrayIncomplete || factorsMissing || perfMissing;
+          if (xrayIncomplete) setDataWarming(true);
+
+          if (needsRetry && !cancelled) {
+            // Shorter retry window now that xray data lands fast after
+            // the unit fix (no more 30-45s aggregation lag). Backoff up
+            // to ~25s — enough for any transient backend hiccup.
+            const retryDelays = [2000, 4000, 8000, 12000];
+            let attempt = 0;
+            const doRetry = () => {
+              if (cancelled || attempt >= retryDelays.length) {
+                if (!cancelled) setDataWarming(false);
+                return;
+              }
+              setTimeout(() => {
                 if (cancelled) return;
-                if (retry[0].status === "fulfilled") { setMetrics(retry[0].value); setMetricsReady(true); }
-                if (retry[1].status === "fulfilled") {
-                  const h = retry[1].value?.holdings || [];
-                  if (h.length > 0) setHoldings((prev) => mergePositionOverlay(h, prev));
-                }
-                // 2026-05-17 — only overwrite xray when the retry returned
-                // RICHER data than we already have. Previously the retry
-                // always called `setXray(retry value || warming flag)`, so
-                // an in-flight retry that returned `{data_warming: true}`
-                // (no xray payload yet) would clobber a previously-good
-                // xray state, making Valuation + Quality + Concentration
-                // tiles disappear seconds after they first appeared.
-                if (retry[2].status === "fulfilled" && retry[2].value) {
-                  const candidate = (retry[2].value as any)?.xray || retry[2].value;
-                  const candidateHasSignals =
-                    Number.isFinite(candidate?.valuation?.pe) ||
-                    Number.isFinite(candidate?.quality?.roe) ||
-                    Number.isFinite(candidate?.income?.div_yield) ||
-                    (Array.isArray(candidate?.sector_weights) &&
-                      candidate.sector_weights.some(
+                Promise.allSettled([
+                  portfolioMetrics(undefined, acct),
+                  portfolioEnrichedHoldings(acct),
+                  portfolioXray(acct).catch(() => null),
+                  portfolioRiskAnalytics(acct).catch(() => null),
+                  portfolioFactorExposure(acct).catch(() => null),
+                  portfolioPerformance("year").catch(() => null),
+                ]).then(retry => {
+                  if (cancelled) return;
+                  if (retry[0].status === "fulfilled") { setMetrics(retry[0].value); setMetricsReady(true); }
+                  if (retry[1].status === "fulfilled") {
+                    const h = retry[1].value?.holdings || [];
+                    if (h.length > 0) setHoldings((prev) => mergePositionOverlay(h, prev));
+                  }
+                  // 2026-05-17 — only overwrite xray when the retry returned
+                  // RICHER data than we already have. Previously the retry
+                  // always called `setXray(retry value || warming flag)`, so
+                  // an in-flight retry that returned `{data_warming: true}`
+                  // (no xray payload yet) would clobber a previously-good
+                  // xray state, making Valuation + Quality + Concentration
+                  // tiles disappear seconds after they first appeared.
+                  if (retry[2].status === "fulfilled" && retry[2].value) {
+                    const candidate = (retry[2].value as any)?.xray || retry[2].value;
+                    const candidateHasSignals =
+                      Number.isFinite(candidate?.valuation?.pe) ||
+                      Number.isFinite(candidate?.quality?.roe) ||
+                      Number.isFinite(candidate?.income?.div_yield) ||
+                      (Array.isArray(candidate?.sector_weights) &&
+                        candidate.sector_weights.some(
+                          (s: any) => s?.sector && s.sector !== "Unknown" && (s.weight || s.weight_pct),
+                        ));
+                    // Accept the retry value when (a) it has signals, or
+                    // (b) we have no existing xray yet (better than nothing).
+                    // Skip the overwrite when retry is degraded but we
+                    // already have a good xray cached in component state.
+                    setXray((prev: any) => (candidateHasSignals || !prev) ? candidate : prev);
+                  }
+                  if (retry[3].status === "fulfilled" && retry[3].value) setRisk(retry[3].value);
+                  if (retry[4].status === "fulfilled" && retry[4].value) setFactors(retry[4].value);
+                  if (retry[5].status === "fulfilled" && retry[5].value) setPerfData(retry[5].value);
+
+                  // Check if still warming or data incomplete
+                  const stillWarming = (retry[2].status === "fulfilled" && (retry[2].value as any)?.data_warming);
+                  const retryXray = retry[2].status === "fulfilled" ? ((retry[2].value as any)?.xray || retry[2].value) : null;
+                  const stillHaveSignals =
+                    Number.isFinite(retryXray?.valuation?.pe) ||
+                    Number.isFinite(retryXray?.quality?.roe) ||
+                    Number.isFinite(retryXray?.income?.div_yield) ||
+                    (Array.isArray(retryXray?.sector_weights) &&
+                      retryXray.sector_weights.some(
                         (s: any) => s?.sector && s.sector !== "Unknown" && (s.weight || s.weight_pct),
                       ));
-                  // Accept the retry value when (a) it has signals, or
-                  // (b) we have no existing xray yet (better than nothing).
-                  // Skip the overwrite when retry is degraded but we
-                  // already have a good xray cached in component state.
-                  setXray((prev: any) => (candidateHasSignals || !prev) ? candidate : prev);
-                }
-                if (retry[3].status === "fulfilled" && retry[3].value) setRisk(retry[3].value);
-                if (retry[4].status === "fulfilled" && retry[4].value) setFactors(retry[4].value);
-                if (retry[5].status === "fulfilled" && retry[5].value) setPerfData(retry[5].value);
-
-                // Check if still warming or data incomplete
-                const stillWarming = (retry[2].status === "fulfilled" && (retry[2].value as any)?.data_warming);
-                const retryXray = retry[2].status === "fulfilled" ? ((retry[2].value as any)?.xray || retry[2].value) : null;
-                const stillHaveSignals =
-                  Number.isFinite(retryXray?.valuation?.pe) ||
-                  Number.isFinite(retryXray?.quality?.roe) ||
-                  Number.isFinite(retryXray?.income?.div_yield) ||
-                  (Array.isArray(retryXray?.sector_weights) &&
-                    retryXray.sector_weights.some(
-                      (s: any) => s?.sector && s.sector !== "Unknown" && (s.weight || s.weight_pct),
-                    ));
-                const stillXrayIncomplete = !stillHaveSignals;
-                const stillMissingFactors = !(retry[4].status === "fulfilled" && (retry[4].value as any)?.tilts_json);
-                const stillMissingPerf = !(retry[5].status === "fulfilled" && retry[5].value);
-                // 2026-05-17 — dismiss the warming banner as soon as
-                // xray is complete; factors + perf retry silently in
-                // the background but don't block UX. Previously the
-                // banner stayed up for ~70s waiting on perf history.
-                if (!stillXrayIncomplete) setDataWarming(false);
-                if (stillWarming || stillXrayIncomplete || stillMissingFactors || stillMissingPerf) {
-                  attempt++;
-                  doRetry();
-                }
-              });
-            }, retryDelays[attempt]);
-          };
-          doRetry();
+                  const stillXrayIncomplete = !stillHaveSignals;
+                  const stillMissingFactors = !(retry[4].status === "fulfilled" && (retry[4].value as any)?.tilts_json);
+                  const stillMissingPerf = !(retry[5].status === "fulfilled" && retry[5].value);
+                  // 2026-05-17 — dismiss the warming banner as soon as
+                  // xray is complete; factors + perf retry silently in
+                  // the background but don't block UX. Previously the
+                  // banner stayed up for ~70s waiting on perf history.
+                  if (!stillXrayIncomplete) setDataWarming(false);
+                  if (stillWarming || stillXrayIncomplete || stillMissingFactors || stillMissingPerf) {
+                    attempt++;
+                    doRetry();
+                  }
+                });
+              }, retryDelays[attempt]);
+            };
+            doRetry();
+          }
+        }).catch(() => {
+          if (!cancelled) setDataWarming(false);
+        });
+      } catch {
+        if (!cancelled) {
+          setMetricsReady(true);
+          setLoading(false);
         }
-      } finally {
-        if (!cancelled) setLoading(false);
       }
     })();
     return () => { cancelled = true; };
@@ -1038,13 +1071,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   };
 
   // ── Sample portfolio: auto-load on first visit + banner state ────────
-  // 2026-05-17 — CRITICAL: these hooks MUST stay above the early-return
-  // at line 576 below ("if (loading && (!metricsReady || !xray)) return
-  // <LoadingState />"). React's Rules of Hooks require hook count to be
-  // stable across renders; placing these effects after the early return
-  // caused "Rendered more hooks than during the previous render" — the
-  // initial render returned before they fired, subsequent renders (with
-  // data loaded) ran them all.
+  // 2026-05-17 — CRITICAL: these hooks MUST stay above the early LoadingState
+  // return. React's Rules of Hooks require hook count to be stable across
+  // renders; placing these effects after the early return caused "Rendered more
+  // hooks than during the previous render" — the initial render returned before
+  // they fired, subsequent renders (with data loaded) ran them all.
   //
   // Auto-load: silent CSV import of mega-cap sample for brand-new users
   // landing with 0 holdings (non-demo). Fires once per user thanks to
@@ -1168,7 +1199,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     return () => window.removeEventListener("dawo-conviction-committed", onCommitted);
   }, [rd, loadConvictionStatus]);
 
-  if (loading && (!metricsReady || !xray)) return <LoadingState message="Loading portfolio data..." variant="screen" showProgress />;
+  if (loading && !metricsReady) return <LoadingState message="Loading portfolio data..." variant="screen" showProgress />;
 
   const sortIndicator = (key: SortKey) => {
     if (sortKey !== key) return "";

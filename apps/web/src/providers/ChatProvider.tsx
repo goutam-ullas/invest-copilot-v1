@@ -168,7 +168,7 @@ function saveMessages(sessionId: string, messages: UnifiedMessage[]) {
   } catch {}
 }
 
-const DEMO_WELCOME = "You\u2019re exploring a sample 9-stock tech-heavy portfolio.\n\nTry asking me anything \u2014 tap a suggestion below or type your own question.\n\nWhen you\u2019re ready, sign up free to import your own holdings.";
+const DEMO_WELCOME = "Sample portfolio mode.\n\nAsk Dawo about the read, exposure, or tax-cost map.\n\nSign up free when you want the same analysis on your own holdings.";
 
 // 2026-05-16 \u2014 one-shot migration. Strips legacy "Welcome! " prefix
 // from any cached demo welcome message in localStorage. Runs once per

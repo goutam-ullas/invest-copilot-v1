@@ -16,26 +16,23 @@
  *   timeout — we want to know the TRUE health, not a retried health.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const HEALTH_INTERVAL_MS = 60_000;
 const HEALTH_TIMEOUT_MS = 8_000;
-const HEALTH_URL = (() => {
-  // Same direct-Fly URL the chat stream uses — avoids the Vercel /api
-  // proxy so we measure backend health, not edge health.
-  if (typeof window !== "undefined" && window.location.hostname !== "localhost") {
-    return "https://api-morning-silence-6501.fly.dev/health";
-  }
-  // Local dev fallback: try Vercel API URL or direct localhost.
-  return (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080") + "/health";
-})();
+
+function healthUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_API_URL;
+  if (configured) return `${configured.replace(/\/+$/, "")}/health`;
+  return "/api/health";
+}
 
 async function pingHealth(): Promise<boolean> {
   if (typeof window === "undefined") return true;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
   try {
-    const res = await fetch(HEALTH_URL, { method: "GET", signal: controller.signal, cache: "no-store" });
+    const res = await fetch(healthUrl(), { method: "GET", signal: controller.signal, cache: "no-store" });
     return res.ok;
   } catch {
     return false;
@@ -47,11 +44,21 @@ async function pingHealth(): Promise<boolean> {
 export function HealthBeaconBanner() {
   const [unreachable, setUnreachable] = useState(false);
   const [consecutiveFails, setConsecutiveFails] = useState(0);
+  const lastApiOkRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let fails = 0;
+    const onApiOk = () => {
+      lastApiOkRef.current = Date.now();
+      if (fails > 0) {
+        fails = 0;
+        setConsecutiveFails(0);
+        setUnreachable(false);
+      }
+    };
+    window.addEventListener("dawo:api-ok", onApiOk);
 
     async function tick() {
       if (cancelled) return;
@@ -62,7 +69,8 @@ export function HealthBeaconBanner() {
       }
       const ok = await pingHealth();
       if (cancelled) return;
-      if (ok) {
+      const coreApiRecentlyWorked = Date.now() - lastApiOkRef.current < HEALTH_INTERVAL_MS * 2;
+      if (ok || coreApiRecentlyWorked) {
         if (fails > 0) {
           fails = 0;
           setConsecutiveFails(0);
@@ -80,6 +88,7 @@ export function HealthBeaconBanner() {
     timer = setTimeout(tick, 5000);
     return () => {
       cancelled = true;
+      window.removeEventListener("dawo:api-ok", onApiOk);
       if (timer) clearTimeout(timer);
     };
   }, []);

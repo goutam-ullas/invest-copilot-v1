@@ -174,7 +174,7 @@ export function WelcomeCard({
       <div className="welcomeCardSubtitle">
         {hasRealPortfolio
           ? "Set up the rest to unlock Dawo's full analysis."
-          : "You're exploring with sample data. Make Dawo yours:"}
+          : "Sample portfolio mode. Import your holdings to make Dawo yours:"}
       </div>
       <ul className="welcomeCardChecklist">
         <li className="welcomeCardItem welcomeCardItemDone">

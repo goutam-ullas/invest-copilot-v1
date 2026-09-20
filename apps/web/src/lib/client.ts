@@ -512,6 +512,11 @@ function _newIdempotencyKey(): string {
   return Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
 }
 
+function notifyApiOk(path: string) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent("dawo:api-ok", { detail: { path, ts: Date.now() } }));
+}
+
 async function _fetchJsonInner<T>(
   path: string,
   init?: RequestInit,
@@ -611,6 +616,7 @@ async function _fetchJsonInner<T>(
     throw err;
   }
 
+  notifyApiOk(path);
   return (await res.json()) as T;
 }
 

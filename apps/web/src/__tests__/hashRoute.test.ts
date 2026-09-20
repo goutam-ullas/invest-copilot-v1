@@ -42,6 +42,7 @@ describe('parseHash', () => {
     expect(parseHash('strategy')).toMatchObject({ screen: 'strategy', symbol: null })
     expect(parseHash('#strategy')).toMatchObject({ screen: 'strategy', symbol: null })
     expect(parseHash('#plan')).toMatchObject({ screen: 'strategy', symbol: null })
+    expect(parseHash('#tax-cost-map')).toMatchObject({ screen: 'strategy', symbol: null })
   })
 
   it('extracts a ticker from #symbol/AAPL and uppercases it', () => {

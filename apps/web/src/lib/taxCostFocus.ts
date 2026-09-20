@@ -1,8 +1,17 @@
 "use client";
 
+import { TAX_COST_MAP_HASH } from "@/lib/hashRoute";
+
 export const TAX_COST_MAP_FOCUS_KEY = "dawo_focus_tax_cost_map";
 export const TAX_COST_MAP_SELECTOR = "[data-tax-cost-map]";
 export const TAX_COST_MAP_FOCUS_EVENT = "dawo-focus-tax-cost-map";
+export { TAX_COST_MAP_HASH };
+
+export function isTaxCostMapHash(raw?: string): boolean {
+  if (typeof window === "undefined" && raw == null) return false;
+  const h = (raw ?? window.location.hash).replace(/^#/, "").trim().toLowerCase();
+  return h === TAX_COST_MAP_HASH;
+}
 
 export function requestTaxCostMapFocus() {
   if (typeof window === "undefined") return;
