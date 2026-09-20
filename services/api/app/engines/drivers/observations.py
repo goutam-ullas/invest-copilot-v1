@@ -1598,6 +1598,12 @@ def targeted_refresh_driver_kpis(symbol: str, region: str = "us", *, driver_ids:
         from .audit import STALE_QUARTERS, _newest_reported_period, _quarters_between
         newest = _newest_reported_period(conn, sym)
         target_periods = _target_periods_for_driver_docs(conn, sym, region, targets, newest)
+        if require_current_period and newest:
+            periods_for_prior = _reported_quarter_periods(conn, sym, newest)
+            target_periods.add(str(newest)[:10])
+            prior = _prior_year_period(str(newest)[:10], periods_for_prior)
+            if prior:
+                target_periods.add(prior)
         out["target_periods"] = sorted(target_periods)
 
         def unresolved() -> set[str]:
@@ -1612,7 +1618,7 @@ def targeted_refresh_driver_kpis(symbol: str, region: str = "us", *, driver_ids:
             return stale
 
         remaining = unresolved()
-        if releases and remaining:
+        if releases and (remaining or require_current_period):
             try:
                 from .press_releases import refresh_press_releases, cached_docs
                 out["press_release_fetch"] = refresh_press_releases(sym, conn, region)
