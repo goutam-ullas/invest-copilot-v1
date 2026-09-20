@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
+
 import pytest
 from sqlalchemy import create_engine, text
 
@@ -25,9 +27,10 @@ def db_engine(tmp_path):
         for pe, rev, eps in (("2026-12-31", 57.8e9, 3.37), ("2027-12-31", 66.8e9, 4.45)):
             c.execute(text("INSERT INTO consensus_estimates (symbol, region, period_type, period_end, rev_est_mean, eps_est_mean, num_analysts) VALUES ('UBER', 'us', 'annual', :pe, :rev, :eps, 30)"),
                       {"pe": pe, "rev": rev, "eps": eps})
+        created_at = datetime.now(timezone.utc).isoformat()
         for v in range(1, 6):
             c.execute(text("INSERT INTO company_driver_models (symbol, region, version, status, archetype, structure_json, created_at) VALUES ('UBER', 'us', :v, 'draft', 'marketplace', '{}', :ts)"),
-                      {"v": v, "ts": "2026-09-13T10:00:00+00:00"})
+                      {"v": v, "ts": created_at})
     return eng
 
 
@@ -212,6 +215,54 @@ def test_material_driver_one_quarter_behind_latest_report_is_not_showcase(db_eng
     diag = [d for d in r["checks"]["driver_freshness"] if d["driver_id"] == "mobility_growth"][0]
     assert diag["quarters_behind"] == 1
     assert diag["freshness_threshold_quarters"] == 1
+
+
+def test_nonmaterial_displayed_driver_outside_age_window_degrades_gate(db_engine):
+    read = _investor_useful_read()
+    read["drivers"]["delivery_growth"]["reported"]["period_end"] = "2026-03-31"
+
+    with db_engine.connect() as c:
+        r = A.audit(read, c, "us", observations={})
+
+    assert r["gate"]["status"] == "degraded"
+    warning = next(w for w in r["gate"]["warnings"] if w["code"] == "stale_displayed_driver")
+    assert warning["driver_id"] == "delivery_growth"
+    diag = [d for d in r["checks"]["driver_freshness"] if d["driver_id"] == "delivery_growth"][0]
+    assert diag["driver_print_age_days"] > A.MAX_DISPLAYED_DRIVER_PRINT_AGE_DAYS
+    assert diag["max_driver_print_age_days"] == A.MAX_DISPLAYED_DRIVER_PRINT_AGE_DAYS
+
+
+def test_symbol_facts_outside_age_window_degrade_even_when_driver_matches_latest(db_engine):
+    read = _investor_useful_read()
+    read["symbol"] = "TSM"
+    read["drivers"] = {
+        "total_growth": {
+            "label": "Revenue",
+            "unit": "pct",
+            "reported": {"period_end": "2024-12-31", "value": 0.30},
+            "trend": {"path": [0.30] * 10},
+            "price_implied": {"value": 0.30, "price_at": 71.67},
+            "definition": {"text": "Revenue growth.", "denominator": "prior-period revenue"},
+        }
+    }
+    read["sensitivities"] = [{"driver_id": "total_growth", "span_pct": 0.10, "price_up": 80.0, "price_down": 60.0}]
+    read["expectations"] = {"sentence": {"parts": {"driver_id": "total_growth"}}}
+    read["fragile"] = [{"driver_id": "total_growth"}]
+    read["watches"] = [{"driver_id": "total_growth", "observable": "next revenue print"}]
+    read["evidence"] = {"total_growth": {"n": 1, "for": 1}}
+    read["case"] = {"story": "total_growth", "drivers": ["total_growth"]}
+    with db_engine.begin() as c:
+        c.execute(text("""INSERT INTO company_facts
+                          (symbol, concept, unit, value, period_end, fy, fp, form)
+                          VALUES ('TSM', 'Revenues', 'TWD', 100.0, '2024-12-31', 2024, 'FY', '20-F')"""))
+
+    with db_engine.connect() as c:
+        r = A.audit(read, c, "us", observations={})
+
+    codes = {w["code"] for w in r["gate"]["warnings"]}
+    assert {"stale_symbol_financials", "stale_displayed_driver"} <= codes
+    assert r["checks"]["newest_reported_period"] == "2024-12-31"
+    assert r["checks"]["newest_reported_period_age_days"] > A.MAX_COMPANY_FACT_AGE_DAYS
 
 
 def test_stale_driver_diagnosis_names_validator_rejected_current_candidates(db_engine):
@@ -821,6 +872,35 @@ def test_readiness_repair_refreshes_stale_material_driver_once(db_engine, monkey
     assert calls == [("UBER", "us")]
     assert out["actions"][0]["kind"] == "targeted_refresh_driver_kpis"
     assert out["actions"][0]["after"]["strategy"] == "targeted"
+    assert out["unfixed"] == []
+
+
+def test_readiness_repair_refreshes_stale_displayed_driver_once(db_engine, monkeypatch):
+    calls: list[list[str]] = []
+
+    def fake_refresh(symbol, region="us", *, driver_ids=None, conn=None, require_current_period=False, **_kwargs):  # noqa: ANN001
+        calls.append(sorted(driver_ids or []))
+        assert require_current_period is True
+        conn.execute(text("""INSERT INTO driver_kpi_observations
+                             (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote)
+                             VALUES ('UBER', 'us', 'delivery_growth', '2026-06-30', 'quarterly', 0.254, 'pct', 'company_segments', 'company_segments:2026Q2', 'Delivery revenue grew 25.4%.')"""))
+        conn.commit()
+        return {"ok": True, "strategy": "targeted", "company_segments": 1, "remaining_stale": [], "coverage": {"n_meeting": 1}}
+
+    monkeypatch.setattr("app.engines.drivers.observations.targeted_refresh_driver_kpis", fake_refresh)
+    read = {"drivers": {"delivery_growth": {"reported": {"period_end": "2026-03-31"}}},
+            "audit": {"gate": {"status": "degraded", "warnings": [{
+                "code": "stale_displayed_driver",
+                "driver_id": "delivery_growth",
+                "text": "Delivery revenue is outside the freshness window.",
+                "root_cause": "segment_refresh_or_quarterly_segment_mapping_gap",
+            }]}}}
+    with db_engine.connect() as c:
+        out = R.repair_read("UBER", "us", read, c)
+
+    assert out["changed"] is True
+    assert calls == [["delivery_growth"]]
+    assert out["actions"][0]["kind"] == "targeted_refresh_driver_kpis"
     assert out["unfixed"] == []
 
 

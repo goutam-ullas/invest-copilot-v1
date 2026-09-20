@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import statistics as st
 from datetime import date, datetime, timedelta, timezone
@@ -50,6 +51,17 @@ FORECAST_BIAS_GROWTH_THRESHOLD = 0.04
 FORECAST_BIAS_RATIO_THRESHOLD = 0.02
 STALE_QUARTERS = 2
 CURRENT_MATERIAL_DRIVER_QUARTERS = 1
+
+
+def _int_env(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, str(default)))
+    except (TypeError, ValueError):
+        return default
+
+
+MAX_DISPLAYED_DRIVER_PRINT_AGE_DAYS = _int_env("DRIVER_READ_MAX_PRINT_AGE_DAYS", 135)
+MAX_COMPANY_FACT_AGE_DAYS = _int_env("DRIVER_READ_MAX_COMPANY_FACT_AGE_DAYS", MAX_DISPLAYED_DRIVER_PRINT_AGE_DAYS)
 _REVENUE_CONCEPTS = (
     "Revenues",
     "RevenueFromContractWithCustomerExcludingAssessedTax",
@@ -93,6 +105,15 @@ def _quarters_between(a: str, b: str) -> int | None:
     except Exception:
         return None
     return int(round((db - da).days / 91.0))
+
+
+def _age_days(period_end: str | None, as_of: date | None = None) -> int | None:
+    try:
+        pe = date.fromisoformat(str(period_end or "")[:10])
+    except Exception:
+        return None
+    today = as_of or datetime.now(timezone.utc).date()
+    return (today - pe).days
 
 
 def _consensus_by_fy(conn, symbol: str, region: str) -> dict[str, dict]:
@@ -1338,8 +1359,21 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
         # 1. freshness -------------------------------------------------------
         newest = _newest_reported_period(conn, sym)
         checks["newest_reported_period"] = newest
+        as_of = datetime.now(timezone.utc).date()
         obs_diag = _driver_observation_diagnostics(conn, sym, region) if newest else {}
         if newest:
+            newest_age = _age_days(newest, as_of)
+            checks["newest_reported_period_age_days"] = newest_age
+            if newest_age is not None and newest_age > MAX_COMPANY_FACT_AGE_DAYS:
+                _add_gate_warning(gate, _gate_item(
+                    "stale_symbol_financials",
+                    (
+                        f"The newest company revenue print on file is {newest}, {newest_age} days old; "
+                        "the read cannot prove it is using current filings."
+                    ),
+                    root_cause="company_fact_refresh_or_non_us_statement_coverage_gap",
+                    repair="refresh FMP statements, filings, segments, transcripts, and company facts before publishing any read for this symbol",
+                ))
             for did, d in drivers.items():
                 if (d.get("unit") or "pct") != "pct":
                     continue
@@ -1347,9 +1381,12 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
                 if not pe:
                     continue
                 q = _quarters_between(str(pe), newest)
+                age = _age_days(str(pe), as_of)
                 material = _freshness_material_driver(sensitivity_shares.get(did, 0.0))
                 threshold = CURRENT_MATERIAL_DRIVER_QUARTERS if material else STALE_QUARTERS
-                if q is not None and q >= threshold:
+                quarter_stale = q is not None and q >= threshold
+                age_stale = age is not None and age > MAX_DISPLAYED_DRIVER_PRINT_AGE_DAYS
+                if quarter_stale or age_stale:
                     diag = dict(obs_diag.get(did) or {})
                     diag.update({
                         "driver_id": did,
@@ -1357,21 +1394,35 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
                         "latest_driver_period": str(pe)[:10],
                         "newest_reported_period": newest,
                         "quarters_behind": q,
+                        "driver_print_age_days": age,
+                        "max_driver_print_age_days": MAX_DISPLAYED_DRIVER_PRINT_AGE_DAYS,
                         "freshness_threshold_quarters": threshold,
                         "root_cause": _freshness_root_cause(diag, d),
                         "material": material,
                         "sensitivity_share": round(sensitivity_shares.get(did, 0.0), 4),
                     })
                     checks.setdefault("driver_freshness", []).append(diag)
+                    if quarter_stale and q is not None:
+                        lag_text = f"{q} quarters behind the newest reported period ({newest})"
+                    else:
+                        lag_text = f"{age} days old"
                     flags.append({"code": "stale_print", "severity": "high" if material else "low", "driver_id": did,
-                                  "text": f"{d.get('label') or did}: the trend starts from a print for {str(pe)[:10]}, {q} quarters behind the newest reported period ({newest})."})
-                    if material:
+                                  "text": f"{d.get('label') or did}: the trend starts from a print for {str(pe)[:10]}, {lag_text}."})
+                    if material and quarter_stale:
                         _add_gate_warning(gate, _gate_item(
                             "stale_material_driver",
                             f"{d.get('label') or did}: this material driver is {q} quarters behind the newest reported period.",
                             driver_id=did,
                             root_cause=diag["root_cause"],
                             repair="refresh statement, segment, filing, transcript, and press-release KPI observations once; if still stale, route the missing-source diagnosis to the operator",
+                        ))
+                    elif age_stale:
+                        _add_gate_warning(gate, _gate_item(
+                            "stale_displayed_driver",
+                            f"{d.get('label') or did}: the displayed print is {age} days old, above the {MAX_DISPLAYED_DRIVER_PRINT_AGE_DAYS}-day freshness window.",
+                            driver_id=did,
+                            root_cause=diag["root_cause"],
+                            repair="refresh statement, segment, filing, transcript, and press-release KPI observations; if still stale, route the missing-source diagnosis to the operator",
                         ))
         # 1b. calibration feedback -------------------------------------------
         for did, d in drivers.items():

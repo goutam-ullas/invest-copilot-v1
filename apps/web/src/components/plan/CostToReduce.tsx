@@ -106,6 +106,7 @@ export function CostToReduce({ concentration, onSetLimit }: { concentration: Tru
   const selectedFrontier = frontierFor(map, selectedKey);
   const dataQuality = map?.data_quality;
   const maxCost = Math.max(1, ...(map?.frontier ?? []).map((p) => Math.abs(p.total_cost ?? 0)));
+  const frontierRows = map?.frontier ?? [];
 
   return (
     <div data-tax-cost-map tabIndex={-1} style={{ scrollMarginTop: 24, outline: "none" }}>
@@ -147,11 +148,11 @@ export function CostToReduce({ concentration, onSetLimit }: { concentration: Tru
                 />
               </div>
 
-              <div style={{ overflowX: "auto" }}>
+              <div className="taxCostFrontierWrap">
                 <table
-                  className="landingStressTable"
+                  className="landingStressTable taxCostFrontierTable"
                   aria-label="tax cost map"
-                  style={{ margin: 0, maxWidth: "none", minWidth: 680, fontSize: "0.78rem" }}
+                  style={{ margin: 0, maxWidth: "none", width: "100%", fontSize: "0.78rem" }}
                 >
                   <thead>
                     <tr>
@@ -164,7 +165,7 @@ export function CostToReduce({ concentration, onSetLimit }: { concentration: Tru
                     </tr>
                   </thead>
                   <tbody>
-                    {map.frontier.map((row) => {
+                    {frontierRows.map((row) => {
                       const key = rowKey(row.to_weight);
                       const selectedRow = selectedKey === key;
                       const bar = Math.min(100, Math.max(0, Math.abs(row.total_cost ?? 0) / maxCost * 100));
@@ -234,6 +235,58 @@ export function CostToReduce({ concentration, onSetLimit }: { concentration: Tru
                     })}
                   </tbody>
                 </table>
+                <div className="taxCostFrontierCards" role="table" aria-label="tax cost map">
+                  {frontierRows.map((row) => {
+                    const key = rowKey(row.to_weight);
+                    const selectedRow = selectedKey === key;
+                    const bar = Math.min(100, Math.max(0, Math.abs(row.total_cost ?? 0) / maxCost * 100));
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        className="taxCostFrontierCard"
+                        data-selected={selectedRow ? "true" : "false"}
+                        disabled={row.nothing_to_do}
+                        onClick={() => !row.nothing_to_do && setSelectedKey(key)}
+                      >
+                        <span className="taxCostFrontierCardHead">
+                          <span className="taxCostFrontierPill">{row.nothing_to_do ? "today" : pct(row.to_weight, 0)}</span>
+                          <span>{row.exposure_points_moved > 0 ? `${row.exposure_points_moved.toFixed(1)} pts moved` : "starting point"}</span>
+                        </span>
+                        <span className="taxCostFrontierMetric">
+                          <span>Sell</span>
+                          <b className="rd-num">{money(row.sell_value, map.currency)}</b>
+                        </span>
+                        <span className="taxCostFrontierMetric">
+                          <span>Gain</span>
+                          <b className="rd-num" style={{ color: row.realised_gain < 0 ? "var(--tone-good)" : undefined }}>
+                            {money(row.realised_gain, map.currency)}
+                          </b>
+                        </span>
+                        <span className="taxCostFrontierMetric">
+                          <span>Tax</span>
+                          <b className="rd-num">{money(row.estimated_tax, map.currency)}</b>
+                        </span>
+                        <span className="taxCostFrontierMetric taxCostFrontierAllIn">
+                          <span>All in</span>
+                          <b className="rd-num">{money(row.total_cost, map.currency)}</b>
+                          <i
+                            aria-hidden
+                            style={{
+                              width: `${bar}%`,
+                              minWidth: row.total_cost ? 6 : 0,
+                              background: row.realised_gain < 0 ? "var(--tone-good)" : "var(--tone-warn)",
+                            }}
+                          />
+                        </span>
+                        <span className="taxCostFrontierMetric">
+                          <span>Drag</span>
+                          <b className="rd-num">{row.cost_per_pound_moved != null ? pct(row.cost_per_pound_moved, 1) : "—"}</b>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {dataQuality && dataQuality.status !== "pass" && (

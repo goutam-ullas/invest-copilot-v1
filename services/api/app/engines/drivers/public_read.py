@@ -4,12 +4,15 @@ search for "what does NVDA's price assume" lands on Dawo's own answer.
 
 Only names with an active structure are served; the read is the same
 deterministic consult the app runs, with the user context stripped (no
-occasion, capture or record) and cached in-process for an hour.
+occasion, capture or record) and cached persistently for an hour. The per-worker
+memory cache stays short so operator repairs become visible quickly across app
+machines.
 """
 from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -18,8 +21,17 @@ from sqlalchemy import text
 
 log = logging.getLogger(__name__)
 
+
+def _int_env(name: str, default: int) -> int:
+    try:
+        return int(os.getenv(name, str(default)))
+    except (TypeError, ValueError):
+        return default
+
+
 _CACHE: dict[str, tuple[float, dict]] = {}
 _TTL_S = 3600
+_MEMORY_TTL_S = max(0, _int_env("DRIVER_PUBLIC_READ_MEMORY_TTL_S", 30))
 _USER_KEYS = ("occasion", "capture", "record", "coverage", "case")
 
 
@@ -216,7 +228,7 @@ def public_read(symbol: str, region: str = "us") -> dict:
     sym = symbol.upper()
     key = f"{region}:{sym}"
     hit = _CACHE.get(key)
-    if hit and time.time() - hit[0] < _TTL_S:
+    if hit and _MEMORY_TTL_S and time.time() - hit[0] < _MEMORY_TTL_S:
         return hit[1]
     try:
         from .store import latest_structure

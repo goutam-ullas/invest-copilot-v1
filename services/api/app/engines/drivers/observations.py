@@ -978,7 +978,10 @@ def extract_from_documents(symbol: str, conn, structure: dict, docs: list[dict],
     if not drivers or not docs:
         return [], stats
     if call is None:
-        from ...integrations.openai_llm import _call_claude as call  # type: ignore
+        from ...integrations.openai_llm import complete_json
+
+        def call(system: str, user: str, schema: dict[str, Any], model: str) -> dict[str, Any]:
+            return complete_json("driver_kpi_extraction", system, user, schema, model=model)
     mdl = model or EXTRACT_MODEL
     listing = "\n".join(f"- {d['id']}: {d.get('label') or d['id']} (unit {d.get('unit') or 'pct'}, {d.get('kind') or ''})"
                         for d in drivers.values())

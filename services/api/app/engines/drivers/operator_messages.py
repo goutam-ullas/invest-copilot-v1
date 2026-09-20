@@ -276,6 +276,20 @@ def _operator_tasks(repair: dict[str, Any] | None, items: list[dict[str, Any]] |
             reason="A material driver is behind the newest reported period used by the read.",
             source="driver KPI observations",
         ))
+    if "stale_displayed_driver" in item_codes and "source_refresh_failed" not in blob:
+        tasks.append(_task(
+            "Dawo data refresh",
+            "Rerun targeted driver KPI refresh for stale displayed rows; if still stale, inspect the specific source mapping before publishing the read.",
+            reason="A driver shown to investors is outside the freshness window even if it is not the largest valuation sensitivity.",
+            source="driver KPI observations",
+        ))
+    if "stale_symbol_financials" in item_codes or "statement_fact_refresh_required" in blob:
+        tasks.append(_task(
+            "Dawo statement refresh",
+            "Refresh FMP statements, SEC/IFRS facts, segments, filings, and transcripts for this symbol before publishing its read.",
+            reason="The newest company revenue fact on file is outside the investor-read freshness window.",
+            source="company facts and segments",
+        ))
     if "provider_contradiction" in item_codes or "provider_data_disagreement" in item_blob:
         tasks.append(_task(
             "Dawo data reconciliation",

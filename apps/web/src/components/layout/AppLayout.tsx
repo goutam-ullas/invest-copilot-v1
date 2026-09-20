@@ -1575,18 +1575,6 @@ export function AppLayout() {
                   <Icon name="ideas" size={18} strokeWidth={1.5} />
                   Research
                 </button>
-                <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); railNavigate("updates"); if (chatDrawerOpen) toggleChatDrawer(); }}>
-                  <Icon name="today" size={18} strokeWidth={1.5} />
-                  Today
-                </button>
-                {/* Deploy remains a direct mobile shortcut while the desktop rail
-                    keeps it folded into the planning path. */}
-                {rd && (
-                  <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); railNavigate("deploy"); if (chatDrawerOpen) toggleChatDrawer(); }}>
-                    <Icon name="deploy" size={18} strokeWidth={1.5} />
-                    Deploy
-                  </button>
-                )}
                 <div className="mobileMenuSheetDivider" />
               </>
             )}
@@ -1612,19 +1600,6 @@ export function AppLayout() {
               <Icon name="settings" size={18} strokeWidth={1.5} />
               Settings
             </a>
-            {isDemoSession && (
-              <button
-                className="mobileMenuSheetItem"
-                onClick={() => {
-                  setMobileMoreOpen(false);
-                  trackEvent("demo_tour_reopened", { source: "mobile_menu" });
-                  setDemoTourOpen(true);
-                }}
-              >
-                <Icon name="tour" size={18} strokeWidth={1.5} />
-                Help
-              </button>
-            )}
             {MOBILE_CHAT_HOME && email && (
               <div className="mobileMenuSheetAccount">
                 <span className="mobileMenuSheetAccountAvatar">{(email[0] || "D").toUpperCase()}</span>

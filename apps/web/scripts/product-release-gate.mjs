@@ -1,0 +1,372 @@
+#!/usr/bin/env node
+
+import fs from "node:fs";
+import path from "node:path";
+
+const repoRoot = path.resolve(process.cwd(), "../..");
+const apiBase = (process.env.DAWO_API_BASE || "https://api-morning-silence-6501.fly.dev").replace(/\/+$/, "");
+const siteBase = (process.env.DAWO_SITE_BASE || "https://www.dawo.ai").replace(/\/+$/, "");
+const asOf = new Date(process.env.DAWO_GATE_AS_OF || Date.now());
+const maxCoreMs = Number(process.env.DAWO_GATE_MAX_CORE_MS || 6000);
+const warnTaxMs = Number(process.env.DAWO_GATE_TAX_WARN_MS || 20_000);
+const blockTaxMs = Number(process.env.DAWO_GATE_TAX_BLOCK_MS || 40_000);
+const maxDriverPrintAgeDays = Number(process.env.DAWO_GATE_MAX_DRIVER_PRINT_AGE_DAYS || 135);
+const fallbackSymbols = ["META", "MSFT", "AAPL", "TSM", "UBER", "GOOGL", "AMZN", "NVDA", "AVGO"];
+
+const blockers = [];
+const warnings = [];
+const passes = [];
+const measurements = {};
+
+function rel(file) {
+  return path.relative(repoRoot, file);
+}
+
+function issue(kind, code, message, detail = undefined) {
+  const item = { code, message };
+  if (detail !== undefined) item.detail = detail;
+  if (kind === "blocker") blockers.push(item);
+  else warnings.push(item);
+}
+
+function pass(code, message, detail = undefined) {
+  const item = { code, message };
+  if (detail !== undefined) item.detail = detail;
+  passes.push(item);
+}
+
+function assertBlock(condition, code, message, detail = undefined) {
+  if (condition) pass(code, message, detail);
+  else issue("blocker", code, message, detail);
+}
+
+function readSource(localPath) {
+  return fs.readFileSync(path.join(repoRoot, localPath), "utf8");
+}
+
+async function timed(label, fn) {
+  const started = Date.now();
+  try {
+    const value = await fn();
+    return { label, ok: true, ms: Date.now() - started, value };
+  } catch (error) {
+    return { label, ok: false, ms: Date.now() - started, error };
+  }
+}
+
+async function jsonFetch(url, init = {}) {
+  const response = await fetch(url, {
+    ...init,
+    headers: {
+      ...(init.headers || {}),
+    },
+  });
+  const text = await response.text();
+  let body = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = { raw: text };
+  }
+  if (!response.ok) {
+    const message = body?.detail || body?.error || response.statusText;
+    const error = new Error(`${response.status} ${message}`);
+    error.status = response.status;
+    error.body = body;
+    throw error;
+  }
+  return body;
+}
+
+function api(pathname, init) {
+  return jsonFetch(`${apiBase}${pathname}`, init);
+}
+
+function authApi(pathname, token, init = {}) {
+  return api(pathname, {
+    ...init,
+    headers: {
+      ...(init.headers || {}),
+      authorization: `Bearer ${token}`,
+    },
+  });
+}
+
+function ageDays(dateText) {
+  if (!dateText) return null;
+  const t = Date.parse(`${String(dateText).slice(0, 10)}T00:00:00Z`);
+  if (!Number.isFinite(t)) return null;
+  return Math.floor((asOf.getTime() - t) / 86_400_000);
+}
+
+function symbolFromHolding(h) {
+  return String(h?.symbol || h?.ticker || h?.name || "").trim().toUpperCase();
+}
+
+function driverRows(read) {
+  return Object.entries(read?.drivers || {}).map(([driverId, row]) => ({ driverId, row }));
+}
+
+async function checkLiveLanding() {
+  const html = await fetch(`${siteBase}/?gate=${Date.now()}`).then((r) => r.text());
+  measurements.landingHtmlBytes = html.length;
+  assertBlock(
+    /Investment research that shows its work/i.test(html),
+    "landing_current_tagline",
+    "Live landing page must render the current tagline."
+  );
+  assertBlock(
+    !/Know what you own|shows it math|shows it work/i.test(html),
+    "landing_no_retired_tagline",
+    "Live landing page must not contain retired tagline variants."
+  );
+  assertBlock(
+    /See it live/i.test(html),
+    "landing_demo_entry",
+    "Live landing page must expose a see-it-live demo entry."
+  );
+}
+
+async function checkDemoApiAndReads() {
+  const demo = await timed("demo-session", () => api("/auth/demo-session", { method: "POST" }));
+  if (!demo.ok || !demo.value?.access_token) {
+    issue("blocker", "demo_session", "Demo session must be creatable.", { ms: demo.ms, error: demo.error?.message });
+    return [];
+  }
+  pass("demo_session", "Demo session is creatable.", { ms: demo.ms });
+  measurements.demoMs = demo.ms;
+  const token = demo.value.access_token;
+
+  const metrics = timed("portfolio metrics", () => authApi("/portfolio/metrics?window=year", token));
+  const holdings = timed("enriched holdings", () => authApi("/portfolio/enriched-holdings", token));
+  const core = await Promise.all([metrics, holdings]);
+  for (const result of core) {
+    if (!result.ok) {
+      issue("blocker", `core_${result.label.replace(/\s+/g, "_")}`, `${result.label} must load.`, {
+        ms: result.ms,
+        error: result.error?.message,
+      });
+      continue;
+    }
+    if (result.ms > maxCoreMs) {
+      issue("blocker", `core_${result.label.replace(/\s+/g, "_")}_latency`, `${result.label} exceeded ${maxCoreMs}ms.`, {
+        ms: result.ms,
+      });
+    } else {
+      pass(`core_${result.label.replace(/\s+/g, "_")}`, `${result.label} loaded quickly.`, { ms: result.ms });
+    }
+  }
+  measurements.core = Object.fromEntries(core.map((r) => [r.label, r.ms]));
+
+  const holdingSymbols = Array.from(new Set(
+    (holdings.value?.holdings || []).map(symbolFromHolding).filter(Boolean)
+  ));
+  const symbols = (process.env.DAWO_GATE_SYMBOLS
+    ? process.env.DAWO_GATE_SYMBOLS.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean)
+    : holdingSymbols.length ? holdingSymbols : fallbackSymbols
+  );
+  measurements.symbols = symbols;
+  assertBlock(symbols.length >= 8, "demo_holdings_universe", "Demo holdings universe must include the see-it-live portfolio.", { symbols });
+
+  const tax = await timed("tax-cost map", () => authApi("/transition/position/tax-cost-map", token, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ symbol: "META" }),
+  }));
+  if (!tax.ok) {
+    issue("blocker", "tax_map_api", "Tax-cost map API must return for the demo portfolio.", {
+      ms: tax.ms,
+      error: tax.error?.message,
+    });
+  } else {
+    measurements.taxMapMs = tax.ms;
+    const coverage = Number(tax.value?.data_quality?.lot_coverage ?? 0);
+    measurements.taxCoverage = coverage;
+    assertBlock(tax.value?.ok === true, "tax_map_ok", "Tax-cost map must return ok=true.", tax.value?.reason);
+    assertBlock((tax.value?.frontier?.length ?? 0) >= 4, "tax_map_frontier", "Tax-cost map must expose a frontier.", {
+      rows: tax.value?.frontier?.length ?? 0,
+    });
+    assertBlock(coverage >= 0.95, "tax_map_lot_coverage", "Tax-cost map lot coverage must be at least 95%.", {
+      coverage,
+      data_quality: tax.value?.data_quality,
+    });
+    if (tax.ms >= blockTaxMs) {
+      issue("blocker", "tax_map_latency_blocker", `Tax-cost map exceeded ${blockTaxMs}ms.`, { ms: tax.ms });
+    } else if (tax.ms >= warnTaxMs) {
+      issue("warning", "tax_map_latency_warning", `Tax-cost map exceeded ${warnTaxMs}ms.`, { ms: tax.ms });
+    } else {
+      pass("tax_map_latency", "Tax-cost map returned within the desired latency budget.", { ms: tax.ms });
+    }
+  }
+
+  await checkPublicReads(symbols);
+  return symbols;
+}
+
+async function checkPublicReads(symbols) {
+  const readSummaries = {};
+  for (const symbol of symbols) {
+    const res = await timed(`public read ${symbol}`, () => api(`/engines/public/read/${encodeURIComponent(symbol)}?region=us`));
+    if (!res.ok || !res.value?.ok) {
+      issue("blocker", `read_${symbol}_load`, `${symbol} public read must load.`, {
+        ms: res.ms,
+        error: res.error?.message,
+        reason: res.value?.reason,
+      });
+      continue;
+    }
+    const read = res.value;
+    const gateStatus = read.audit?.gate?.status || "missing";
+    readSummaries[symbol] = { ms: res.ms, gateStatus, staleDrivers: [] };
+    if (gateStatus !== "pass") {
+      issue("blocker", `read_${symbol}_integrity_gate`, `${symbol} read integrity gate must pass.`, {
+        status: gateStatus,
+        blockers: read.audit?.gate?.blockers || [],
+        warnings: read.audit?.gate?.warnings || [],
+      });
+    } else {
+      pass(`read_${symbol}_integrity_gate`, `${symbol} read integrity gate passes.`, { ms: res.ms });
+    }
+
+    for (const { driverId, row } of driverRows(read)) {
+      const reported = row?.reported || {};
+      const n = Number(reported.n_observations ?? 0);
+      const value = reported.value;
+      const periodEnd = reported.period_end;
+      if (value == null || !n || !periodEnd) continue;
+      const age = ageDays(periodEnd);
+      if (age == null) {
+        issue("blocker", `read_${symbol}_${driverId}_undated_print`, `${symbol} ${driverId} has a print without a parseable period_end.`, {
+          period_end: periodEnd,
+        });
+        continue;
+      }
+      if (age > maxDriverPrintAgeDays) {
+        readSummaries[symbol].staleDrivers.push({ driverId, label: row?.label, period_end: periodEnd, age_days: age });
+        issue("blocker", `read_${symbol}_${driverId}_stale_print`, `${symbol} ${row?.label || driverId} print is older than ${maxDriverPrintAgeDays} days.`, {
+          period_end: periodEnd,
+          age_days: age,
+          n_observations: n,
+          basis: reported.basis,
+        });
+      }
+    }
+  }
+  measurements.reads = readSummaries;
+}
+
+function checkSourceProductShape() {
+  const appLayoutPath = "apps/web/src/components/layout/AppLayout.tsx";
+  const costPath = "apps/web/src/components/plan/CostToReduce.tsx";
+  const authProviderPath = "apps/web/src/providers/AuthProvider.tsx";
+  const authLoaderPath = "apps/web/src/components/AuthenticatedAppLoader.tsx";
+  const productContractPath = "apps/web/src/lib/productContract.ts";
+
+  const appLayout = readSource(appLayoutPath);
+  const mobileMenuStart = appLayout.indexOf("{mobileMoreOpen &&");
+  const mobileAskStart = appLayout.indexOf("mobileAskDock", mobileMenuStart);
+  const mobileMenu = mobileMenuStart >= 0 && mobileAskStart > mobileMenuStart
+    ? appLayout.slice(mobileMenuStart, mobileAskStart)
+    : "";
+
+  assertBlock(
+    /railNavigate\("portfolio"\)/.test(mobileMenu) && /railNavigate\("strategy"\)/.test(mobileMenu) && /railNavigate\("opportunities"\)/.test(mobileMenu),
+    "mobile_menu_current_core_nav",
+    "Mobile menu must expose the current Portfolio, Plan, Research core nav.",
+    { file: rel(path.join(repoRoot, appLayoutPath)) }
+  );
+  assertBlock(
+    !/railNavigate\("updates"\)/.test(mobileMenu) && !/>\s*Today\s*</.test(mobileMenu),
+    "mobile_menu_no_today_primary",
+    "Mobile menu must not expose retired Today as a primary product item.",
+    { file: rel(path.join(repoRoot, appLayoutPath)) }
+  );
+  assertBlock(
+    !/railNavigate\("deploy"\)/.test(mobileMenu) && !/>\s*Deploy\s*</.test(mobileMenu),
+    "mobile_menu_no_deploy_primary",
+    "Mobile menu must not expose Deploy as a separate primary item.",
+    { file: rel(path.join(repoRoot, appLayoutPath)) }
+  );
+  if (/demo_tour_reopened|>\s*Help\s*</.test(mobileMenu)) {
+    issue("warning", "mobile_menu_demo_help", "Mobile demo Help still routes to the old demo tour surface; review copy/shape before release.", {
+      file: rel(path.join(repoRoot, appLayoutPath)),
+    });
+  }
+
+  const cost = readSource(costPath);
+  assertBlock(
+    /data-tax-cost-map/.test(cost),
+    "tax_map_has_anchor",
+    "Tax-cost map must keep a stable focus anchor.",
+    { file: rel(path.join(repoRoot, costPath)) }
+  );
+  assertBlock(
+    !/minWidth:\s*6\d\d/.test(cost) && !/minWidth:\s*["']6\d\d/.test(cost),
+    "tax_map_no_fixed_wide_table",
+    "Tax-cost map must not rely on a fixed 600px+ table width that clips on mobile.",
+    { file: rel(path.join(repoRoot, costPath)) }
+  );
+
+  const authProvider = readSource(authProviderPath);
+  const authLoader = readSource(authLoaderPath);
+  assertBlock(
+    authProvider.includes("clearDemoAuth();") &&
+      authProvider.includes('window.dispatchEvent(new Event("dawo-demo-ended"))') &&
+      authLoader.includes('sessionStorage.getItem("dawo_demo_active") && localStorage.getItem("dawo_demo_token")') &&
+      !authLoader.includes('if (localStorage.getItem("dawo_demo_token")) return true'),
+    "demo_exit_source_invariant",
+    "Demo exit must clear demo auth and the app loader must not restore token-only demo state.",
+    { files: [rel(path.join(repoRoot, authProviderPath)), rel(path.join(repoRoot, authLoaderPath))] }
+  );
+
+  const productContract = readSource(productContractPath);
+  assertBlock(
+    productContract.includes("Investment research that shows its work") &&
+      !/Know what you own|shows it math|shows it work/.test(productContract),
+    "landing_source_current_copy",
+    "Product contract must contain current hero copy and no retired tagline variants.",
+    { file: rel(path.join(repoRoot, productContractPath)) }
+  );
+}
+
+async function main() {
+  await checkLiveLanding().catch((error) => {
+    issue("blocker", "landing_live_fetch", "Live landing page must be reachable.", { error: error.message });
+  });
+  await checkDemoApiAndReads().catch((error) => {
+    issue("blocker", "demo_api_gate_crashed", "Demo API gate crashed.", { error: error.stack || error.message });
+  });
+  try {
+    checkSourceProductShape();
+  } catch (error) {
+    issue("blocker", "source_shape_gate_crashed", "Source product-shape gate crashed.", { error: error.stack || error.message });
+  }
+
+  const result = {
+    ok: blockers.length === 0,
+    checked_at: new Date().toISOString(),
+    as_of: asOf.toISOString().slice(0, 10),
+    apiBase,
+    siteBase,
+    thresholds: {
+      maxCoreMs,
+      warnTaxMs,
+      blockTaxMs,
+      maxDriverPrintAgeDays,
+    },
+    counts: {
+      blockers: blockers.length,
+      warnings: warnings.length,
+      passes: passes.length,
+    },
+    measurements,
+    blockers,
+    warnings,
+    passes,
+  };
+
+  console.log(JSON.stringify(result, null, 2));
+  if (!result.ok) process.exitCode = 1;
+}
+
+main();

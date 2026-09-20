@@ -237,22 +237,25 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(drawer).toContain('railNavigate("portfolio")');
     expect(drawer).toContain('railNavigate("strategy")');
     expect(drawer).toContain('railNavigate("opportunities")');
-    expect(drawer).toContain('railNavigate("updates")');
     expect(drawer).toMatch(/>\s*Plan\s*<\/button>/);
     expect(drawer).toMatch(/>\s*Research\s*<\/button>/);
+    expect(drawer).not.toContain('railNavigate("updates")');
+    expect(drawer).not.toContain('railNavigate("deploy")');
+    expect(drawer).not.toMatch(/>\s*Today\s*<\/button>/);
+    expect(drawer).not.toMatch(/>\s*Deploy\s*<\/button>/);
     expect(drawer).not.toContain(">Opportunities</button>");
     expect(SRC).toContain("Ask about research…");
     expect(SRC).not.toContain("Ask about ideas…");
   });
 
-  it("keeps demo help secondary and removes stale demo-mode copy from primary chrome", () => {
+  it("removes stale demo-mode copy from primary and mobile chrome", () => {
     expect(TOP_NAV_SRC).not.toContain("onOpenDemoTour");
     expect(APP_RAIL_SRC).not.toContain("onOpenDemoTour");
     expect(TOP_NAV_SRC).not.toContain("Show demo tour");
     expect(APP_RAIL_SRC).not.toContain("Tour / Sign-up / Exit");
     const drawer = SRC.slice(SRC.indexOf('className="mobileMenuSheetBrand"'));
-    expect(drawer).toContain('demo_tour_reopened", { source: "mobile_menu"');
-    expect(drawer).toMatch(/>\s*Help\s*<\/button>/);
+    expect(drawer).not.toContain('demo_tour_reopened", { source: "mobile_menu"');
+    expect(drawer).not.toMatch(/>\s*Help\s*<\/button>/);
     expect(EMPTY_STATE_SRC).toContain("Sample portfolio mode");
     expect(CHAT_PROVIDER_SRC).toContain("Sample portfolio mode.");
     expect(WELCOME_CARD_SRC).toContain("Sample portfolio mode.");

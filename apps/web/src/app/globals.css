@@ -6819,6 +6819,98 @@ body.dawo-app-active .landing {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* ── Tax-cost map frontier: desktop table, mobile cards ───────────── */
+.taxCostFrontierWrap {
+  width: 100%;
+  min-width: 0;
+}
+.taxCostFrontierCards {
+  display: none;
+}
+.taxCostFrontierCard {
+  width: 100%;
+  appearance: none;
+  border: 1px solid var(--border-soft, var(--border));
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 12px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+  text-align: left;
+  font: inherit;
+}
+.taxCostFrontierCard[data-selected="true"] {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+}
+.taxCostFrontierCard:disabled {
+  cursor: default;
+}
+.taxCostFrontierCardHead {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.taxCostFrontierPill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 42px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  font-size: 0.74rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.taxCostFrontierCard[data-selected="true"] .taxCostFrontierPill {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.taxCostFrontierMetric {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.taxCostFrontierMetric span {
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.taxCostFrontierMetric b {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+}
+.taxCostFrontierAllIn {
+  grid-column: 1 / -1;
+}
+.taxCostFrontierAllIn i {
+  display: block;
+  height: 4px;
+  border-radius: 999px;
+}
+
+@media (max-width: 700px) {
+  .taxCostFrontierTable {
+    display: none;
+  }
+  .taxCostFrontierCards {
+    display: grid;
+    gap: 8px;
+  }
+}
+
 /* ── Mobile: Actions Drawer Overlay ──────────────────────────── */
 .mobileActionsOverlay {
   display: none;

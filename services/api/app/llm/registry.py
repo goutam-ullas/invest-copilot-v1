@@ -120,6 +120,7 @@ USE_CASES: dict[str, LLMUseCase] = {
     "haiku_triage": LLMUseCase("haiku_triage", "Fast Triage", "fast", "HAIKU_TRIAGE_MODEL"),
     "lead_analyst_repair": LLMUseCase("lead_analyst_repair", "Lead Analyst Repair", "balanced", "LA_FINALIZE_REPAIR_MODEL"),
     "lead_analyst_coherence": LLMUseCase("lead_analyst_coherence", "Lead Analyst Coherence", "fast", "LA_COHERENCE_VERIFIER_MODEL"),
+    "driver_kpi_extraction": LLMUseCase("driver_kpi_extraction", "Driver KPI Extraction", "fast", "DRIVER_KPI_EXTRACT_MODEL", allow_fallback=True),
     "debate_bear": LLMUseCase("debate_bear", "Debate Bear", "fast", "DEBATE_BEAR_MODEL"),
     "debate_bull": LLMUseCase("debate_bull", "Debate Bull", "fast", "DEBATE_BULL_MODEL"),
     "generic_json": LLMUseCase("generic_json", "Generic Structured JSON", "balanced", "ADVISOR_MODEL", allow_fallback=True),

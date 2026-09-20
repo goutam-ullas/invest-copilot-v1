@@ -448,6 +448,27 @@ def test_malformed_model_output_is_counted_not_raised(db_engine):
         assert rows == [] and stats["reported"] == 2 and stats["rejected"] == {"malformed item": 2}
 
 
+def test_default_document_extractor_uses_fallback_capable_llm_router(db_engine, monkeypatch):
+    _facts(db_engine)
+    calls = []
+
+    def fake_complete(use_case, system, user, schema_hint, *, model=None):  # noqa: ANN001
+        calls.append({"use_case": use_case, "model": model, "user": user})
+        return {"observations": []}
+
+    monkeypatch.setattr("app.integrations.openai_llm.complete_json", fake_complete)
+    docs = [{"content": "reported data " * 80, "date": "2025-10-30", "ref": "r1", "label": "earnings release"}]
+    with db_engine.connect() as c:
+        rows, stats = O.extract_from_documents("ACME", c, _structure(), docs, source="press_release")
+
+    assert rows == []
+    assert stats["calls"] == 1
+    assert len(calls) == 1
+    assert calls[0]["use_case"] == "driver_kpi_extraction"
+    assert calls[0]["model"] == O.EXTRACT_MODEL
+    assert "DRIVERS:" in calls[0]["user"]
+
+
 def test_the_sentence_must_measure_the_drivers_kind():
     drivers = {"cloud_arpu_growth": {"unit": "pct", "kind": "price", "label": "Cloud revenue per customer growth"},
                "cloud_customer_growth": {"unit": "pct", "kind": "volume", "label": "Cloud customer growth"},

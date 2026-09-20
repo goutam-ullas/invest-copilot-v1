@@ -36,6 +36,10 @@ CASE_USEFULNESS_WARNING_CODES = {
     "usefulness_unbalanced_case",
     "usefulness_case_misses_top_driver",
 }
+STALE_REPAIR_WARNING_CODES = {
+    "stale_material_driver",
+    "stale_displayed_driver",
+}
 SUPPORT_REPAIR_KINDS = {
     "ensure_driver_watch",
     "quarantine_invalid_provider_observations",
@@ -151,11 +155,14 @@ def _latest_driver_period(conn, symbol: str, region: str, driver_id: str, fallba
 
 
 def _driver_still_stale(conn, symbol: str, region: str, driver_id: str, newest: str | None, fallback: str | None) -> bool:
-    if not newest:
-        return True
     try:
-        from .audit import _quarters_between
+        from .audit import MAX_DISPLAYED_DRIVER_PRINT_AGE_DAYS, _age_days, _quarters_between
         pe = _latest_driver_period(conn, symbol, region, driver_id, fallback)
+        age = _age_days(pe)
+        if age is not None and age > MAX_DISPLAYED_DRIVER_PRINT_AGE_DAYS:
+            return True
+        if not newest:
+            return True
         q = _quarters_between(pe, newest) if pe else None
         return q is None or q >= 1
     except Exception:
@@ -541,9 +548,31 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
     unfixed: list[dict[str, Any]] = []
     identity: dict | None = cur.get("identity") or None
     refreshed_data = False
+    statement_refresh_changed = False
 
     try:
-        stale_items = [w for w in warnings if isinstance(w, dict) and w.get("code") == "stale_material_driver"]
+        stale_items = [w for w in warnings if isinstance(w, dict) and w.get("code") in STALE_REPAIR_WARNING_CODES]
+        stale_symbol_items = [w for w in warnings if isinstance(w, dict) and w.get("code") == "stale_symbol_financials"]
+        if stale_symbol_items:
+            try:
+                from .observations import refresh_statement_inputs
+                refreshed_statements = refresh_statement_inputs(sym, region)
+                actions.append({
+                    "kind": "refresh_statement_inputs",
+                    "root_cause": "company revenue facts were outside the investor-read freshness window",
+                    "after": refreshed_statements,
+                })
+                facts = refreshed_statements.get("facts") or {}
+                segments = refreshed_statements.get("segments") or {}
+                statement_refresh_changed = int(facts.get("inserted") or 0) > 0 or int(segments.get("count") or 0) > 0
+                refreshed_data = refreshed_data or statement_refresh_changed
+            except Exception as e:
+                conn.rollback()
+                actions.append({
+                    "kind": "refresh_statement_inputs",
+                    "root_cause": "company revenue facts were outside the investor-read freshness window",
+                    "after": {"ok": False, "error": str(e)[:160]},
+                })
         if stale_items:
             stale_after_refresh: list[dict[str, Any]] = []
             try:
@@ -556,7 +585,7 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
                 actions.append({
                     "kind": "targeted_refresh_driver_kpis",
                     "drivers": stale_driver_ids,
-                    "root_cause": "material driver observations were stale; scoped refresh used before any broad source read",
+                    "root_cause": "displayed driver observations were stale; scoped refresh used before any broad source read",
                     "after": {k: refreshed.get(k) for k in REFRESH_DIAGNOSTIC_KEYS if k in refreshed},
                 })
                 newest = _newest_reported_period(conn, sym)
@@ -617,7 +646,9 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
                 continue
             unfixed.append({**b, "repair_status": "no_deterministic_repair"})
 
-        handled_warning_codes = {"stale_material_driver"}
+        handled_warning_codes = set(STALE_REPAIR_WARNING_CODES)
+        if statement_refresh_changed:
+            handled_warning_codes.add("stale_symbol_financials")
         for w in [x for x in warnings if isinstance(x, dict) and x.get("code") == "usefulness_missing_watch" and x.get("driver_id")]:
             action = _ensure_driver_watch(sym, region, read, conn, str(w.get("driver_id")))
             actions.append(action)
@@ -679,6 +710,8 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
                 status = "consensus_reconciliation_required"
             elif code == "forecast_calibration_bias":
                 status = "calibration_rebuild_required"
+            elif code == "stale_symbol_financials":
+                status = "statement_fact_refresh_required"
             elif code == "provider_contradiction":
                 status = "provider_reconciliation_required"
             elif code == "invalid_displayed_observation":
