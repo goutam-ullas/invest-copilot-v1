@@ -1262,6 +1262,7 @@ def extract_from_documents(symbol: str, conn, structure: dict, docs: list[dict],
                         for d in drivers.values())
     rows: list[dict] = []
     levels: dict[str, dict[str, dict[str, dict]]] = {}
+    deterministic_seen: set[tuple[str, str, str]] = set()
     for doc in docs:
         txt = str(doc.get("content") or "")
         if len(txt) < 500:
@@ -1278,6 +1279,7 @@ def extract_from_documents(symbol: str, conn, structure: dict, docs: list[dict],
         deterministic = deterministic_release_observations(symbol, drivers, txt, period_end=period_end,
                                                            doc=doc, source=source, model=mdl)
         deterministic_keys = {(r["driver_id"], r["period_end"], r["cadence"]) for r in deterministic}
+        deterministic_seen.update(deterministic_keys)
         if deterministic:
             rows.extend(deterministic)
             stats["admitted"] += len(deterministic)
@@ -1345,6 +1347,9 @@ def extract_from_documents(symbol: str, conn, structure: dict, docs: list[dict],
     for did, by_cadence in levels.items():
         for cadence, series in by_cadence.items():
             for pe, (g, this, prior) in _yoy(series, 12 if cadence == "annual" else 3).items():
+                if (did, pe, cadence) in deterministic_seen:
+                    stats["rejected"]["already captured deterministically"] = stats["rejected"].get("already captured deterministically", 0) + 1
+                    continue
                 # two levels quoted in different units (a table in millions, a sentence in billions) are not a growth
                 ratio = this["value"] / prior["value"] if prior["value"] else None
                 if ratio is None or ratio > 4.0 or ratio < 0.1:

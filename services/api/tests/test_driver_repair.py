@@ -553,6 +553,13 @@ def test_provider_quarantine_keeps_deterministic_source_computations():
         "derived: Other Bets revenue 382 vs 373 a year earlier. Other Bets | 373 | | | 382 | | |",
     ) is None
     assert R._bad_observation_reason(
+        growth_driver,
+        0.04657534,
+        "pct",
+        "press_release",
+        "Other Bets | 373 | | | 382 | | | | | | | | | | | | a year earlier: Other Bets | 365 | | | $ | 373 | | | | | |",
+    ) is None
+    assert R._bad_observation_reason(
         margin_driver,
         0.0783,
         "ratio",

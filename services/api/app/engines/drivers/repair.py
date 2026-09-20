@@ -387,6 +387,21 @@ def _looks_like_deterministic_source_computation(source: str | None, quote: str)
     return q.startswith("derived:")
 
 
+def _looks_like_document_level_growth_row(driver: dict, unit: str | None, source: str | None, quote: str) -> bool:
+    if str(source or "").lower() not in {"press_release", "filing", "transcript"}:
+        return False
+    if (unit or driver.get("unit") or "pct") != "pct":
+        return False
+    if str(driver.get("kind") or "growth").lower() != "growth":
+        return False
+    q = str(quote or "")
+    qn = re.sub(r"\s+", " ", re.sub(r"[^a-z0-9%$.]+", " ", q.lower())).strip()
+    if "a year earlier" not in q.lower() or not _quote_matches_driver_alias(driver, qn):
+        return False
+    numbers = re.findall(r"\(?\$?\s*\d[\d,]*(?:\.\d+)?\s*\)?", q)
+    return len(numbers) >= 2
+
+
 def _looks_like_company_segment_growth_row(driver: dict, unit: str | None, source: str | None, quote: str) -> bool:
     if str(source or "").lower() != "company_segments":
         return False
@@ -459,6 +474,8 @@ def _bad_observation_reason(driver: dict, value: float | None, unit: str | None,
     if _looks_like_deterministic_derived_row(source, q):
         return None
     if _looks_like_deterministic_source_computation(source, q):
+        return None
+    if _looks_like_document_level_growth_row(driver, unit, source, q):
         return None
     table_row_ok = _looks_like_driver_table_row(driver, q)
     if _looks_like_company_segment_growth_row(driver, unit, source, q):

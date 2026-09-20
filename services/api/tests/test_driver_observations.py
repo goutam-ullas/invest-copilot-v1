@@ -123,6 +123,9 @@ def test_release_table_levels_deterministically_create_segment_growth(db_engine)
         c.execute(text("""INSERT INTO company_facts
                           (symbol, concept, unit, value, period_end, fy, fp, form, filed, frame, accn)
                           VALUES ('GOOGL', 'Revenues', 'USD', 119796, '2026-06-30', 2026, 'Q2', '10-Q', '2026-07-23', 'CY2026Q2', 'acc')"""))
+        c.execute(text("""INSERT INTO company_facts
+                          (symbol, concept, unit, value, period_end, fy, fp, form, filed, frame, accn)
+                          VALUES ('GOOGL', 'Revenues', 'USD', 96428, '2025-06-30', 2025, 'Q2', '10-Q', '2025-07-24', 'CY2025Q2', 'acc')"""))
     structure = {
         "segments": [{"id": "other_bets", "label": "Other Bets", "drivers": [{
             "id": "other_bets_growth",
@@ -148,12 +151,40 @@ def test_release_table_levels_deterministically_create_segment_growth(db_engine)
             + "filler " * 120
         ),
     }
+    prior_doc = {
+        "date": "2025-07-23",
+        "ref": "goog-q2-prior",
+        "content": (
+            "Alphabet Announces Second Quarter Results\n"
+            "Revenues, Traffic Acquisition Costs (TAC), and Number of Employees\n"
+            "Other Bets | 365 | | | 373 | | |\n"
+            + "filler " * 120
+        ),
+    }
+
+    def fake_level_call(system, user, schema, model):
+        if "382" in user:
+            return {"observations": [{
+                "driver_id": "other_bets_growth__level",
+                "value": "382",
+                "period": "quarter",
+                "comparison": "none",
+                "quote": "Other Bets | 373 | | | 382 | | |",
+            }]}
+        return {"observations": [{
+            "driver_id": "other_bets_growth__level",
+            "value": "365",
+            "period": "quarter",
+            "comparison": "none",
+            "quote": "Other Bets | 365 | | | 373 | | |",
+        }]}
 
     with db_engine.connect() as c:
-        rows, stats = O.extract_from_documents("GOOGL", c, structure, [doc], source="press_release",
-                                               call=lambda *a, **k: {"observations": []}, model="m")
+        rows, stats = O.extract_from_documents("GOOGL", c, structure, [doc, prior_doc], source="press_release",
+                                               call=fake_level_call, model="m")
 
-    assert stats.get("deterministic_admitted") == 1
+    assert stats.get("deterministic_admitted") == 2
+    assert stats["rejected"]["already captured deterministically"] == 1
     row = next(r for r in rows if r["driver_id"] == "other_bets_growth")
     assert row["period_end"] == "2026-06-30"
     assert row["value"] == pytest.approx(382 / 373 - 1)
