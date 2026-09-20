@@ -565,6 +565,20 @@ def test_provider_quarantine_accepts_yoy_suffix_segment_aliases():
         "press_release",
         "Infrastructure software | | 8,752 | | | 30 | | | | | | | | 6,786 | | | 43 | | | +29 | %",
     ) is None
+    assert R._bad_observation_reason(
+        semi,
+        0.70,
+        "pct",
+        "press_release",
+        "(Dollars in millions) | | Q3 26 | | | | Q3 25 | | Change Semiconductor solutions | | $ | 20,839 | | | 70 | % | | | | | | | $ | 9,166 | | | 57 | % | | +127 | %",
+    ) == "reported_number_not_growth_change"
+    assert R._bad_observation_reason(
+        semi,
+        1.27,
+        "pct",
+        "press_release",
+        "(Dollars in millions) | | Q3 26 | | | | Q3 25 | | Change Semiconductor solutions | | $ | 20,839 | | | 70 | % | | | | | | | $ | 9,166 | | | 57 | % | | +127 | %",
+    ) is None
 
 
 def test_provider_quarantine_rejects_table_alias_without_reported_number():

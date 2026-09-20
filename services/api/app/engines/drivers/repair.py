@@ -388,6 +388,27 @@ def _quote_contains_reported_number(value: float | None, unit: str | None, quote
         return False
 
 
+def _signed_table_growth_values(quote: str) -> list[float]:
+    out: list[float] = []
+    for sign, raw in re.findall(r"([+-])\s*(\d+(?:\.\d+)?)\s*(?:\|\s*)?%", str(quote or "")):
+        try:
+            v = float(raw) / 100.0
+        except ValueError:
+            continue
+        out.append(v if sign == "+" else -v)
+    return out
+
+
+def _value_matches_any(value: float | None, candidates: list[float], tol: float = 0.005) -> bool:
+    if value is None:
+        return False
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return False
+    return any(abs(v - c) <= tol for c in candidates)
+
+
 def _looks_like_driver_table_row(driver: dict, quote: str) -> bool:
     if "|" not in str(quote or ""):
         return False
@@ -424,6 +445,9 @@ def _bad_observation_reason(driver: dict, value: float | None, unit: str | None,
                 return "quote_not_specific_to_driver"
             kind = str(driver.get("kind") or "growth").lower()
             if u == "pct" and kind == "growth":
+                signed_growth = _signed_table_growth_values(q) if table_row_ok else []
+                if signed_growth and not _value_matches_any(value, signed_growth):
+                    return "reported_number_not_growth_change"
                 if (
                     "revenue" in label.lower()
                     and _MARGIN_METRIC.search(q)
