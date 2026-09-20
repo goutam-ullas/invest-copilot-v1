@@ -19,7 +19,10 @@ def test_public_read_serves_active_structures_without_user_fields(monkeypatch):
     def fake_consult(sym, region="us", **kw):
         calls["n"] += 1
         assert kw.get("persist") is False and kw.get("user_id") is None
-        return {"ok": True, "symbol": sym, "drivers": {"x": {}}, "price": {"spot": 1}, "occasion": {"kind": "price"}, "capture": {"stance": "hold"},
+        return {"ok": True, "symbol": sym,
+                "structure": {"taxonomy_admission": {"status": "pass", "blockers": [], "repairs": []}},
+                "audit": {"gate": {"checks": {"issuer_driver_validity": {"x": {"status": "pass"}}}}},
+                "drivers": {"x": {"issuer_driver_validity": {"status": "pass"}}}, "price": {"spot": 1}, "occasion": {"kind": "price"}, "capture": {"stance": "hold"},
                 "record": [1], "coverage": {"n": 1}, "case": {"a": 1}, "watches": [], "events": [], "evidence": {}}
     monkeypatch.setattr("app.engines.drivers.consultation.consult", fake_consult)
     out = PR.public_read("nvda")
@@ -43,6 +46,17 @@ def test_public_read_refuses_a_name_without_an_active_structure(monkeypatch):
     monkeypatch.setattr("app.db.get_engine", lambda: _Eng())
     out = PR.public_read("NOPE")
     assert out == {"ok": False, "symbol": "NOPE", "reason": "no active structure"}
+
+
+def test_public_read_cache_contract_rejects_blocked_taxonomy():
+    cached = {
+        "ok": True,
+        "structure": {"taxonomy_admission": {"status": "blocked", "blockers": [{"driver_id": "gross_margin"}]}},
+        "audit": {"gate": {"checks": {"issuer_driver_validity": {"gross_margin": {"status": "pass"}}}}},
+        "drivers": {"gross_margin": {"issuer_driver_validity": {"status": "pass"}}},
+    }
+
+    assert PR._has_validity_contract(cached) is False
 
 
 def test_showcase_public_read_attempts_repair_before_refusing(monkeypatch):

@@ -58,12 +58,16 @@ def _has_validity_contract(read: dict) -> bool:
 
     Old cached reads can have already-rendered expectations/cases that mention
     a driver the new gate would suppress. Reuse only payloads whose audit was
-    produced with the validity check present.
+    produced with the validity check present and whose structure passed the
+    authoring-time taxonomy admission gate.
     """
     if not isinstance(read, dict):
         return False
     drivers = read.get("drivers") or {}
     if not isinstance(drivers, dict) or not drivers:
+        return False
+    taxonomy = ((read.get("structure") or {}).get("taxonomy_admission") or {})
+    if not isinstance(taxonomy, dict) or taxonomy.get("status") != "pass":
         return False
     gate_checks = (((read.get("audit") or {}).get("gate") or {}).get("checks") or {})
     if not isinstance(gate_checks.get("issuer_driver_validity"), dict):
