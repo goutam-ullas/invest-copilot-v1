@@ -69,6 +69,34 @@ def test_xbrl_observations_carry_quotes_and_refs(db_engine):
     assert not [r for r in rows if r["driver_id"] == "iphone_units_growth"]        # not XBRL-derivable
 
 
+def test_fmp_statement_observations_cover_non_us_current_statements():
+    annual = [
+        {"date": "2025-12-31", "reportedCurrency": "TWD", "revenue": 384.0, "grossProfit": 230.4,
+         "operatingIncome": 195.6, "operatingExpenses": 34.8, "filingDate": "2026-04-16"},
+        {"date": "2024-12-31", "reportedCurrency": "TWD", "revenue": 288.0, "grossProfit": 144.0,
+         "operatingIncome": 120.0, "operatingExpenses": 24.0, "filingDate": "2025-04-17"},
+    ]
+    quarterly = [
+        {"date": "2026-06-30", "reportedCurrency": "TWD", "revenue": 120.0, "grossProfit": 84.0,
+         "operatingIncome": 72.0, "operatingExpenses": 12.0, "filingDate": "2026-08-14"},
+        {"date": "2025-06-30", "reportedCurrency": "TWD", "revenue": 100.0, "grossProfit": 60.0,
+         "operatingIncome": 52.0, "operatingExpenses": 8.0, "filingDate": "2025-08-14"},
+    ]
+
+    rows = O._fmp_statement_observations_from_rows(
+        "TSM",
+        {"total_growth", "gross_margin", "opex_ratio"},
+        annual_rows=annual,
+        quarterly_rows=quarterly,
+    )
+
+    latest = {(r["driver_id"], r["period_end"], r["cadence"]): r for r in rows}
+    assert latest[("total_growth", "2026-06-30", "quarterly")]["value"] == pytest.approx(0.20)
+    assert latest[("gross_margin", "2026-06-30", "quarterly")]["value"] == pytest.approx(0.70)
+    assert latest[("opex_ratio", "2026-06-30", "quarterly")]["value"] == pytest.approx(0.10)
+    assert all(r["source"] == "fmp_statement" and "Financial Modeling Prep income statement" in r["quote"] for r in rows)
+
+
 def test_gross_margin_derives_from_revenue_less_cost_when_gross_profit_missing(db_engine):
     with db_engine.begin() as c:
         for pe, fp, rev, cost in (
@@ -88,6 +116,85 @@ def test_gross_margin_derives_from_revenue_less_cost_when_gross_profit_missing(d
     gm = {r["period_end"]: r for r in rows if r["driver_id"] == "gross_margin"}
     assert gm["2026-06-30"]["value"] == pytest.approx(0.75)
     assert "Revenues-CostOfRevenue" in gm["2026-06-30"]["quote"]
+
+
+def test_release_table_levels_deterministically_create_segment_growth(db_engine):
+    with db_engine.begin() as c:
+        c.execute(text("""INSERT INTO company_facts
+                          (symbol, concept, unit, value, period_end, fy, fp, form, filed, frame, accn)
+                          VALUES ('GOOGL', 'Revenues', 'USD', 119796, '2026-06-30', 2026, 'Q2', '10-Q', '2026-07-23', 'CY2026Q2', 'acc')"""))
+    structure = {
+        "segments": [{"id": "other_bets", "label": "Other Bets", "drivers": [{
+            "id": "other_bets_growth",
+            "label": "Other Bets revenue growth",
+            "unit": "pct",
+            "kind": "growth",
+            "history_source": "company_segments",
+            "segment": "other_bets",
+        }]}],
+        "margin_drivers": [],
+    }
+    doc = {
+        "date": "2026-07-22",
+        "ref": "goog-q2",
+        "content": (
+            "Alphabet Announces Second Quarter Results\n"
+            "Revenues, Traffic Acquisition Costs (TAC), and Number of Employees\n"
+            "Quarter Ended June 30 | 2025 | 2026\n"
+            "Other Bets | 373 | | | 382 | | |\n"
+            "Segment Operating Results\n"
+            "Operating income (loss):\n"
+            "Other Bets | (1,246) | | | (1,799) | | |\n"
+            + "filler " * 120
+        ),
+    }
+
+    with db_engine.connect() as c:
+        rows, stats = O.extract_from_documents("GOOGL", c, structure, [doc], source="press_release",
+                                               call=lambda *a, **k: {"observations": []}, model="m")
+
+    assert stats.get("deterministic_admitted") == 1
+    row = next(r for r in rows if r["driver_id"] == "other_bets_growth")
+    assert row["period_end"] == "2026-06-30"
+    assert row["value"] == pytest.approx(382 / 373 - 1)
+    assert row["quote"].startswith("derived:")
+
+
+def test_release_segment_sales_and_income_create_segment_margin(db_engine):
+    with db_engine.begin() as c:
+        c.execute(text("""INSERT INTO company_facts
+                          (symbol, concept, unit, value, period_end, fy, fp, form, filed, frame, accn)
+                          VALUES ('AMZN', 'Revenues', 'USD', 200606, '2026-06-30', 2026, 'Q2', '10-Q', '2026-07-31', 'CY2026Q2', 'acc')"""))
+    structure = {
+        "segments": [],
+        "margin_drivers": [{
+            "id": "north_america_operating_margin",
+            "label": "North America segment operating income margin",
+            "unit": "ratio",
+            "kind": "rate",
+            "history_source": "press_release",
+        }],
+    }
+    doc = {
+        "date": "2026-07-30",
+        "ref": "amzn-q2",
+        "content": (
+            "AMAZON.COM ANNOUNCES SECOND QUARTER RESULTS\n"
+            "North America segment sales increased 16% year-over-year to $116.2 billion.\n"
+            "North America segment operating income was $9.1 billion, compared with $7.5 billion in second quarter 2025.\n"
+            + "filler " * 120
+        ),
+    }
+
+    with db_engine.connect() as c:
+        rows, stats = O.extract_from_documents("AMZN", c, structure, [doc], source="press_release",
+                                               call=lambda *a, **k: {"observations": []}, model="m")
+
+    assert stats.get("deterministic_admitted") == 1
+    row = next(r for r in rows if r["driver_id"] == "north_america_operating_margin")
+    assert row["period_end"] == "2026-06-30"
+    assert row["value"] == pytest.approx(9.1 / 116.2)
+    assert row["quote"].startswith("derived:")
 
 
 def test_segment_observations_from_the_segment_layer(db_engine):

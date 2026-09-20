@@ -278,6 +278,42 @@ def test_symbol_facts_outside_age_window_degrade_even_when_driver_matches_latest
     assert r["checks"]["newest_reported_period_age_days"] > A.MAX_COMPANY_FACT_AGE_DAYS
 
 
+def test_fmp_statement_rows_advance_newest_reported_period(db_engine):
+    read = _investor_useful_read()
+    read["symbol"] = "TSM"
+    read["drivers"] = {
+        "total_growth": {
+            "label": "Revenue",
+            "unit": "pct",
+            "reported": {"period_end": "2026-06-30", "value": 0.20, "source": "fmp_statement"},
+            "trend": {"path": [0.20] * 10},
+            "price_implied": {"value": 0.20, "price_at": 71.67},
+            "definition": {"text": "Revenue growth.", "denominator": "prior-period revenue"},
+        }
+    }
+    read["sensitivities"] = [{"driver_id": "total_growth", "span_pct": 0.10, "price_up": 80.0, "price_down": 60.0}]
+    read["expectations"] = {"sentence": {"parts": {"driver_id": "total_growth"}}}
+    read["fragile"] = [{"driver_id": "total_growth"}]
+    read["watches"] = [{"driver_id": "total_growth", "observable": "next revenue print"}]
+    read["evidence"] = {"total_growth": {"n": 1, "for": 1}}
+    read["case"] = {"story": "total_growth", "drivers": ["total_growth"]}
+    with db_engine.begin() as c:
+        c.execute(text("""INSERT INTO company_facts
+                          (symbol, concept, unit, value, period_end, fy, fp, form)
+                          VALUES ('TSM', 'Revenues', 'TWD', 100.0, '2024-12-31', 2024, 'FY', '20-F')"""))
+        c.execute(text("""INSERT INTO driver_kpi_observations
+                          (symbol, region, driver_id, period_end, cadence, value, unit, source, source_ref, quote)
+                          VALUES ('TSM', 'us', 'total_growth', '2026-06-30', 'quarterly', 0.20, 'pct',
+                                  'fmp_statement', 'fmp_income_statement:2026-06-30',
+                                  'Financial Modeling Prep income statement TWD: revenue growth; revenue 120 vs 100 a year earlier')"""))
+
+    with db_engine.connect() as c:
+        r = A.audit(read, c, "us", observations={})
+
+    assert r["checks"]["newest_reported_period"] == "2026-06-30"
+    assert "stale_symbol_financials" not in {w["code"] for w in r["gate"]["warnings"]}
+
+
 def test_stale_driver_diagnosis_names_validator_rejected_current_candidates(db_engine):
     read = _read()
     read["drivers"]["mobility_growth"]["price_implied"] = {"value": 0.18, "price_at": 71.67}

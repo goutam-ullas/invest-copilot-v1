@@ -497,6 +497,70 @@ def test_provider_quarantine_keeps_computed_xbrl_ratio():
     assert R._bad_observation_reason(driver, 0.123, "ratio", "xbrl", quote) is None
 
 
+def test_provider_quarantine_keeps_computed_fmp_statement_rows():
+    margin_driver = {
+        "id": "gross_margin",
+        "label": "Gross margin",
+        "unit": "ratio",
+        "kind": "rate",
+        "history_source": "xbrl",
+    }
+    growth_driver = {
+        "id": "total_growth",
+        "label": "Revenue growth",
+        "unit": "pct",
+        "kind": "growth",
+        "history_source": "xbrl",
+    }
+
+    assert R._bad_observation_reason(
+        margin_driver,
+        0.70,
+        "ratio",
+        "fmp_statement",
+        "Financial Modeling Prep income statement TWD: gross profit margin; gross profit 84 / revenue 120",
+    ) is None
+    assert R._bad_observation_reason(
+        growth_driver,
+        0.20,
+        "pct",
+        "fmp_statement",
+        "Financial Modeling Prep income statement TWD: revenue growth; revenue 120 vs 100 a year earlier",
+    ) is None
+
+
+def test_provider_quarantine_keeps_deterministic_source_computations():
+    growth_driver = {
+        "id": "other_bets_growth",
+        "label": "Other Bets revenue growth",
+        "unit": "pct",
+        "kind": "growth",
+        "history_source": "company_segments",
+    }
+    margin_driver = {
+        "id": "north_america_operating_margin",
+        "label": "North America segment operating income margin",
+        "unit": "ratio",
+        "kind": "rate",
+        "history_source": "press_release",
+    }
+
+    assert R._bad_observation_reason(
+        growth_driver,
+        0.024,
+        "pct",
+        "press_release",
+        "derived: Other Bets revenue 382 vs 373 a year earlier. Other Bets | 373 | | | 382 | | |",
+    ) is None
+    assert R._bad_observation_reason(
+        margin_driver,
+        0.0783,
+        "ratio",
+        "press_release",
+        "derived: North America operating income 9,100,000,000 / North America sales 116,200,000,000.",
+    ) is None
+
+
 def test_provider_quarantine_keeps_driver_specific_release_table_row():
     driver = {
         "id": "third_party_seller_services_growth",

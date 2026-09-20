@@ -330,7 +330,7 @@ def observations(symbol: str, conn, region: str = "us") -> dict[str, list[dict]]
     return out
 
 
-_SOURCE_RANK = {"xbrl": 0, "company_segments": 1, "filing": 2, "press_release": 3, "transcript": 4, "derived": 5}
+_SOURCE_RANK = {"xbrl": 0, "fmp_statement": 1, "company_segments": 2, "filing": 3, "press_release": 4, "transcript": 5, "derived": 6}
 
 
 def _display_observation_issue(driver: dict | None, observation: dict) -> str | None:
@@ -751,7 +751,7 @@ def build_table(symbol: str, conn, structure: dict, ctx: dict, region: str = "us
         d_obs = obs.get(did, [])
         seg_growth_line = bool(seg) and (d.get("unit") or "pct") == "pct" and d.get("history_source") == "company_segments"
         if (d.get("unit") or "pct") == "ratio" or (d.get("history_source") in ("xbrl", "company_segments") and not seg_growth_line):
-            stmt = [o for o in d_obs if o.get("source") in ("xbrl", "company_segments")]
+            stmt = [o for o in d_obs if o.get("source") in ("xbrl", "fmp_statement", "company_segments")]
             d_obs = stmt or d_obs
         rep_v, rep_b = reported_value(d_obs, driver=d)
         tp, tb = trend_path(d, d_obs, ctx, segment_hint=hint)

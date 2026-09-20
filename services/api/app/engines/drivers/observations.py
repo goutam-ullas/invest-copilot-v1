@@ -386,6 +386,155 @@ def xbrl_observations(symbol: str, conn, driver_ids: set[str]) -> list[dict]:
     return rows
 
 
+def _stmt_num(row: dict[str, Any], *keys: str) -> float | None:
+    for key in keys:
+        try:
+            value = row.get(key)
+            if value is None:
+                continue
+            value = float(value)
+            if value == value:
+                return value
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def _stmt_period(row: dict[str, Any]) -> str | None:
+    value = str(row.get("date") or row.get("period_end") or "").strip()
+    return value[:10] if value else None
+
+
+def _stmt_quote(label: str, row: dict[str, Any], *parts: str) -> str:
+    currency = str(row.get("reportedCurrency") or row.get("currency") or "").strip()
+    ccy = f" {currency}" if currency else ""
+    return f"Financial Modeling Prep income statement{ccy}: {label}; " + "; ".join(parts)
+
+
+def _fmp_statement_observations_from_rows(
+    symbol: str,
+    driver_ids: set[str],
+    *,
+    annual_rows: list[dict[str, Any]] | None = None,
+    quarterly_rows: list[dict[str, Any]] | None = None,
+) -> list[dict]:
+    """Statement-derived observations from FMP income statements.
+
+    This is the deterministic fallback for non-US names, or for any issuer whose
+    current 10-Q/20-F facts lag the investor-read freshness window. Ratios and
+    growth rates are dimensionless, so they are safe across reported currencies
+    as long as each comparison uses the same FMP statement feed.
+    """
+    wanted = {d for d in driver_ids if d in XBRL_DERIVED}
+    if not wanted:
+        return []
+    rows_by_cadence = {
+        "annual": list(annual_rows or []),
+        "quarterly": list(quarterly_rows or []),
+    }
+    out: list[dict] = []
+    for cadence, raw_rows in rows_by_cadence.items():
+        series: dict[str, dict[str, Any]] = {}
+        for row in raw_rows:
+            pe = _stmt_period(row)
+            revenue = _stmt_num(row, "revenue")
+            if not pe or not revenue or revenue <= 0:
+                continue
+            gross_profit = _stmt_num(row, "grossProfit")
+            if gross_profit is None:
+                cost = _stmt_num(row, "costOfRevenue", "costAndExpenses")
+                gross_profit = revenue - cost if cost is not None else None
+            operating_income = _stmt_num(row, "operatingIncome")
+            operating_expenses = _stmt_num(row, "operatingExpenses")
+            if operating_expenses is None and gross_profit is not None and operating_income is not None:
+                operating_expenses = gross_profit - operating_income
+            series[pe] = {
+                "row": row,
+                "revenue": revenue,
+                "gross_profit": gross_profit,
+                "operating_income": operating_income,
+                "operating_expenses": operating_expenses,
+                "ebitda": _stmt_num(row, "ebitda"),
+                "d_and_a": _stmt_num(row, "depreciationAndAmortization"),
+                "filed": str(row.get("filingDate") or row.get("acceptedDate") or "")[:10] or None,
+            }
+        if not series:
+            continue
+        if wanted & {"revenue_growth", "total_growth", "sales_growth"}:
+            rev_series = {pe: {"value": item["revenue"], "row": item["row"], "filed": item.get("filed")}
+                          for pe, item in series.items()}
+            for pe, (growth, this, prior) in _yoy(rev_series, 12 if cadence == "annual" else 3).items():
+                for did in wanted & {"revenue_growth", "total_growth", "sales_growth"}:
+                    out.append(_obs(
+                        symbol.upper(),
+                        did,
+                        pe,
+                        growth,
+                        "pct",
+                        "fmp_statement",
+                        f"fmp_income_statement:{pe}",
+                        _stmt_quote("revenue growth", this["row"],
+                                    f"revenue {this['value']:,.0f} vs {prior['value']:,.0f} a year earlier"),
+                        this.get("filed"),
+                        cadence,
+                    ))
+        for pe, item in series.items():
+            row = item["row"]
+            revenue = item["revenue"]
+            ratio_specs = {
+                "gross_margin": ("gross profit margin", item.get("gross_profit")),
+                "opex_ratio": ("operating expense ratio", item.get("operating_expenses")),
+                "operating_margin": ("operating margin", item.get("operating_income")),
+                "adjusted_ebitda_margin": ("EBITDA margin", item.get("ebitda")),
+                "ebitda_margin": ("EBITDA margin", item.get("ebitda")),
+                "d_and_a_ratio": ("depreciation and amortization ratio", item.get("d_and_a")),
+            }
+            for did, (label, numerator) in ratio_specs.items():
+                if did not in wanted or numerator is None:
+                    continue
+                out.append(_obs(
+                    symbol.upper(),
+                    did,
+                    pe,
+                    float(numerator) / float(revenue),
+                    "ratio",
+                    "fmp_statement",
+                    f"fmp_income_statement:{pe}",
+                    _stmt_quote(label, row, f"{label.split(' ratio')[0]} {float(numerator):,.0f} / revenue {revenue:,.0f}"),
+                    item.get("filed"),
+                    cadence,
+                ))
+    return out
+
+
+def fmp_statement_observations(symbol: str, driver_ids: set[str], *,
+                               annual_rows: list[dict[str, Any]] | None = None,
+                               quarterly_rows: list[dict[str, Any]] | None = None) -> tuple[list[dict], dict[str, Any]]:
+    """Fetch and convert FMP income statements into driver observations."""
+    try:
+        from ...integrations import fmp as fmp_client
+    except Exception as e:
+        return [], {"ok": False, "error": str(e)[:160]}
+    stats: dict[str, Any] = {"ok": True, "provider": "Financial Modeling Prep"}
+    if annual_rows is None:
+        annual_rows = fmp_client.get_income_statements(symbol, period="annual", limit=8) or []
+        err = fmp_client.last_error()
+        stats["annual"] = {"rows": len(annual_rows), **({"error": err} if err and not annual_rows else {})}
+    else:
+        stats["annual"] = {"rows": len(annual_rows)}
+    if quarterly_rows is None:
+        quarterly_rows = fmp_client.get_income_statements(symbol, period="quarter", limit=16) or []
+        err = fmp_client.last_error()
+        stats["quarterly"] = {"rows": len(quarterly_rows), **({"error": err} if err and not quarterly_rows else {})}
+    else:
+        stats["quarterly"] = {"rows": len(quarterly_rows)}
+    rows = _fmp_statement_observations_from_rows(symbol, driver_ids, annual_rows=annual_rows, quarterly_rows=quarterly_rows)
+    stats["observations"] = len(rows)
+    if not rows and any((stats.get(k) or {}).get("error") for k in ("annual", "quarterly")):
+        stats["ok"] = False
+    return rows, stats
+
+
 def _obs(symbol, driver_id, period_end, value, unit, source, source_ref, quote, dated_at, cadence,
          extraction_model=None) -> dict:
     return {"symbol": symbol, "driver_id": driver_id, "period_end": period_end, "value": float(value),
@@ -433,6 +582,80 @@ def _strip_revenue_suffix(label: str) -> str:
             out = out[: -len(suffix)]
             break
     return out.strip()
+
+
+_MONEY_RE = re.compile(r"\$?\s*\(?\s*([+-]?\d[\d,]*(?:\.\d+)?)\s*\)?\s*(billion|bn|million|m|thousand|k)?", re.I)
+
+
+def _money_amounts(text_value: str) -> list[float]:
+    out: list[float] = []
+    for raw, scale in _MONEY_RE.findall(str(text_value or "")):
+        try:
+            value = float(raw.replace(",", ""))
+        except ValueError:
+            continue
+        scale_l = str(scale or "").lower()
+        if scale_l in {"billion", "bn"}:
+            value *= 1e9
+        elif scale_l in {"million", "m"}:
+            value *= 1e6
+        elif scale_l in {"thousand", "k"}:
+            value *= 1e3
+        out.append(value)
+    return out
+
+
+def _current_money_amount(text_value: str) -> float | None:
+    text_s = str(text_value or "")
+    preferred = re.search(
+        r"\b(?:to|was|were|of)\s+\$?\s*\(?\s*([+-]?\d[\d,]*(?:\.\d+)?)\s*\)?\s*(billion|bn|million|m|thousand|k)?",
+        text_s,
+        re.I,
+    )
+    if preferred:
+        values = _money_amounts(" ".join(g for g in preferred.groups() if g))
+        return values[0] if values else None
+    values = _money_amounts(text_s)
+    return values[0] if values else None
+
+
+def _revenue_table_context(context: str) -> bool:
+    rev_pos = max(context.rfind("revenue"), context.rfind("revenues"), context.rfind("net sales"))
+    if rev_pos < 0:
+        return False
+    blockers = (
+        context.rfind("operating income"),
+        context.rfind("operating results"),
+        context.rfind("gross bookings"),
+    )
+    return rev_pos > max(blockers)
+
+
+def _segment_margin_alias(label: str, driver_id: str) -> str:
+    text_v = str(label or driver_id).strip()
+    patterns = (
+        "segment operating income margin",
+        "operating income margin",
+        "operating margin",
+        "segment margin",
+        "margin",
+    )
+    low = text_v.lower()
+    for pat in patterns:
+        if low.endswith(pat):
+            text_v = text_v[: -len(pat)].strip()
+            break
+    return re.sub(r"\s+", " ", text_v.replace("_", " ")).strip()
+
+
+def _line_matches_alias(line_norm: str, alias: str) -> bool:
+    alias_norm = _norm(alias)
+    if not alias_norm:
+        return False
+    if alias_norm in line_norm:
+        return True
+    words = [w for w in alias_norm.split() if len(w) > 2 and w not in _GENERIC]
+    return bool(words) and all(w in line_norm for w in words)
 
 
 def _segment_growth_driver_aliases(structure: dict, targets: set[str] | None = None) -> dict[str, set[str]]:
@@ -821,6 +1044,47 @@ def deterministic_release_observations(symbol: str, drivers: dict[str, dict], tr
     except Exception:
         doc_date = None
     lines = [ln.strip(" •\t|") for ln in str(transcript or "").splitlines()]
+
+    # Segment operating-margin lines often state sales and operating income in
+    # neighboring bullets, not the computed margin. The arithmetic is mechanical
+    # and keeps the source quote visible, so the read should not depend on an LLM
+    # happening to compute the ratio.
+    for did, d in drivers.items():
+        if (d.get("unit") or "") != "ratio":
+            continue
+        blob = f"{did} {d.get('label') or ''}".lower()
+        if "operating income margin" not in blob and "operating margin" not in blob:
+            continue
+        alias = _segment_margin_alias(str(d.get("label") or ""), did)
+        if len(alias) < 2:
+            continue
+        sales_line = None
+        income_line = None
+        sales_value = None
+        income_value = None
+        for line in lines:
+            if not line:
+                continue
+            q = _norm(line)
+            if not _line_matches_alias(q, alias):
+                continue
+            if sales_value is None and re.search(r"\b(segment sales|net sales|revenue|revenues)\b", line, re.I):
+                sales_value = _current_money_amount(line)
+                sales_line = line
+            if income_value is None and re.search(r"\b(segment operating income|operating income|income from operations)\b", line, re.I):
+                income_value = _current_money_amount(line)
+                income_line = line
+            if sales_value is not None and income_value is not None:
+                break
+        if sales_value and income_value is not None:
+            quote = (
+                f"derived: {alias} operating income {income_value:,.0f} / "
+                f"{alias} sales {sales_value:,.0f}. {sales_line} | {income_line}"
+            )
+            rows.append(_obs(symbol, did, period_end, income_value / sales_value, "ratio", source, str(doc.get("ref")),
+                             quote[:600], doc_date.isoformat() if doc_date else None, "quarterly",
+                             model or "deterministic_release"))
+
     for did, d in drivers.items():
         if d.get("_twin_of"):
             continue
@@ -843,12 +1107,23 @@ def deterministic_release_observations(symbol: str, drivers: dict[str, dict], tr
             if not any(_norm(p) and _norm(p) in q for p in phrases):
                 continue
             context = "\n".join(lines[max(0, idx - 10):idx + 1]).lower()
-            in_revenue_table = max(context.rfind("revenue"), context.rfind("net sales")) > context.rfind("gross bookings")
+            in_revenue_table = _revenue_table_context(context)
             if in_revenue_table and "%" in candidate:
                 pcts = re.findall(r"([+-]?\d+(?:\.\d+)?)\s*(?:\|\s*)?%", candidate)
                 if pcts:
                     rows.append(_obs(symbol, did, period_end, float(pcts[0]) / 100.0, "pct", source, str(doc.get("ref")),
                                      candidate[:600], doc_date.isoformat() if doc_date else None, "quarterly",
+                                     model or "deterministic_release"))
+                    break
+            if in_revenue_table and "|" in candidate:
+                values = [v for v in _money_amounts(candidate) if not (1900 <= v <= 2100)]
+                if len(values) > 2 and 1 <= values[0] <= 31:
+                    values = values[1:]
+                if len(values) >= 2 and values[0] > 0 and values[-1] > 0:
+                    prior, current = values[-2], values[-1]
+                    rows.append(_obs(symbol, did, period_end, current / prior - 1.0, "pct", source, str(doc.get("ref")),
+                                     f"derived: {phrases[0] if phrases else did} revenue {current:,.0f} vs {prior:,.0f} a year earlier. {candidate[:500]}",
+                                     doc_date.isoformat() if doc_date else None, "quarterly",
                                      model or "deterministic_release"))
                     break
             m = re.search(
@@ -1306,6 +1581,9 @@ def targeted_refresh_driver_kpis(symbol: str, region: str = "us", *, driver_ids:
                                "drivers": sorted(targets), "strategy": "targeted"}
         if ids:
             out["xbrl"] = persist(conn, xbrl_observations(sym, conn, ids), region)
+            fmp_rows, fmp_stats = fmp_statement_observations(sym, ids)
+            out["fmp_statement"] = persist(conn, fmp_rows, region)
+            out["fmp_statement_stats"] = fmp_stats
         if require_current_period:
             out["company_segments_fetch"] = _refresh_fmp_segment_rows(sym, conn)
         segment_rows = segment_observations(sym, conn, structure)
@@ -1483,6 +1761,9 @@ def refresh_driver_kpis(symbol: str, region: str = "us", *, conn=None, transcrip
         out: dict[str, Any] = {"ok": True, "symbol": sym, "structure_version": row["version"]}
         x = xbrl_observations(sym, conn, ids)
         out["xbrl"] = persist(conn, x, region)
+        fmp_rows, fmp_stats = fmp_statement_observations(sym, ids)
+        out["fmp_statement"] = persist(conn, fmp_rows, region)
+        out["fmp_statement_stats"] = fmp_stats
         s = segment_observations(sym, conn, structure)
         out["company_segments"] = persist(conn, s, region)
         if releases:
@@ -1573,6 +1854,16 @@ def refresh_statement_inputs(symbol: str, region: str = "us") -> dict[str, Any]:
     except Exception as e:
         log.warning("refresh_statement_inputs(%s) segments: %s", sym, e)
         out["segments"] = {"error": str(e)[:120]}
+    try:
+        from ...db import get_engine
+        with get_engine().connect() as conn:
+            row = latest_structure(conn, sym, region)
+            ids = {d["id"] for d in M.all_drivers((row or {}).get("structure") or {})}
+            fmp_rows, fmp_stats = fmp_statement_observations(sym, ids)
+            out["fmp_statement"] = {"observations": persist(conn, fmp_rows, region), **fmp_stats}
+    except Exception as e:
+        log.warning("refresh_statement_inputs(%s) fmp_statement: %s", sym, e)
+        out["fmp_statement"] = {"error": str(e)[:120]}
     return out
 
 

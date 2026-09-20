@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 
 REFRESH_DIAGNOSTIC_KEYS = (
     "ok", "xbrl", "company_segments", "press_release", "press_release_stats",
+    "fmp_statement", "fmp_statement_stats",
     "derived", "material_8k_fetch", "filing_events", "cross_entity",
     "transcript", "transcript_stats", "filing", "filing_stats", "coverage",
     "statements", "strategy", "target_periods", "company_segments_fetch",
@@ -351,14 +352,25 @@ def _reported_number_position(value: float | None, unit: str | None, quote_norm:
     return None
 
 
-def _looks_like_computed_xbrl_ratio(driver: dict, unit: str | None, source: str | None, quote: str) -> bool:
-    if str(source or "").lower() != "xbrl":
+def _looks_like_computed_statement_ratio(driver: dict, unit: str | None, source: str | None, quote: str) -> bool:
+    if str(source or "").lower() not in {"xbrl", "fmp_statement"}:
         return False
     if (unit or driver.get("unit") or "") != "ratio":
         return False
     q = str(quote or "")
     ql = q.lower()
-    return "/" in q and any(tok in ql for tok in ("revenue", "revenues", "salesrevenuenet", "revenuefromcontract"))
+    return "/" in q and any(tok in ql for tok in ("revenue", "revenues", "salesrevenuenet", "revenuefromcontract", "income statement"))
+
+
+def _looks_like_computed_statement_growth(driver: dict, unit: str | None, source: str | None, quote: str) -> bool:
+    if str(source or "").lower() != "fmp_statement":
+        return False
+    if (unit or driver.get("unit") or "pct") != "pct":
+        return False
+    if str(driver.get("kind") or "growth").lower() != "growth":
+        return False
+    q = str(quote or "").lower()
+    return "financial modeling prep income statement" in q and " vs " in q and "a year earlier" in q
 
 
 def _looks_like_deterministic_derived_row(source: str | None, quote: str) -> bool:
@@ -366,6 +378,13 @@ def _looks_like_deterministic_derived_row(source: str | None, quote: str) -> boo
         return False
     q = str(quote or "").lower()
     return q.startswith("identity:") or q.startswith("derived:")
+
+
+def _looks_like_deterministic_source_computation(source: str | None, quote: str) -> bool:
+    if str(source or "").lower() not in {"press_release", "filing", "transcript"}:
+        return False
+    q = str(quote or "").lower()
+    return q.startswith("derived:")
 
 
 def _looks_like_company_segment_growth_row(driver: dict, unit: str | None, source: str | None, quote: str) -> bool:
@@ -433,9 +452,13 @@ def _bad_observation_reason(driver: dict, value: float | None, unit: str | None,
     label = str(driver.get("label") or driver.get("id") or "")
     if "(rest of segment)" in label.lower() and source != "company_segments":
         return "rest_of_segment_requires_company_segments_source"
-    if _looks_like_computed_xbrl_ratio(driver, unit, source, q):
+    if _looks_like_computed_statement_ratio(driver, unit, source, q):
+        return None
+    if _looks_like_computed_statement_growth(driver, unit, source, q):
         return None
     if _looks_like_deterministic_derived_row(source, q):
+        return None
+    if _looks_like_deterministic_source_computation(source, q):
         return None
     table_row_ok = _looks_like_driver_table_row(driver, q)
     if _looks_like_company_segment_growth_row(driver, unit, source, q):

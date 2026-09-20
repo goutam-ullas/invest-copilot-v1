@@ -94,9 +94,21 @@ def _q(conn, sql: str, **p) -> list:
 
 
 def _newest_reported_period(conn, symbol: str) -> str | None:
-    rows = _q(conn, "SELECT MAX(period_end) FROM company_facts WHERE symbol = :s AND concept IN ('Revenues', 'RevenueFromContractWithCustomerExcludingAssessedTax', 'SalesRevenueNet')", s=symbol)
+    candidates: list[str] = []
+    rows = _q(conn, "SELECT MAX(period_end) FROM company_facts WHERE symbol = :s AND concept IN ('Revenues', 'RevenueFromContractWithCustomerExcludingAssessedTax', 'RevenueFromContractWithCustomerIncludingAssessedTax', 'SalesRevenueNet', 'Revenue')", s=symbol)
     v = rows[0][0] if rows and rows[0] else None
-    return str(v)[:10] if v else None
+    if v:
+        candidates.append(str(v)[:10])
+    rows = _q(conn, """
+        SELECT MAX(period_end) FROM driver_kpi_observations
+        WHERE symbol = :s
+          AND source = 'fmp_statement'
+          AND driver_id IN ('revenue_growth', 'total_growth', 'sales_growth', 'gross_margin', 'opex_ratio', 'operating_margin')
+    """, s=symbol)
+    v = rows[0][0] if rows and rows[0] else None
+    if v:
+        candidates.append(str(v)[:10])
+    return max(candidates) if candidates else None
 
 
 def _quarters_between(a: str, b: str) -> int | None:
