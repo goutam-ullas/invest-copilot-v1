@@ -151,7 +151,8 @@ describe("the landing page stays lean", () => {
     const renderedSrc = betaBranchOnly(SRC);
     expect(renderedSrc).not.toContain("dawo-hero.png");
     expect(renderedSrc).not.toContain('className="landingHeroArtifact"');
-    expect(renderedSrc).toContain("/dawo-valuation-hero.png");
+    expect(renderedSrc).toContain("/dawo-landing-hero.png");
+    expect(renderedSrc).toContain("/dawo-landing-hero-mobile.png");
   });
 
   it("offers one way in, not a chooser", () => {

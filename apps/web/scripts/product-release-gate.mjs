@@ -493,6 +493,7 @@ function checkSourceProductShape() {
   const authLoaderPath = "apps/web/src/components/AuthenticatedAppLoader.tsx";
   const productContractPath = "apps/web/src/lib/productContract.ts";
   const homePath = "apps/web/src/app/page.tsx";
+  const landingPath = "apps/web/src/components/landing/LandingPage.tsx";
   const demoPath = "apps/web/src/app/demo/page.tsx";
   const expectationsPath = "apps/web/src/components/symbol/consult/expectations.tsx";
   const portfolioPath = "apps/web/src/components/screens/PortfolioScreen.tsx";
@@ -630,6 +631,15 @@ function checkSourceProductShape() {
     "landing_source_current_copy",
     "Product contract must contain current hero copy and no retired tagline variants.",
     { file: rel(path.join(repoRoot, productContractPath)) }
+  );
+  const landing = readSource(landingPath);
+  assertBlock(
+    landing.includes("/dawo-landing-hero.png") &&
+      landing.includes("/dawo-landing-hero-mobile.png") &&
+      !landing.includes("/dawo-valuation-hero.png"),
+    "landing_hero_product_system_visual",
+    "Landing hero must use the current portfolio + read + tax-cost product visual on desktop and mobile.",
+    { file: rel(path.join(repoRoot, landingPath)) }
   );
   const expectations = readSource(expectationsPath);
   assertBlock(

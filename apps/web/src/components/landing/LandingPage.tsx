@@ -196,16 +196,19 @@ export function LandingPage() {
 
           <div className="landingHeroVisual">
             <div className="landingHeroFrame">
-              <img
-                src="/dawo-valuation-hero.png"
-                alt="Dawo product screen showing the growth assumptions today's NVDA price needs to justify, with evidence by business driver."
-                width="1800"
-                height="911"
-                className="landingHeroImg"
-              />
+              <picture className="landingHeroPicture">
+                <source media="(max-width: 700px)" srcSet="/dawo-landing-hero-mobile.png" />
+                <img
+                  src="/dawo-landing-hero.png"
+                  alt="Dawo product screen showing portfolio exposure, price-implied ticker research, and a tax-cost map."
+                  width="2200"
+                  height="1447"
+                  className="landingHeroImg"
+                />
+              </picture>
             </div>
             <p className="landingHeroVisualCaption">
-              Product screenshot from the demo flow; figures are illustrative, not a live call.
+              Demo flow visual: portfolio exposure, price-needs research, and a tax-cost path. Figures are illustrative.
             </p>
           </div>
         </div>
