@@ -305,6 +305,22 @@ def test_taxonomy_admission_demotes_unstated_ad_impressions_to_segment_growth():
     assert st["segments"][0]["growth_expr"] == "foa_growth"
 
 
+def test_taxonomy_admission_admits_legacy_gaap_margin_source_as_statement_line():
+    st = {"archetype": "general_segments",
+          "segments": [{"id": "total", "label": "Revenue", "weight": 1.0,
+                        "drivers": [{"id": "total_growth", "label": "Revenue growth", "unit": "pct", "kind": "growth", "history_source": "company_segments"}],
+                        "growth_expr": "total_growth"}],
+          "margin_drivers": [{"id": "gross_margin", "label": "Gross margin", "unit": "ratio", "kind": "rate", "history_source": "press_release"}],
+          "margin_expr": "gross_margin", "constants": {}}
+
+    out = TAX.admit_structure("AAPL", "us", None, st, stated={}, layer={"segments": [{"id": "total"}]}, repair=True)
+
+    assert out["status"] == "pass"
+    assert out["drivers"]["gross_margin"]["source_kind"] == "xbrl_statement_line"
+    assert st["margin_drivers"][0]["history_source"] == "xbrl"
+    assert st["margin_drivers"][0]["taxonomy_kind"] == "xbrl_statement_line"
+
+
 def test_a_statement_driver_ignores_document_observations(db_engine, monkeypatch):
     from app.engines.drivers import values as V
     from tests.test_driver_values import HIST, _total

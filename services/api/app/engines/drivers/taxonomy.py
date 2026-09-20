@@ -17,6 +17,21 @@ SOURCE_ISSUER_KPI = {"press_release", "transcript", "filing"}
 SOURCE_SEGMENT = {"company_segments"}
 SOURCE_STATEMENT = {"xbrl", "fmp_statement"}
 WEIGHT_SOURCES = {"company_segments", "stated_level", "stated_level_quarters", "stated_level_annualised"}
+STANDARD_STATEMENT_RATIO_IDS = {
+    "operating_margin",
+    "gaap_operating_margin",
+    "gross_margin",
+    "gaap_gross_margin",
+    "opex_ratio",
+    "operating_expense_ratio",
+    "r_and_d_ratio",
+    "rd_ratio",
+    "sga_ratio",
+    "d_and_a_ratio",
+    "sbc_ratio",
+    "tax_rate",
+    "effective_tax_rate",
+}
 
 
 def _norm_source(driver: dict[str, Any]) -> str:
@@ -78,6 +93,12 @@ def _admit_driver(driver: dict[str, Any], *, role: str, seg: dict[str, Any] | No
 
     if src in SOURCE_STATEMENT:
         kind = "xbrl_statement_line"
+        driver["taxonomy_kind"] = kind
+        return _issue(did, "admitted", role, source_kind=kind)
+
+    if role == "margin" and did in STANDARD_STATEMENT_RATIO_IDS and str(driver.get("unit") or "") == "ratio":
+        kind = "xbrl_statement_line"
+        driver["history_source"] = "xbrl"
         driver["taxonomy_kind"] = kind
         return _issue(did, "admitted", role, source_kind=kind)
 
