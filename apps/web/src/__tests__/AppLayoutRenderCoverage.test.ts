@@ -218,6 +218,11 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(CLIENT_SRC).toContain('new CustomEvent("dawo:api-ok"');
   });
 
+  it("gives the lot-level tax map enough time to finish real computation", () => {
+    const taxMapCall = CLIENT_SRC.slice(CLIENT_SRC.indexOf("export async function getTaxCostMap"));
+    expect(taxMapCall.slice(0, 500)).toContain("timeoutMs: 45_000");
+  });
+
   it("keeps the portfolio-first decision header in the real product, not just demo", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain("function PortfolioDecisionHeader");
     expect(PORTFOLIO_SCREEN_SRC).toContain("const hasRealPortfolio = !sampleActive && !isSampleHoldings(holdings) && holdings.length > 0");

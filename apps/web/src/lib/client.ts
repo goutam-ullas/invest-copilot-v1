@@ -5861,7 +5861,7 @@ export async function getTaxCostMap(body: {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-  });
+  }, { timeoutMs: 45_000 });
 }
 
 export async function getPositionSeed(): Promise<PositionSeed> {
