@@ -22,7 +22,17 @@ export function FetchErrorToast() {
   useEffect(() => {
     // Background reads never toast: the section they feed says what it could
     // not load. A toast is for something the person asked for.
-    const QUIET = [/\/engines\/screener\//, /\/engines\/consensus-trend\//, /\/engines\/drivers\/[^/]+\/(frontier|history)/, /\/engines\/public\//, /\/engines\/ledger\//, /\/engines\/ideas\//];
+    const QUIET = [
+      /\/engines\/screener\//,
+      /\/engines\/consensus-trend\//,
+      /\/engines\/drivers\/[^/]+\/(frontier|history)/,
+      /\/engines\/public\//,
+      /\/engines\/ledger\//,
+      /\/engines\/ideas\//,
+      /\/engines\/expectations\//,
+      /\/engines\/analyst\/(refresh|progress|runs\/active|latest|latest-meta|latest-bundle|research|history)\b/,
+      /\/stock\/demo\//,
+    ];
     function onFail(ev: Event) {
       const detail = (ev as CustomEvent).detail || {};
       if (QUIET.some((re) => re.test(String(detail.path || "")))) return;

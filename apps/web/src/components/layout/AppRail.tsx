@@ -6,7 +6,7 @@
  * The single home for all navigation + chrome, replacing the top header AND
  * the chat panel's view-tab row + new-chat/history strip:
  *   • TOP    — brand mark, chat controls (New chat / History), then the full
- *              primary nav (Today / Portfolio / Positions / Ideas / IPOs / Markets).
+ *              primary nav (Portfolio / Plan / Research).
  *   • BOTTOM — Saved + Workspaces (the "library" pair), running analyses,
  *              notifications, a "+" actions popover (Goal/Import/Connect), and
  *              the account avatar. In a demo session this is Sign-up / Exit.
@@ -15,9 +15,8 @@
  * opens uses `position: fixed` (`.navRailPopover`, and `railMenu` on the three
  * shared widgets) to escape the clip and open from the bottom-left.
  *
- * Active state tracks `rightView` (the desktop working surface) uniformly —
- * the screen-backed items (Today/Portfolio/Ideas) set rightView too via
- * railNavigate. Desktop-only; hidden ≤768px (mobile keeps TopNav + bottom tabs).
+ * Active state tracks `rightView` (the desktop working surface) uniformly.
+ * Desktop-only; hidden ≤768px (mobile keeps TopNav + bottom tabs).
  */
 
 import { useAuth } from "@/providers/AuthProvider";
@@ -62,16 +61,9 @@ const ICON = {
 } satisfies Record<string, IconName>;
 
 // Labels from the canonical VIEW_TITLES map (rail owns the icons + screen wiring).
-// Ordered as the sentence this product tells, not by how often a tab is
-// opened. For the customer it is built for, the portfolio *happened* to them —
-// it is the entry point and where the concentration figure that makes anyone
-// act actually lives. Strategy is what they do about it. Ideas is the reactive
-// lookup for a name they arrived with. Today is the habit that only exists
-// once the first three have been done at least once.
-//
-// Today led this list before, which is right for an established daily habit
-// and wrong today: nobody has one yet, and an empty first tab is a poor
-// opening. Moving it back to the front is one line when that changes.
+// Ordered as the sentence this product tells: what you own, what you plan to
+// do, and the research on any name you arrived with. The daily updates route
+// still exists for notifications and deep links, but it is not a primary tab.
 const NAV_ITEMS: NavItem[] = [
   { label: VIEW_TITLES.portfolio, view: "portfolio", screen: "portfolio", icon: ICON.portfolio },
   // Transition is the research surface: frontiers, what each has lived
@@ -80,7 +72,6 @@ const NAV_ITEMS: NavItem[] = [
   // Ideas carries themes inside it rather than beside it — "what themes are
   // running" and "what names are interesting" are one question asked twice.
   { label: VIEW_TITLES.ideas, view: "ideas", screen: "opportunities", icon: ICON.ideas },
-  { label: VIEW_TITLES.updates, view: "updates", screen: "updates", icon: ICON.today },
 ];
 
 function RailIcon({ name }: { name: IconName }) {
@@ -93,9 +84,8 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
   const [menu, setMenu] = useState<null | "actions" | "account" | "more">(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const initials = email ? email.slice(0, 2).toUpperCase() : "?";
-  // Rail order: Portfolio · Strategy · Ideas · Today — what you hold, what it
-  // should be, what you are considering, what changed. Sectors, Themes, Saved,
-  // IPOs and Macro are segments inside Ideas rather than rail items of their own.
+  // Rail order: Portfolio · Plan · Research. Sectors, Themes, Saved, IPOs and
+  // Macro are segments inside Research rather than rail items of their own.
   const railItems: NavItem[] = [...NAV_ITEMS];
   const moreItems: NavItem[] = [];
 

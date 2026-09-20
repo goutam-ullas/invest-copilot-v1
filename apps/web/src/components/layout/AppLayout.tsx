@@ -1578,6 +1578,7 @@ export function AppLayout() {
                 <div className="mobileMenuSheetDivider" />
               </>
             )}
+            <div className="mobileMenuSheetGroupLabel">Set up your portfolio</div>
             <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) }); }}>
               <Icon name="goal" size={18} strokeWidth={1.5} />
               Set Goal
@@ -1656,20 +1657,8 @@ export function AppLayout() {
         </button>
       )}
 
-      {/* Mobile: Bottom Tab Bar — 3 tabs + three-dot */}
+      {/* Mobile: Bottom Tab Bar — Portfolio, Dawo, and More */}
       <nav className="mobileBottomBar">
-        <button
-          className={`mobileTab ${screen === "updates" && !chatDrawerOpen ? "mobileTabActive" : ""}`}
-          onClick={() => {
-            navigate("updates");
-            if (chatDrawerOpen) toggleChatDrawer();
-            setMobileActionsOpen(false);
-            setMobileMoreOpen(false);
-          }}
-        >
-          <Icon name="today" size={22} />
-          <span className="rd-display">Today</span>
-        </button>
         <button
           className={`mobileTab ${screen === "portfolio" && !chatDrawerOpen ? "mobileTabActive" : ""}`}
           onClick={() => {

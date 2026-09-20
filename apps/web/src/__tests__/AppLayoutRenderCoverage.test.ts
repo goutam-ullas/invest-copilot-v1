@@ -244,8 +244,16 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(drawer).not.toMatch(/>\s*Today\s*<\/button>/);
     expect(drawer).not.toMatch(/>\s*Deploy\s*<\/button>/);
     expect(drawer).not.toContain(">Opportunities</button>");
+    expect(drawer).toContain("Set up your portfolio");
     expect(SRC).toContain("Ask about research…");
     expect(SRC).not.toContain("Ask about ideas…");
+  });
+
+  it("does not expose Today as primary chrome after the portfolio-first nav cleanup", () => {
+    const mobileBottom = SRC.slice(SRC.indexOf('className="mobileBottomBar"'));
+    expect(mobileBottom).not.toContain('navigate("updates")');
+    expect(mobileBottom).not.toMatch(/>\s*Today\s*</);
+    expect(APP_RAIL_SRC).not.toContain("VIEW_TITLES.updates");
   });
 
   it("removes stale demo-mode copy from primary and mobile chrome", () => {

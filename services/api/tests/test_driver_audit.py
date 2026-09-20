@@ -565,8 +565,12 @@ def test_fragile_surface_includes_top_sensitivity_driver_without_variant_delta()
     from app.engines.drivers.consultation import _fragile
 
     drivers = {
-        "services_growth": {"label": "Services growth", "reported": {"value": 0.1}, "trend": {"path": [0.1]}},
-        "cloud_growth": {"label": "Cloud growth", "reported": {"value": 0.2}, "trend": {"path": [0.2]}},
+        "services_growth": {"label": "Services growth",
+                            "reported": {"value": 0.1, "period_end": "2026-06-30", "n_observations": 4, "source": "company_segments"},
+                            "trend": {"path": [0.1]}, "price_implied": {"value": 0.16}},
+        "cloud_growth": {"label": "Cloud growth",
+                         "reported": {"value": 0.2, "period_end": "2026-06-30", "n_observations": 4, "source": "company_segments"},
+                         "trend": {"path": [0.2]}, "price_implied": {"value": 0.24}},
     }
     variant = {"services_growth": {"trend": 0.1, "price_implied": 0.16, "delta": 0.06}}
     sens = [
@@ -578,6 +582,31 @@ def test_fragile_surface_includes_top_sensitivity_driver_without_variant_delta()
 
     assert out[0]["driver_id"] == "cloud_growth"
     assert out[0]["basis"] == "largest valuation sensitivity"
+
+
+def test_fragile_surface_excludes_unprovenanced_top_sensitivity_driver():
+    from app.engines.drivers.consultation import _fragile
+
+    drivers = {
+        "valid_growth": {"label": "Valid growth",
+                         "reported": {"value": 0.1, "period_end": "2026-06-30", "n_observations": 4, "source": "company_segments"},
+                         "trend": {"path": [0.1]}, "price_implied": {"value": 0.16}},
+        "unprinted_mix": {"label": "Unprinted mix",
+                          "reported": {"value": 0.2, "n_observations": 0},
+                          "trend": {"path": [0.2]}, "price_implied": {"value": 0.24}},
+    }
+    variant = {
+        "valid_growth": {"trend": 0.1, "price_implied": 0.16, "delta": 0.06},
+        "unprinted_mix": {"trend": 0.2, "price_implied": 0.24, "delta": 0.04},
+    }
+    sens = [
+        {"driver_id": "valid_growth", "span_pct": 0.10},
+        {"driver_id": "unprinted_mix", "span_pct": 0.90},
+    ]
+
+    out = _fragile(drivers, sens, variant, limit=2)
+
+    assert [item["driver_id"] for item in out] == ["valid_growth"]
 
 
 def test_usefulness_gate_degrades_clean_read_that_hides_the_top_driver(db_engine):
@@ -975,6 +1004,25 @@ def test_integrity_gate_blocks_issuer_invalid_driver_on_public_surfaces(db_engin
     assert "issuer_driver_invalid_headline" in codes
     assert "issuer_driver_invalid_ruler" in codes
     assert out["gate"]["checks"]["issuer_driver_validity"]["mobility_growth"]["price_needs_allowed"] is False
+
+
+def test_integrity_gate_blocks_material_displayed_driver_without_dated_print(db_engine):
+    read = _investor_useful_read()
+    read["drivers"]["delivery_growth"]["reported"] = {"value": 0.25, "period_end": None, "n_observations": 0}
+    read["drivers"]["delivery_growth"]["price_implied"] = {"value": None, "price_at": None}
+    read["drivers"]["delivery_growth"]["definition"] = {"text": "Delivery revenue growth", "denominator": "delivery revenue"}
+    read["sensitivities"].append({
+        "driver_id": "delivery_growth",
+        "span_pct": 0.25,
+        "price_up": 78.0,
+        "price_down": 62.0,
+    })
+
+    with db_engine.connect() as c:
+        out = A.audit(read, c, "us", observations={})
+
+    assert out["gate"]["status"] == "blocked"
+    assert any(b["code"] == "issuer_driver_missing_print_material" and b["driver_id"] == "delivery_growth" for b in out["gate"]["blockers"])
 
 
 def test_integrity_gate_blocks_impossible_ratio(db_engine):

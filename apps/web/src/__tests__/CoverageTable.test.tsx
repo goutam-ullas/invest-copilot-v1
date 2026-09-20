@@ -34,6 +34,14 @@ describe("the coverage table", () => {
     expect(document.body.textContent).not.toMatch(/verdict|conviction|Undervalued|POSITIVE/i);
   });
 
+  it("labels demo views as pre-recorded sample state, not the user's own dated views", () => {
+    render(<CoverageTable initial={DATA} isDemo />);
+    expect(screen.getByText(/sample views pre-recorded for this demo/i)).toBeTruthy();
+    expect(screen.getByText(/Sample view:/).textContent).toContain("hold");
+    expect(document.body.textContent).not.toContain("have a view you recorded");
+    expect(document.body.textContent).not.toContain("Sep 7");
+  });
+
   it("the book (What the Price Needs, release 3): what each price rests on, its bar, the state against it, the user's bar, and the shared dependency", () => {
     const book: any = { ...DATA,
       holdings: [

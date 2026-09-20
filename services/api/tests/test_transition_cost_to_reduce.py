@@ -169,6 +169,87 @@ def test_tax_cost_map_uses_the_same_math_as_the_point_calculator(wired):
     assert_no_recommendation(result)
 
 
+def test_tax_cost_map_reuses_snapshot_lots_and_recent_purchases_across_grid(monkeypatch, wired):
+    import app.engines.transition.plan as plan_engine
+
+    lots = [
+        _lot(1, 20000.0, 12000.0),
+        _lot(2, 10000.0, 1000.0),
+        _lot(3, 10000.0, -2000.0),
+    ]
+    calls = {"snapshot": 0, "lots": 0, "recent": 0}
+
+    def _snapshot(*_a, **_k):
+        calls["snapshot"] += 1
+        return {
+            "ok": True,
+            "holdings": [
+                {"symbol": "ACME", "market_value": 40000.0, "weight": 0.40, "quantity": 400.0},
+                {"symbol": "VOO", "market_value": 60000.0, "weight": 0.60, "quantity": 120.0},
+            ],
+            "total_value": 100000.0,
+            "holding_count": 2,
+        }
+
+    def _open(*_a, **_k):
+        calls["lots"] += 1
+        return {"lots": lots, "unconvertible": []}
+
+    def _recent(*_a, **_k):
+        calls["recent"] += 1
+        return []
+
+    monkeypatch.setattr(plan_engine, "build_position_snapshot", _snapshot)
+    monkeypatch.setattr(path_engine, "_open_lots", _open)
+    monkeypatch.setattr(path_engine, "_recent_purchases", _recent)
+    result = path_engine.tax_cost_map("u1", "ACME", weights=[0.30, 0.20, 0.10, 0.0])
+    assert result["ok"] is True
+    assert len(result["frontier"]) >= 4
+    assert calls == {"snapshot": 1, "lots": 1, "recent": 1}
+
+
+def test_tax_cost_map_reuses_tax_config_across_grid(monkeypatch):
+    import app.engines.tax_engine as tax_engine
+    import app.engines.transition.plan as plan_engine
+
+    monkeypatch.setattr(plan_engine, "build_position_snapshot", lambda *a, **k: {
+        "ok": True,
+        "holdings": [
+            {"symbol": "ACME", "market_value": 40000.0, "weight": 0.40, "quantity": 400.0},
+            {"symbol": "VOO", "market_value": 60000.0, "weight": 0.60, "quantity": 120.0},
+        ],
+        "total_value": 100000.0,
+        "holding_count": 2,
+    })
+    monkeypatch.setattr(path_engine, "_open_lots", lambda *a, **k: {
+        "lots": [_lot(1, 20000.0, 12000.0), _lot(2, 10000.0, 1000.0), _lot(3, 10000.0, -2000.0)],
+        "unconvertible": [],
+    })
+    monkeypatch.setattr(path_engine, "_recent_purchases", lambda *a, **k: [])
+    monkeypatch.setattr(path_engine, "_wash_sale_risks", lambda *a, **k: {"risks": []})
+    calls = {"tax_config": 0}
+
+    def _tax_config(_user_id):
+        calls["tax_config"] += 1
+        return {
+            "jurisdiction": "US",
+            "tax_residence": "US",
+            "citizenship": "US",
+            "federal_bracket": 0.24,
+            "state_rate": 0.0,
+            "stcg_rate": None,
+            "ltcg_rate": 0.15,
+            "niit_applies": False,
+        }
+
+    monkeypatch.setattr(tax_engine, "get_tax_config", _tax_config)
+
+    result = path_engine.tax_cost_map("u1", "ACME", weights=[0.30, 0.20, 0.10, 0.0])
+
+    assert result["ok"] is True
+    assert calls == {"tax_config": 1}
+
+
 def test_tax_cost_map_names_missing_purchase_history(monkeypatch, wired):
     monkeypatch.setattr(path_engine, "_open_lots",
                         lambda *a, **k: {"lots": [], "unconvertible": []})

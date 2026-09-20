@@ -71,6 +71,94 @@ def test_coverage_accepts_provenanced_annual_audited_history(db_engine):
     assert out["drivers"]["adjusted_ebitda_margin"]["annual_authoritative"] == 3
 
 
+def test_repair_removes_unobservable_theme_segment_instead_of_synthesizing_driver(db_engine, monkeypatch):
+    structure = {
+        "archetype": "accelerated_compute",
+        "segments": [
+            {
+                "id": "data_center",
+                "label": "Data Center",
+                "weight": 0.92,
+                "drivers": [{
+                    "id": "data_center_revenue_growth",
+                    "label": "Data Center Revenue",
+                    "unit": "pct",
+                    "kind": "growth",
+                    "history_source": "press_release",
+                }],
+                "growth_expr": "data_center_revenue_growth",
+            },
+            {
+                "id": "edge_computing",
+                "label": "Edge Computing",
+                "weight": 0.08,
+                "drivers": [{
+                    "id": "edge_computing_revenue_growth",
+                    "label": "Edge Computing revenue growth",
+                    "unit": "pct",
+                    "kind": "growth",
+                    "history_source": "press_release",
+                }],
+                "growth_expr": "edge_computing_revenue_growth",
+            },
+        ],
+        "margin_drivers": [{
+            "id": "gross_margin",
+            "label": "Gross margin",
+            "unit": "ratio",
+            "kind": "rate",
+            "history_source": "xbrl",
+        }],
+        "margin_expr": "gross_margin",
+    }
+
+    def fake_segment_layer(symbol, conn):  # noqa: ANN001
+        assert symbol == "NVDA"
+        return {"segments": []}
+
+    def fake_targeted_refresh(*args, **kwargs):  # noqa: ANN001
+        return {"ok": True, "remaining_stale": ["edge_computing_revenue_growth"]}
+
+    def fake_identity(symbol, conn, st):  # noqa: ANN001
+        return {"ok": True, "reason": "test"}
+
+    monkeypatch.setattr("app.engines.drivers.model.segment_layer_from_data", fake_segment_layer)
+    monkeypatch.setattr("app.engines.drivers.observations.targeted_refresh_driver_kpis", fake_targeted_refresh)
+    monkeypatch.setattr(R, "_identity_for", fake_identity)
+
+    with db_engine.connect() as conn:
+        store_structure(conn, "NVDA", "us", structure, status="active", identity={"ok": True}, authored_by="test")
+        read = {
+            "ok": True,
+            "symbol": "NVDA",
+            "structure": {"version": 1, "status": "active"},
+            "drivers": {
+                "edge_computing_revenue_growth": {
+                    "label": "Edge Computing revenue growth",
+                    "reported": {"value": None, "period_end": None, "n_observations": 0},
+                }
+            },
+            "audit": {
+                "gate": {
+                    "status": "blocked",
+                    "blockers": [{
+                        "code": "issuer_driver_missing_print_material",
+                        "driver_id": "edge_computing_revenue_growth",
+                        "text": "missing print",
+                    }],
+                }
+            },
+        }
+
+        out = R.repair_read("NVDA", "us", read, conn)
+        latest = latest_structure(conn, "NVDA", "us")["structure"]
+
+    assert out["changed"] is True
+    assert any(a.get("kind") == "remove_unobservable_theme_segment" for a in out["actions"])
+    assert [s["id"] for s in latest["segments"]] == ["data_center"]
+    assert latest["segments"][0]["weight"] == pytest.approx(1.0)
+
+
 def _degraded_warning(code: str, did: str = "total_growth") -> dict:
     return {
         "ok": True,
@@ -278,6 +366,58 @@ def test_repair_replaces_invalid_margin_ratio_with_operating_margin(db_engine):
     assert cur["structure"]["margin_expr"] == "operating_margin"
     assert cur["structure"]["margin_basis"] == "operating_margin"
     assert cur["structure"]["margin_drivers"][0]["id"] == "operating_margin"
+
+
+def test_repair_refreshes_missing_print_material_driver_then_demotes(db_engine, monkeypatch):
+    structure = _structure()
+    structure["segments"] = [{
+        "id": "compute",
+        "label": "Compute",
+        "weight": 1.0,
+        "drivers": [{"id": "edge_computing_growth", "label": "Edge computing growth", "unit": "pct", "kind": "growth"}],
+        "growth_expr": "edge_computing_growth",
+    }]
+    calls: list[dict] = []
+
+    def fake_refresh(symbol, region="us", *, driver_ids=None, conn=None, require_current_period=False, **_kwargs):  # noqa: ANN001
+        calls.append({
+            "symbol": symbol,
+            "region": region,
+            "driver_ids": sorted(driver_ids or []),
+            "require_current_period": require_current_period,
+        })
+        return {"ok": False, "strategy": "targeted", "company_segments": 0}
+
+    monkeypatch.setattr("app.engines.drivers.observations.targeted_refresh_driver_kpis", fake_refresh)
+    read = {
+        "drivers": {
+            "edge_computing_growth": {
+                "label": "Edge computing growth",
+                "reported": {"value": None, "period_end": None, "n_observations": 0},
+            }
+        },
+        "audit": {"gate": {"status": "blocked", "blockers": [{
+            "code": "issuer_driver_missing_print_material",
+            "driver_id": "edge_computing_growth",
+            "root_cause": "driver_missing_dated_print",
+        }]}},
+    }
+
+    with db_engine.connect() as conn:
+        store_structure(conn, "UBER", "us", structure, status="active", identity={"ok": True}, authored_by="test")
+        out = R.repair_read("UBER", "us", read, conn)
+        cur = latest_structure(conn, "UBER", "us")
+
+    assert calls == [{
+        "symbol": "UBER",
+        "region": "us",
+        "driver_ids": ["edge_computing_growth"],
+        "require_current_period": False,
+    }]
+    assert out["ok"] is True and out["changed"] is True and out["unfixed"] == []
+    assert [a["kind"] for a in out["actions"]] == ["targeted_refresh_driver_kpis", "collapse_stale_segment_to_growth"]
+    assert cur["structure"]["segments"][0]["growth_expr"] == "compute_growth"
+    assert cur["structure"]["segments"][0]["drivers"][0]["id"] == "compute_growth"
 
 
 def test_repair_creates_driver_specific_watch_for_usefulness_gap(db_engine):
@@ -568,6 +708,53 @@ def test_provider_quarantine_keeps_deterministic_source_computations():
     ) is None
 
 
+def test_provider_quarantine_rejects_ambiguous_derived_multi_period_growth():
+    driver = {
+        "id": "iphone_growth",
+        "label": "iPhone revenue growth",
+        "unit": "pct",
+        "kind": "growth",
+        "history_source": "company_segments",
+    }
+    quote = (
+        "derived: iPhone revenue 160,561 vs 196,515 a year earlier. "
+        "iPhone $ | 54,252 | | | $ | 44,582 | | | $ | 196,515 | | | $ | 160,561"
+    )
+
+    assert R._bad_observation_reason(
+        driver,
+        -0.18295804,
+        "pct",
+        "press_release",
+        quote,
+    ) == "ambiguous_multi_period_derived_growth"
+
+
+def test_provider_quarantine_rejects_guidance_and_impossible_computed_ratio():
+    driver = {
+        "id": "non_gaap_operating_margin",
+        "label": "Non-GAAP operating margin",
+        "unit": "ratio",
+        "kind": "rate",
+        "history_source": "xbrl",
+    }
+
+    assert R._bad_observation_reason(
+        driver,
+        7897334.5,
+        "ratio",
+        "press_release",
+        "derived: Non-GAAP operating income 16,000,000,000 / Non-GAAP sales 2,026. Fourth quarter fiscal year 2026 Non-GAAP operating income guidance of approximately 66 percent of projected revenue.",
+    ) == "guidance_not_reported_print"
+    assert R._bad_observation_reason(
+        driver,
+        1.0,
+        "ratio",
+        "transcript",
+        "derived: Non-GAAP operating income 77 / Non-GAAP sales 77. Consolidated revenue was $16 billion and non-GAAP operating income was $11 billion.",
+    ) == "computed_ratio_out_of_bounds"
+
+
 def test_provider_quarantine_keeps_driver_specific_release_table_row():
     driver = {
         "id": "third_party_seller_services_growth",
@@ -650,6 +837,34 @@ def test_provider_quarantine_accepts_yoy_suffix_segment_aliases():
         "press_release",
         "(Dollars in millions) | | Q3 26 | | | | Q3 25 | | Change Semiconductor solutions | | $ | 20,839 | | | 70 | % | | | | | | | $ | 9,166 | | | 57 | % | | +127 | %",
     ) is None
+
+
+def test_provider_quarantine_accepts_company_segment_source_lineage_without_exact_label_alias():
+    driver = {
+        "id": "aws_net_sales_growth",
+        "label": "AWS net sales",
+        "unit": "pct",
+        "kind": "growth",
+        "history_source": "company_segments",
+        "segment": "amazon_web_services",
+    }
+    quote = "Amazon Web Services revenue 42,232,000,000 vs 30,873,000,000 a year earlier"
+
+    assert R._bad_observation_reason(driver, 0.36792666, "pct", "company_segments", quote) is None
+
+
+def test_provider_quarantine_rejects_full_segment_print_for_rest_of_segment_residual():
+    driver = {
+        "id": "intelligent_cloud_growth",
+        "label": "Intelligent Cloud revenue growth (rest of segment)",
+        "unit": "pct",
+        "kind": "growth",
+        "history_source": "company_segments",
+        "segment": "intelligent_cloud",
+    }
+    quote = "segment revenue 137,791,000,000 vs 106,265,000,000 in the prior fiscal year"
+
+    assert R._bad_observation_reason(driver, 0.29667342, "pct", "company_segments", quote) == "quote_not_specific_to_driver"
 
 
 def test_provider_quarantine_rejects_table_alias_without_reported_number():

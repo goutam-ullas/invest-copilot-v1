@@ -918,6 +918,7 @@ def _tax_for_slice(
     selected: list[dict],
     account_type: str | None,
     residence: str | None = None,
+    tax_config: dict | None = None,
 ) -> dict:
     """Estimated tax on one year's realised gains, via the existing engine.
 
@@ -958,6 +959,7 @@ def _tax_for_slice(
             gains_summary=summary,
             account_type=account_type,
             tax_residence=(residence or "").upper() or None,
+            tax_config=tax_config,
         )
     except Exception as exc:
         log.warning("_tax_for_slice: tax engine unavailable: %s", exc)
@@ -1418,6 +1420,7 @@ def _if_waited(
     account_type: str | None,
     residence: str | None,
     trading_cost: float,
+    tax_config: dict | None = None,
 ) -> dict | None:
     """The same sale costed after its near-term lots turn long-term.
 
@@ -1440,7 +1443,7 @@ def _if_waited(
         else s
         for s in selected
     ]
-    tax = _tax_for_slice(user_id, waited, account_type, residence=residence)
+    tax = _tax_for_slice(user_id, waited, account_type, residence=residence, tax_config=tax_config)
     liability = tax.get("estimated_tax")
     if liability is None:
         liability = tax.get("estimated_total_tax")
@@ -1455,6 +1458,118 @@ def _if_waited(
             f"{len(crossing)} lot{'s' if len(crossing) != 1 else ''} cross into "
             f"long-term treatment within {days} days; this is the same sale at "
             "today's prices with those lots taxed as long-term."
+        ),
+    }
+
+
+def _cost_to_reduce_from_state(
+    user_id: str,
+    symbol: str,
+    to_weight: float,
+    *,
+    total: float,
+    current_value: float,
+    current_weight: float,
+    lots: list[dict],
+    unconvertible: list[dict],
+    recent_purchases: list[dict] | None,
+    account_type: str | None,
+    residence: str | None,
+    cost_bps: float,
+    tax_ccy: str,
+    tax_config: dict | None = None,
+) -> dict:
+    if to_weight >= current_weight:
+        return {
+            "ok": True,
+            "engine_version": ENGINE_VERSION,
+            "symbol": symbol,
+            "currency": tax_ccy,
+            "current_weight": round(current_weight, 6),
+            "current_value": round(current_value, 2),
+            "to_weight": round(to_weight, 6),
+            "nothing_to_do": True,
+            "detail": "That is at or above what you already hold, so nothing is sold.",
+        }
+
+    if not lots:
+        return {
+            "ok": False,
+            "error": "no_lots",
+            "detail": (
+                "No purchase history on file for this holding, so the tax on "
+                "selling it cannot be computed. Import your transactions to "
+                "get this number."
+            ),
+            "unconvertible": unconvertible,
+        }
+
+    # Selling changes the denominator: raising P from a book of T leaves the
+    # position at (V-P) of (T-P) only if the proceeds leave the portfolio.
+    # They do not — this is a reallocation, so the total stays and the
+    # arithmetic is the simple one.
+    target_value = to_weight * total
+    amount = current_value - target_value
+
+    lots_for_sale = _pool_section_104(lots) if (residence or "").lower() in ("uk", "gb") else lots
+    drawn = _select_lots_for_reduction(_make_pool(lots_for_sale), amount)
+    tax = _tax_for_slice(user_id, drawn["selected"], account_type, residence=residence, tax_config=tax_config)
+    cost = drawn["proceeds"] * (cost_bps / 10000.0)
+    estimated_tax = float(tax.get("estimated_tax") or tax.get("estimated_total_tax") or 0.0)
+
+    wash = _wash_sale_risks(
+        [{"steps": [{
+            "step_index": 0,
+            "tax_year": _today().year,
+            "sales": drawn["selected"],
+        }]}],
+        recent_purchases or [],
+        residence,
+    )
+
+    lots_out = [{
+        "acquired": s.get("acquired"),
+        "quantity": round(float(s["quantity"]), 4),
+        "proceeds": round(float(s["proceeds"]), 2),
+        "realised_gain": round(float(s["realised_gain"]), 2),
+        "term": s.get("term"),
+        "days_to_long_term": s.get("days_to_long_term"),
+        "fraction_of_lot": round(float(s.get("fraction_of_lot") or 1.0), 4),
+    } for s in drawn["selected"]]
+
+    if_waited = _if_waited(
+        user_id, drawn["selected"], account_type, residence, cost, tax_config=tax_config,
+    )
+
+    return {
+        "ok": True,
+        "engine_version": ENGINE_VERSION,
+        "symbol": symbol,
+        "currency": tax_ccy,
+        "current_weight": round(current_weight, 6),
+        "current_value": round(current_value, 2),
+        "to_weight": round(to_weight, 6),
+        "nothing_to_do": False,
+        "lots": lots_out,
+        "if_waited": if_waited,
+        "sell_value": round(drawn["proceeds"], 2),
+        "shortfall": round(drawn["shortfall"], 2),
+        "realised_gain": round(drawn["realised_gain"], 2),
+        "estimated_tax": round(estimated_tax, 2),
+        "trading_cost": round(cost, 2),
+        "total_cost": round(estimated_tax + cost, 2),
+        "cost_per_pound_moved": (
+            round((estimated_tax + cost) / drawn["proceeds"], 4)
+            if drawn["proceeds"] > 0 else None
+        ),
+        "lots_used": len(drawn["selected"]),
+        "tax_detail": tax,
+        "wash_sale_risks": wash,
+        "unconvertible_lots": unconvertible,
+        "basis": (
+            "Lots are drawn cheapest-gain-first, which is the tax-minimising "
+            "order. The tax figure is an estimate on this year's realised "
+            "gains at your stated residence, not a filing."
         ),
     }
 
@@ -1491,121 +1606,30 @@ def cost_to_reduce(
         if held is None:
             return {"ok": False, "error": "not_held", "symbol": symbol}
 
+        tax_ccy = _tax_currency(residence)
         current_value = float(held["market_value"])
         current_weight = current_value / total if total else 0.0
-        if to_weight >= current_weight:
-            return {
-                "ok": True,
-                "engine_version": ENGINE_VERSION,
-                "symbol": symbol,
-                "current_weight": round(current_weight, 6),
-                "to_weight": round(to_weight, 6),
-                "nothing_to_do": True,
-                "detail": "That is at or above what you already hold, so nothing is sold.",
-            }
-
-        # Selling changes the denominator: raising P from a book of T leaves the
-        # position at (V-P) of (T-P) only if the proceeds leave the portfolio.
-        # They do not — this is a reallocation, so the total stays and the
-        # arithmetic is the simple one.
-        target_value = to_weight * total
-        amount = current_value - target_value
-
-        tax_ccy = _tax_currency(residence)
         opened = _open_lots(user_id, account_id, [symbol], tax_currency=tax_ccy)
         lots = opened.get("lots") or []
         unconvertible = opened.get("unconvertible") or []
-        if not lots:
-            return {
-                "ok": False,
-                "error": "no_lots",
-                "detail": (
-                    "No purchase history on file for this holding, so the tax on "
-                    "selling it cannot be computed. Import your transactions to "
-                    "get this number."
-                ),
-                "unconvertible": unconvertible,
-            }
-
-        if (residence or "").lower() in ("uk", "gb"):
-            lots = _pool_section_104(lots)
-
-        drawn = _select_lots_for_reduction(_make_pool(lots), amount)
-        tax = _tax_for_slice(user_id, drawn["selected"], account_type, residence=residence)
-        cost = drawn["proceeds"] * (cost_bps / 10000.0)
-        estimated_tax = float(tax.get("estimated_tax") or tax.get("estimated_total_tax") or 0.0)
-
-        # The wash-sale checker walks the staged-route structure, so this single
-        # immediate sale is wrapped as a one-step route rather than given its own
-        # near-duplicate implementation. Two copies of a rule this fiddly would
-        # drift, and the version that drifted would be the one nobody was looking
-        # at.
-        wash = _wash_sale_risks(
-            [{"steps": [{
-                "step_index": 0,
-                "tax_year": _today().year,
-                "sales": drawn["selected"],
-            }]}],
-            _recent_purchases(
-                user_id, account_id, [symbol],
-                _today() - timedelta(days=WASH_SALE_WINDOW_DAYS),
-            ),
-            residence,
+        recent = _recent_purchases(
+            user_id, account_id, [symbol],
+            _today() - timedelta(days=WASH_SALE_WINDOW_DAYS),
         )
-
-        # The lots behind the figure, in the order they are drawn, so the reader
-        # can see where the number comes from. No per-lot tax: the estimate is
-        # progressive on the year's total, so a per-lot split would be an
-        # allocation dressed as a fact.
-        lots_out = [{
-            "acquired": s.get("acquired"),
-            "quantity": round(float(s["quantity"]), 4),
-            "proceeds": round(float(s["proceeds"]), 2),
-            "realised_gain": round(float(s["realised_gain"]), 2),
-            "term": s.get("term"),
-            "days_to_long_term": s.get("days_to_long_term"),
-            "fraction_of_lot": round(float(s.get("fraction_of_lot") or 1.0), 4),
-        } for s in drawn["selected"]]
-
-        # The one timing choice the figure turns on: short-term lots that cross
-        # into long-term treatment within NEAR_LONG_TERM_DAYS. The same slice is
-        # re-costed with those lots as long-term, at today's prices — a what-if
-        # on the rate, not a forecast of the price.
-        if_waited = _if_waited(
-            user_id, drawn["selected"], account_type, residence, cost,
+        return _cost_to_reduce_from_state(
+            user_id, symbol, to_weight,
+            total=total,
+            current_value=current_value,
+            current_weight=current_weight,
+            lots=lots,
+            unconvertible=unconvertible,
+            recent_purchases=recent,
+            account_type=account_type,
+            residence=residence,
+            cost_bps=cost_bps,
+            tax_ccy=tax_ccy,
+            tax_config=None,
         )
-
-        return {
-            "ok": True,
-            "engine_version": ENGINE_VERSION,
-            "symbol": symbol,
-            "currency": tax_ccy,
-            "current_weight": round(current_weight, 6),
-            "current_value": round(current_value, 2),
-            "to_weight": round(to_weight, 6),
-            "nothing_to_do": False,
-            "lots": lots_out,
-            "if_waited": if_waited,
-            "sell_value": round(drawn["proceeds"], 2),
-            "shortfall": round(drawn["shortfall"], 2),
-            "realised_gain": round(drawn["realised_gain"], 2),
-            "estimated_tax": round(estimated_tax, 2),
-            "trading_cost": round(cost, 2),
-            "total_cost": round(estimated_tax + cost, 2),
-            "cost_per_pound_moved": (
-                round((estimated_tax + cost) / drawn["proceeds"], 4)
-                if drawn["proceeds"] > 0 else None
-            ),
-            "lots_used": len(drawn["selected"]),
-            "tax_detail": tax,
-            "wash_sale_risks": wash,
-            "unconvertible_lots": unconvertible,
-            "basis": (
-                "Lots are drawn cheapest-gain-first, which is the tax-minimising "
-                "order. The tax figure is an estimate on this year's realised "
-                "gains at your stated residence, not a filing."
-            ),
-        }
     except Exception as exc:
         log.exception("cost_to_reduce failed: %s", exc)
         return {"ok": False, "error": str(exc)}
@@ -1712,10 +1736,20 @@ def tax_cost_map(
             return {"ok": False, "error": str(exc)}
 
         tax_ccy = _tax_currency(residence)
+        tax_config = None
+        try:
+            from ..tax_engine import get_tax_config
+            tax_config = get_tax_config(user_id)
+        except Exception as exc:
+            log.warning("tax_cost_map: tax config cache unavailable: %s", exc)
         opened = _open_lots(user_id, account_id, [symbol], tax_currency=tax_ccy)
         lots = opened.get("lots") or []
         unconvertible = opened.get("unconvertible") or []
         data_quality = _tax_map_data_quality(current_value, lots, unconvertible)
+        recent = _recent_purchases(
+            user_id, account_id, [symbol],
+            _today() - timedelta(days=WASH_SALE_WINDOW_DAYS),
+        )
         if not lots:
             return {
                 "ok": False,
@@ -1758,12 +1792,19 @@ def tax_cost_map(
                     "detail": "Current exposure; nothing is sold at this point on the map.",
                 }
             else:
-                point = cost_to_reduce(
+                point = _cost_to_reduce_from_state(
                     user_id, symbol, weight,
-                    account_id=account_id,
+                    total=total,
+                    current_value=current_value,
+                    current_weight=current_weight,
+                    lots=lots,
+                    unconvertible=unconvertible,
+                    recent_purchases=recent,
                     account_type=account_type,
                     residence=residence,
                     cost_bps=cost_bps,
+                    tax_ccy=tax_ccy,
+                    tax_config=tax_config,
                 )
                 if not point.get("ok"):
                     return {

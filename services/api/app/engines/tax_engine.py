@@ -576,6 +576,7 @@ def estimate_tax_liability(
     account_type: str | None = None,
     tax_residence: str | None = None,
     citizenship: str | None = None,
+    tax_config: dict | None = None,
 ) -> dict:
     """
     Estimate tax owed based on gains summary and user's tax config.
@@ -585,7 +586,7 @@ def estimate_tax_liability(
     if not TAX_ENGINE_ENABLED:
         return {"ok": True, "skipped": True}
     try:
-        cfg = get_tax_config(user_id)
+        cfg = dict(tax_config) if isinstance(tax_config, dict) else get_tax_config(user_id)
         jurisdiction = cfg.get("jurisdiction", "US")
         _residence = tax_residence or cfg.get("tax_residence", "US")
 

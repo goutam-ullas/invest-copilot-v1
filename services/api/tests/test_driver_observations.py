@@ -69,6 +69,17 @@ def test_xbrl_observations_carry_quotes_and_refs(db_engine):
     assert not [r for r in rows if r["driver_id"] == "iphone_units_growth"]        # not XBRL-derivable
 
 
+def test_gaap_gross_margin_alias_uses_xbrl_gross_profit_over_revenue(db_engine):
+    _facts(db_engine, "NVDA")
+    with db_engine.connect() as c:
+        rows = O.xbrl_observations("NVDA", c, {"gaap_gross_margin"})
+
+    gm = [r for r in rows if r["driver_id"] == "gaap_gross_margin"]
+    assert gm
+    assert all(abs(r["value"] - 0.6) < 1e-9 for r in gm)
+    assert all(r["source"] == "xbrl" for r in gm)
+
+
 def test_fmp_statement_observations_cover_non_us_current_statements():
     annual = [
         {"date": "2025-12-31", "reportedCurrency": "TWD", "revenue": 384.0, "grossProfit": 230.4,
@@ -363,6 +374,28 @@ def test_deterministic_release_parser_captures_split_revenue_table_row(db_engine
     assert len(got) == 1
     assert got[0]["value"] == pytest.approx(0.28)
     assert "5,245" in got[0]["quote"]
+
+
+def test_deterministic_release_parser_skips_ambiguous_quarter_and_ytd_level_row(db_engine):
+    _facts(db_engine, "AAPL")
+    structure = {
+        "segments": [{"id": "iphone", "label": "iPhone", "weight": 1.0,
+                      "drivers": [{"id": "iphone_growth", "label": "iPhone revenue growth",
+                                   "unit": "pct", "kind": "growth", "history_source": "company_segments",
+                                   "segment": "iphone"}],
+                      "growth_expr": "iphone_growth"}],
+        "margin_drivers": [],
+    }
+    doc = {"date": "2026-07-25", "ref": "release-q3",
+           "content": ("Revenue by Category\n"
+                       "iPhone $ | 54,252 | | | $ | 44,582 | | | $ | 196,515 | | | $ | 160,561\n"
+                       + ("filler " * 100))}
+    with db_engine.connect() as c:
+        rows, stats = O.extract_from_documents("AAPL", c, structure, [doc], source="press_release",
+                                               call=lambda *a, **k: {"observations": []}, model="m")
+
+    assert [r for r in rows if r["driver_id"] == "iphone_growth"] == []
+    assert stats.get("deterministic_admitted", 0) == 0
 
 
 def test_deterministic_release_parser_captures_net_sales_table_rows(db_engine):

@@ -1199,7 +1199,15 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     return () => window.removeEventListener("dawo-conviction-committed", onCommitted);
   }, [rd, loadConvictionStatus]);
 
-  if (loading && !metricsReady) return <LoadingState message="Loading portfolio data..." variant="screen" showProgress />;
+  if (loading && !metricsReady) {
+    return (
+      <LoadingState
+        message={isDemoSession ? "Preparing the sample portfolio..." : "Loading portfolio data..."}
+        variant="screen"
+        showProgress
+      />
+    );
+  }
 
   const sortIndicator = (key: SortKey) => {
     if (sortKey !== key) return "";
@@ -1801,7 +1809,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       {!holdingsOnly && dataWarming && (
         <div className="dataWarmingBanner">
           <span className="dataWarmingSpinner" />
-          Setting up your portfolio data… Some metrics may take a moment to appear.
+          {isDemoSession
+            ? "Preparing sample reads, health, and holdings… The portfolio will fill in momentarily."
+            : "Setting up your portfolio data… Some metrics may take a moment to appear."}
         </div>
       )}
 
@@ -1989,7 +1999,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
       <section id="holdings-coverage" ref={coverageRef} className="strategySection portfolioScrollAnchor">
         <h2 className="strategySectionTitle rd-display">Holdings</h2>
-        <CoverageTable onOpen={(sym) => onOpenResearch?.(sym)} fallbackHoldings={holdings} />
+        <CoverageTable onOpen={(sym) => onOpenResearch?.(sym)} fallbackHoldings={holdings} isDemo={isDemoSession} />
       </section>
 
       {/* ══════════════════════════════════════════

@@ -41,6 +41,15 @@ STALE_REPAIR_WARNING_CODES = {
     "stale_material_driver",
     "stale_displayed_driver",
 }
+MISSING_PRINT_REPAIR_BLOCKER_CODES = {
+    "issuer_driver_missing_print_material",
+    "issuer_driver_invalid_admitted",
+    "issuer_driver_invalid_headline",
+    "issuer_driver_invalid_path",
+    "issuer_driver_invalid_ruler",
+    "issuer_driver_invalid_case_reference",
+    "issuer_driver_invalid_fragility",
+}
 SUPPORT_REPAIR_KINDS = {
     "ensure_driver_watch",
     "quarantine_invalid_provider_observations",
@@ -139,6 +148,98 @@ def _collapse_segment_to_growth(st: dict, did: str) -> dict | None:
     }
 
 
+def _reported_segment_ids(symbol: str, conn) -> set[str]:
+    try:
+        layer = M.segment_layer_from_data(symbol, conn)
+        return {
+            str(s.get("id"))
+            for s in (layer.get("segments") or [])
+            if isinstance(s, dict) and s.get("id")
+        }
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return set()
+
+
+def _renormalize_segment_weights(st: dict) -> None:
+    segs = [s for s in (st.get("segments") or []) if isinstance(s, dict)]
+    total = 0.0
+    for seg in segs:
+        try:
+            total += float(seg.get("weight") or 0.0)
+        except (TypeError, ValueError):
+            pass
+    if total <= 0:
+        if segs:
+            each = 1.0 / len(segs)
+            for seg in segs:
+                seg["weight"] = each
+        return
+    for seg in segs:
+        try:
+            seg["weight"] = float(seg.get("weight") or 0.0) / total
+        except (TypeError, ValueError):
+            seg["weight"] = 0.0
+
+
+def _remove_unobservable_segment(st: dict, symbol: str, conn, did: str) -> dict | None:
+    seg = _segment_for_driver(st, did)
+    if not seg:
+        return None
+    sid = str(seg.get("id") or "")
+    if not sid:
+        return None
+    # If the segment is a reported issuer partition, preserve it and let
+    # segment-level collapse handle the repair. If it is not reported and has
+    # no dated print, it is a theme, not a valuation driver.
+    if sid in _reported_segment_ids(symbol, conn):
+        return None
+    segs = [s for s in (st.get("segments") or []) if isinstance(s, dict)]
+    if len(segs) <= 1:
+        return None
+    before = {
+        "segment": sid,
+        "weight": seg.get("weight"),
+        "drivers": copy.deepcopy(seg.get("drivers") or []),
+        "growth_expr": seg.get("growth_expr"),
+    }
+    st["segments"] = [s for s in segs if str(s.get("id") or "") != sid]
+    st["collapsed"] = sorted(set((st.get("collapsed") or []) + [sid]))
+    _renormalize_segment_weights(st)
+    return {
+        "kind": "remove_unobservable_theme_segment",
+        "driver_id": did,
+        "segment": sid,
+        "before": before,
+        "after": {
+            "segments": [s.get("id") for s in st.get("segments") or []],
+            "weights": {s.get("id"): s.get("weight") for s in st.get("segments") or []},
+        },
+        "root_cause": "material driver belonged to an unreported theme segment and still had no dated issuer print after scoped source refresh",
+    }
+
+
+def _driver_segment_is_reported(st: dict, symbol: str, conn, did: str) -> bool:
+    seg = _segment_for_driver(st, did)
+    if not seg:
+        return True
+    sid = str(seg.get("id") or "")
+    return bool(sid and sid in _reported_segment_ids(symbol, conn))
+
+
+def _can_remove_unobservable_segment(st: dict, symbol: str, conn, did: str) -> bool:
+    if _driver_segment_is_reported(st, symbol, conn, did):
+        return False
+    seg = _segment_for_driver(st, did)
+    if not seg:
+        return False
+    segs = [s for s in (st.get("segments") or []) if isinstance(s, dict)]
+    return len(segs) > 1
+
+
 def _latest_driver_period(conn, symbol: str, region: str, driver_id: str, fallback: str | None = None) -> str | None:
     try:
         row = conn.execute(text("""
@@ -168,6 +269,64 @@ def _driver_still_stale(conn, symbol: str, region: str, driver_id: str, newest: 
         return q is None or q >= 1
     except Exception:
         return True
+
+
+def _driver_has_dated_print(conn, symbol: str, region: str, driver_id: str, fallback: dict | None = None) -> bool:
+    try:
+        row = conn.execute(text("""
+            SELECT value, period_end, source, source_ref
+            FROM driver_kpi_observations
+            WHERE symbol = :s AND region = :r AND driver_id = :d
+            ORDER BY period_end DESC
+            LIMIT 1
+        """), {"s": symbol.upper(), "r": region, "d": driver_id}).fetchone()
+        if row and row[0] is not None and row[1]:
+            return True
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+    rep = (fallback or {}).get("reported") or {}
+    try:
+        n = int(rep.get("n_observations") or 0)
+    except (TypeError, ValueError):
+        n = 0
+    return bool(rep.get("value") is not None and rep.get("period_end") and n > 0)
+
+
+def _driver_has_valid_dated_print(conn, symbol: str, region: str, driver_id: str, driver: dict | None = None,
+                                  fallback: dict | None = None) -> bool:
+    meta = driver or fallback or {"id": driver_id, "label": driver_id}
+    try:
+        rows = conn.execute(text("""
+            SELECT value, period_end, unit, source, quote
+            FROM driver_kpi_observations
+            WHERE symbol = :s AND region = :r AND driver_id = :d
+            ORDER BY period_end DESC
+            LIMIT 12
+        """), {"s": symbol.upper(), "r": region, "d": driver_id}).fetchall()
+        for value, period_end, unit, source, quote in rows:
+            if value is None or not period_end:
+                continue
+            reason = _bad_observation_reason(meta, float(value), unit, source, quote)
+            if not reason:
+                return True
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+    rep = (fallback or {}).get("reported") or {}
+    try:
+        n = int(rep.get("n_observations") or 0)
+    except (TypeError, ValueError):
+        n = 0
+    if not (rep.get("value") is not None and rep.get("period_end") and n > 0):
+        return False
+    reason = _bad_observation_reason(meta, float(rep.get("value")), rep.get("unit") or meta.get("unit"),
+                                     rep.get("source"), rep.get("quote"))
+    return reason is None
 
 
 def _repair_direction(st: dict, did: str) -> dict | None:
@@ -380,11 +539,47 @@ def _looks_like_deterministic_derived_row(source: str | None, quote: str) -> boo
     return q.startswith("identity:") or q.startswith("derived:")
 
 
-def _looks_like_deterministic_source_computation(source: str | None, quote: str) -> bool:
+def _deterministic_source_computation_status(driver: dict, value: float | None, unit: str | None,
+                                             source: str | None, quote: str) -> tuple[bool, str | None]:
     if str(source or "").lower() not in {"press_release", "filing", "transcript"}:
-        return False
-    q = str(quote or "").lower()
-    return q.startswith("derived:")
+        return False, None
+    q = str(quote or "").strip()
+    if not q.lower().startswith("derived:"):
+        return False, None
+    if re.search(r"\b(expect|expects|expected|guidance|outlook|anticipate|anticipates|forecast|will be)\b", q, re.I):
+        return True, "guidance_not_reported_print"
+    u = unit or driver.get("unit") or "pct"
+    try:
+        v = float(value) if value is not None else None
+    except (TypeError, ValueError):
+        v = None
+    if u == "ratio":
+        if v is None:
+            return True, "computed_ratio_missing_value"
+        if v < -0.25 or v >= 0.95:
+            return True, "computed_ratio_out_of_bounds"
+        return True, None
+    if u == "pct" and str(driver.get("kind") or "growth").lower() == "growth":
+        try:
+            from . import observations as O
+
+            source_values = [x for x in O._table_money_amounts_after_derived_prefix(q) if not (1900 <= x <= 2100)]
+            source_fragment = q.split(". ", 1)[-1]
+            phrases = [
+                str(driver.get("stated_as") or ""),
+                str(driver.get("label") or "").replace(" revenue growth", "").replace(" net sales growth", "").replace(" revenue", "").replace(" growth", ""),
+                str(driver.get("_segment_label") or ""),
+            ]
+            local_values = [x for x in O._money_amounts_after_phrase(source_fragment, phrases) if not (1900 <= x <= 2100)]
+        except Exception:
+            source_values = []
+            local_values = []
+        if len(source_values) > 2 and len(local_values) != 2 and "%" not in q.split(". ", 1)[-1]:
+            return True, "ambiguous_multi_period_derived_growth"
+        if v is not None and abs(v) > 5:
+            return True, "computed_growth_out_of_bounds"
+        return True, None
+    return True, None
 
 
 def _looks_like_document_level_growth_row(driver: dict, unit: str | None, source: str | None, quote: str) -> bool:
@@ -409,13 +604,14 @@ def _looks_like_company_segment_growth_row(driver: dict, unit: str | None, sourc
         return False
     if str(driver.get("kind") or "growth").lower() != "growth":
         return False
-    if str(driver.get("history_source") or "") != "company_segments":
+    if "(rest of segment)" in str(driver.get("label") or "").lower():
         return False
     q = str(quote or "")
     qn = re.sub(r"\s+", " ", re.sub(r"[^a-z0-9%$.]+", " ", q.lower())).strip()
     if " vs " not in q.lower() or not _REVENUE_MEASURE.search(q):
         return False
-    return "segment revenue" in q.lower() or _quote_matches_driver_alias(driver, qn)
+    ql = q.lower()
+    return "year earlier" in ql or "prior fiscal year" in ql or "prior year" in ql or _quote_matches_driver_alias(driver, qn)
 
 
 def _quote_contains_reported_number(value: float | None, unit: str | None, quote_norm: str) -> bool:
@@ -467,14 +663,19 @@ def _bad_observation_reason(driver: dict, value: float | None, unit: str | None,
     label = str(driver.get("label") or driver.get("id") or "")
     if "(rest of segment)" in label.lower() and source != "company_segments":
         return "rest_of_segment_requires_company_segments_source"
+    if str(source or "").lower() in {"press_release", "filing", "transcript"} and re.search(
+        r"\b(expect|expects|expected|guidance|outlook|anticipate|anticipates|forecast|will be)\b", q, re.I
+    ):
+        return "guidance_not_reported_print"
     if _looks_like_computed_statement_ratio(driver, unit, source, q):
         return None
     if _looks_like_computed_statement_growth(driver, unit, source, q):
         return None
     if _looks_like_deterministic_derived_row(source, q):
         return None
-    if _looks_like_deterministic_source_computation(source, q):
-        return None
+    deterministic, deterministic_reason = _deterministic_source_computation_status(driver, value, unit, source, q)
+    if deterministic:
+        return deterministic_reason
     if _looks_like_document_level_growth_row(driver, unit, source, q):
         return None
     table_row_ok = _looks_like_driver_table_row(driver, q)
@@ -589,6 +790,7 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
     identity: dict | None = cur.get("identity") or None
     refreshed_data = False
     statement_refresh_changed = False
+    handled_blockers: set[int] = set()
 
     try:
         stale_items = [w for w in warnings if isinstance(w, dict) and w.get("code") in STALE_REPAIR_WARNING_CODES]
@@ -657,6 +859,92 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
                     "repair": "operator_data_gap_message",
                 })
 
+        missing_print_items = [
+            b for b in blockers
+            if isinstance(b, dict)
+            and b.get("code") in MISSING_PRINT_REPAIR_BLOCKER_CODES
+            and b.get("driver_id")
+        ]
+        if missing_print_items:
+            pre_refresh_items: list[dict[str, Any]] = []
+            refresh_items: list[dict[str, Any]] = []
+            for item in missing_print_items:
+                did = str(item.get("driver_id") or "")
+                row = (read.get("drivers") or {}).get(did) or {}
+                driver = _driver_by_id(st, read, did) if did else {}
+                if did and _driver_has_valid_dated_print(conn, sym, region, did, driver, row):
+                    handled_blockers.add(id(item))
+                    continue
+                if did and _can_remove_unobservable_segment(st, sym, conn, did):
+                    pre_refresh_items.append(item)
+                else:
+                    refresh_items.append(item)
+
+            for item in pre_refresh_items:
+                handled_blockers.add(id(item))
+                did = str(item.get("driver_id") or "")
+                action = _remove_unobservable_segment(st, sym, conn, did) if did else None
+                if action:
+                    actions.append(action)
+                else:
+                    unfixed.append({
+                        **item,
+                        "repair_status": "theme_segment_removal_required",
+                        "repair": "operator_data_gap_message",
+                    })
+
+            driver_ids = sorted({str(b.get("driver_id")) for b in refresh_items if b.get("driver_id")})
+            try:
+                if driver_ids:
+                    from .observations import targeted_refresh_driver_kpis
+                    refreshed = targeted_refresh_driver_kpis(sym, region, conn=conn, driver_ids=driver_ids,
+                                                             require_current_period=False)
+                    refreshed_data = refreshed_data or bool(refreshed.get("ok"))
+                    actions.append({
+                        "kind": "targeted_refresh_driver_kpis",
+                        "drivers": driver_ids,
+                        "root_cause": "displayed material driver lacked a dated issuer print; scoped source refresh runs before demotion",
+                        "after": {k: refreshed.get(k) for k in REFRESH_DIAGNOSTIC_KEYS if k in refreshed},
+                    })
+                else:
+                    refreshed = {"ok": True, "skipped": "all_missing_print_drivers_were_structural_theme_repairs"}
+            except Exception as e:
+                conn.rollback()
+                refreshed = {"ok": False, "error": str(e)[:160]}
+
+            collapsed_drivers: set[str] = set()
+            for item in refresh_items:
+                handled_blockers.add(id(item))
+                did = str(item.get("driver_id") or "")
+                row = (read.get("drivers") or {}).get(did) or {}
+                driver = _driver_by_id(st, read, did) if did else {}
+                if did and _driver_has_valid_dated_print(conn, sym, region, did, driver, row):
+                    continue
+                if did and not _driver_segment_is_reported(st, sym, conn, did):
+                    action = _remove_unobservable_segment(st, sym, conn, did)
+                    if action:
+                        actions.append(action)
+                        continue
+                action = _collapse_segment_to_growth(st, did) if did else None
+                if action:
+                    if did not in collapsed_drivers:
+                        actions.append({
+                            **action,
+                            "root_cause": "material driver remained unobserved after scoped source refresh; demoted to the issuer-reported segment carrier",
+                        })
+                        collapsed_drivers.add(did)
+                    continue
+                action = _remove_unobservable_segment(st, sym, conn, did) if did else None
+                if action:
+                    actions.append(action)
+                    continue
+                unfixed.append({
+                    **item,
+                    "repair_status": "source_observation_repair_required",
+                    "after": refreshed,
+                    "repair": "operator_data_gap_message",
+                })
+
         taxonomy_items = [b for b in blockers if isinstance(b, dict) and b.get("code") == "issuer_driver_taxonomy_blocked"]
         if taxonomy_items:
             try:
@@ -694,6 +982,8 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
 
         for b in blockers:
             code, did = b.get("code"), b.get("driver_id")
+            if id(b) in handled_blockers:
+                continue
             if code == "issuer_driver_taxonomy_blocked":
                 continue
             if code == "accounting_identity_failed":
@@ -837,7 +1127,12 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
                     "version": cur.get("version"), "status": cur.get("status")}
 
         problems = M.validate_structure(st)
-        if identity is None or any(a.get("kind") in ("collapse_to_identity_safe_total_model", "rewrite_single_driver_growth_expr", "repair_taxonomy_admission") for a in actions):
+        if identity is None or any(a.get("kind") in (
+            "collapse_to_identity_safe_total_model",
+            "rewrite_single_driver_growth_expr",
+            "repair_taxonomy_admission",
+            "remove_unobservable_theme_segment",
+        ) for a in actions):
             identity = _identity_for(sym, conn, st)
         if not problems and identity and not identity.get("ok"):
             problems.append(str(identity.get("reason") or "identity failed"))
@@ -852,7 +1147,7 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
                                   authored_by=f"integrity_repair:v{cur.get('version')}",
                                   reason="; ".join(a.get("kind", "repair") for a in actions))
         status = "draft"
-        can_gate_activate = any(a.get("kind") == "collapse_stale_segment_to_growth" for a in actions)
+        can_gate_activate = any(a.get("kind") in {"collapse_stale_segment_to_growth", "remove_unobservable_theme_segment"} for a in actions)
         if cur.get("status") == "active" or (cur.get("status") == "draft" and can_gate_activate):
             set_status(conn, sym, region, version, "active", cur.get("reviewed_by") or "integrity_gate")
             status = "active"

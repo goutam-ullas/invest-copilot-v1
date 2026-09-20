@@ -275,6 +275,8 @@ def _fragile(table_drivers: dict, sens: list[dict], variant: dict, limit: int = 
     out = []
     for did, v in variant.items():
         row = table_drivers.get(did) or {}
+        if row and not DV.price_needs_allowed(str(did), row):
+            continue
         admission = row.get("analysis_admission") or {}
         if admission.get("status") and admission.get("status") != "admitted":
             continue
@@ -287,6 +289,8 @@ def _fragile(table_drivers: dict, sens: list[dict], variant: dict, limit: int = 
         top_id, top_span = max(span.items(), key=lambda kv: kv[1])
         if top_id and top_span and top_id not in {x.get("driver_id") for x in selected}:
             row = table_drivers.get(top_id) or {}
+            if row and not DV.price_needs_allowed(str(top_id), row):
+                return selected
             admission = row.get("analysis_admission") or {}
             if admission.get("status") and admission.get("status") != "admitted":
                 return selected

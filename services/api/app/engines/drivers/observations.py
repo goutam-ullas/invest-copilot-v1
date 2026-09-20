@@ -53,8 +53,10 @@ XBRL_DERIVED: dict[str, tuple[Any, str | None]] = {
     "total_growth":     ("revenue", None),
     "sales_growth":     ("revenue", None),
     "gross_margin":     ("gross_profit", "revenue"),
+    "gaap_gross_margin": ("gross_profit", "revenue"),
     "opex_ratio":       ("operating_expenses", "revenue"),
     "operating_margin": ("operating_income", "revenue"),
+    "gaap_operating_margin": ("operating_income", "revenue"),
     # The margin a company steers by, derived from the same facts it reconciles
     # in its release (register 76, 2026-09-13). A tuple numerator is a sum: the
     # first key is required, the rest add where the filer tags them.
@@ -605,6 +607,38 @@ def _money_amounts(text_value: str) -> list[float]:
     return out
 
 
+def _table_money_amounts_after_derived_prefix(quote: str) -> list[float]:
+    """Money cells from the source fragment of a deterministic derived quote.
+
+    Deterministic quotes are written as:
+      derived: <driver> revenue <current> vs <prior> a year earlier. <source row>
+
+    The first sentence is the parser's own computation.  The source row after
+    it is what tells us whether the row was a simple current/prior pair or an
+    ambiguous multi-period table row.
+    """
+    q = str(quote or "")
+    if q.lower().startswith("derived:") and ". " in q:
+        q = q.split(". ", 1)[1]
+    return _money_amounts(q)
+
+
+def _money_amounts_after_phrase(text_value: str, phrases: list[str]) -> list[float]:
+    haystack = str(text_value or "")
+    hay_l = haystack.lower()
+    best_pos = -1
+    for phrase in phrases:
+        p = str(phrase or "").strip().lower()
+        if len(p) < 3:
+            continue
+        pos = hay_l.rfind(p)
+        if pos > best_pos:
+            best_pos = pos
+    if best_pos < 0:
+        return []
+    return _money_amounts(haystack[best_pos:])
+
+
 def _current_money_amount(text_value: str) -> float | None:
     text_s = str(text_value or "")
     preferred = re.search(
@@ -1121,8 +1155,20 @@ def deterministic_release_observations(symbol: str, drivers: dict[str, dict], tr
                 values = [v for v in _money_amounts(candidate) if not (1900 <= v <= 2100)]
                 if len(values) > 2 and 1 <= values[0] <= 31:
                     values = values[1:]
-                if len(values) >= 2 and values[0] > 0 and values[-1] > 0:
-                    prior, current = values[-2], values[-1]
+                # If a revenue table gives both quarter and year-to-date columns
+                # without an explicit growth percentage, the parser cannot infer
+                # which pair is the current-period pair from the row alone.
+                if len(values) > 2:
+                    local_values = [
+                        v for v in _money_amounts_after_phrase(candidate, phrases)
+                        if not (1900 <= v <= 2100)
+                    ]
+                    if len(local_values) == 2:
+                        values = local_values
+                    else:
+                        continue
+                if len(values) >= 2 and values[0] > 0 and values[1] > 0:
+                    prior, current = values[0], values[1]
                     rows.append(_obs(symbol, did, period_end, current / prior - 1.0, "pct", source, str(doc.get("ref")),
                                      f"derived: {phrases[0] if phrases else did} revenue {current:,.0f} vs {prior:,.0f} a year earlier. {candidate[:500]}",
                                      doc_date.isoformat() if doc_date else None, "quarterly",

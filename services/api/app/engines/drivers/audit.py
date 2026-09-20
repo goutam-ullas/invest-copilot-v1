@@ -1280,11 +1280,19 @@ def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
         meta = validity_by_driver.get(str(did)) or {}
         admission = row.get("analysis_admission") or {}
         admission_status = admission.get("status") if isinstance(admission, dict) else admission
+        material = _material_driver(row, sensitivity_shares.get(str(did), 0.0))
         if admission_status == "admitted" and not meta.get("price_needs_allowed"):
             blockers.append(_invalid_driver_item(
                 "issuer_driver_invalid_admitted",
                 str(did),
                 "the admitted price-needs table",
+            ))
+        if material and not meta.get("display_allowed"):
+            blockers.append(_invalid_driver_item(
+                "issuer_driver_missing_print_material",
+                str(did),
+                "the material driver table",
+                price_surface=False,
             ))
 
         pi = row.get("price_implied") or {}
@@ -1314,7 +1322,7 @@ def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
                         repair="drop the contaminated ratio driver and use filed operating margin until the source denominator is fixed",
                     ))
 
-        if _material_driver(row, sensitivity_shares.get(did, 0.0)) and not row.get("definition"):
+        if material and not row.get("definition"):
             warnings.append(_gate_item(
                 "material_definition_missing",
                 f"{row.get('label') or did}: the read needs a source-basis definition before this material driver is shown as investor-ready.",

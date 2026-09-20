@@ -3,7 +3,10 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const repoRoot = path.resolve(process.cwd(), "../..");
+const cwd = process.cwd();
+const repoRoot = fs.existsSync(path.join(cwd, "apps", "web"))
+  ? cwd
+  : path.resolve(cwd, "../..");
 const apiBase = (process.env.DAWO_API_BASE || "https://api-morning-silence-6501.fly.dev").replace(/\/+$/, "");
 const siteBase = (process.env.DAWO_SITE_BASE || "https://www.dawo.ai").replace(/\/+$/, "");
 const asOf = new Date(process.env.DAWO_GATE_AS_OF || Date.now());
@@ -119,6 +122,12 @@ function admissionStatus(row) {
   return typeof a === "string" ? a : a?.status;
 }
 
+function isMaterialDriver(read, driverId, row) {
+  if (row?.price_implied?.value != null) return true;
+  const sens = (read?.sensitivities || []).find((s) => s?.driver_id === driverId);
+  return Number(sens?.span_pct || 0) >= 0.05;
+}
+
 function collectKnownDriverRefs(value, knownIds, out = new Set()) {
   if (!value) return out;
   if (Array.isArray(value)) {
@@ -177,6 +186,12 @@ function assertIssuerDriverValidity(symbol, read) {
     if (admitted && (reported.value == null || !reported.period_end || Number(reported.n_observations ?? 0) <= 0)) {
       issue("blocker", `read_${symbol}_${driverId}_admitted_missing_print`, `${symbol} ${row?.label || driverId} is admitted without a dated reported print and observation count.`, {
         reported,
+      });
+    }
+    if (isMaterialDriver(read, driverId, row) && validity.display_allowed !== true) {
+      issue("blocker", `read_${symbol}_${driverId}_material_missing_print`, `${symbol} ${row?.label || driverId} is material but lacks a dated issuer print.`, {
+        reported,
+        validity,
       });
     }
   }
@@ -410,6 +425,14 @@ function checkSourceProductShape() {
     !/railNavigate\("updates"\)/.test(mobileMenu) && !/>\s*Today\s*</.test(mobileMenu),
     "mobile_menu_no_today_primary",
     "Mobile menu must not expose retired Today as a primary product item.",
+    { file: rel(path.join(repoRoot, appLayoutPath)) }
+  );
+  const mobileBottomStart = appLayout.indexOf('className="mobileBottomBar"');
+  const mobileBottom = mobileBottomStart >= 0 ? appLayout.slice(mobileBottomStart) : "";
+  assertBlock(
+    !/navigate\("updates"\)/.test(mobileBottom) && !/>\s*Today\s*</.test(mobileBottom),
+    "mobile_bottom_no_today_primary",
+    "Mobile bottom bar must not expose retired Today as a primary product item.",
     { file: rel(path.join(repoRoot, appLayoutPath)) }
   );
   assertBlock(

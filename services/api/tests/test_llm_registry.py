@@ -108,3 +108,24 @@ def test_missing_api_key_reports_unavailable(db_engine, monkeypatch):
     assert resolved.key_available is False
     assert resolved.fallback_provider == "openai"
     assert resolved.fallback_key_available is False
+
+
+def test_driver_kpi_extraction_fails_fast_without_provider_fallback(db_engine, monkeypatch):
+    registry = _patch_registry_db(monkeypatch, db_engine)
+    _clear_llm_env(monkeypatch)
+
+    resolved = registry.resolve_llm("driver_kpi_extraction")
+
+    assert resolved.provider == "anthropic"
+    assert resolved.model == registry.DEFAULT_MODELS["anthropic"]["fast"]
+    assert resolved.fallback_provider is None
+
+
+def test_emergency_env_can_disable_fallback(db_engine, monkeypatch):
+    registry = _patch_registry_db(monkeypatch, db_engine)
+    _clear_llm_env(monkeypatch)
+    monkeypatch.setenv("LLM_FALLBACK_PROVIDER_ETF_VERDICT", "none")
+
+    resolved = registry.resolve_llm("etf_verdict")
+
+    assert resolved.fallback_provider is None

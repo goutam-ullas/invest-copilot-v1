@@ -51,10 +51,12 @@ export function CoverageTable({
   onOpen,
   initial,
   fallbackHoldings,
+  isDemo = false,
 }: {
   onOpen?: (symbol: string) => void;
   initial?: ConvictionCoverage | null;
   fallbackHoldings?: EnrichedHolding[] | null;
+  isDemo?: boolean;
 }) {
   const [data, setData] = useState<ConvictionCoverage | null>(initial ?? null);
   const [error, setError] = useState<string | null>(null);
@@ -86,7 +88,15 @@ export function CoverageTable({
             <>Checking recorded views and priced reads for <b>{cov.n_holdings}</b> holdings.</>
           ) : (
             <>
-              <b>{cov.n_with_view} of {cov.n_holdings}</b> holdings, <b>{cov.money_pct.toFixed(0)}%</b> of the money, have a view you recorded.
+              {isDemo ? (
+                <>
+                  <b>{cov.n_with_view} of {cov.n_holdings}</b> holdings, <b>{cov.money_pct.toFixed(0)}%</b> of the money, have sample views pre-recorded for this demo.
+                </>
+              ) : (
+                <>
+                  <b>{cov.n_with_view} of {cov.n_holdings}</b> holdings, <b>{cov.money_pct.toFixed(0)}%</b> of the money, have a view you recorded.
+                </>
+              )}
               {cov.n_with_read < cov.n_holdings ? <span style={muted}> {cov.n_holdings - cov.n_with_read} {cov.n_holdings - cov.n_with_read === 1 ? "name has" : "names have"} no read yet.</span> : null}
             </>
           )}
@@ -142,10 +152,12 @@ export function CoverageTable({
                   </td>
                   <td>
                     {v?.stance
-                      ? <><b style={{ textTransform: "uppercase" }}>{v.stance}</b> <span style={muted}>{fmtDate(v.created_at)}</span>{v.revisit ? <span style={line2}>revisit: {v.revisit}</span> : null}</>
+                      ? isDemo
+                        ? <><b>Sample view: <span style={{ textTransform: "uppercase" }}>{v.stance}</span></b>{v.revisit ? <span style={line2}>sample watch: {v.revisit}</span> : null}</>
+                        : <><b style={{ textTransform: "uppercase" }}>{v.stance}</b> <span style={muted}>{fmtDate(v.created_at)}</span>{v.revisit ? <span style={line2}>revisit: {v.revisit}</span> : null}</>
                       : usingFallback
                         ? <span style={{ ...muted, color: "var(--accent-text, var(--accent))" }}>open read →</span>
-                        : <span style={{ ...muted, color: "var(--accent-text, var(--accent))" }}>no view recorded →</span>}
+                        : <span style={{ ...muted, color: "var(--accent-text, var(--accent))" }}>{isDemo ? "sample view pending →" : "no view recorded →"}</span>}
                   </td>
                 </tr>
               );

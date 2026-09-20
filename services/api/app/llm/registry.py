@@ -120,7 +120,14 @@ USE_CASES: dict[str, LLMUseCase] = {
     "haiku_triage": LLMUseCase("haiku_triage", "Fast Triage", "fast", "HAIKU_TRIAGE_MODEL"),
     "lead_analyst_repair": LLMUseCase("lead_analyst_repair", "Lead Analyst Repair", "balanced", "LA_FINALIZE_REPAIR_MODEL"),
     "lead_analyst_coherence": LLMUseCase("lead_analyst_coherence", "Lead Analyst Coherence", "fast", "LA_COHERENCE_VERIFIER_MODEL"),
-    "driver_kpi_extraction": LLMUseCase("driver_kpi_extraction", "Driver KPI Extraction", "fast", "DRIVER_KPI_EXTRACT_MODEL", allow_fallback=True),
+    "driver_kpi_extraction": LLMUseCase(
+        "driver_kpi_extraction",
+        "Driver KPI Extraction",
+        "fast",
+        "DRIVER_KPI_EXTRACT_MODEL",
+        allow_fallback=False,
+        notes="Issuer KPI extraction must fail fast to the operator gate when the selected provider is unfunded; do not churn through another provider during read repair.",
+    ),
     "debate_bear": LLMUseCase("debate_bear", "Debate Bear", "fast", "DEBATE_BEAR_MODEL"),
     "debate_bull": LLMUseCase("debate_bull", "Debate Bull", "fast", "DEBATE_BULL_MODEL"),
     "generic_json": LLMUseCase("generic_json", "Generic Structured JSON", "balanced", "ADVISOR_MODEL", allow_fallback=True),
@@ -257,7 +264,8 @@ def resolve_llm(
     env_provider = os.getenv(f"LLM_PROVIDER_{key}", "").strip().lower()
     env_tier = os.getenv(f"LLM_TIER_{key}", "").strip().lower()
     env_model = os.getenv(f"LLM_MODEL_{key}", "").strip()
-    env_fallback_provider = os.getenv(f"LLM_FALLBACK_PROVIDER_{key}", "").strip().lower()
+    env_fallback_provider_raw = os.getenv(f"LLM_FALLBACK_PROVIDER_{key}", "").strip().lower()
+    env_fallback_provider = env_fallback_provider_raw
     env_fallback_model = os.getenv(f"LLM_FALLBACK_MODEL_{key}", "").strip()
     if env_provider or env_tier or env_model or env_fallback_provider or env_fallback_model:
         if env_provider:
@@ -267,7 +275,10 @@ def resolve_llm(
         if env_model:
             model_override = env_model
             provider = infer_provider_from_model(env_model, provider)
-        if env_fallback_provider:
+        if env_fallback_provider_raw in {"none", "off", "disabled"}:
+            fallback_provider = None
+            fallback_model_override = None
+        elif env_fallback_provider:
             fallback_provider = _normalize_provider(env_fallback_provider, provider)
         if env_fallback_model:
             fallback_model_override = env_fallback_model
