@@ -1375,8 +1375,6 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
                     repair="refresh FMP statements, filings, segments, transcripts, and company facts before publishing any read for this symbol",
                 ))
             for did, d in drivers.items():
-                if (d.get("unit") or "pct") != "pct":
-                    continue
                 pe = (d.get("reported") or {}).get("period_end")
                 if not pe:
                     continue

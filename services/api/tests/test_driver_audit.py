@@ -232,6 +232,19 @@ def test_nonmaterial_displayed_driver_outside_age_window_degrades_gate(db_engine
     assert diag["max_driver_print_age_days"] == A.MAX_DISPLAYED_DRIVER_PRINT_AGE_DAYS
 
 
+def test_displayed_ratio_driver_outside_age_window_degrades_gate(db_engine):
+    read = _investor_useful_read()
+    read["drivers"]["operating_margin"]["reported"]["period_end"] = "2026-03-31"
+
+    with db_engine.connect() as c:
+        r = A.audit(read, c, "us", observations={})
+
+    warning = next(w for w in r["gate"]["warnings"] if w.get("driver_id") == "operating_margin")
+    assert warning["code"] == "stale_displayed_driver"
+    diag = [d for d in r["checks"]["driver_freshness"] if d["driver_id"] == "operating_margin"][0]
+    assert diag["driver_print_age_days"] > A.MAX_DISPLAYED_DRIVER_PRINT_AGE_DAYS
+
+
 def test_symbol_facts_outside_age_window_degrade_even_when_driver_matches_latest(db_engine):
     read = _investor_useful_read()
     read["symbol"] = "TSM"
