@@ -133,7 +133,7 @@ def test_repair_removes_unobservable_theme_segment_instead_of_synthesizing_drive
             "symbol": "NVDA",
             "structure": {"version": 1, "status": "active"},
             "drivers": {
-                "edge_computing_revenue_growth": {
+                "edge_computing_growth": {
                     "label": "Edge Computing revenue growth",
                     "reported": {"value": None, "period_end": None, "n_observations": 0},
                 }
@@ -143,7 +143,7 @@ def test_repair_removes_unobservable_theme_segment_instead_of_synthesizing_drive
                     "status": "blocked",
                     "blockers": [{
                         "code": "issuer_driver_missing_print_material",
-                        "driver_id": "edge_computing_revenue_growth",
+                        "driver_id": "edge_computing_growth",
                         "text": "missing print",
                     }],
                 }

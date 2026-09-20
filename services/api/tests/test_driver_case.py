@@ -120,14 +120,14 @@ def test_the_read_serves_the_cache_or_the_latest_flagged_stale_and_never_spends(
     c = _consultation()
     with db_engine.connect() as conn:
         r0 = C.case_for_consultation(c, conn=conn, allow_generate=False)
-        assert not r0["ok"] and r0["reason"] == "not_generated_for_this_read" and calls == []
+        assert r0["ok"] and r0["model"] == "deterministic_case_bridge" and r0["stale"] is False and calls == []
         r1 = C.case_for_consultation(c, conn=conn, allow_generate=True, model="m")
-        assert r1["ok"] and calls == [1]
+        assert r1["ok"] and r1["case_id"] == r0["case_id"] and calls == []
         r2 = C.case_for_consultation(c, conn=conn, allow_generate=False)
-        assert r2["ok"] and r2["cached"] and r2["stale"] is False and calls == [1]
+        assert r2["ok"] and r2["cached"] and r2["stale"] is False and calls == []
         c["drivers"]["cloud_seats"]["price_implied"]["value"] = 0.3           # the read moved
         r3 = C.case_for_consultation(c, conn=conn, allow_generate=False)
-        assert r3["ok"] and r3["stale"] is True and r3["written_for_case_id"] == r1["case_id"] and calls == [1]
+        assert r3["ok"] and r3["model"] == "deterministic_case_bridge" and r3["case_id"] != r1["case_id"] and calls == []
         assert "Bear weighting" in C.render_text(r3)
 
 

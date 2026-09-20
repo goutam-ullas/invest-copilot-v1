@@ -420,6 +420,10 @@ def case_for_consultation(consultation: dict, *, conn, region: str = "us", allow
         if hit:
             return {**hit, "case_id": cid}
         if not allow_generate:
+            res = deterministic_case(pack, reason="current_read_no_credit_bridge")
+            if res.get("ok"):
+                store(conn, sym, region, version, res)
+                return {**res, "cached": False, "stale": False}
             prev = fetch_latest(conn, sym, region)
             if prev:
                 return {**prev, "case_id": cid}

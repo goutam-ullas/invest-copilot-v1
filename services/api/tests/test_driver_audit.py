@@ -1025,6 +1025,23 @@ def test_integrity_gate_blocks_material_displayed_driver_without_dated_print(db_
     assert any(b["code"] == "issuer_driver_missing_print_material" and b["driver_id"] == "delivery_growth" for b in out["gate"]["blockers"])
 
 
+def test_integrity_gate_blocks_absolute_span_missing_print_even_if_share_small(db_engine):
+    read = _investor_useful_read()
+    read["drivers"]["delivery_growth"]["reported"] = {"value": 0.25, "period_end": None, "n_observations": 0}
+    read["drivers"]["delivery_growth"]["price_implied"] = {"value": None, "price_at": None}
+    read["drivers"]["delivery_growth"]["definition"] = {"text": "Delivery revenue growth", "denominator": "delivery revenue"}
+    read["sensitivities"] = [
+        {"driver_id": "mobility_growth", "span_pct": 8.5, "price_up": 800.0, "price_down": 20.0},
+        {"driver_id": "delivery_growth", "span_pct": 0.051, "price_up": 75.0, "price_down": 67.0},
+    ]
+
+    with db_engine.connect() as c:
+        out = A.audit(read, c, "us", observations={})
+
+    assert out["gate"]["status"] == "blocked"
+    assert any(b["code"] == "issuer_driver_missing_print_material" and b["driver_id"] == "delivery_growth" for b in out["gate"]["blockers"])
+
+
 def test_integrity_gate_blocks_impossible_ratio(db_engine):
     read = _read()
     read["drivers"]["operating_margin"]["kind"] = "margin"

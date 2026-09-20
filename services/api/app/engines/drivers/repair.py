@@ -107,8 +107,16 @@ def _margin_driver(st: dict, did: str) -> dict | None:
 
 
 def _segment_for_driver(st: dict, did: str) -> dict | None:
+    wanted = str(did or "")
     for seg in st.get("segments") or []:
-        if any(d.get("id") == did for d in (seg.get("drivers") or [])):
+        sid = str(seg.get("id") or "")
+        if any(d.get("id") == wanted for d in (seg.get("drivers") or [])):
+            return seg
+        # The valuation table may synthesize a segment carrier like
+        # `<segment>_growth` even when the authored structure used a more
+        # explicit driver id such as `<segment>_revenue_growth`. Repair must
+        # still be able to route that generated row back to its segment.
+        if sid and wanted in {f"{sid}_growth", f"{sid}_revenue_growth"}:
             return seg
     return None
 
@@ -1141,8 +1149,8 @@ def repair_read(symbol: str, region: str, read: dict, conn) -> dict[str, Any]:
                     "rejected_repair": problems, "version": cur.get("version"), "status": cur.get("status")}
 
         if not any(a.get("kind") == "rewrite_structure_rationale" for a in actions):
-            st["rationale"] = ((st.get("rationale") or "") + " Integrity repair: " +
-                               "; ".join(a.get("kind", "repair") for a in actions)).strip()
+            from . import coherence as COH
+            st["rationale"] = COH.write_current_rationale(sym, st)
         version = store_structure(conn, sym, region, st, status="draft", identity=identity,
                                   authored_by=f"integrity_repair:v{cur.get('version')}",
                                   reason="; ".join(a.get("kind", "repair") for a in actions))

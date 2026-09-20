@@ -72,10 +72,33 @@ def _has_validity_contract(read: dict) -> bool:
     gate_checks = (((read.get("audit") or {}).get("gate") or {}).get("checks") or {})
     if not isinstance(gate_checks.get("issuer_driver_validity"), dict):
         return False
+    spans = {}
+    for s in read.get("sensitivities") or []:
+        if not isinstance(s, dict) or not s.get("driver_id"):
+            continue
+        try:
+            spans[str(s.get("driver_id"))] = float(s.get("span_pct") or 0.0)
+        except (TypeError, ValueError):
+            spans[str(s.get("driver_id"))] = 0.0
     for did, row in drivers.items():
         if str(did).startswith("__"):
             continue
-        if not isinstance(row, dict) or not isinstance(row.get("issuer_driver_validity"), dict):
+        if not isinstance(row, dict):
+            return False
+        meta = row.get("issuer_driver_validity") or gate_checks.get("issuer_driver_validity", {}).get(did)
+        if not isinstance(meta, dict):
+            return False
+        admission = row.get("analysis_admission") or {}
+        admission_status = admission.get("status") if isinstance(admission, dict) else admission
+        price_implied = row.get("price_implied") or {}
+        material = (
+            price_implied.get("value") is not None
+            or price_implied.get("price_at") is not None
+            or float(spans.get(str(did), 0.0) or 0.0) >= 0.05
+        )
+        if admission_status == "admitted" and meta.get("price_needs_allowed") is not True:
+            return False
+        if material and meta.get("display_allowed") is not True:
             return False
     return True
 

@@ -59,6 +59,31 @@ def test_public_read_cache_contract_rejects_blocked_taxonomy():
     assert PR._has_validity_contract(cached) is False
 
 
+def test_public_read_cache_contract_rejects_material_blocked_driver():
+    blocked = {
+        "status": "blocked",
+        "display_allowed": False,
+        "price_needs_allowed": False,
+        "driver_id": "edge_computing_growth",
+    }
+    cached = {
+        "ok": True,
+        "structure": {"taxonomy_admission": {"status": "pass", "blockers": [], "repairs": []}},
+        "audit": {"gate": {"checks": {"issuer_driver_validity": {"edge_computing_growth": blocked}}}},
+        "drivers": {
+            "edge_computing_growth": {
+                "label": "Edge Computing revenue growth",
+                "issuer_driver_validity": blocked,
+                "reported": {"value": 0.4, "basis": "model path"},
+                "price_implied": {"value": None, "price_at": None},
+            }
+        },
+        "sensitivities": [{"driver_id": "edge_computing_growth", "span_pct": 0.058}],
+    }
+
+    assert PR._has_validity_contract(cached) is False
+
+
 def test_showcase_public_read_attempts_repair_before_refusing(monkeypatch):
     PR._CACHE.clear()
     calls = {"repair": 0}

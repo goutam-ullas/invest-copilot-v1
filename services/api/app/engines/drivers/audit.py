@@ -78,6 +78,7 @@ MATERIAL_DIRECTION_TOLERANCE = 0.005  # ignore tiny clamp/noise inversions in se
 RATIO_UPPER_BOUND = 1.0             # margins / cost ratios / tax rates are fractions
 DOMINANT_SENSITIVITY_SHARE = 0.60
 MATERIAL_SENSITIVITY_SHARE = 0.05
+MATERIAL_SENSITIVITY_SPAN = 0.05
 USEFULNESS_TOP_DRIVER_SHARE = 0.35
 DEFECT_MEDIUM_CODES = {"collapsed", "stale_print", "thin_prints", "broken_shock", "unpriceable"}
 ANALYTICAL_BRIDGE_CODES = {"kernel_gap", "street_gap"}
@@ -514,14 +515,22 @@ def _sensitivity_shares(sensitivities: list[dict]) -> dict[str, float]:
     return {str(did): max(0.0, span) / total for did, span in spans if did}
 
 
-def _material_driver(row: dict, share: float = 0.0) -> bool:
+def _sensitivity_spans(sensitivities: list[dict]) -> dict[str, float]:
+    return {
+        str(s.get("driver_id")): max(0.0, _num(s.get("span_pct")) or 0.0)
+        for s in sensitivities
+        if s.get("driver_id")
+    }
+
+
+def _material_driver(row: dict, share: float = 0.0, span: float = 0.0) -> bool:
     pi = row.get("price_implied") or {}
     priced = _num(pi.get("value")) is not None or _num(pi.get("price_at")) is not None
-    return bool(priced or share >= MATERIAL_SENSITIVITY_SHARE)
+    return bool(priced or share >= MATERIAL_SENSITIVITY_SHARE or float(span or 0.0) >= MATERIAL_SENSITIVITY_SPAN)
 
 
-def _freshness_material_driver(share: float = 0.0) -> bool:
-    return float(share or 0.0) >= MATERIAL_SENSITIVITY_SHARE
+def _freshness_material_driver(share: float = 0.0, span: float = 0.0) -> bool:
+    return float(share or 0.0) >= MATERIAL_SENSITIVITY_SHARE or float(span or 0.0) >= MATERIAL_SENSITIVITY_SPAN
 
 
 def _has_evidence_for_driver(read: dict, driver_id: str) -> bool:
@@ -1032,7 +1041,8 @@ def _reported_matches_observation(reported: dict, obs: dict) -> bool:
 
 
 def _displayed_observation_findings(read: dict, observations: dict[str, list[dict]] | None,
-                                   sensitivity_shares: dict[str, float]) -> dict[str, Any]:
+                                   sensitivity_shares: dict[str, float],
+                                   sensitivity_spans: dict[str, float] | None = None) -> dict[str, Any]:
     """Re-check the exact reported rows shown in the read against their source quote.
 
     Values.py should suppress bad rows before they reach the UI. This audit pass
@@ -1048,6 +1058,7 @@ def _displayed_observation_findings(read: dict, observations: dict[str, list[dic
 
     invalid: list[dict[str, Any]] = []
     suppressed: list[dict[str, Any]] = []
+    spans = sensitivity_spans or {}
     checked = 0
     for did, row in (read.get("drivers") or {}).items():
         reported = row.get("reported") or {}
@@ -1060,7 +1071,7 @@ def _displayed_observation_findings(read: dict, observations: dict[str, list[dic
                     "driver_id": did,
                     "label": row.get("label") or did,
                     "reason": "no_valid_observations",
-                    "material": _material_driver(row, sensitivity_shares.get(did, 0.0)),
+                    "material": _material_driver(row, sensitivity_shares.get(did, 0.0), spans.get(did, 0.0)),
                     "source": None,
                     "period_end": None,
                     "suppressed": reported.get("skipped_invalid_observations") or [],
@@ -1083,7 +1094,7 @@ def _displayed_observation_findings(read: dict, observations: dict[str, list[dic
                 "driver_id": did,
                 "label": row.get("label") or did,
                 "reason": reason,
-                "material": _material_driver(row, sensitivity_shares.get(did, 0.0)),
+                "material": _material_driver(row, sensitivity_shares.get(did, 0.0), spans.get(did, 0.0)),
                 "period_end": obs.get("period_end"),
                 "cadence": obs.get("cadence"),
                 "source": obs.get("source"),
@@ -1204,6 +1215,7 @@ def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
     drivers = read.get("drivers") or {}
     sensitivities = read.get("sensitivities") or []
     sensitivity_shares = _sensitivity_shares(sensitivities)
+    sensitivity_spans = _sensitivity_spans(sensitivities)
     validity_by_driver: dict[str, dict[str, Any]] = {}
     for did, row in drivers.items():
         if str(did).startswith("__") or not isinstance(row, dict):
@@ -1280,7 +1292,7 @@ def _analysis_integrity_gate(read: dict) -> dict[str, Any]:
         meta = validity_by_driver.get(str(did)) or {}
         admission = row.get("analysis_admission") or {}
         admission_status = admission.get("status") if isinstance(admission, dict) else admission
-        material = _material_driver(row, sensitivity_shares.get(str(did), 0.0))
+        material = _material_driver(row, sensitivity_shares.get(str(did), 0.0), sensitivity_spans.get(str(did), 0.0))
         if admission_status == "admitted" and not meta.get("price_needs_allowed"):
             blockers.append(_invalid_driver_item(
                 "issuer_driver_invalid_admitted",
@@ -1480,12 +1492,13 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
     try:
         gate = _analysis_integrity_gate(read)
         sensitivity_shares = _sensitivity_shares(read.get("sensitivities") or [])
+        sensitivity_spans = _sensitivity_spans(read.get("sensitivities") or [])
         usefulness = _analysis_usefulness_gate(read, sensitivity_shares)
         gate.setdefault("checks", {})["analysis_usefulness"] = usefulness.get("checks") or {}
         checks["analysis_usefulness"] = usefulness.get("checks") or {}
         for w in usefulness.get("warnings") or []:
             _add_gate_warning(gate, w)
-        displayed_obs = _displayed_observation_findings(read, observations, sensitivity_shares)
+        displayed_obs = _displayed_observation_findings(read, observations, sensitivity_shares, sensitivity_spans)
         gate.setdefault("checks", {})["displayed_observation_validation"] = displayed_obs
         checks["displayed_observation_validation"] = displayed_obs
         for finding in displayed_obs.get("invalid") or []:
@@ -1529,7 +1542,7 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
                     continue
                 q = _quarters_between(str(pe), newest)
                 age = _age_days(str(pe), as_of)
-                material = _freshness_material_driver(sensitivity_shares.get(did, 0.0))
+                material = _freshness_material_driver(sensitivity_shares.get(did, 0.0), sensitivity_spans.get(did, 0.0))
                 threshold = CURRENT_MATERIAL_DRIVER_QUARTERS if material else STALE_QUARTERS
                 quarter_stale = q is not None and q >= threshold
                 age_stale = age is not None and age > MAX_DISPLAYED_DRIVER_PRINT_AGE_DAYS
@@ -1574,7 +1587,7 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
         # 1b. calibration feedback -------------------------------------------
         for did, d in drivers.items():
             share = sensitivity_shares.get(did, 0.0)
-            material = _material_driver(d, share)
+            material = _material_driver(d, share, sensitivity_spans.get(did, 0.0))
             cal = _forecast_calibration_for_driver(conn, sym, region, str(did))
             if not cal:
                 continue
@@ -1633,7 +1646,7 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
             if reported_source and reported_source not in conflict_sources and reported_source in {"xbrl", "company_segments"}:
                 continue
             share = sensitivity_shares.get(did, 0.0)
-            material = _material_driver(row, share)
+            material = _material_driver(row, share, sensitivity_spans.get(did, 0.0))
             detail = {
                 **conflict,
                 "label": row.get("label") or did,
