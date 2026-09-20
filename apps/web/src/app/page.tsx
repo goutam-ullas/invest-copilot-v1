@@ -9,7 +9,9 @@ export default function Home() {
   return (
     <>
       {/* SSR: Landing page renders immediately in the HTML — instant FCP */}
-      <LandingPage />
+      <div id="dawo-public-landing-root">
+        <LandingPage />
+      </div>
       {/* Client: Auth check runs after hydration; overlays app if logged in */}
       <AuthenticatedAppLoader />
     </>

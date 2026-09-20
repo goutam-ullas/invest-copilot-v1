@@ -109,7 +109,12 @@ export function CostToReduce({ concentration, onSetLimit }: { concentration: Tru
   const frontierRows = map?.frontier ?? [];
 
   return (
-    <div data-tax-cost-map tabIndex={-1} style={{ scrollMarginTop: 24, outline: "none" }}>
+    <div
+      data-tax-cost-map
+      data-tax-cost-map-ready={map?.ok && frontierRows.length > 0 ? "true" : "false"}
+      tabIndex={-1}
+      style={{ scrollMarginTop: 24, outline: "none" }}
+    >
       <Card>
         <div style={{ display: "grid", gap: SPACE.md }}>
           <div style={{ display: "grid", gap: 3 }}>
@@ -121,7 +126,28 @@ export function CostToReduce({ concentration, onSetLimit }: { concentration: Tru
             </div>
           </div>
 
-          {busy && <div style={TYPE.caption}>Mapping the lot waterfall...</div>}
+          {busy && (
+            <div className="taxCostMapSkeleton" style={{ display: "grid", gap: SPACE.sm }} aria-label="tax cost map loading">
+              <div style={TYPE.caption}>Mapping the lot waterfall...</div>
+              <div style={{ display: "grid", gap: 8 }}>
+                {[0, 1, 2, 3].map((i) => (
+                  <div
+                    key={i}
+                    aria-hidden
+                    style={{
+                      height: 34,
+                      borderRadius: 8,
+                      border: "1px solid var(--border-soft)",
+                      background: "linear-gradient(90deg, color-mix(in srgb, var(--surface) 80%, transparent), color-mix(in srgb, var(--accent) 8%, var(--surface)), color-mix(in srgb, var(--surface) 80%, transparent))",
+                      backgroundSize: "220% 100%",
+                      animation: "dawoSkeletonSweep 1.1s ease-in-out infinite",
+                      opacity: 0.75 - i * 0.08,
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
           {error && <Caveat>{error}</Caveat>}
 
           {map?.ok && (

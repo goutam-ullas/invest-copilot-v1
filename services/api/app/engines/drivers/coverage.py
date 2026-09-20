@@ -52,15 +52,24 @@ def _last_prints(conn, symbols: list[str], region: str) -> dict[str, str]:
         return {}
 
 
-def _contexts(conn, symbols: list[str], region: str) -> dict[str, dict]:
+def _contexts(conn, symbols: list[str], region: str, versions: dict[str, int]) -> dict[str, dict]:
     """The newest persisted consultation context per symbol: spot, at-trend
-    price and the common growth delta the read printed."""
+    price and the common growth delta the read printed.
+
+    The portfolio table is an investor-facing summary of the same read the
+    symbol page serves. It must therefore read the context row for the active
+    structure version, not whichever context row happens to be newest.
+    """
     out: dict[str, dict] = {}
     for s in symbols:
+        version = versions.get(s)
+        if version is None:
+            continue
         try:
-            row = conn.execute(text("""SELECT basis_json, value, as_of FROM driver_values
+            row = conn.execute(text("""SELECT basis_json, value, as_of, model_version FROM driver_values
                                        WHERE symbol = :s AND region = :r AND driver_id = '__context__'
-                                       ORDER BY run_ts DESC, id DESC LIMIT 1"""), {"s": s, "r": region}).fetchone()
+                                       AND model_version = :v
+                                       ORDER BY run_ts DESC, id DESC LIMIT 1"""), {"s": s, "r": region, "v": int(version)}).fetchone()
         except Exception:
             conn.rollback()
             row = None
@@ -69,6 +78,8 @@ def _contexts(conn, symbols: list[str], region: str) -> dict[str, dict]:
         b = row[0]
         b = json.loads(b) if isinstance(b, str) else (b or {})
         out[s] = {"spot": row[1], "as_of": str(row[2])[:10] if row[2] else None,
+                  "analysis_version": int(row[3]) if row[3] is not None else version,
+                  "driver_snapshot_hash": b.get("driver_snapshot_hash") or b.get("snapshot_hash"),
                   "common_growth_delta": b.get("common_growth_delta"), "trend_price": b.get("trend_price")}
     return out
 
@@ -104,8 +115,9 @@ def conviction_coverage(user_id: str, region: str = "us", *, conn=None) -> dict[
         total = sum(p["mkt_value"] for p in pos) or 0.0
         syms = [p["symbol"] for p in pos]
         st = _structures(conn, syms, region)
+        versions = {s: int(v["version"]) for s, v in st.items() if v.get("version") is not None}
         prints = _last_prints(conn, syms, region)
-        ctx = _contexts(conn, syms, region)
+        ctx = _contexts(conn, syms, region, versions)
         views = _views(user_id, syms, region)
         from .book import rests_on, shared_dependencies
         holdings = []
@@ -114,9 +126,13 @@ def conviction_coverage(user_id: str, region: str = "us", *, conn=None) -> dict[
             v = views.get(s)
             c = ctx.get(s) or {}
             try:
-                ro = rests_on(conn, s, region, user_id=user_id) if st.get(s) else None
+                ro = rests_on(conn, s, region, user_id=user_id, model_version=versions.get(s)) if st.get(s) else None
             except Exception:
                 ro = None
+            sv = versions.get(s)
+            cv = c.get("analysis_version")
+            rv = ro.get("analysis_version") if isinstance(ro, dict) else None
+            read_consistent = bool(sv is not None and cv == sv and (rv in (None, sv)))
             holdings.append({
                 # What the Price Needs, release 3: the driver the price rests on and its bar.
                 "rests_on": ro,
@@ -126,7 +142,19 @@ def conviction_coverage(user_id: str, region: str = "us", *, conn=None) -> dict[
                 "structure": st.get(s),
                 "last_print": prints.get(s),
                 "read": ({"as_of": c.get("as_of"), "spot": c.get("spot"), "trend_price": c.get("trend_price"),
-                          "common_growth_delta": c.get("common_growth_delta")} if c else None),
+                          "common_growth_delta": c.get("common_growth_delta"),
+                          "analysis_version": c.get("analysis_version"),
+                          "driver_snapshot_hash": c.get("driver_snapshot_hash")} if c else None),
+                "analysis_version": sv,
+                "read_id": f"{s}:driver-model:v{sv}" if sv is not None else None,
+                "driver_snapshot_hash": c.get("driver_snapshot_hash"),
+                "read_consistent": read_consistent,
+                "read_consistency": {
+                    "status": "pass" if read_consistent else "missing_canonical_context",
+                    "structure_version": sv,
+                    "context_version": cv,
+                    "rests_on_version": rv,
+                },
                 "view": v,
             })
         holdings.sort(key=lambda h: -(h["weight_pct"] or 0.0))

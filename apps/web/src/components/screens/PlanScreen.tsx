@@ -59,7 +59,7 @@ export function PlanScreen({
   const [pendingMix, setPendingMix] = React.useState<{ weights: Record<string, number>; label?: string } | null>(null);
   const [error, setError] = React.useState<any>(null);
   const [loading, setLoading] = React.useState(true);
-  const [focusTaxCostMap, setFocusTaxCostMap] = React.useState(false);
+  const [focusTaxCostMap, setFocusTaxCostMap] = React.useState(() => hasTaxCostMapFocus() || isTaxCostMapHash());
   const rootRef = React.useRef<HTMLDivElement | null>(null);
 
   React.useEffect(() => {
@@ -154,6 +154,19 @@ export function PlanScreen({
     },
     [plan]
   );
+
+  if (loading && focusTaxCostMap) {
+    return (
+      <Frame>
+        <div ref={rootRef} data-plan-screen>
+          <PositionHeadline taxMapOnly onSetLimit={(weight) => {
+            try { sessionStorage.setItem("dawo_pending_name_limit", String(Math.round(weight * 100))); } catch { /* ignore */ }
+            setStage("target");
+          }} />
+        </div>
+      </Frame>
+    );
+  }
 
   if (loading) {
     return <Frame><div style={{ color: "var(--muted)", padding: 48 }}>Loading your plan…</div></Frame>;

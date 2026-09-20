@@ -19,6 +19,7 @@ from .values import HORIZON, price_drivers
 log = logging.getLogger(__name__)
 
 DEFAULT_SHOCK = {"pct": 0.05, "ratio": 0.02}     # absolute, in the driver's unit
+MAX_SHOCK = {"pct": 0.12, "ratio": 0.15}          # absolute cap; wider shocks stop being local sensitivities
 MIN_OBS_FOR_SD = 8
 SHOCK_WINDOW = 12                                 # the newest quarterly prints the shock is drawn from
 
@@ -36,6 +37,13 @@ def shock_for(driver: dict, obs: list[dict]) -> tuple[float, str]:
         window = vals[-SHOCK_WINDOW:]
         sd = st.pstdev(window)
         if sd > 0:
+            cap = MAX_SHOCK.get(unit)
+            if cap is not None and sd > cap:
+                return cap, (
+                    f"capped local shock ({cap:+.0%} absolute); newest {len(window)} quarterly prints "
+                    f"have {sd:+.0%} sd, too wide for a local sensitivity"
+                    + (f" (of {len(vals)})" if len(vals) > len(window) else "")
+                )
             return sd, f"1 sd of the newest {len(window)} quarterly prints" + (f" (of {len(vals)})" if len(vals) > len(window) else "")
     return DEFAULT_SHOCK.get(unit, 0.05), (f"archetype default ({DEFAULT_SHOCK.get(unit, 0.05):+.0%} absolute); "
                                            f"{len(vals)} observations, fewer than {MIN_OBS_FOR_SD}")

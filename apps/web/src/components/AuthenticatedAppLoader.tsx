@@ -50,6 +50,17 @@ function hasAuthSignal(): boolean {
 export default function AuthenticatedAppLoader() {
   const [maybeAuthed, setMaybeAuthed] = useState(false);
   useEffect(() => {
+    const landing = document.getElementById("dawo-public-landing-root");
+    if (!landing) return;
+    if (maybeAuthed) {
+      landing.setAttribute("aria-hidden", "true");
+      landing.setAttribute("inert", "");
+    } else {
+      landing.removeAttribute("aria-hidden");
+      landing.removeAttribute("inert");
+    }
+  }, [maybeAuthed]);
+  useEffect(() => {
     const refreshAuthSignal = () => setMaybeAuthed(hasAuthSignal());
     window.addEventListener("dawo-demo-ended", refreshAuthSignal);
     if (hasAuthSignal()) {

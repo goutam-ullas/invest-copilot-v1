@@ -13,6 +13,7 @@ const asOf = new Date(process.env.DAWO_GATE_AS_OF || Date.now());
 const maxCoreMs = Number(process.env.DAWO_GATE_MAX_CORE_MS || 6000);
 const warnTaxMs = Number(process.env.DAWO_GATE_TAX_WARN_MS || 20_000);
 const blockTaxMs = Number(process.env.DAWO_GATE_TAX_BLOCK_MS || 40_000);
+const maxTaxUsefulReadyMs = Number(process.env.DAWO_GATE_TAX_USEFUL_READY_MS || 6000);
 const maxDriverPrintAgeDays = Number(process.env.DAWO_GATE_MAX_DRIVER_PRINT_AGE_DAYS || 135);
 const fallbackSymbols = ["META", "MSFT", "AAPL", "TSM", "UBER", "GOOGL", "AMZN", "NVDA", "AVGO"];
 
@@ -320,6 +321,48 @@ async function checkDemoApiAndReads() {
     } else {
       pass("tax_map_latency", "Tax-cost map returned within the desired latency budget.", { ms: tax.ms });
     }
+    if (tax.ms > maxTaxUsefulReadyMs) {
+      issue("blocker", "tax_map_useful_ready_latency", `Tax-cost map useful rows exceeded ${maxTaxUsefulReadyMs}ms.`, {
+        ms: tax.ms,
+        rows: tax.value?.frontier?.length ?? 0,
+      });
+    } else {
+      pass("tax_map_useful_ready_latency", "Tax-cost map useful rows are available within the investor-demo budget.", {
+        ms: tax.ms,
+        rows: tax.value?.frontier?.length ?? 0,
+      });
+    }
+  }
+
+  const coverage = await timed("driver coverage", () => authApi("/engines/drivers-coverage?region=us", token));
+  if (!coverage.ok || coverage.value?.ok !== true) {
+    issue("blocker", "portfolio_read_coverage_load", "Portfolio read coverage must load for the demo.", {
+      ms: coverage.ms,
+      error: coverage.error?.message,
+      reason: coverage.value?.reason,
+    });
+  } else {
+    pass("portfolio_read_coverage_load", "Portfolio read coverage loads.", { ms: coverage.ms });
+    measurements.coverageMs = coverage.ms;
+    measurements.coverageVersions = {};
+    for (const row of coverage.value?.holdings || []) {
+      const sym = symbolFromHolding(row);
+      if (!sym) continue;
+      const consistency = row?.read_consistency || {};
+      measurements.coverageVersions[sym] = {
+        structure_version: consistency.structure_version ?? row?.analysis_version ?? row?.structure?.version ?? null,
+        context_version: consistency.context_version ?? row?.read?.analysis_version ?? null,
+        rests_on_version: consistency.rests_on_version ?? row?.rests_on?.analysis_version ?? null,
+        status: consistency.status ?? (row?.read_consistent ? "pass" : "unknown"),
+      };
+      if (row?.structure && row?.read_consistent !== true) {
+        issue("blocker", `portfolio_read_version_${sym}`, `${sym} portfolio row must use the same read version as the ticker read.`, {
+          row: measurements.coverageVersions[sym],
+        });
+      } else if (row?.structure) {
+        pass(`portfolio_read_version_${sym}`, `${sym} portfolio row is bound to the active read version.`, measurements.coverageVersions[sym]);
+      }
+    }
   }
 
   await checkPublicReads(symbols);
@@ -349,6 +392,16 @@ async function checkPublicReads(symbols) {
       });
     } else {
       pass(`read_${symbol}_integrity_gate`, `${symbol} read integrity gate passes.`, { ms: res.ms });
+    }
+    const polish = read.audit?.polish || read.audit?.checks?.polish || {};
+    const mediumFlags = (read.audit?.flags || []).filter((f) => f?.severity === "medium").map((f) => f?.code).filter(Boolean);
+    if (polish.grade !== "showcase" || mediumFlags.length > 0) {
+      issue("blocker", `read_${symbol}_showcase_polish`, `${symbol} demo read must be showcase-polished with no medium public defects.`, {
+        polish,
+        mediumFlags,
+      });
+    } else {
+      pass(`read_${symbol}_showcase_polish`, `${symbol} demo read is showcase-polished.`);
     }
     assertIssuerDriverValidity(symbol, read);
 
@@ -407,6 +460,9 @@ function checkSourceProductShape() {
   const authProviderPath = "apps/web/src/providers/AuthProvider.tsx";
   const authLoaderPath = "apps/web/src/components/AuthenticatedAppLoader.tsx";
   const productContractPath = "apps/web/src/lib/productContract.ts";
+  const homePath = "apps/web/src/app/page.tsx";
+  const portfolioPath = "apps/web/src/components/screens/PortfolioScreen.tsx";
+  const clientPath = "apps/web/src/lib/client.ts";
 
   const appLayout = readSource(appLayoutPath);
   const mobileMenuStart = appLayout.indexOf("{mobileMoreOpen &&");
@@ -419,6 +475,12 @@ function checkSourceProductShape() {
     /railNavigate\("portfolio"\)/.test(mobileMenu) && /railNavigate\("strategy"\)/.test(mobileMenu) && /railNavigate\("opportunities"\)/.test(mobileMenu),
     "mobile_menu_current_core_nav",
     "Mobile menu must expose the current Portfolio, Plan, Research core nav.",
+    { file: rel(path.join(repoRoot, appLayoutPath)) }
+  );
+  assertBlock(
+    /className="mobileMenuSheetGroupLabel">\s*Product\s*</.test(mobileMenu) && /className="mobileMenuSheetGroupLabel">\s*Setup actions\s*</.test(mobileMenu),
+    "mobile_menu_grouped_product_and_setup",
+    "Mobile menu must distinguish core product surfaces from setup actions.",
     { file: rel(path.join(repoRoot, appLayoutPath)) }
   );
   assertBlock(
@@ -455,6 +517,20 @@ function checkSourceProductShape() {
     { file: rel(path.join(repoRoot, costPath)) }
   );
   assertBlock(
+    /data-tax-cost-map-ready/.test(cost),
+    "tax_map_has_useful_ready_marker",
+    "Tax-cost map must expose an explicit useful-ready marker for release checks.",
+    { file: rel(path.join(repoRoot, costPath)) }
+  );
+  const portfolio = readSource(portfolioPath);
+  const client = readSource(clientPath);
+  assertBlock(
+    /preloadTaxCostMap/.test(portfolio) && /_taxCostMapInflight/.test(client) && /tax-cost-map:/.test(client),
+    "tax_map_preload_and_cache_source",
+    "Portfolio tax-cost CTA must preload a deduped cached tax map request.",
+    { files: [rel(path.join(repoRoot, portfolioPath)), rel(path.join(repoRoot, clientPath))] }
+  );
+  assertBlock(
     !/minWidth:\s*6\d\d/.test(cost) && !/minWidth:\s*["']6\d\d/.test(cost),
     "tax_map_no_fixed_wide_table",
     "Tax-cost map must not rely on a fixed 600px+ table width that clips on mobile.",
@@ -463,6 +539,7 @@ function checkSourceProductShape() {
 
   const authProvider = readSource(authProviderPath);
   const authLoader = readSource(authLoaderPath);
+  const home = readSource(homePath);
   assertBlock(
     authProvider.includes("clearDemoAuth();") &&
       authProvider.includes('window.dispatchEvent(new Event("dawo-demo-ended"))') &&
@@ -471,6 +548,14 @@ function checkSourceProductShape() {
     "demo_exit_source_invariant",
     "Demo exit must clear demo auth and the app loader must not restore token-only demo state.",
     { files: [rel(path.join(repoRoot, authProviderPath)), rel(path.join(repoRoot, authLoaderPath))] }
+  );
+  assertBlock(
+    home.includes('id="dawo-public-landing-root"') &&
+      authLoader.includes('landing.setAttribute("aria-hidden", "true")') &&
+      authLoader.includes('landing.setAttribute("inert", "")'),
+    "landing_inert_when_app_active",
+    "Public landing DOM must become inert and aria-hidden when the authenticated app shell is active.",
+    { files: [rel(path.join(repoRoot, homePath)), rel(path.join(repoRoot, authLoaderPath))] }
   );
 
   const productContract = readSource(productContractPath);
@@ -506,6 +591,7 @@ async function main() {
       maxCoreMs,
       warnTaxMs,
       blockTaxMs,
+      maxTaxUsefulReadyMs,
       maxDriverPrintAgeDays,
     },
     counts: {
@@ -514,6 +600,7 @@ async function main() {
       passes: passes.length,
     },
     measurements,
+    readiness: blockers.length === 0 && warnings.length === 0 ? "investor_ready" : "not_investor_ready",
     blockers,
     warnings,
     passes,

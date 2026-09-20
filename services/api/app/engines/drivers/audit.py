@@ -1780,7 +1780,11 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
         # 5. the structure -------------------------------------------------------
         if structure.get("status") == "draft" and not structure.get("reviewed_by"):
             flags.append({"code": "unreviewed", "severity": "low", "text": f"Structure v{structure.get('version')} is a draft no person has reviewed."})
+        active_segment_ids = {str(seg.get("id")) for seg in (structure.get("segments") or []) if isinstance(seg, dict) and seg.get("id")}
         for seg in structure.get("collapsed") or []:
+            if str(seg) not in active_segment_ids:
+                checks.setdefault("stale_collapsed_segments", []).append(str(seg))
+                continue
             carrier_context = _segment_carrier_context(structure, drivers, str(seg))
             checks.setdefault("segment_carriers", []).append(carrier_context)
             if not carrier_context.get("intentional"):

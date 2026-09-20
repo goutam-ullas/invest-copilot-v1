@@ -8,7 +8,7 @@ import {
   portfolioXray, portfolioImportCsv, portfolioPerformance,
   clearApiCache, getTaxUnrealized,
   fetchGoals, brokerConnections,
-  getExaminedConvictions, getOpenQuestions,
+  getExaminedConvictions, getOpenQuestions, preloadTaxCostMap,
 } from "@/lib/client";
 import type { EnrichedHolding } from "@/lib/types";
 import { useRedesign } from "@/lib/useRedesign";
@@ -259,6 +259,9 @@ function PortfolioDecisionHeader({
         focus_weight_pct: focusWeight,
       });
     } catch { /* ignore analytics failures */ }
+    if (top?.symbol) {
+      void preloadTaxCostMap({ symbol: top.symbol });
+    }
     if (onOpenTaxCostMap) {
       onOpenTaxCostMap();
       return;

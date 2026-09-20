@@ -2464,6 +2464,7 @@ export type BarHistory = { ok: boolean; symbol: string; driver_id: string; label
                                      rederived?: { from_version: number | null; to_version: number | null; on: string; bar_before: number; bar_after: number } | null } | null;
                            basis?: string };
 export type RestsOn = { driver_id: string; label: string; bar: number | null; trend: number | null; last_print: number | null;
+                        analysis_version?: number | null;
                         alone_unreachable: boolean; state: string; your_bar: number | null; your_state: string | null };
 
 export type FrontierResponse = { ok: boolean; symbol: string; reason?: string; structure?: { version: number; status: string };
@@ -2561,7 +2562,13 @@ export type ConvictionCoverage = {
     symbol: string; qty?: number | null; mkt_value?: number | null; weight_pct?: number | null; unrealized_pnl_pct?: number | null;
     structure?: { version?: number; status?: string; reviewed_by?: string | null } | null;
     last_print?: string | null;
-    read?: { as_of?: string | null; spot?: number | null; trend_price?: number | null; common_growth_delta?: number | null } | null;
+    read?: { as_of?: string | null; spot?: number | null; trend_price?: number | null; common_growth_delta?: number | null;
+             analysis_version?: number | null; driver_snapshot_hash?: string | null } | null;
+    analysis_version?: number | null;
+    read_id?: string | null;
+    driver_snapshot_hash?: string | null;
+    read_consistent?: boolean;
+    read_consistency?: { status?: string; structure_version?: number | null; context_version?: number | null; rests_on_version?: number | null };
     view?: { stance?: string | null; reason?: string | null; created_at?: string | null; revisit?: string | null; repriced?: number | null } | null;
     /** What the Price Needs (release 3): the driver the price rests on, its bar, and the user's own. */
     rests_on?: RestsOn | null;

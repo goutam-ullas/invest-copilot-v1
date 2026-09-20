@@ -5838,6 +5838,16 @@ export type TaxCostMap = {
   basis?: string;
 };
 
+const _taxCostMapInflight = new Map<string, Promise<TaxCostMap>>();
+
+function taxCostMapCacheKey(body: { symbol: string; weights?: number[]; residence?: string | null }): string {
+  return `tax-cost-map:${JSON.stringify({
+    symbol: String(body.symbol || "").toUpperCase(),
+    weights: body.weights || null,
+    residence: body.residence || null,
+  })}`;
+}
+
 /** What trimming one holding would actually cost, lot by lot — the tax path
  *  without needing a target. This is the question that stops people acting. */
 export async function getCostToReduce(body: {
@@ -5857,11 +5867,32 @@ export async function getTaxCostMap(body: {
   weights?: number[];
   residence?: string | null;
 }): Promise<TaxCostMap> {
-  return fetchJson("/transition/position/tax-cost-map", {
+  const normalized = { ...body, symbol: String(body.symbol || "").toUpperCase() };
+  const cacheKey = taxCostMapCacheKey(normalized);
+  const cached = getCached<TaxCostMap>(cacheKey);
+  if (cached?.ok) return cached;
+  const existing = _taxCostMapInflight.get(cacheKey);
+  if (existing) return existing;
+  const promise = fetchJson<TaxCostMap>("/transition/position/tax-cost-map", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  }, { timeoutMs: 45_000 });
+    body: JSON.stringify(normalized),
+  }, { timeoutMs: 45_000 }).then((result) => {
+    if (result?.ok) setCache(cacheKey, result);
+    return result;
+  }).finally(() => {
+    _taxCostMapInflight.delete(cacheKey);
+  });
+  _taxCostMapInflight.set(cacheKey, promise);
+  return promise;
+}
+
+export function preloadTaxCostMap(body: {
+  symbol: string;
+  weights?: number[];
+  residence?: string | null;
+}): Promise<TaxCostMap | null> {
+  return getTaxCostMap(body).catch(() => null);
 }
 
 export async function getPositionSeed(): Promise<PositionSeed> {

@@ -27,20 +27,43 @@ import { CostToReduce } from "./CostToReduce";
 import { Card, pct } from "./shared";
 import { BuildBar, Swatch } from "@/components/charts/Bars";
 
-export function PositionHeadline({ onAct, onSetLimit }: { onAct?: (step: NextStep["step"]) => void; onSetLimit?: (weight: number) => void }) {
+export function PositionHeadline({
+  onAct,
+  onSetLimit,
+  taxMapOnly = false,
+}: {
+  onAct?: (step: NextStep["step"]) => void;
+  onSetLimit?: (weight: number) => void;
+  taxMapOnly?: boolean;
+}) {
   const [conc, setConc] = React.useState<TrueConcentration | null>(null);
   const [step, setStep] = React.useState<NextStep | null>(null);
+  const [loadingConc, setLoadingConc] = React.useState(true);
 
   React.useEffect(() => {
     let cancelled = false;
     getTrueConcentration()
       .then((r) => !cancelled && r?.ok && setConc(r))
-      .catch(() => undefined);
-    getNextStep()
-      .then((r) => !cancelled && r?.ok && setStep(r))
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => !cancelled && setLoadingConc(false));
+    if (!taxMapOnly) {
+      getNextStep()
+        .then((r) => !cancelled && r?.ok && setStep(r))
+        .catch(() => undefined);
+    }
     return () => { cancelled = true; };
-  }, []);
+  }, [taxMapOnly]);
+
+  if (taxMapOnly && loadingConc) {
+    return (
+      <Card>
+        <div style={{ display: "grid", gap: SPACE.sm }}>
+          <div style={TYPE.cardTitle}>Tax-cost map</div>
+          <div style={{ ...TYPE.caption, lineHeight: 1.55 }}>Finding the concentrated holding and its mapped lots...</div>
+        </div>
+      </Card>
+    );
+  }
 
   if (!conc?.ok && !step?.ok) return null;
 
@@ -48,7 +71,7 @@ export function PositionHeadline({ onAct, onSetLimit }: { onAct?: (step: NextSte
 
   return (
     <div style={{ display: "grid", gap: SPACE.md }}>
-      {conc?.ok && conc.notable && (
+      {conc?.ok && conc.notable && !taxMapOnly && (
         <Card
           style={{
             borderColor: understated ? "var(--tone-warn-border)" : "var(--border)",
@@ -125,7 +148,7 @@ export function PositionHeadline({ onAct, onSetLimit }: { onAct?: (step: NextSte
         <CostToReduce concentration={conc} onSetLimit={onSetLimit} />
       )}
 
-      {step?.ok && step.step !== "hold" && (
+      {step?.ok && step.step !== "hold" && !taxMapOnly && (
         <Card>
           <div style={{ display: "flex", gap: SPACE.md, alignItems: "center", flexWrap: "wrap" }}>
             <div style={{ display: "grid", gap: 2, flex: "1 1 260px" }}>
@@ -150,7 +173,7 @@ export function PositionHeadline({ onAct, onSetLimit }: { onAct?: (step: NextSte
         </Card>
       )}
 
-      {step?.ok && step.step === "hold" && (
+      {step?.ok && step.step === "hold" && !taxMapOnly && (
         <Card>
           <div style={{ display: "grid", gap: 3 }}>
             <div style={{ ...TYPE.bodyStrong, color: "var(--tone-good)" }}>{step.title}</div>

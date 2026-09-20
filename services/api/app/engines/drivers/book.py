@@ -113,14 +113,21 @@ def _moved(bars: list[dict], prints: list[dict], window_days: int = MOVE_WINDOW_
 # ---------------------------------------------------------------------------
 # The bar-moved card
 # ---------------------------------------------------------------------------
-def _top_driver(conn, symbol: str, region: str) -> str | None:
+def _top_driver(conn, symbol: str, region: str, *, model_version: int | None = None) -> str | None:
     """The driver with the largest price move per shock in the newest persisted sensitivities."""
     try:
-        row = conn.execute(text(
-            "SELECT driver_id FROM driver_sensitivities WHERE symbol = :s AND region = :r "
-            "AND model_version = (SELECT MAX(model_version) FROM driver_sensitivities WHERE symbol = :s AND region = :r) "
-            "AND price_up IS NOT NULL AND price_down IS NOT NULL "
-            "ORDER BY ABS(price_up - price_down) DESC LIMIT 1"), {"s": symbol, "r": region}).fetchone()
+        if model_version is not None:
+            row = conn.execute(text(
+                "SELECT driver_id FROM driver_sensitivities WHERE symbol = :s AND region = :r "
+                "AND model_version = :v AND price_up IS NOT NULL AND price_down IS NOT NULL "
+                "ORDER BY ABS(price_up - price_down) DESC LIMIT 1"),
+                {"s": symbol, "r": region, "v": int(model_version)}).fetchone()
+        else:
+            row = conn.execute(text(
+                "SELECT driver_id FROM driver_sensitivities WHERE symbol = :s AND region = :r "
+                "AND model_version = (SELECT MAX(model_version) FROM driver_sensitivities WHERE symbol = :s AND region = :r) "
+                "AND price_up IS NOT NULL AND price_down IS NOT NULL "
+                "ORDER BY ABS(price_up - price_down) DESC LIMIT 1"), {"s": symbol, "r": region}).fetchone()
         return str(row[0]) if row else None
     except Exception:
         try:
@@ -217,18 +224,25 @@ def _labels(conn, symbol: str, region: str) -> dict[str, str]:
     return out
 
 
-def rests_on(conn, symbol: str, region: str = "us", *, user_id: str | None = None) -> dict[str, Any] | None:
+def rests_on(conn, symbol: str, region: str = "us", *, user_id: str | None = None,
+             model_version: int | None = None) -> dict[str, Any] | None:
     """The driver the price rests on and its bar, from the persisted values."""
     sym = symbol.upper()
-    did = _top_driver(conn, sym, region)
+    did = _top_driver(conn, sym, region, model_version=model_version)
     if not did:
         return None
     try:
-        rows = conn.execute(text(
-            "SELECT source, horizon_idx, value FROM driver_values WHERE symbol = :s AND region = :r AND driver_id = :d "
-            "AND model_version = (SELECT MAX(model_version) FROM driver_values WHERE symbol = :s AND region = :r) "
-            "AND source IN ('reported', 'trend', 'price_implied') AND horizon_idx IN (0, 1)"),
-            {"s": sym, "r": region, "d": did}).fetchall()
+        if model_version is not None:
+            rows = conn.execute(text(
+                "SELECT source, horizon_idx, value FROM driver_values WHERE symbol = :s AND region = :r AND driver_id = :d "
+                "AND model_version = :v AND source IN ('reported', 'trend', 'price_implied') AND horizon_idx IN (0, 1)"),
+                {"s": sym, "r": region, "d": did, "v": int(model_version)}).fetchall()
+        else:
+            rows = conn.execute(text(
+                "SELECT source, horizon_idx, value FROM driver_values WHERE symbol = :s AND region = :r AND driver_id = :d "
+                "AND model_version = (SELECT MAX(model_version) FROM driver_values WHERE symbol = :s AND region = :r) "
+                "AND source IN ('reported', 'trend', 'price_implied') AND horizon_idx IN (0, 1)"),
+                {"s": sym, "r": region, "d": did}).fetchall()
     except Exception:
         try:
             conn.rollback()
@@ -257,6 +271,7 @@ def rests_on(conn, symbol: str, region: str = "us", *, user_id: str | None = Non
     from .labels import humanize_label
     label = _labels(conn, sym, region).get(did) or humanize_label(None, did)
     return {"driver_id": did, "label": label, "bar": bar, "trend": trend, "last_print": last,
+            "analysis_version": model_version,
             "alone_unreachable": bar is None,
             "state": _state(last, bar, print_=True) if bar is not None else "not observable",
             "your_bar": your, "your_state": _state(your, bar) if (your is not None and bar is not None) else None}

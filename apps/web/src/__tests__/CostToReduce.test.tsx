@@ -41,8 +41,10 @@ describe("CostToReduce", () => {
     (client.getTaxCostMap as any).mockResolvedValue(mapResponse({ to_weight: 0.1 }));
     const onSetLimit = vi.fn();
     render(<CostToReduce concentration={conc} onSetLimit={onSetLimit} />);
+    expect(document.querySelector("[data-tax-cost-map-ready='false']")).toBeTruthy();
     expect(screen.queryByText(/as my single-company limit/)).toBeNull();          // nothing priced yet
     await waitFor(() => expect(screen.getByText(/Write 10% as my single-company limit/)).toBeTruthy());
+    expect(document.querySelector("[data-tax-cost-map-ready='true']")).toBeTruthy();
     fireEvent.click(screen.getByText(/Write 10% as my single-company limit/));
     expect(onSetLimit).toHaveBeenCalledWith(0.1);
   });

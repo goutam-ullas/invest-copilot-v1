@@ -1563,6 +1563,7 @@ export function AppLayout() {
                   New chat
                 </button>
                 <div className="mobileMenuSheetDivider" />
+                <div className="mobileMenuSheetGroupLabel">Product</div>
                 <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); railNavigate("portfolio"); if (chatDrawerOpen) toggleChatDrawer(); }}>
                   <Icon name="portfolio" size={18} strokeWidth={1.5} />
                   Portfolio
@@ -1578,7 +1579,7 @@ export function AppLayout() {
                 <div className="mobileMenuSheetDivider" />
               </>
             )}
-            <div className="mobileMenuSheetGroupLabel">Set up your portfolio</div>
+            <div className="mobileMenuSheetGroupLabel">Setup actions</div>
             <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) }); }}>
               <Icon name="goal" size={18} strokeWidth={1.5} />
               Set Goal

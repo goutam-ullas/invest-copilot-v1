@@ -88,6 +88,10 @@ const ROOT_LAYOUT_SRC = readFileSync(
   join(__dirname, "..", "app", "layout.tsx"),
   "utf8",
 );
+const PAGE_SRC = readFileSync(
+  join(__dirname, "..", "app", "page.tsx"),
+  "utf8",
+);
 const GLOBALS_SRC = readFileSync(
   join(__dirname, "..", "app", "globals.css"),
   "utf8",
@@ -188,8 +192,10 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(SRC).toContain("focusTaxCostMap");
     expect(PORTFOLIO_SCREEN_SRC).toContain("onOpenTaxCostMap");
     expect(PORTFOLIO_SCREEN_SRC).toContain("portfolio_decision_header_open_tax_cost_map");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("preloadTaxCostMap");
     expect(PLAN_SCREEN_SRC).toContain("hasTaxCostMapFocus()");
     expect(PLAN_SCREEN_SRC).toContain("isTaxCostMapHash()");
+    expect(PLAN_SCREEN_SRC).toContain("taxMapOnly");
     expect(PLAN_SCREEN_SRC).toContain("clearTaxCostMapFocus()");
     expect(PLAN_SCREEN_SRC).toContain("TAX_COST_MAP_FOCUS_EVENT");
     expect(PLAN_SCREEN_SRC).toContain('setStage(shouldFocusTaxCostMap ? "lab"');
@@ -198,6 +204,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PLAN_SCREEN_SRC).toContain("rootVisible");
     expect(PLAN_SCREEN_SRC).toContain("target.scrollIntoView");
     expect(COST_TO_REDUCE_SRC).toContain("data-tax-cost-map");
+    expect(COST_TO_REDUCE_SRC).toContain("data-tax-cost-map-ready");
   });
 
   it("renders portfolio holdings before slow analysis enrichment finishes", () => {
@@ -220,7 +227,15 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
 
   it("gives the lot-level tax map enough time to finish real computation", () => {
     const taxMapCall = CLIENT_SRC.slice(CLIENT_SRC.indexOf("export async function getTaxCostMap"));
-    expect(taxMapCall.slice(0, 500)).toContain("timeoutMs: 45_000");
+    expect(taxMapCall.slice(0, 1000)).toContain("timeoutMs: 45_000");
+    expect(CLIENT_SRC).toContain("_taxCostMapInflight");
+    expect(CLIENT_SRC).toContain("preloadTaxCostMap");
+  });
+
+  it("keeps the public landing inert when the app shell is active", () => {
+    expect(PAGE_SRC).toContain('id="dawo-public-landing-root"');
+    expect(AUTH_LOADER_SRC).toContain('landing.setAttribute("aria-hidden", "true")');
+    expect(AUTH_LOADER_SRC).toContain('landing.setAttribute("inert", "")');
   });
 
   it("keeps the portfolio-first decision header in the real product, not just demo", () => {
@@ -244,7 +259,8 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(drawer).not.toMatch(/>\s*Today\s*<\/button>/);
     expect(drawer).not.toMatch(/>\s*Deploy\s*<\/button>/);
     expect(drawer).not.toContain(">Opportunities</button>");
-    expect(drawer).toContain("Set up your portfolio");
+    expect(drawer).toContain("Product");
+    expect(drawer).toContain("Setup actions");
     expect(SRC).toContain("Ask about research…");
     expect(SRC).not.toContain("Ask about ideas…");
   });

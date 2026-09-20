@@ -11,10 +11,13 @@ const DATA: ConvictionCoverage = {
   coverage: { n_holdings: 3, n_with_view: 1, money_pct: 57.5, n_with_read: 2 },
   holdings: [
     { symbol: "NVDA", weight_pct: 57.5, unrealized_pnl_pct: 130, structure: { version: 12, status: "active" }, last_print: "2026-07-26",
-      read: { as_of: "2026-09-07", spot: 230.36, trend_price: 361.01, common_growth_delta: -0.061 },
+      read: { as_of: "2026-09-07", spot: 230.36, trend_price: 361.01, common_growth_delta: -0.061, analysis_version: 12 },
+      analysis_version: 12, read_consistent: true, read_consistency: { status: "pass", structure_version: 12, context_version: 12 },
       view: { stance: "hold", created_at: "2026-09-07", revisit: "data center growth < 24% at next print" } },
     { symbol: "MSFT", weight_pct: 25, unrealized_pnl_pct: 25, structure: { version: 18, status: "active" }, last_print: "2026-06-30",
-      read: { as_of: "2026-09-07", spot: 499.7, trend_price: 528.08, common_growth_delta: -0.013 }, view: null },
+      read: { as_of: "2026-09-07", spot: 499.7, trend_price: 528.08, common_growth_delta: -0.013, analysis_version: 18 },
+      analysis_version: 18, read_consistent: true, read_consistency: { status: "pass", structure_version: 18, context_version: 18 },
+      view: null },
     { symbol: "KO", weight_pct: 17.5, unrealized_pnl_pct: -30, structure: null, last_print: null, read: null, view: null },
   ],
 };
@@ -73,5 +76,23 @@ describe("the coverage table", () => {
     expect(screen.getByText("UBER")).toBeTruthy();
     expect(screen.getAllByText(/open read/).length).toBe(2);
     expect(document.body.textContent).not.toContain("Coverage could not be loaded");
+  });
+
+  it("does not print stale price-needs figures when the portfolio row is not bound to the active read version", () => {
+    const stale: ConvictionCoverage = {
+      ...DATA,
+      holdings: [{
+        ...DATA.holdings![0],
+        analysis_version: 13,
+        read: { ...DATA.holdings![0].read!, common_growth_delta: 0.56, analysis_version: 12 },
+        read_consistent: false,
+        read_consistency: { status: "missing_canonical_context", structure_version: 13, context_version: 12 },
+        rests_on: { driver_id: "data_center_revenue_growth", label: "Data Center Revenue", bar: 0.56, trend: 0.40, last_print: 1.17, alone_unreachable: false, state: "cleared", your_bar: null, your_state: null },
+      }],
+    };
+    render(<CoverageTable initial={stale} />);
+    expect(screen.getByText(/Read snapshot refreshing/)).toBeTruthy();
+    expect(document.body.textContent).toContain("latest active read v13");
+    expect(document.body.textContent).not.toContain("needs +56%");
   });
 });

@@ -6909,6 +6909,11 @@ body.dawo-app-active .landing {
   border-radius: 999px;
 }
 
+@keyframes dawoSkeletonSweep {
+  0% { background-position: 120% 0; }
+  100% { background-position: -120% 0; }
+}
+
 @media (max-width: 700px) {
   .taxCostFrontierTable {
     display: none;

@@ -10,6 +10,7 @@ from sqlalchemy import create_engine, text
 from app.engines.drivers import audit as A
 from app.engines.drivers import inversion as I
 from app.engines.drivers import repair as R
+from app.engines.drivers import sensitivity as S
 from app.engines.drivers import values as V
 
 
@@ -105,6 +106,26 @@ def test_the_audit_names_the_uber_defects(db_engine):
     assert not any(w["code"] == "kernel_gap_unexplained" for w in r["gate"]["warnings"])
     assert "kernel_gap" not in codes
     assert r["n_high"] == 0
+
+
+def test_ratio_sensitivity_shock_is_capped_to_local_scenario_width():
+    obs = [
+        {"cadence": "quarterly", "period_end": f"2024-{i:02d}-28", "value": v}
+        for i, v in enumerate([-0.60, 0.45, -0.35, 0.50, -0.40, 0.35, -0.30, 0.42, -0.25, 0.38, -0.20, 0.36], start=1)
+    ]
+    size, basis = S.shock_for({"unit": "ratio"}, obs)
+    assert size == pytest.approx(0.15)
+    assert "capped local shock" in basis
+
+
+def test_pct_sensitivity_shock_is_capped_to_local_scenario_width():
+    obs = [
+        {"cadence": "quarterly", "period_end": f"2024-{i:02d}-28", "value": v}
+        for i, v in enumerate([-0.20, 0.24, -0.18, 0.22, -0.16, 0.20, -0.15, 0.19, -0.13, 0.18, -0.12, 0.17], start=1)
+    ]
+    size, basis = S.shock_for({"unit": "pct"}, obs)
+    assert size == pytest.approx(0.12)
+    assert "capped local shock" in basis
 
 
 def test_near_consensus_revenue_gap_escalates_only_when_unexplained(db_engine):
@@ -826,6 +847,16 @@ def test_intentional_segment_carrier_is_a_check_not_a_medium_flag(db_engine):
         r = A.audit(read, c, "us", observations={})
     assert not any(f["code"] == "collapsed" for f in r["flags"])
     assert r["checks"]["segment_carriers"][0]["intentional"] is True
+
+
+def test_stale_collapsed_segment_metadata_is_not_a_public_medium_defect(db_engine):
+    read = _investor_useful_read()
+    read["structure"]["collapsed"] = ["edge_computing"]
+    with db_engine.connect() as c:
+        r = A.audit(read, c, "us", observations={})
+    assert "edge_computing" in r["checks"]["stale_collapsed_segments"]
+    assert not any(f["code"] == "collapsed" for f in r["flags"])
+    assert r["polish"]["grade"] == "showcase"
 
 
 def test_showcase_grade_requires_no_user_facing_defect_mediums(db_engine):

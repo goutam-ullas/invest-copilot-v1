@@ -111,9 +111,10 @@ export function CoverageTable({
           </thead>
           <tbody>
             {rows.map((h) => {
-              const needs = h.read?.common_growth_delta;
+              const readConsistent = h.read_consistent !== false && (!h.read_consistency || h.read_consistency.status === "pass");
+              const needs = readConsistent ? h.read?.common_growth_delta : null;
               const v = h.view;
-              const r = h.rests_on;
+              const r = readConsistent ? h.rests_on : null;
               const tone = (st?: string | null) => st === "cleared" || st === "above" ? "var(--tone-good)" : st === "below" ? "var(--tone-bad)" : "var(--muted)";
               const level = (x: number | null | undefined) => (x == null ? "—" : `${x > 0 ? "+" : ""}${(x * 100).toFixed(0)}%`);
               const printText = (x: number | null | undefined) => x == null ? (h.last_print ? "needs mapping" : "pending") : level(x);
@@ -130,7 +131,14 @@ export function CoverageTable({
                     </span>
                   </td>
                   <td style={{ minWidth: 220 }} title={needs != null ? `every priced growth line ${fmtPct(needs)} a year vs its trend for today's price to hold; at trend ${h.read?.trend_price?.toFixed(0) ?? "—"} vs spot ${h.read?.spot?.toFixed(0) ?? "—"}` : undefined}>
-                    {r ? (
+                    {!readConsistent ? (
+                      <>
+                        <span style={{ color: "var(--text)" }}>Read snapshot refreshing</span>
+                        <span className="rd-num" style={line2}>
+                          latest active read v{h.analysis_version ?? h.structure?.version ?? "—"}; portfolio row waits for the same version
+                        </span>
+                      </>
+                    ) : r ? (
                       <>
                         <span style={{ color: "var(--text)" }}>{r.label}</span>
                         <span className="rd-num" style={line2}>
