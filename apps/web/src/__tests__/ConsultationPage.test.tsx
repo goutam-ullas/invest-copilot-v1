@@ -77,15 +77,25 @@ describe("ConsultationPage states", () => {
     expect(screen.getByText("Watch it")).toBeTruthy();
   });
   it("held names show portfolio consequence before the table", () => {
+    const onDecisionAction = vi.fn();
     render(<ConsultationPage
       symbol="ACME"
       initial={base}
       holding={{ symbol: "ACME", qty: 10, weight_pct: 17.5, unrealized_pnl_pct: 31.2 } as any}
+      onDecisionAction={onDecisionAction}
     />);
     expect(screen.getByText(/ACME is 17.5% of portfolio/)).toBeTruthy();
     expect(screen.getByText("Hold it")).toBeTruthy();
     expect(screen.getByText(/current 17.5% exposure/)).toBeTruthy();
     expect(screen.getByText(/tax lots, concentration and replacement exposure/)).toBeTruthy();
+    fireEvent.click(screen.getByText("Trim it"));
+    expect(onDecisionAction).toHaveBeenCalledWith(expect.objectContaining({
+      symbol: "ACME",
+      action: "trim",
+      held: true,
+      currentWeight: 0.175,
+      driverId: "revenue_growth",
+    }));
   });
   it("unreviewed structure is labelled", () => {
     render(<ConsultationPage symbol="ACME" initial={base} />);

@@ -36,6 +36,8 @@ type Props = {
   onRefresh?: () => void;
   /** Called after delete so the slide-over can dismiss. */
   onClose?: () => void;
+  /** Current SymbolPage uses this; accepted here so legacy mode stays type-compatible. */
+  onDecisionAction?: unknown;
 };
 
 const RANGES = [

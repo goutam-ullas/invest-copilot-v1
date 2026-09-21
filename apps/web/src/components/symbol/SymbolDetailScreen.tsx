@@ -5,6 +5,7 @@ import { SymbolCard } from "./SymbolCard";
 import { SymbolPage } from "./SymbolPage";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
 import type { ResearchContext } from "@/lib/researchContext";
+import type { DecisionPathIntent } from "@/lib/planDecisionIntent";
 
 /**
  * In-app symbol selection payload — what the parent captured at the moment
@@ -34,6 +35,7 @@ type Props = {
   onRefresh?: () => void;
   onAskDawo?: (prompt: string) => void;
   onCompare?: (symbols: string[]) => void;
+  onDecisionAction?: (intent: DecisionPathIntent) => void;
 };
 
 /** Phase 7 PR1 escape hatch: ?legacy=1 renders the pre-redesign SymbolCard. */
@@ -54,7 +56,7 @@ function useLegacyMode(): boolean {
  * Mounted by AppLayout in place of the current screen when `selectedSymbol`
  * is set. Replaces the former SlideOver-based overlay for symbol detail.
  */
-export function SymbolDetailScreen({ selection, onBack, onRefresh, onAskDawo, onCompare }: Props) {
+export function SymbolDetailScreen({ selection, onBack, onRefresh, onAskDawo, onCompare, onDecisionAction }: Props) {
   // Esc closes the detail view — matches prior SlideOver behaviour so the
   // keyboard UX survives the migration.
   useEffect(() => {
@@ -81,6 +83,7 @@ export function SymbolDetailScreen({ selection, onBack, onRefresh, onAskDawo, on
             onRefresh={onRefresh}
             onAskDawo={onAskDawo}
             onClose={onBack}
+            onDecisionAction={onDecisionAction}
           />
         ) : (
           <SymbolPage
@@ -91,6 +94,7 @@ export function SymbolDetailScreen({ selection, onBack, onRefresh, onAskDawo, on
             onAskDawo={onAskDawo}
             onClose={onBack}
             onCompare={onCompare}
+            onDecisionAction={onDecisionAction}
           />
         )}
       </ErrorBoundary>

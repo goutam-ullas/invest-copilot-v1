@@ -12,6 +12,7 @@ import type { DriverConsultation, DriverReprice, FrontierResponse, BarHistory, D
 import type { HoldingSnapshot } from "@/lib/signals";
 import { LoadingState } from "@/components/shared/LoadingState";
 import { useAuth } from "@/providers/AuthProvider";
+import type { DecisionPathAction, DecisionPathIntent } from "@/lib/planDecisionIntent";
 import { fmtLevel, fmtPct, humanize } from "./format";
 
 /** Rates typed into the landing page's hero table, carried into the You
@@ -215,34 +216,64 @@ function ExecutiveReadSummary({ c, holding, symbol, isDemo = false }: { c: Drive
   );
 }
 
-function DecisionPaths({ c, holding, symbol }: { c: DriverConsultation; holding?: HoldingSnapshot | null; symbol: string }) {
+function DecisionPaths({
+  c,
+  holding,
+  symbol,
+  userValues,
+  onDecisionAction,
+}: {
+  c: DriverConsultation;
+  holding?: HoldingSnapshot | null;
+  symbol: string;
+  userValues: Record<string, number>;
+  onDecisionAction?: (intent: DecisionPathIntent) => void;
+}) {
   const driverId = executiveDriverId(c);
   const row = driverId ? c.drivers?.[driverId] : null;
   const label = row?.label || (driverId ? humanize(driverId) : "the lead driver");
   const held = !!holding?.qty;
   const weight = holding?.weight_pct != null ? `${Number(holding.weight_pct).toFixed(1)}%` : null;
+  const currentWeightPct = typeof holding?.weight_pct === "number" && Number.isFinite(holding.weight_pct) ? holding.weight_pct : null;
+  const currentWeight = currentWeightPct != null ? currentWeightPct / 100 : null;
+  const makeIntent = (action: DecisionPathAction): DecisionPathIntent => ({
+    symbol: symbol.trim().toUpperCase(),
+    action,
+    source: "symbol_decision_path",
+    held,
+    currentWeight,
+    currentWeightPct,
+    driverId,
+    driverLabel: label,
+    unit: row?.unit ?? null,
+    priceNeeds: finite(row?.price_implied?.value),
+    trend: finite(row?.trend?.path?.[0]),
+    lastPrint: finite(row?.reported?.value),
+    userValues,
+    createdAt: new Date().toISOString(),
+  });
   const paths = [
     {
-      key: "hold",
+      key: "hold" as const,
       title: held ? "Hold it" : "Watch it",
       body: held
         ? `Keep the current ${weight ? `${weight} ` : ""}exposure if your own driver values still reprice near or above today.`
         : "Keep it on the watchlist until you have a driver view worth recording.",
     },
     {
-      key: "trim",
+      key: "trim" as const,
       title: "Trim it",
       body: held
         ? "Before changing size, check the portfolio path so tax lots, concentration and replacement exposure are visible."
         : "If this is a prospective buy, trimming means choosing not to add capital until the bar is easier to underwrite.",
     },
     {
-      key: "add",
+      key: "add" as const,
       title: "Add to it",
       body: "Only makes sense if your assumptions reprice above today and the extra exposure still fits the portfolio plan.",
     },
     {
-      key: "watch",
+      key: "watch" as const,
       title: "Set the trigger",
       body: `Make the next ${label} print the condition that brings this read back to Today.`,
     },
@@ -255,11 +286,27 @@ function DecisionPaths({ c, holding, symbol }: { c: DriverConsultation; holding?
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 8 }}>
         {paths.map((p) => (
-          <div key={p.key}
-               style={{ border: "1px solid var(--border-soft, rgba(255,255,255,0.08))", borderRadius: 8, padding: "9px 10px", background: "var(--card2, transparent)" }}>
+          <button key={p.key}
+               type="button"
+               onClick={() => onDecisionAction?.(makeIntent(p.key))}
+               style={{
+                 textAlign: "left",
+                 font: "inherit",
+                 cursor: onDecisionAction ? "pointer" : "default",
+                 border: "1px solid var(--border-soft, rgba(255,255,255,0.08))",
+                 borderRadius: 8,
+                 padding: "9px 10px",
+                 background: "var(--card2, transparent)",
+                 color: "inherit",
+               }}>
             <div style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text)", marginBottom: 4 }}>{p.title}</div>
             <div style={{ fontSize: "var(--fs-app-small, 0.82rem)", color: "var(--text-2, var(--muted))", lineHeight: 1.45 }}>{p.body}</div>
-          </div>
+            {onDecisionAction && (
+              <div aria-hidden style={{ marginTop: 7, fontSize: "0.76rem", color: "var(--accent-text, var(--accent))", fontWeight: 650 }}>
+                Open path →
+              </div>
+            )}
+          </button>
         ))}
       </div>
       <p style={{ margin: 0, fontSize: "0.78rem", color: "var(--muted)", lineHeight: 1.45 }}>
@@ -271,12 +318,13 @@ function DecisionPaths({ c, holding, symbol }: { c: DriverConsultation; holding?
   );
 }
 
-export function ConsultationPage({ symbol, holding, region = "us", initial, children }: {
+export function ConsultationPage({ symbol, holding, region = "us", initial, children, onDecisionAction }: {
   symbol: string; holding?: HoldingSnapshot | null; region?: string;
   /** Test seam: skip the fetch and render this. */
   initial?: DriverConsultation | null;
   /** Rendered inside "Show your work", below the model card. */
   children?: React.ReactNode;
+  onDecisionAction?: (intent: DecisionPathIntent) => void;
 }) {
   const [c, setC] = useState<DriverConsultation | null>(initial ?? null);
   const [loading, setLoading] = useState(!initial);
@@ -459,7 +507,7 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
       <OccasionLede occasion={c.occasion ?? null} holding={held} capture={c.capture ?? null} />
       <ExecutiveReadSummary c={c} holding={held} symbol={symbol} isDemo={isDemoSession} />
       <ReadProofStrip c={c} history={history} />
-      <DecisionPaths c={c} holding={held} symbol={symbol} />
+      <DecisionPaths c={c} holding={held} symbol={symbol} userValues={userValues} onDecisionAction={onDecisionAction} />
       {/* What the Price Needs (release 1): the sentence, the ruler, the path and
           the yardsticks are the front door; the driver table folds beneath as
           "the numbers". Both read the same values. */}

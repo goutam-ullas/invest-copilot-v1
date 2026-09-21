@@ -19,7 +19,7 @@ vi.mock('@/components/symbol/SymbolCard', () => ({
 }))
 
 vi.mock('@/components/symbol/SymbolPage', () => ({
-  SymbolPage: ({ symbol, holdingData, context, onClose, onAskDawo, onRefresh, onCompare }: any) => (
+  SymbolPage: ({ symbol, holdingData, context, onClose, onAskDawo, onRefresh, onCompare, onDecisionAction }: any) => (
     <div data-testid="symbol-page">
       <span data-testid="sp-symbol">{symbol}</span>
       <span data-testid="sp-holding">{holdingData ? JSON.stringify(holdingData) : 'no-holding'}</span>
@@ -28,6 +28,7 @@ vi.mock('@/components/symbol/SymbolPage', () => ({
       <button onClick={() => onAskDawo?.('ping')} data-testid="sp-askdawo">ask</button>
       <button onClick={() => onRefresh?.()} data-testid="sp-refresh">refresh</button>
       <button onClick={() => onCompare?.(['AAPL', 'MSFT'])} data-testid="sp-compare">compare</button>
+      <button onClick={() => onDecisionAction?.({ symbol, action: 'trim', held: true })} data-testid="sp-decision">decision</button>
     </div>
   ),
 }))
@@ -95,6 +96,7 @@ describe('SymbolDetailScreen', () => {
     const onAskDawo = vi.fn()
     const onRefresh = vi.fn()
     const onCompare = vi.fn()
+    const onDecisionAction = vi.fn()
     render(
       <SymbolDetailScreen
         selection={baseSelection()}
@@ -102,14 +104,17 @@ describe('SymbolDetailScreen', () => {
         onAskDawo={onAskDawo}
         onRefresh={onRefresh}
         onCompare={onCompare}
+        onDecisionAction={onDecisionAction}
       />
     )
     fireEvent.click(screen.getByTestId('sp-askdawo'))
     fireEvent.click(screen.getByTestId('sp-refresh'))
     fireEvent.click(screen.getByTestId('sp-compare'))
+    fireEvent.click(screen.getByTestId('sp-decision'))
     expect(onAskDawo).toHaveBeenCalledWith('ping')
     expect(onRefresh).toHaveBeenCalledTimes(1)
     expect(onCompare).toHaveBeenCalledWith(['AAPL', 'MSFT'])
+    expect(onDecisionAction).toHaveBeenCalledWith(expect.objectContaining({ symbol: 'AAPL', action: 'trim' }))
   })
 
   it('renders the symbol ticker', () => {

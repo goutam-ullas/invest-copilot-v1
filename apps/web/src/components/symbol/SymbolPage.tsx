@@ -47,6 +47,7 @@ import { EtfBody } from "./EtfBody";
 import { DemandComposition } from "./DemandComposition";
 import { forwardDemand } from "@/lib/client";
 import type { ForwardDemand } from "@/lib/types";
+import type { DecisionPathIntent } from "@/lib/planDecisionIntent";
 
 type Props = {
   symbol: string;
@@ -56,6 +57,7 @@ type Props = {
   onRefresh?: () => void;
   onClose?: () => void;
   onCompare?: (symbols: string[]) => void;
+  onDecisionAction?: (intent: DecisionPathIntent) => void;
 };
 
 // One flowing section: a rail anchor (data-rail-section) + a sentence-case
@@ -136,6 +138,7 @@ export function SymbolPage({
   onRefresh,
   onClose,
   onCompare,
+  onDecisionAction,
 }: Props) {
   const holding: HoldingSnapshot | null = useMemo(
     () => normalizeHolding(holdingData),
@@ -467,7 +470,7 @@ export function SymbolPage({
               catalysts, the demand composition -- lives under "Show your work". */}
           <div data-rail-section="overview" data-section-label="Overview" style={{ scrollMarginTop: 96, paddingTop: 8 }} />
           <div ref={tabContentRef} style={{ paddingTop: 4 }}>
-            <ConsultationPage symbol={symbol} holding={holding}>
+            <ConsultationPage symbol={symbol} holding={holding} onDecisionAction={onDecisionAction}>
               {actionCluster}
               <LazyMount>
                 <div style={{ display: "grid", gap: 14, marginTop: 12 }}>

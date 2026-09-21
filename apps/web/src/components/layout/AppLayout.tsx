@@ -57,6 +57,7 @@ import {
 } from "@/lib/hashRoute";
 import { CompareScreen } from "@/components/symbol/CompareScreen";
 import { requestTaxCostMapFocus, TAX_COST_MAP_HASH } from "@/lib/taxCostFocus";
+import { requestPlanDecisionFocus, type DecisionPathIntent } from "@/lib/planDecisionIntent";
 // BetaWelcomeModal retired — Pro trial now auto-activated during onboarding
 
 export type Screen = HashScreen;
@@ -926,6 +927,31 @@ export function AppLayout() {
     }
   }, [chatDrawerOpen, toggleChatDrawer, navigate, changeView]);
 
+  const openDecisionPath = useCallback((intent: DecisionPathIntent) => {
+    const normalized = { ...intent, symbol: intent.symbol.trim().toUpperCase() };
+    try {
+      trackEvent("symbol_decision_path_opened", {
+        symbol: normalized.symbol,
+        action: normalized.action,
+        held: normalized.held,
+        source: normalized.source,
+        driver_id: normalized.driverId,
+        is_demo: isDemoSession,
+      });
+    } catch { /* ignore analytics failures */ }
+    requestPlanDecisionFocus(normalized);
+    if (normalized.action === "trim" && normalized.held) requestTaxCostMapFocus();
+    if (chatDrawerOpen) toggleChatDrawer();
+    setSelectedSymbol(null);
+    setBoardSymbol(null);
+    setBoardContext(null);
+    navigate("strategy");
+    changeView("plan");
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", normalized.action === "trim" && normalized.held ? `#${TAX_COST_MAP_HASH}` : "#strategy");
+    }
+  }, [chatDrawerOpen, toggleChatDrawer, navigate, changeView, isDemoSession]);
+
   const [brokerGateOpen, setBrokerGateOpen] = useState(false);
   const startBrokerRedirect = useCallback(async () => {
     setConnectError(null);
@@ -995,6 +1021,7 @@ export function AppLayout() {
         if (!copilotOpen) setCopilotOpen(true);
       }}
       onCompare={openCompare}
+      onDecisionAction={openDecisionPath}
     />
   ) : (
     <>
@@ -1298,6 +1325,7 @@ export function AppLayout() {
                   if (!copilotOpen) setCopilotOpen(true);
                 }}
                 onCompare={openCompare}
+                onDecisionAction={openDecisionPath}
               />
             )}
             {rightView === "board" && !boardSymbol && (

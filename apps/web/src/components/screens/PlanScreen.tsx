@@ -19,18 +19,22 @@
 import React from "react";
 import {
   createTransitionPlan,
+  getSymbolFit,
   getTransitionPlan,
   listTransitionPlans,
   setTransitionStage,
+  type SymbolFit,
   type TransitionPlan,
+  type TrueConcentration,
 } from "@/lib/client";
 import { StageRail, STAGES, type StageKey } from "@/components/plan/StageRail";
 import { LabStage } from "@/components/plan/LabStage";
 import { PositionHeadline } from "@/components/plan/PositionHeadline";
+import { CostToReduce } from "@/components/plan/CostToReduce";
 import { PolicyStage } from "@/components/plan/PolicyStage";
 import { PathStage } from "@/components/plan/PathStage";
 import { TrackingStage } from "@/components/plan/TrackingStage";
-import { ErrorNote } from "@/components/plan/shared";
+import { Card, ErrorNote, money, pct } from "@/components/plan/shared";
 import {
   clearTaxCostMapFocus,
   hasTaxCostMapFocus,
@@ -38,6 +42,229 @@ import {
   TAX_COST_MAP_FOCUS_EVENT,
   TAX_COST_MAP_SELECTOR,
 } from "@/lib/taxCostFocus";
+import {
+  clearPlanDecisionIntent,
+  getPlanDecisionIntent,
+  PLAN_DECISION_INTENT_EVENT,
+  type DecisionPathIntent,
+} from "@/lib/planDecisionIntent";
+
+function intentNeedsTaxMap(intent: DecisionPathIntent | null): boolean {
+  return !!intent && intent.action === "trim" && intent.held;
+}
+
+function currentWeightForMap(intent: DecisionPathIntent): number {
+  const weight = intent.currentWeight;
+  return typeof weight === "number" && Number.isFinite(weight) && weight > 0 ? Math.max(weight, 0.01) : 0.01;
+}
+
+function concentrationFromIntent(intent: DecisionPathIntent): TrueConcentration {
+  return {
+    ok: true,
+    symbol: intent.symbol,
+    broker_weight: currentWeightForMap(intent),
+    combined_weight: currentWeightForMap(intent),
+    notable: true,
+    headline: `${intent.symbol} opened from the read's ${intent.action} path.`,
+    basis: "Opened from a symbol read decision path; the tax-cost map recomputes the current holding and lots on the backend.",
+  };
+}
+
+function fmtDriverLevel(value: number | null, unit: string | null): string {
+  if (value == null || !Number.isFinite(value)) return "—";
+  if (unit === "ratio") return `${(value * 100).toFixed(1)}%`;
+  if (unit === "pct") return `${value >= 0 ? "+" : ""}${(value * 100).toFixed(0)}%`;
+  return String(value);
+}
+
+function actionTitle(action: DecisionPathIntent["action"]): string {
+  if (action === "trim") return "Trim path";
+  if (action === "add") return "Add path";
+  if (action === "watch") return "Watch trigger";
+  return "Hold path";
+}
+
+function actionCopy(intent: DecisionPathIntent): string {
+  if (intent.action === "trim" && intent.held) {
+    return "This starts with the lot-level tax-cost map for the ticker you were reading, so position size and taxes are considered before a target is written.";
+  }
+  if (intent.action === "trim") {
+    return "Because this ticker is not currently held here, there are no tax lots to map; use this as a no-buy/watch path unless you add the position first.";
+  }
+  if (intent.action === "add") {
+    return "This checks whether adding more exposure still fits the portfolio before any trade is considered.";
+  }
+  if (intent.action === "watch") {
+    return "This keeps the driver bar as the trigger to revisit, so the next print can bring the name back into the workflow.";
+  }
+  return "This records a no-trade path: the useful work is keeping the driver bar and next check attached to the position.";
+}
+
+function DecisionIntentPanel({
+  intent,
+  onSetLimit,
+  onAskDawo,
+}: {
+  intent: DecisionPathIntent;
+  onSetLimit?: (weight: number) => void;
+  onAskDawo?: (prompt: string) => void;
+}) {
+  return (
+    <div style={{ display: "grid", gap: 14, marginBottom: 22 }}>
+      <Card>
+        <div style={{ display: "grid", gap: 12 }}>
+          <div style={{ display: "flex", gap: 12, alignItems: "baseline", flexWrap: "wrap" }}>
+            <div style={{ fontSize: "0.7rem", letterSpacing: "0.07em", textTransform: "uppercase", color: "var(--text-2)", fontWeight: 750 }}>
+              From the {intent.symbol} read
+            </div>
+            <div style={{ fontSize: "0.82rem", color: "var(--accent-text)", fontWeight: 700 }}>
+              {actionTitle(intent.action)}
+            </div>
+          </div>
+          <div style={{ display: "grid", gap: 4 }}>
+            <h2 style={{ margin: 0, color: "var(--text)", fontSize: "1.12rem", lineHeight: 1.3 }}>
+              {intent.action === "trim" && intent.held
+                ? `Tax-aware path for ${intent.symbol}`
+                : `${actionTitle(intent.action)} for ${intent.symbol}`}
+            </h2>
+            <p style={{ margin: 0, color: "var(--text-2)", fontSize: "0.9rem", lineHeight: 1.55, maxWidth: "72ch" }}>
+              {actionCopy(intent)}
+            </p>
+          </div>
+          <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+            <IntentStat label="Current weight" value={intent.currentWeight != null ? pct(intent.currentWeight, 1) : "—"} />
+            <IntentStat label="Driver" value={intent.driverLabel || "—"} />
+            <IntentStat label="Price needs" value={fmtDriverLevel(intent.priceNeeds, intent.unit)} tone="accent" />
+            <IntentStat label="Trend" value={fmtDriverLevel(intent.trend, intent.unit)} />
+            <IntentStat label="Last print" value={fmtDriverLevel(intent.lastPrint, intent.unit)} />
+          </div>
+          {Object.keys(intent.userValues || {}).length > 0 && (
+            <div style={{ fontSize: "0.78rem", color: "var(--text-2)", lineHeight: 1.45 }}>
+              Your edited assumptions were carried with this path.
+            </div>
+          )}
+        </div>
+      </Card>
+
+      {intent.action === "trim" && intent.held && (
+        <CostToReduce concentration={concentrationFromIntent(intent)} onSetLimit={onSetLimit} />
+      )}
+
+      {intent.action === "add" && (
+        <AddFitPanel intent={intent} />
+      )}
+
+      {(intent.action === "hold" || intent.action === "watch" || (intent.action === "trim" && !intent.held)) && (
+        <Card>
+          <div style={{ display: "grid", gap: 10 }}>
+            <div style={{ fontSize: "0.92rem", color: "var(--text)", fontWeight: 700 }}>
+              {intent.action === "watch" ? "Trigger to keep in view" : intent.action === "hold" ? "No-trade path" : "No tax lots to map"}
+            </div>
+            <div style={{ fontSize: "0.86rem", color: "var(--text-2)", lineHeight: 1.55 }}>
+              {intent.driverLabel
+                ? `${intent.driverLabel} is the driver to revisit: price needs ${fmtDriverLevel(intent.priceNeeds, intent.unit)} versus trend ${fmtDriverLevel(intent.trend, intent.unit)}.`
+                : "The read context is attached here; use the plan stages below to decide whether this should become policy or a watch item."}
+            </div>
+            {onAskDawo && (
+              <button
+                type="button"
+                onClick={() => onAskDawo(`Turn the ${intent.symbol} ${intent.action} path into a portfolio-aware next step. Use the driver context from the read.`)}
+                style={inlineAction}
+              >
+                Ask Dawo to draft the next step →
+              </button>
+            )}
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+function AddFitPanel({ intent }: { intent: DecisionPathIntent }) {
+  const [fit, setFit] = React.useState<SymbolFit | null>(null);
+  const [busy, setBusy] = React.useState(true);
+
+  React.useEffect(() => {
+    let alive = true;
+    setBusy(true);
+    setFit(null);
+    getSymbolFit(intent.symbol)
+      .then((res) => { if (alive) setFit(res); })
+      .catch(() => { if (alive) setFit(null); })
+      .finally(() => { if (alive) setBusy(false); });
+    return () => { alive = false; };
+  }, [intent.symbol]);
+
+  return (
+    <Card>
+      <div style={{ display: "grid", gap: 10 }}>
+        <div style={{ fontSize: "0.92rem", color: "var(--text)", fontWeight: 700 }}>
+          Portfolio fit before adding
+        </div>
+        {busy ? (
+          <div style={{ color: "var(--text-2)", fontSize: "0.86rem" }}>Checking current exposure and policy fit…</div>
+        ) : fit?.ok ? (
+          <>
+            <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+              <IntentStat label="Already owned" value={pct(fit.already_owned?.total, 1)} />
+              <IntentStat label="Direct" value={pct(fit.already_owned?.directly, 1)} />
+              <IntentStat label="Through funds" value={fit.already_owned?.through_funds != null ? pct(fit.already_owned.through_funds, 1) : "unknown"} />
+              <IntentStat label="Policy" value={fit.policy?.has_policy ? "on file" : "not set"} tone={fit.policy?.has_policy ? undefined : "warn"} />
+            </div>
+            {fit.if_you_added && (
+              <div style={{ fontSize: "0.86rem", color: "var(--text-2)", lineHeight: 1.55 }}>
+                A standard add of {money(fit.if_you_added.added)} would take owned exposure to {pct(fit.if_you_added.owned_weight, 1)}.
+              </div>
+            )}
+            {fit.band_breach?.outside_band && (
+              <div style={{ fontSize: "0.84rem", color: "var(--tone-warn)", lineHeight: 1.5 }}>
+                This would sit outside the policy band for {fit.band_breach.asset_class}.
+              </div>
+            )}
+          </>
+        ) : (
+          <div style={{ color: "var(--text-2)", fontSize: "0.86rem", lineHeight: 1.55 }}>
+            Dawo could not read portfolio fit for this ticker yet. The read still carries the driver context above; connect holdings or refresh portfolio data to price add-impact.
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function IntentStat({ label, value, tone }: { label: string; value: string; tone?: "accent" | "warn" }) {
+  return (
+    <div style={{ display: "grid", gap: 2, minWidth: 92 }}>
+      <div style={{ fontSize: "0.66rem", letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--text-2)", fontWeight: 700 }}>
+        {label}
+      </div>
+      <div
+        style={{
+          fontSize: "0.92rem",
+          color: tone === "accent" ? "var(--accent-text)" : tone === "warn" ? "var(--tone-warn)" : "var(--text)",
+          fontWeight: 720,
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        {value}
+      </div>
+    </div>
+  );
+}
+
+const inlineAction: React.CSSProperties = {
+  appearance: "none",
+  background: "transparent",
+  border: "none",
+  color: "var(--accent-text)",
+  padding: 0,
+  font: "inherit",
+  fontSize: "0.84rem",
+  fontWeight: 700,
+  cursor: "pointer",
+  justifySelf: "start",
+};
 
 export function PlanScreen({
   onOpenResearch,
@@ -50,6 +277,7 @@ export function PlanScreen({
   onConnectBroker?: () => void;
   onAskDawo?: (prompt: string) => void;
 }) {
+  const initialDecisionIntent = React.useMemo(() => getPlanDecisionIntent(), []);
   const [plan, setPlan] = React.useState<TransitionPlan | null>(null);
   const [stage, setStage] = React.useState<StageKey>("lab");
   // The point a user said "start from this" on, carried into Build so the
@@ -59,14 +287,20 @@ export function PlanScreen({
   const [pendingMix, setPendingMix] = React.useState<{ weights: Record<string, number>; label?: string } | null>(null);
   const [error, setError] = React.useState<any>(null);
   const [loading, setLoading] = React.useState(true);
-  const [focusTaxCostMap, setFocusTaxCostMap] = React.useState(() => hasTaxCostMapFocus() || isTaxCostMapHash());
+  const [decisionIntent, setDecisionIntent] = React.useState<DecisionPathIntent | null>(initialDecisionIntent);
+  const [focusTaxCostMap, setFocusTaxCostMap] = React.useState(() => hasTaxCostMapFocus() || isTaxCostMapHash() || intentNeedsTaxMap(initialDecisionIntent));
   const rootRef = React.useRef<HTMLDivElement | null>(null);
 
   React.useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const shouldFocusTaxCostMap = hasTaxCostMapFocus() || isTaxCostMapHash();
+        const storedIntent = getPlanDecisionIntent();
+        if (storedIntent) {
+          setDecisionIntent(storedIntent);
+          clearPlanDecisionIntent();
+        }
+        const shouldFocusTaxCostMap = hasTaxCostMapFocus() || isTaxCostMapHash() || intentNeedsTaxMap(storedIntent ?? initialDecisionIntent);
         const existing = await listTransitionPlans();
         const first = existing.plans[0];
         const loaded = first
@@ -74,7 +308,7 @@ export function PlanScreen({
           : await createTransitionPlan({ base_currency: "USD" });
         if (cancelled) return;
         setPlan(loaded.plan);
-        setStage(shouldFocusTaxCostMap ? "lab" : loaded.plan.stage as StageKey);
+        setStage(shouldFocusTaxCostMap ? "lab" : storedIntent ? "lab" : loaded.plan.stage as StageKey);
         setFocusTaxCostMap(shouldFocusTaxCostMap);
       } catch (err) {
         if (!cancelled) setError(err);
@@ -85,15 +319,27 @@ export function PlanScreen({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialDecisionIntent]);
 
   React.useEffect(() => {
     const onFocusTaxCostMap = () => {
       setStage("lab");
       setFocusTaxCostMap(true);
     };
+    const onDecisionIntent = () => {
+      const next = getPlanDecisionIntent();
+      if (!next) return;
+      setDecisionIntent(next);
+      clearPlanDecisionIntent();
+      setStage("lab");
+      setFocusTaxCostMap(intentNeedsTaxMap(next));
+    };
     window.addEventListener(TAX_COST_MAP_FOCUS_EVENT, onFocusTaxCostMap);
-    return () => window.removeEventListener(TAX_COST_MAP_FOCUS_EVENT, onFocusTaxCostMap);
+    window.addEventListener(PLAN_DECISION_INTENT_EVENT, onDecisionIntent);
+    return () => {
+      window.removeEventListener(TAX_COST_MAP_FOCUS_EVENT, onFocusTaxCostMap);
+      window.removeEventListener(PLAN_DECISION_INTENT_EVENT, onDecisionIntent);
+    };
   }, []);
 
   React.useEffect(() => {
@@ -155,14 +401,20 @@ export function PlanScreen({
     [plan]
   );
 
-  if (loading && focusTaxCostMap) {
+  const handleIntentSetLimit = (weight: number) => {
+    try { sessionStorage.setItem("dawo_pending_name_limit", String(Math.round(weight * 100))); } catch { /* ignore */ }
+    setStage("target");
+  };
+
+  if (loading && (focusTaxCostMap || decisionIntent)) {
     return (
       <Frame>
         <div ref={rootRef} data-plan-screen>
-          <PositionHeadline taxMapOnly onSetLimit={(weight) => {
-            try { sessionStorage.setItem("dawo_pending_name_limit", String(Math.round(weight * 100))); } catch { /* ignore */ }
-            setStage("target");
-          }} />
+          {decisionIntent ? (
+            <DecisionIntentPanel intent={decisionIntent} onSetLimit={handleIntentSetLimit} onAskDawo={onAskDawo} />
+          ) : (
+            <PositionHeadline taxMapOnly onSetLimit={handleIntentSetLimit} />
+          )}
         </div>
       </Frame>
     );
@@ -210,11 +462,14 @@ export function PlanScreen({
       />
 
       <div style={{ paddingTop: 28, paddingBottom: 64 }}>
+        {decisionIntent && (
+          <DecisionIntentPanel intent={decisionIntent} onSetLimit={handleIntentSetLimit} onAskDawo={onAskDawo} />
+        )}
         {/* What you own, and the one next thing — above the stages, because
             both are true regardless of which stage you are looking at, and
             because the concentration sentence is the reason most of these
             people are here at all. */}
-        {stage === "lab" && (
+        {stage === "lab" && !decisionIntent && (
           <div style={{ marginBottom: 22 }}>
             <PositionHeadline onSetLimit={(weight) => {
               // The headline's figure becomes the policy's limit (register 34):
