@@ -14,10 +14,10 @@
  */
 
 import { useEffect, useState, useMemo, useCallback } from "react";
-import { opportunities, watchlistGet, getMarketRead } from "@/lib/client";
+import { opportunities, watchlistGet, getMarketRead, portfolioEnrichedHoldings, portfolioPositions } from "@/lib/client";
 import type { MarketRead } from "@/lib/client";
 import { MarketReadCard } from "@/components/screens/MarketReadCard";
-import type { UnifiedOpportunity, OpportunitiesResponse, WatchlistItem } from "@/lib/types";
+import type { UnifiedOpportunity, OpportunitiesResponse, WatchlistItem, EnrichedHolding } from "@/lib/types";
 import { IpoPanel } from "@/components/opportunities/IpoPanel";
 import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { useWatchlist } from "@/providers/WatchlistProvider";
@@ -309,81 +309,294 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
         </div>
       )}
 
-      {/* ── Ideas feed (filters + compare + grid) ────────────────── */}
-      {view === "ideas" && (opps.length > 0 ? (
-        <section style={{ marginTop: 12 }}>
-          {feedGated && (
-            <div style={{
-              marginBottom: 10, padding: "9px 13px", borderRadius: 8,
-              background: "var(--accent-bg)", border: "1px solid var(--accent-border)",
-              fontSize: "0.78rem", color: "var(--text)", lineHeight: 1.5,
-              display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap",
-            }}>
-              <span>You&apos;re seeing a preview of Dawo&apos;s research. Pro unlocks the full ranked feed with unlimited depth.</span>
-              <a href="#settings/billing" style={{ fontWeight: 600, color: "var(--accent-text, var(--accent))", whiteSpace: "nowrap" }}>
-                See Pro →
-              </a>
+      {/* ── Ideas feed (portfolio-name starters + filters + compare + grid) ── */}
+      {view === "ideas" && (
+        <>
+          <PortfolioResearchStarter onOpenResearch={onOpenResearch} />
+          {opps.length > 0 ? (
+            <section style={{ marginTop: 12 }}>
+              {feedGated && (
+                <div style={{
+                  marginBottom: 10, padding: "9px 13px", borderRadius: 8,
+                  background: "var(--accent-bg)", border: "1px solid var(--accent-border)",
+                  fontSize: "0.78rem", color: "var(--text)", lineHeight: 1.5,
+                  display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap",
+                }}>
+                  <span>You&apos;re seeing a preview of Dawo&apos;s research. Pro unlocks the full ranked feed with unlimited depth.</span>
+                  <a href="#settings/billing" style={{ fontWeight: 600, color: "var(--accent-text, var(--accent))", whiteSpace: "nowrap" }}>
+                    See Pro →
+                  </a>
+                </div>
+              )}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                <h2 className="rd-display" style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)", margin: 0 }}>
+                  Ideas <span className="rd-num" style={{ color: "var(--muted)", fontWeight: 500 }}>({filteredOpps.length})</span>
+                </h2>
+                {compareSet.size >= 2 && (
+                  <button onClick={() => setShowCompare((v) => !v)} style={{
+                    fontSize: "0.72rem", fontWeight: 600, color: "var(--accent, #1A8FD4)",
+                    background: "rgba(51,136,204,0.1)", border: "1px solid rgba(51,136,204,0.25)",
+                    borderRadius: 8, padding: "5px 12px", cursor: "pointer",
+                  }}>
+                    {showCompare ? "Hide comparison" : `Compare (${compareSet.size})`}
+                  </button>
+                )}
+              </div>
+              <OpportunityFilters
+                opportunities={opps}
+                activeChannel={oppChannel as any}
+                onChannelChange={(ch) => setOppChannel(ch)}
+                sortField={oppSort as any}
+                onSortChange={(s) => setOppSort(s)}
+                activeSector={oppSector}
+                onSectorChange={(s) => setOppSector(s)}
+              />
+              {showCompare && compareSet.size >= 2 && (
+                <CompareTable
+                  symbols={Array.from(compareSet)}
+                  onClose={() => { setShowCompare(false); setCompareSet(new Set()); }}
+                  onOpenResearch={onOpenResearch}
+                />
+              )}
+              <div className="researchCardGrid">
+                {filteredOpps.map((o) => (
+                  <OpportunityCard
+                    key={o.symbol}
+                    opportunity={o}
+                    onOpenResearch={onOpenResearch}
+                    compareSelected={compareSet.has(o.symbol)}
+                    onToggleCompare={toggleCompare}
+                    isWatched={isWatched(o.symbol)}
+                    onToggleWatchlist={(sym, e) => { e.stopPropagation(); toggleWatch(sym); }}
+                    onAskDawo={askDawo}
+                    highlighted={panelHighlighted("opportunity_card", o.symbol)}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : (
+            <div style={{ padding: "18px 0 32px", fontSize: "0.85rem", color: "var(--muted)", textAlign: "center" }}>
+              {loading
+                ? "Loading ranked ideas…"
+                : meta?.deep_analyzed_count
+                  ? "No ranked ideas right now — try a screen above."
+                  : "No ranked ideas yet. Use the search above to screen for stocks."}
             </div>
           )}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-            <h2 className="rd-display" style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)", margin: 0 }}>
-              Ideas <span className="rd-num" style={{ color: "var(--muted)", fontWeight: 500 }}>({filteredOpps.length})</span>
-            </h2>
-            {compareSet.size >= 2 && (
-              <button onClick={() => setShowCompare((v) => !v)} style={{
-                fontSize: "0.72rem", fontWeight: 600, color: "var(--accent, #1A8FD4)",
-                background: "rgba(51,136,204,0.1)", border: "1px solid rgba(51,136,204,0.25)",
-                borderRadius: 8, padding: "5px 12px", cursor: "pointer",
-              }}>
-                {showCompare ? "Hide comparison" : `Compare (${compareSet.size})`}
-              </button>
-            )}
-          </div>
-          <OpportunityFilters
-            opportunities={opps}
-            activeChannel={oppChannel as any}
-            onChannelChange={(ch) => setOppChannel(ch)}
-            sortField={oppSort as any}
-            onSortChange={(s) => setOppSort(s)}
-            activeSector={oppSector}
-            onSectorChange={(s) => setOppSector(s)}
-          />
-          {showCompare && compareSet.size >= 2 && (
-            <CompareTable
-              symbols={Array.from(compareSet)}
-              onClose={() => { setShowCompare(false); setCompareSet(new Set()); }}
-              onOpenResearch={onOpenResearch}
-            />
-          )}
-          <div className="researchCardGrid">
-            {filteredOpps.map((o) => (
-              <OpportunityCard
-                key={o.symbol}
-                opportunity={o}
-                onOpenResearch={onOpenResearch}
-                compareSelected={compareSet.has(o.symbol)}
-                onToggleCompare={toggleCompare}
-                isWatched={isWatched(o.symbol)}
-                onToggleWatchlist={(sym, e) => { e.stopPropagation(); toggleWatch(sym); }}
-                onAskDawo={askDawo}
-                highlighted={panelHighlighted("opportunity_card", o.symbol)}
-              />
-            ))}
-          </div>
-        </section>
-      ) : (
-        <div style={{ padding: "32px 0", fontSize: "0.85rem", color: "var(--muted)", textAlign: "center" }}>
-          {loading
-            ? "Loading ideas…"
-            : meta?.deep_analyzed_count
-              ? "No ranked ideas right now — try a screen above."
-              : "No ideas yet. Use the search above to screen for stocks."}
-        </div>
-      ))}
+        </>
+      )}
     </div>
   );
 }
 
+function PortfolioResearchStarter({ onOpenResearch }: {
+  onOpenResearch: (symbol: string, context?: ResearchContext) => void;
+}) {
+  const [holdings, setHoldings] = useState<EnrichedHolding[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    let settled = 0;
+    let failures = 0;
+    let loadedAny = false;
+    let enriched: EnrichedHolding[] = [];
+    let fallback: EnrichedHolding[] = [];
+
+    const publish = () => {
+      if (cancelled) return;
+      const merged = mergePositionOverlay(enriched, fallback);
+      const next = merged.length > 0 ? merged : fallback;
+      if (next.length === 0) return;
+      loadedAny = true;
+      setHoldings(sortHoldings(next).slice(0, 12));
+      setLoading(false);
+    };
+
+    const markDone = (ok: boolean) => {
+      settled += 1;
+      if (!ok) failures += 1;
+      if (settled === 2 && !cancelled) {
+        setLoading(false);
+        setFailed(failures === 2 && !loadedAny);
+      }
+    };
+
+    setLoading(true);
+    setFailed(false);
+
+    portfolioPositions()
+      .then((res) => {
+        fallback = holdingsFromPositions(portfolioPositionItems(res));
+        publish();
+        markDone(true);
+      })
+      .catch(() => markDone(false));
+
+    portfolioEnrichedHoldings()
+      .then((res) => {
+        enriched = res?.holdings || [];
+        publish();
+        markDone(true);
+      })
+      .catch(() => markDone(false));
+
+    return () => { cancelled = true; };
+  }, []);
+
+  const totalValue = useMemo(
+    () => holdings.reduce((sum, h) => sum + safeNumber(h.mkt_value), 0),
+    [holdings],
+  );
+
+  if (loading && holdings.length === 0) {
+    return (
+      <section className="portfolioResearchStarter" aria-label="Portfolio names">
+        <PortfolioResearchHeader count={null} />
+        <div className="portfolioResearchCardGrid" aria-hidden="true">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div key={idx} className="portfolioSymbolCard portfolioSymbolCardSkeleton" />
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  if (holdings.length === 0) {
+    return (
+      <section className="portfolioResearchStarter" aria-label="Portfolio names">
+        <PortfolioResearchHeader count={0} />
+        <div className="portfolioResearchEmpty">
+          {failed
+            ? "Portfolio names did not load. Search a ticker above while Dawo reconnects."
+            : "No portfolio names yet. Import or connect a portfolio, or search a ticker above."}
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="portfolioResearchStarter" aria-label="Portfolio names">
+      <PortfolioResearchHeader count={holdings.length} />
+      <div className="portfolioResearchCardGrid">
+        {holdings.map((holding) => (
+          <PortfolioSymbolCard
+            key={holding.symbol}
+            holding={holding}
+            totalValue={totalValue}
+            onOpenResearch={onOpenResearch}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function PortfolioResearchHeader({ count }: { count: number | null }) {
+  return (
+    <div className="portfolioResearchHeader">
+      <div>
+        <h2 className="portfolioResearchTitle">Portfolio names</h2>
+        <p className="portfolioResearchCopy">
+          Start with the holdings in this portfolio, then open the read that shows what the price assumes.
+        </p>
+      </div>
+      <span className="portfolioResearchCount">
+        {count == null ? "loading" : `${count} ${count === 1 ? "name" : "names"}`}
+      </span>
+    </div>
+  );
+}
+
+function PortfolioSymbolCard({ holding, totalValue, onOpenResearch }: {
+  holding: EnrichedHolding;
+  totalValue: number;
+  onOpenResearch: (symbol: string, context?: ResearchContext) => void;
+}) {
+  const symbol = (holding.symbol || "").toUpperCase();
+  const weight = holdingWeightPct(holding, totalValue);
+  const price = safeNumber(holding.price ?? holding.mkt_price);
+  const day = numberOrNull(holding.day_change_pct);
+  const value = safeNumber(holding.mkt_value);
+  const view = normalizeView(holding.analyst_view_raw ?? holding.analyst_action);
+  const hasCoverage = Boolean(holding.covered || holding.coverage_tier === "active_coverage");
+  const coverage = hasCoverage
+    ? "Covered"
+    : holding.coverage_tier === "watching"
+      ? "Watching"
+      : "Needs read";
+  const thesis = cleanSentence(holding.why_now || holding.thesis);
+  const reason = thesis || `${symbol} is ${formatPct(weight, 1)} of the portfolio, so the read starts with real exposure.`;
+
+  const open = () => {
+    if (!symbol) return;
+    onOpenResearch(symbol, {
+      source: "holding",
+      portfolio_tags: ["portfolio-name", "research-tab"],
+      qty: finiteOrUndefined(holding.qty),
+      avg_cost: finiteOrUndefined(holding.avg_cost),
+      mkt_value: finiteOrUndefined(holding.mkt_value),
+      unrealized_pnl: finiteOrUndefined(holding.unrealized_pnl),
+      weight_pct: Number.isFinite(weight) ? weight : undefined,
+      why_now: reason,
+    });
+  };
+
+  return (
+    <article
+      className="portfolioSymbolCard"
+      role="button"
+      tabIndex={0}
+      onClick={open}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          open();
+        }
+      }}
+      aria-label={`Open ${symbol} research read`}
+    >
+      <div className="portfolioSymbolTop">
+        <div className="portfolioSymbolIdentity">
+          <span className="portfolioSymbolTicker">{symbol}</span>
+          <span className="portfolioSymbolSector">{holding.sector || holding.industry || "Portfolio holding"}</span>
+        </div>
+        <div className="portfolioSymbolWeight">
+          <span className="portfolioSymbolWeightValue rd-num">{formatPct(weight, 1)}</span>
+          <span className="portfolioSymbolWeightLabel">weight</span>
+        </div>
+      </div>
+
+      <p className="portfolioSymbolReason">{reason}</p>
+
+      <div className="portfolioSymbolStats">
+        <Metric label="Price" value={price > 0 ? formatMoney(price, 2) : "—"} />
+        <Metric
+          label="Move"
+          value={day == null ? "—" : signedPct(day, 2)}
+          tone={day == null ? "neutral" : day >= 0 ? "good" : "bad"}
+        />
+        <Metric label="Value" value={value > 0 ? compactMoney(value) : "—"} />
+      </div>
+
+      <div className="portfolioSymbolFooter">
+        <span className={`portfolioSymbolView ${view.className}`}>{view.label}</span>
+        <span className="portfolioSymbolCoverage">{coverage}</span>
+        <span className="portfolioSymbolAction">Open read →</span>
+      </div>
+    </article>
+  );
+}
+
+function Metric({ label, value, tone = "neutral" }: { label: string; value: string; tone?: "neutral" | "good" | "bad" }) {
+  return (
+    <span className={`portfolioSymbolMetric portfolioSymbolMetric_${tone}`}>
+      <span className="portfolioSymbolMetricLabel">{label}</span>
+      <span className="portfolioSymbolMetricValue rd-num">{value}</span>
+    </span>
+  );
+}
 
 function SavedRow({ it, onOpen, onRemove }: {
   it: WatchlistItem;
@@ -431,3 +644,121 @@ const clearBtn: React.CSSProperties = {
   fontSize: "0.72rem", color: "var(--muted)", background: "transparent",
   border: "1px solid var(--border)", borderRadius: 8, padding: "4px 10px", cursor: "pointer",
 };
+
+function portfolioPositionItems(value: any): any[] {
+  return Array.isArray(value?.items) ? value.items : Array.isArray(value?.positions) ? value.positions : [];
+}
+
+function holdingsFromPositions(items: any[]): EnrichedHolding[] {
+  const total = items.reduce((sum, p) => sum + safeNumber(p?.mkt_value), 0);
+  return items
+    .filter((p) => p?.symbol)
+    .map((p) => {
+      const mktValue = numberOrNull(p?.mkt_value);
+      return {
+        symbol: String(p.symbol).toUpperCase(),
+        qty: p.qty ?? null,
+        avg_cost: p.avg_cost ?? null,
+        mkt_price: p.mkt_price ?? p.price ?? null,
+        price: p.price ?? p.mkt_price ?? null,
+        mkt_value: mktValue,
+        current_weight: p.current_weight ?? (total > 0 && mktValue != null ? (mktValue / total) * 100 : null),
+        day_change_pct: p.day_change_pct ?? null,
+        sector: p.sector ?? null,
+        industry: p.industry ?? null,
+        asset_class: p.asset_class ?? "Equities",
+        covered: false,
+      };
+    });
+}
+
+function mergePositionOverlay(enriched: EnrichedHolding[], fallback: EnrichedHolding[]): EnrichedHolding[] {
+  if (!enriched.length) return fallback;
+  if (!fallback.length) return enriched;
+  const overlay = new Map(fallback.map((h) => [h.symbol.toUpperCase(), h]));
+  return enriched.map((h) => {
+    const position = overlay.get((h.symbol || "").toUpperCase());
+    if (!position) return h;
+    return {
+      ...h,
+      price: h.price ?? position.price ?? position.mkt_price ?? null,
+      mkt_price: h.mkt_price ?? position.mkt_price ?? position.price ?? null,
+      mkt_value: h.mkt_value ?? position.mkt_value ?? null,
+      avg_cost: h.avg_cost ?? position.avg_cost ?? null,
+      qty: h.qty ?? position.qty ?? null,
+      day_change_pct: h.day_change_pct ?? position.day_change_pct ?? null,
+      current_weight: h.current_weight ?? position.current_weight ?? null,
+      sector: h.sector ?? position.sector ?? null,
+      industry: h.industry ?? position.industry ?? null,
+    };
+  });
+}
+
+function sortHoldings(holdings: EnrichedHolding[]): EnrichedHolding[] {
+  const totalValue = holdings.reduce((sum, h) => sum + safeNumber(h.mkt_value), 0);
+  return [...holdings].sort((a, b) => {
+    const aw = holdingWeightPct(a, totalValue);
+    const bw = holdingWeightPct(b, totalValue);
+    if (bw !== aw) return bw - aw;
+    return (a.symbol || "").localeCompare(b.symbol || "");
+  });
+}
+
+function holdingWeightPct(h: EnrichedHolding | undefined, totalValue: number): number {
+  if (!h) return 0;
+  const value = safeNumber(h.mkt_value);
+  if (totalValue > 0 && value > 0) return (value / totalValue) * 100;
+  const direct = numberOrNull(h.current_weight);
+  return direct == null ? 0 : direct;
+}
+
+function safeNumber(v: unknown): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function numberOrNull(v: unknown): number | null {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function finiteOrUndefined(v: unknown): number | undefined {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function formatPct(v: number, digits = 1): string {
+  return Number.isFinite(v) ? `${v.toFixed(digits)}%` : "—";
+}
+
+function signedPct(v: number, digits = 1): string {
+  if (!Number.isFinite(v)) return "—";
+  return `${v >= 0 ? "+" : ""}${v.toFixed(digits)}%`;
+}
+
+function formatMoney(v: number, digits = 0): string {
+  if (!Number.isFinite(v) || v <= 0) return "—";
+  return `$${v.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+}
+
+function compactMoney(v: number | null | undefined): string {
+  const n = Number(v || 0);
+  if (!Number.isFinite(n) || n <= 0) return "$0";
+  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`;
+  if (n >= 1_000) return `$${(n / 1_000).toFixed(n >= 100_000 ? 0 : 1)}k`;
+  return `$${n.toFixed(0)}`;
+}
+
+function cleanSentence(v: string | null | undefined): string {
+  const s = String(v || "").replace(/\s+/g, " ").trim();
+  if (!s) return "";
+  return s.length > 150 ? `${s.slice(0, 147).trimEnd()}…` : s;
+}
+
+function normalizeView(view: string | null | undefined): { label: string; className: string } {
+  const raw = String(view || "").toUpperCase();
+  if (["BUY", "ADD", "POSITIVE", "OVERWEIGHT"].includes(raw)) return { label: "Positive", className: "isPositive" };
+  if (["SELL", "TRIM", "EXIT", "NEGATIVE", "UNDERWEIGHT"].includes(raw)) return { label: "Negative", className: "isNegative" };
+  if (["HOLD", "NEUTRAL", "FAIR_VALUE"].includes(raw)) return { label: "Neutral", className: "isNeutral" };
+  return { label: "Dawo view pending", className: "isPending" };
+}

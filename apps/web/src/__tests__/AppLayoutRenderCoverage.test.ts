@@ -56,6 +56,10 @@ const PLAN_SCREEN_SRC = readFileSync(
   join(__dirname, "..", "components", "screens", "PlanScreen.tsx"),
   "utf8",
 );
+const OPPORTUNITIES_SCREEN_SRC = readFileSync(
+  join(__dirname, "..", "components", "screens", "OpportunitiesScreen.tsx"),
+  "utf8",
+);
 const COST_TO_REDUCE_SRC = readFileSync(
   join(__dirname, "..", "components", "plan", "CostToReduce.tsx"),
   "utf8",
@@ -302,6 +306,18 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(APP_CSS_SRC).toContain(".portfolioScreen .perfChartContainer");
     expect(APP_CSS_SRC).toContain(".portfolioScreen .coverageTableFrame");
     expect(APP_CSS_SRC).toContain("color-mix(in srgb, var(--card) 96%, var(--accent) 4%)");
+  });
+
+  it("keeps the Research stocks tab anchored on portfolio-name cards before the idea feed", () => {
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("function PortfolioResearchStarter");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("portfolioEnrichedHoldings");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("portfolioPositions");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain('<PortfolioResearchStarter onOpenResearch={onOpenResearch} />');
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("Portfolio names");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain('source: "holding"');
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain('portfolio_tags: ["portfolio-name", "research-tab"]');
+    expect(GLOBALS_SRC).toContain(".portfolioResearchCardGrid");
+    expect(GLOBALS_SRC).toContain(".portfolioSymbolCard");
   });
 
   it("keeps the mobile drawer on the current product spine", () => {
