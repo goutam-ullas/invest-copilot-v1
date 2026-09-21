@@ -37,12 +37,15 @@ export function SectionNav<K extends string>({
   items,
   active,
   onSelect,
+  notice,
 }: {
   /** The tab's own name, sitting to the left of its sections. */
   title: string;
   items: SectionNavItem<K>[];
   active: K;
   onSelect: (key: K) => void;
+  /** Visible helper text for locked/gated groups. Tooltips do not exist on touch. */
+  notice?: React.ReactNode;
 }) {
   return (
     <nav aria-label={`${title} sections`} className="sectionNav">
@@ -66,6 +69,7 @@ export function SectionNav<K extends string>({
           );
         })}
       </div>
+      {notice ? <div className="sectionNavNotice">{notice}</div> : null}
     </nav>
   );
 }

@@ -27,6 +27,7 @@ import { WorkflowIndicator } from "./WorkflowIndicator";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { formatDeployAmount } from "@/lib/deployIntent";
+import type { PlanAssistantContext } from "@/components/plan/assistantContext";
 
 // Phase 8.1 — names of the agentic structural tools. These don't render
 // as generic "Running ... ✓" rows; they render as dedicated cards or
@@ -77,6 +78,7 @@ type Props = {
   // The standalone mobile chat tab has no "current page" to adapt to, so its
   // empty state is pinned to one screen (Today) instead of the open view.
   emptyScreenOverride?: Screen;
+  planAssistantContext?: PlanAssistantContext | null;
 };
 
 // Concise single-line prompts — the previous dual-example strings
@@ -91,6 +93,14 @@ const PLACEHOLDERS: Record<Screen, string> = {
   opportunities: "Why this stock — or find safer?",
   deploy: "Where should I deploy new capital?",
 };
+
+function planPlaceholder(context?: PlanAssistantContext | null): string {
+  if (context?.stage === "target") return "Why this policy — and what changes it?";
+  if (context?.stage === "path") return "Which route costs least after tax?";
+  if (context?.stage === "tracking") return "What should bring me back?";
+  if (context?.focusTaxCostMap) return "What would trimming this cost?";
+  return "Set a rule, price the move";
+}
 
 // 2026-05-15 (Phase 8.1 Day 4) — QUICK_ACTIONS + DEMO_QUICK_ACTIONS
 // const maps removed. Suggestion chips are now computed at render time
@@ -403,7 +413,7 @@ function deriveTodayInsight(b: _BriefLite | null | undefined): TodayInsight | nu
   return { text: "Quiet on your holdings — a good day to look at what you're missing.", items: [], kind: "quiet" };
 }
 
-export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate, onClose, initialShowSessions, showSessions: showSessionsControlled, onSetShowSessions, metrics, expanded, onToggleExpand, onSetGoal, onImportCsv, rightView, onChangeView, boardSymbol, emptyScreenOverride }: Props) {
+export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate, onClose, initialShowSessions, showSessions: showSessionsControlled, onSetShowSessions, metrics, expanded, onToggleExpand, onSetGoal, onImportCsv, rightView, onChangeView, boardSymbol, emptyScreenOverride, planAssistantContext }: Props) {
   const {
     messages, streaming, thinking, thinkingSlow, thinkingText, streamError,
     sendMessage, steerMessage, addLocalMessage, stopStreaming, retryLastMessage, setArtifact,
@@ -1237,6 +1247,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
               emptyScreenOverride ? emptyScreenOverride
                 : rightView === "ipo" ? "ipo" as any
                 : rightView === "ideas" ? "opportunities"
+                : rightView === "plan" ? "strategy"
                 : rightView === "board" && boardSymbol ? "research"
                 : rightView === "positions" ? "positions" as any
                 : rightView === "sectors" ? "sectors" as any
@@ -1249,6 +1260,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
             isDemoSession={isDemoSession}
             updatesInsight={todayInsight}
             todaySnapshot={todaySnapshot}
+            planAssistantContext={planAssistantContext}
             onOpenToday={() => onNavigate("updates")}
             onSend={(msg) => { sendWithContext(msg); setChatSendCount((c) => c + 1); }}
             onUpload={() => fileInputRef.current?.click()}
@@ -2122,6 +2134,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
               : rightView === "sectors" ? "sectors"
               : rightView === "markets" ? "sectors"
               : rightView === "portfolio" ? "portfolio"
+              : rightView === "plan" ? "strategy"
               : screen === "updates" ? "updates"
               : screen === "opportunities" ? "opportunities"
               // Deploy has its own chip set (the "I have $X — what now?" moment);
@@ -2134,6 +2147,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
           completedTools: completedToolsSet,
           streaming,
           lastToolResults: lastToolResultsMap,
+          planAssistantContext,
         }).map((a) => (
           <button
             key={a.label}
@@ -2341,7 +2355,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                     : "Dawo is replying — click ◼ to stop, or wait to send a follow-up")
                 : currentSymbolForChat
                   ? `Ask about ${currentSymbolForChat} — 'Is it fairly valued?' or 'What's the risk?'`
-                  : PLACEHOLDERS[screen]
+                  : (rightView === "plan" || screen === "strategy") ? planPlaceholder(planAssistantContext) : PLACEHOLDERS[screen]
             }
             value={input}
             onChange={handleInputChange}

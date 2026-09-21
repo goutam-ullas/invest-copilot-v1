@@ -108,4 +108,23 @@ describe("every rail tab gets its own copilot opener", () => {
       .map((c) => c.textContent ?? "").join(" ");
     expect(labels).toMatch(/NVDA/);
   });
+
+  it("makes Plan assistant cards follow the active stage", () => {
+    const { container } = render(
+      <EmptyState
+        screen={"strategy" as any}
+        currentSymbol={null}
+        holdings={UNWEIGHTED as any}
+        hasPortfolio
+        isDemoSession={false}
+        planAssistantContext={{ stage: "target", hasTarget: true }}
+        onSend={() => {}}
+        onUpload={() => {}}
+      />,
+    );
+    const text = container.textContent ?? "";
+    expect(text).toContain("Write the policy before the trade");
+    expect(text).toContain("Add watch conditions");
+    expect(text).not.toContain("Crash-test");
+  });
 });

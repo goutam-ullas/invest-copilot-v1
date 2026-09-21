@@ -59,6 +59,7 @@ import {
 import { CompareScreen } from "@/components/symbol/CompareScreen";
 import { requestTaxCostMapFocus, TAX_COST_MAP_HASH } from "@/lib/taxCostFocus";
 import { requestPlanDecisionFocus, type DecisionPathIntent } from "@/lib/planDecisionIntent";
+import type { PlanAssistantContext } from "@/components/plan/assistantContext";
 // BetaWelcomeModal retired — Pro trial now auto-activated during onboarding
 
 export type Screen = HashScreen;
@@ -244,6 +245,7 @@ export function AppLayout() {
       ? "plan"
       : rightViewForHashState(_initialHashState, "portfolio") || "portfolio"
   );
+  const [planAssistantContext, setPlanAssistantContext] = useState<PlanAssistantContext | null>(null);
   const [boardSymbol, setBoardSymbol] = useState<string | null>(null);
   // Pitch context carried into the desktop board (why_now/channel) so the deep
   // dive opens mid-thread referencing why the idea was surfaced.
@@ -413,7 +415,19 @@ export function AppLayout() {
   });
   const proofFirstDemoPortfolio =
     isDemoSession && screen === "portfolio" && rightView === "portfolio" && !boardSymbol && !selectedSymbol && !compareSyms;
-  const effectiveCopilotWidth = proofFirstDemoPortfolio ? Math.min(copilotWidth, 380) : copilotWidth;
+  const planFocusMode =
+    rightView === "plan" && !boardSymbol && !selectedSymbol && !compareSyms;
+  const effectiveCopilotWidth = proofFirstDemoPortfolio
+    ? Math.min(copilotWidth, 380)
+    : planFocusMode
+      ? Math.min(copilotWidth, 420)
+      : copilotWidth;
+  const activePlanAssistantContext =
+    (rightView === "plan" || screen === "strategy") ? planAssistantContext : null;
+
+  useEffect(() => {
+    if (rightView !== "plan" && screen !== "strategy") setPlanAssistantContext(null);
+  }, [rightView, screen]);
 
   // Phase D7 (2026-05-15) — first-mount default = 40% of viewport
   // when no user-saved width exists. Larger screens get a wider chat
@@ -1082,6 +1096,7 @@ export function AppLayout() {
           onUploadCSV={() => setShowCsvModal(true)}
           onConnectBroker={handleConnectBroker}
           onAskDawo={(prompt) => sendMessage(prompt)}
+          onAssistantContextChange={setPlanAssistantContext}
         />
       )}
       {screen === "portfolio" && (
@@ -1248,6 +1263,7 @@ export function AppLayout() {
             rightView={rightView}
             onChangeView={changeView}
             boardSymbol={boardSymbol}
+            planAssistantContext={activePlanAssistantContext}
             onCloseBoard={() => { setBoardSymbol(null); setBoardContext(null); setRightView(prevView); setSelectedSymbol(null); }}
           />
           </div>
@@ -1302,6 +1318,7 @@ export function AppLayout() {
                 onUploadCSV={() => setShowCsvModal(true)}
                 onConnectBroker={handleConnectBroker}
                 onAskDawo={(prompt) => sendMessage(prompt)}
+                onAssistantContextChange={setPlanAssistantContext}
               />
             )}
             {rightView === "portfolio" && (
@@ -1599,6 +1616,7 @@ export function AppLayout() {
           onOpenResearch={(sym) => { openResearch(sym, { source: "copilot" }); if (chatDrawerOpen) toggleChatDrawer(); }}
           onNavigate={(s) => { navigate(s); toggleChatDrawer(); }}
           onClose={toggleChatDrawer}
+          planAssistantContext={activePlanAssistantContext}
         />
       </div>
 

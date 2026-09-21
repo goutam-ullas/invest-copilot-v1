@@ -56,6 +56,18 @@ const PLAN_SCREEN_SRC = readFileSync(
   join(__dirname, "..", "components", "screens", "PlanScreen.tsx"),
   "utf8",
 );
+const POLICY_STAGE_SRC = readFileSync(
+  join(__dirname, "..", "components", "plan", "PolicyStage.tsx"),
+  "utf8",
+);
+const PATH_STAGE_SRC = readFileSync(
+  join(__dirname, "..", "components", "plan", "PathStage.tsx"),
+  "utf8",
+);
+const STAGE_RAIL_SRC = readFileSync(
+  join(__dirname, "..", "components", "plan", "StageRail.tsx"),
+  "utf8",
+);
 const OPPORTUNITIES_SCREEN_SRC = readFileSync(
   join(__dirname, "..", "components", "screens", "OpportunitiesScreen.tsx"),
   "utf8",
@@ -70,6 +82,14 @@ const EXPECTATIONS_SRC = readFileSync(
 );
 const EMPTY_STATE_SRC = readFileSync(
   join(__dirname, "..", "components", "chat", "EmptyState.tsx"),
+  "utf8",
+);
+const COPILOT_PANEL_SRC = readFileSync(
+  join(__dirname, "..", "components", "chat", "CopilotPanel.tsx"),
+  "utf8",
+);
+const CONTEXTUAL_SUGGESTIONS_SRC = readFileSync(
+  join(__dirname, "..", "components", "chat", "contextualSuggestions.ts"),
   "utf8",
 );
 const CHAT_PROVIDER_SRC = readFileSync(
@@ -445,6 +465,29 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(SRC).toContain("Math.min(copilotWidth, 380)");
     expect(SRC).toContain("effectiveCopilotWidth");
     expect(GLOBALS_SRC).toContain(".demoPortfolioProofFirst .desktopCopilotCol");
+  });
+
+  it("keeps Plan as a guided workspace beside stage-aware chat", () => {
+    expect(SRC).toContain("const [planAssistantContext");
+    expect(SRC).toContain("onAssistantContextChange={setPlanAssistantContext}");
+    expect(SRC).toContain("planAssistantContext={activePlanAssistantContext}");
+    expect(SRC).toContain("Math.min(copilotWidth, 420)");
+    expect(PLAN_SCREEN_SRC).toContain("onAssistantContextChange?.");
+    expect(PLAN_SCREEN_SRC).toContain("PlanWorkflowHeader");
+    expect(EMPTY_STATE_SRC).toContain("planAssistantContext");
+    expect(COPILOT_PANEL_SRC).toContain('rightView === "plan" ? "strategy"');
+    expect(COPILOT_PANEL_SRC).toContain("planPlaceholder(planAssistantContext)");
+    expect(CONTEXTUAL_SUGGESTIONS_SRC).toContain("planChips(holdings, ctx.planAssistantContext)");
+  });
+
+  it("keeps Plan gates actionable instead of dead-ending", () => {
+    expect(STAGE_RAIL_SRC).toContain("lockedNotice");
+    expect(POLICY_STAGE_SRC).toContain("const needsRevisit = revisit.length === 0");
+    expect(POLICY_STAGE_SRC).toContain("Use 10% as a single-company limit");
+    expect(POLICY_STAGE_SRC).toContain("Build a mix");
+    expect(PATH_STAGE_SRC).toContain("No transition under this policy");
+    expect(PATH_STAGE_SRC).toContain("onBackToPolicy");
+    expect(PATH_STAGE_SRC).toContain("Add a concentration limit");
   });
 
   it("explicit screen navigation clears stale symbol boards", () => {

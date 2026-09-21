@@ -8280,6 +8280,13 @@ body.dawo-app-active .landing {
   color: var(--muted); opacity: 0.75;
 }
 .sectionNavItemActive .sectionNavNum { color: var(--accent); opacity: 1; }
+.sectionNavNotice {
+  flex-basis: 100%;
+  color: var(--text-2, var(--muted));
+  font-size: 0.78rem;
+  line-height: 1.45;
+  padding-top: 2px;
+}
 @media (max-width: 768px) {
   .sectionNav { gap: 8px; }
   .sectionNavItem { padding: 6px 7px; font-size: 0.76rem; }

@@ -8,6 +8,8 @@
  * post-analysis. Added dedicated Opportunities chip set.
  */
 
+import type { PlanAssistantContext } from "@/components/plan/assistantContext";
+
 export type SuggestionChip = {
   label: string;
   message?: string;
@@ -29,6 +31,7 @@ export type SuggestionContext = {
   completedTools?: Set<string>;
   streaming?: boolean;
   lastToolResults?: Map<string, Record<string, unknown>>;
+  planAssistantContext?: PlanAssistantContext | null;
 };
 
 // ─── Demo chips — sample portfolio, no real entities ────────────────
@@ -225,8 +228,46 @@ function researchChips(holdings: Holding[]): SuggestionChip[] {
  * lived through, what the step down costs, and what the tax bill looks like.
  * Nothing offers to pick a mix, which is the one thing the flow refuses.
  */
-function planChips(holdings: Holding[]): SuggestionChip[] {
+function planChips(holdings: Holding[], context?: PlanAssistantContext | null): SuggestionChip[] {
   const largest = holdings[0]?.symbol;
+  if (context?.stage === "target") {
+    return [
+      { label: "Draft my reason", message: "Help me write a concise reason for this policy that will still make sense in two years. Keep it specific to concentration, risk and taxes." },
+      { label: "Add a revisit trigger", message: "Suggest specific conditions that would bring me back to this Plan: concentration drift, thesis breaks, tax dates and life changes." },
+      { label: "Use 10% name limit", message: "Set a 10% single-company limit in my Plan policy and explain what that changes before route pricing." },
+      { label: "Why is policy gated?", message: "Explain why Getting there needs a recorded target policy before Dawo can price the route." },
+    ];
+  }
+  if (context?.stage === "path") {
+    return [
+      { label: "Which route costs least?", message: "Compare the routes in Getting there. Which one has the lowest explicit cost, and what exposure risk does it keep?" },
+      { label: "What lot should wait?", message: "Look at the tax-aware route and tell me which lots or dates matter most before I act." },
+      { label: "Why this tax bill?", message: "Explain the largest sources of cost in this transition route: realized gains, wash sale constraints, currency and trading costs." },
+      { label: "Try 2 years", message: "Compare doing this over two years versus immediately. What tax relief do I get, and what concentration risk remains?" },
+    ];
+  }
+  if (context?.stage === "tracking") {
+    return [
+      { label: "What should I watch?", message: "Turn this policy into watch conditions: what portfolio drift, thesis change, tax date or life change should make me revisit it?" },
+      { label: "Which dates matter?", message: "Which lot dates and review dates matter most for this plan, and what should I check when they arrive?" },
+      { label: "What makes this wrong?", message: "Stress-test my written policy. What facts would make it wrong or outdated?" },
+      { label: "Summarize policy", message: "Summarize my Plan policy, route and watch conditions as a concise decision record." },
+    ];
+  }
+  if (context?.stage === "lab") {
+    const chips: SuggestionChip[] = [
+      { label: "Set 10% name limit", message: "Use the tax-cost map to set a 10% single-company limit, then show what that would cost before I record a policy." },
+      { label: "Add 10% gold", message: "In the strategy lab, add 10% gold to the current mix and take it from equity. What changes?" },
+      { label: "What happened in 2022?", message: "What did this mix do through the 2022 inflation and rate shock, and why?" },
+    ];
+    if (largest) {
+      chips.push({
+        label: `Why so much ${largest}?`,
+        message: `Why is ${largest} such a large share of what I hold, and what would moving some of it into the target mix cost me?`,
+      });
+    }
+    return chips;
+  }
   const chips: SuggestionChip[] = [
     { label: "Add 10% gold", message: "In the strategy lab, add 10% gold to the current mix and take it from equity. What changes?" },
     { label: "Swap global for US", message: "Replace global equity with US large cap in the lab mix and show me what moves." },
@@ -457,7 +498,7 @@ export function contextualSuggestions(ctx: SuggestionContext): SuggestionChip[] 
   if (ctx.screen === "ipo") return ipoChips();
   if (ctx.screen === "sectors") return sectorChips();
   if (ctx.screen === "positions") return positionsChips(holdings);
-  if (ctx.screen === "strategy") return planChips(holdings);
+  if (ctx.screen === "strategy") return planChips(holdings, ctx.planAssistantContext);
   if (ctx.screen === "opportunities") return opportunitiesChips(holdings);
   if (ctx.screen === "deploy") return deployChips(holdings);
   if (ctx.screen === "updates") return updatesChips(holdings);

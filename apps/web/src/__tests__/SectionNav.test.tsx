@@ -59,6 +59,7 @@ describe("SectionNav", () => {
         title="Plan"
         active="a"
         onSelect={onSelect}
+        notice="Build and freeze a mix before the path can be priced."
         items={[
           { key: "a", label: "Build" },
           { key: "b", label: "Getting there", disabled: true, hint: "Choose a target first" },
@@ -68,6 +69,7 @@ describe("SectionNav", () => {
     const gated = screen.getByRole("button", { name: /Getting there/ });
     expect(gated).toBeDisabled();
     expect(gated).toHaveAttribute("title", "Choose a target first");
+    expect(screen.getByText("Build and freeze a mix before the path can be priced.")).toBeInTheDocument();
     await userEvent.click(gated);
     expect(onSelect).not.toHaveBeenCalled();
   });

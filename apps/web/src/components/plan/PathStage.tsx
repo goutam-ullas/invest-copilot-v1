@@ -31,10 +31,12 @@ export function PathStage({
   planId,
   currency,
   onNext,
+  onBackToPolicy,
 }: {
   planId: number;
   currency: string;
   onNext: () => void;
+  onBackToPolicy?: () => void;
 }) {
   const [path, setPath] = React.useState<TransitionPath | null>(null);
   const [error, setError] = React.useState<any>(null);
@@ -59,14 +61,29 @@ export function PathStage({
   if (path.already_at_target) {
     return (
       <div style={{ display: "grid", gap: 24 }}>
-        <SectionHeading title="You are already there" />
+        <SectionHeading
+          title="No transition under this policy"
+          lede="The target you recorded matches the current priced book closely enough that no sale is needed."
+        />
         <Card>
-          <div style={{ padding: 16, color: "var(--text-2)", fontSize: 14 }}>
-            Nothing needs to be sold to reach the target you chose. The tracking stage is
-            where this becomes useful — it watches for the drift that would change that.
+          <div style={{ padding: 16, display: "grid", gap: 12, color: "var(--text-2)", fontSize: 14, lineHeight: 1.65 }}>
+            <div>
+              If your real concern is single-name concentration, add a single-company
+              limit in Your policy. If you meant to change the asset mix, go back to
+              Build and freeze a different target.
+            </div>
+            <div>
+              If this is intentionally a hold policy, continue to What to watch and
+              record the drift or thesis conditions that would bring you back.
+            </div>
           </div>
         </Card>
-        <div>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          {onBackToPolicy && (
+            <button type="button" onClick={onBackToPolicy} style={{ ...primaryButton, background: "transparent", color: "var(--accent)", border: "1px solid var(--border)" }}>
+              Add a concentration limit →
+            </button>
+          )}
           <button type="button" onClick={onNext} style={primaryButton}>
             Set what would change your mind →
           </button>

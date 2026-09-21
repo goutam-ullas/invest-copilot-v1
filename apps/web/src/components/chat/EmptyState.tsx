@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { portfolioImportCsv } from "@/lib/client";
 import type { Screen } from "@/components/layout/AppLayout";
+import type { PlanAssistantContext } from "@/components/plan/assistantContext";
 
 type Holding = { symbol: string; sector?: string; weight?: number | null };
 
@@ -42,6 +43,8 @@ type Props = {
   /** Today tab: a one-line pulse teaser (pulse + top mover + at-risk count) that
    *  taps through to the full Today brief. Rendered only on the `updates` screen. */
   todaySnapshot?: { pulse?: string; headline?: string; mover?: { symbol?: string; change_pct?: number } | null; atRisk: number } | null;
+  /** Plan tab: lets the empty-state cards follow the stage the user is actually on. */
+  planAssistantContext?: PlanAssistantContext | null;
   onOpenToday?: () => void;
   onSend: (message: string) => void;
   onUpload: () => void;
@@ -251,6 +254,53 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
     // said "Why so much NVDA?". Fall back to the first holding the way
     // `planChips` does, so the two surfaces agree.
     const largest = (topHoldings(holdings, 1)[0] ?? holdings[0])?.symbol;
+    const plan = props.planAssistantContext;
+    if (plan?.stage === "target") {
+      return {
+        heading: "Write the policy before the trade",
+        cards: [
+          { icon: "M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z", label: "Draft my reason", subtitle: "Turn the target into a durable rule", message: "Help me write a concise reason for this policy that will still make sense in two years. Keep it specific to concentration, risk and taxes." },
+          { icon: "M4 6h16M4 12h8m-8 6h16", label: "Use a 10% name limit", subtitle: "Price single-name concentration first", message: "Set a 10% single-company limit in my Plan policy and explain what it changes before the route is priced." },
+          { icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", label: "Add watch conditions", subtitle: "What would bring me back", message: "Suggest specific revisit conditions for this policy: concentration, tax lot timing, thesis breaks and life changes." },
+          { icon: "M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z", label: "What does policy unlock?", subtitle: "Why the next stage is gated", message: "Explain what Dawo can price after I record a policy, and what cannot be priced before that." },
+        ],
+      };
+    }
+    if (plan?.stage === "path") {
+      return {
+        heading: "Price the path",
+        cards: [
+          { icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z", label: "Which route costs least?", subtitle: "Tax now vs exposure longer", message: "Compare the routes in Getting there. Which one has the lowest explicit cost, and what exposure risk does it keep?" },
+          { icon: "M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3", label: "What lot should wait?", subtitle: "Dates that change the math", message: "Look at the tax-aware route and tell me which lots or dates matter most before I act." },
+          { icon: "M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z", label: "What creates the tax bill?", subtitle: "Gains, wash sales and currency", message: "Explain the largest sources of cost in this transition route: realized gains, wash sale constraints, currency and trading costs." },
+          { icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", label: "What if I take 2 years?", subtitle: "Slower route trade-off", message: "Compare doing this over two years versus immediately. What tax relief do I get, and what concentration risk remains?" },
+        ],
+      };
+    }
+    if (plan?.stage === "tracking") {
+      return {
+        heading: "Set the conditions that bring you back",
+        cards: [
+          { icon: "M15 17h5l-1.405-1.405M19 13V6a2 2 0 00-2-2H7a2 2 0 00-2 2v7m14 4l-5-5m0 0l-5 5m5-5v12", label: "What should I watch?", subtitle: "Drift, thesis and tax triggers", message: "Turn this policy into watch conditions: what portfolio drift, thesis change, tax date or life change should make me revisit it?" },
+          { icon: "M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z", label: "Which dates matter?", subtitle: "Long-term lots and review cadence", message: "Which lot dates and review dates matter most for this plan, and what should I check when they arrive?" },
+          { icon: "M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z", label: "What would make this wrong?", subtitle: "Pre-commitment check", message: "Stress-test my written policy. What facts would make it wrong or outdated?" },
+          { icon: "M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z", label: "Summarize my policy", subtitle: "One page I can reread", message: "Summarize my Plan policy, route and watch conditions as a concise decision record." },
+        ],
+      };
+    }
+    if (plan?.stage === "lab") {
+      return {
+        heading: plan.focusTaxCostMap ? "Use the tax-cost map before writing the rule" : "Know concentration, then test a mix",
+        cards: [
+          { icon: "M4 6h16M4 12h8m-8 6h16", label: "Set a 10% company limit", subtitle: "Make concentration explicit", message: "Use the tax-cost map to set a 10% single-company limit, then show what that would cost before I record a policy." },
+          { icon: "M13 10V3L4 14h7v7l9-11h-7z", label: "Add 10% gold", subtitle: "Take it from equity, see what moves", message: "In the strategy lab, add 10% gold to the current mix and take it from equity. What changes — return, volatility, and the worst drawdown?" },
+          { icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", label: "What happened in 2022?", subtitle: "This mix through the rate shock", message: "What did this mix do through the 2022 inflation and rate shock, and why? Name which sleeve carried the loss." },
+          largest
+            ? { icon: "M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z", label: `Why so much ${largest}?`, subtitle: "Concentration, and what it costs", message: `Why is ${largest} such a large share of what I hold, and what would moving some of it into the target mix cost me?` }
+            : { icon: "M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z", label: "Why is my window short?", subtitle: "What the measurement can honestly cover", message: "Why is the backtest window shorter than the histories of most of my holdings, and what does that mean for the numbers above it?" },
+        ],
+      };
+    }
     const cards: Card[] = [
       { icon: "M13 10V3L4 14h7v7l9-11h-7z", label: "Add 10% gold", subtitle: "Take it from equity, see what moves", message: "In the strategy lab, add 10% gold to the current mix and take it from equity. What changes — return, volatility, and the worst drawdown?" },
       { icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", label: "What happened in 2022?", subtitle: "This mix through the rate shock", message: "What did this mix do through the 2022 inflation and rate shock, and why? Name which sleeve carried the loss." },
@@ -304,7 +354,7 @@ export function EmptyState(props: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const { heading, cards } = useMemo(() => buildCards(props), [
-    props.screen, props.currentSymbol, props.holdings, props.hasPortfolio, props.isDemoSession, props.updatesInsight,
+    props.screen, props.currentSymbol, props.holdings, props.hasPortfolio, props.isDemoSession, props.updatesInsight, props.planAssistantContext,
   ]);
 
   const handleFile = useCallback(async (file: File) => {

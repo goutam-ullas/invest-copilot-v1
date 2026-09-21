@@ -35,6 +35,8 @@ import { PolicyStage } from "@/components/plan/PolicyStage";
 import { PathStage } from "@/components/plan/PathStage";
 import { TrackingStage } from "@/components/plan/TrackingStage";
 import { Card, ErrorNote, money, pct } from "@/components/plan/shared";
+import { SPACE, TYPE } from "@/components/ds/tokens";
+import type { PlanAssistantContext } from "@/components/plan/assistantContext";
 import {
   clearTaxCostMapFocus,
   hasTaxCostMapFocus,
@@ -253,6 +255,75 @@ function IntentStat({ label, value, tone }: { label: string; value: string; tone
   );
 }
 
+function PlanWorkflowHeader({
+  stage,
+  hasTarget,
+  hasDecisionIntent,
+  onBuild,
+  onPolicy,
+}: {
+  stage: StageKey;
+  hasTarget: boolean;
+  hasDecisionIntent: boolean;
+  onBuild: () => void;
+  onPolicy: () => void;
+}) {
+  const step =
+    stage === "target" ? "Choose target policy"
+      : stage === "path" ? "Price the transition"
+        : stage === "tracking" ? "Set watch conditions"
+          : "Know concentration";
+  const title = hasDecisionIntent
+    ? "Turn the read into a portfolio decision."
+    : "Know concentration, choose the rule, price the move, then set what brings you back.";
+  const body = hasTarget
+    ? "A target is on the table. The rest of Plan is about proving whether the move is worth the tax, timing and concentration trade-off."
+    : "Start by using the concentration map and mix lab together. Once a mix is frozen, Dawo can price the after-tax route and write the watch conditions against it.";
+
+  return (
+    <Card>
+      <div
+        style={{
+          display: "grid",
+          gap: SPACE.md,
+          padding: "2px 0",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: SPACE.sm, flexWrap: "wrap" }}>
+          <span style={TYPE.microLabel}>Decision path</span>
+          <span
+            style={{
+              fontSize: "0.72rem",
+              color: "var(--accent-text)",
+              fontWeight: 740,
+            }}
+          >
+            {step}
+          </span>
+        </div>
+        <div style={{ display: "grid", gap: 6 }}>
+          <h2 style={{ margin: 0, color: "var(--text)", fontSize: "1.05rem", lineHeight: 1.35 }}>
+            {title}
+          </h2>
+          <p style={{ margin: 0, color: "var(--text-2)", fontSize: "0.86rem", lineHeight: 1.55, maxWidth: "78ch" }}>
+            {body}
+          </p>
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {!hasTarget && (
+            <button type="button" onClick={onBuild} style={smallAction}>
+              Build and freeze a mix
+            </button>
+          )}
+          <button type="button" onClick={onPolicy} style={smallActionSecondary}>
+            {hasTarget ? "Review policy" : "Write the rule"}
+          </button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 const inlineAction: React.CSSProperties = {
   appearance: "none",
   background: "transparent",
@@ -266,16 +337,37 @@ const inlineAction: React.CSSProperties = {
   justifySelf: "start",
 };
 
+const smallAction: React.CSSProperties = {
+  appearance: "none",
+  border: "1px solid var(--accent-border, rgba(26,143,212,0.32))",
+  background: "var(--accent-bg, rgba(26,143,212,0.12))",
+  color: "var(--accent-text)",
+  borderRadius: 999,
+  padding: "6px 11px",
+  fontSize: "0.74rem",
+  fontWeight: 740,
+  cursor: "pointer",
+};
+
+const smallActionSecondary: React.CSSProperties = {
+  ...smallAction,
+  borderColor: "var(--border)",
+  background: "transparent",
+  color: "var(--text-2)",
+};
+
 export function PlanScreen({
   onOpenResearch,
   onUploadCSV,
   onConnectBroker,
   onAskDawo,
+  onAssistantContextChange,
 }: {
   onOpenResearch?: (symbol: string) => void;
   onUploadCSV?: () => void;
   onConnectBroker?: () => void;
   onAskDawo?: (prompt: string) => void;
+  onAssistantContextChange?: (context: PlanAssistantContext) => void;
 }) {
   const initialDecisionIntent = React.useMemo(() => getPlanDecisionIntent(), []);
   const [plan, setPlan] = React.useState<TransitionPlan | null>(null);
@@ -406,6 +498,17 @@ export function PlanScreen({
     setStage("target");
   };
 
+  const hasTarget = Boolean(plan?.target?.weights || pendingMix?.weights);
+
+  React.useEffect(() => {
+    onAssistantContextChange?.({
+      stage,
+      hasTarget,
+      hasDecisionIntent: Boolean(decisionIntent),
+      focusTaxCostMap,
+    });
+  }, [decisionIntent, focusTaxCostMap, hasTarget, onAssistantContextChange, stage]);
+
   if (loading && (focusTaxCostMap || decisionIntent)) {
     return (
       <Frame>
@@ -449,8 +552,6 @@ export function PlanScreen({
     );
   }
 
-  const hasTarget = Boolean(plan.target?.weights);
-
   return (
     <Frame>
       <div ref={rootRef} data-plan-screen>
@@ -461,7 +562,14 @@ export function PlanScreen({
         onSelect={goTo}
       />
 
-      <div style={{ paddingTop: 28, paddingBottom: 64 }}>
+      <div style={{ paddingTop: 28, paddingBottom: 64, display: "grid", gap: SPACE.lg }}>
+        <PlanWorkflowHeader
+          stage={stage}
+          hasTarget={hasTarget}
+          hasDecisionIntent={Boolean(decisionIntent)}
+          onBuild={() => goTo("lab")}
+          onPolicy={() => goTo("target")}
+        />
         {decisionIntent && (
           <DecisionIntentPanel intent={decisionIntent} onSetLimit={handleIntentSetLimit} onAskDawo={onAskDawo} />
         )}
@@ -470,7 +578,7 @@ export function PlanScreen({
             because the concentration sentence is the reason most of these
             people are here at all. */}
         {stage === "lab" && !decisionIntent && (
-          <div style={{ marginBottom: 22 }}>
+          <div>
             <PositionHeadline onSetLimit={(weight) => {
               // The headline's figure becomes the policy's limit (register 34):
               // pending until the person records it at the policy stage.
@@ -497,10 +605,16 @@ export function PlanScreen({
             pendingMix={pendingMix}
             onSaved={setPlan}
             onNext={() => goTo("path")}
+            onBuild={() => goTo("lab")}
           />
         )}
         {stage === "path" && (
-          <PathStage planId={plan.id} currency={plan.base_currency} onNext={() => goTo("tracking")} />
+          <PathStage
+            planId={plan.id}
+            currency={plan.base_currency}
+            onNext={() => goTo("tracking")}
+            onBackToPolicy={() => goTo("target")}
+          />
         )}
         {stage === "tracking" && <TrackingStage plan={plan} currency={plan.base_currency} />}
       </div>

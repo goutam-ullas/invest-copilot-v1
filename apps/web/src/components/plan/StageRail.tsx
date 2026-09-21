@@ -38,6 +38,9 @@ export function StageRail({
   onSelect: (stage: StageKey) => void;
 }) {
   const reachedIndex = STAGES.findIndex((s) => s.key === reached);
+  const lockedNotice = !hasTarget
+    ? "Build and freeze a mix before Getting there can price a route or What to watch can monitor it."
+    : undefined;
 
   return (
     <SectionNav
@@ -47,6 +50,7 @@ export function StageRail({
       title={VIEW_TITLES.plan}
       active={active}
       onSelect={(key) => onSelect(key as StageKey)}
+      notice={lockedNotice}
       items={STAGES.map((stage, index) => {
         // The one gate that survives the move to a shared nav, and the only
         // one that should: a path to a target nobody has chosen is not a

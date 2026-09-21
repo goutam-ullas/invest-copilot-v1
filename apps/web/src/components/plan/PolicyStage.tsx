@@ -51,11 +51,13 @@ export function PolicyStage({
   pendingMix,
   onSaved,
   onNext,
+  onBuild,
 }: {
   plan: TransitionPlan;
   pendingMix?: { weights: Record<string, number>; label?: string } | null;
   onSaved: (plan: TransitionPlan) => void;
   onNext: () => void;
+  onBuild?: () => void;
 }) {
   const [rationale, setRationale] = React.useState(plan.rationale ?? "");
   const [drift, setDrift] = React.useState(5);
@@ -89,10 +91,13 @@ export function PolicyStage({
   }, [plan.id]);
 
   const target = plan.target;
-  const hasTarget = Boolean(target?.weights);
+  const hasTarget = Boolean(target?.weights || pendingMix?.weights);
   const tooShort = rationale.trim().length < 12;
+  const needsRevisit = revisit.length === 0;
+  const cannotRecord = tooShort || needsRevisit || saving;
 
   const commit = async () => {
+    if (tooShort || needsRevisit) return;
     setSaving(true);
     setError(null);
     try {
@@ -125,10 +130,23 @@ export function PolicyStage({
     return (
       <div style={{ display: "grid", gap: SPACE.xl }}>
         <SectionHeading
-          lede={nameLimit != null
-            ? `A policy needs a mix. Build one in the lab and bring it here; your ${nameLimit}% single-company limit is kept and goes into the policy with it.`
-            : "A policy needs a mix. Build one in the lab and bring it here."}
+          lede="Policy comes after the thing you are willing to hold. Build or freeze a mix first; any single-company limit you set is kept and carried into this statement."
         />
+        <Card>
+          <div style={{ display: "grid", gap: SPACE.md, maxWidth: 620 }}>
+            <div style={TYPE.microLabel}>No policy mix yet</div>
+            <p style={{ ...TYPE.body, color: "var(--text-2)", margin: 0, lineHeight: 1.65 }}>
+              {nameLimit != null
+                ? `Your ${nameLimit}% single-company limit is saved for this draft. Build the target mix it belongs to, then record the policy and price the route.`
+                : "Use Build to choose the target mix first. Then this page can turn it into a policy with a reason, guardrails and revisit conditions."}
+            </p>
+            {onBuild && (
+              <button type="button" onClick={onBuild} style={{ ...primaryButton, justifySelf: "start" }}>
+                Build a mix →
+              </button>
+            )}
+          </div>
+        </Card>
       </div>
     );
   }
@@ -187,6 +205,11 @@ export function PolicyStage({
                   resize: "vertical", fontFamily: "inherit",
                 }}
               />
+              {tooShort && (
+                <div style={{ ...TYPE.caption, color: "var(--tone-warn)" }}>
+                  Write at least one clear sentence before this becomes a policy on record.
+                </div>
+              )}
             </div>
           </Card>
         </div>
@@ -214,6 +237,15 @@ export function PolicyStage({
                   <span style={TYPE.caption}>%</span>
                 </span>
               </label>
+              {nameLimit == null && (
+                <button
+                  type="button"
+                  onClick={() => setNameLimit(10)}
+                  style={{ ...chip, justifySelf: "start", borderStyle: "solid" }}
+                >
+                  Use 10% as a single-company limit
+                </button>
+              )}
               <div style={{ ...TYPE.caption, fontSize: "0.72rem", lineHeight: 1.5 }}>
                 Counting unvested grants and what your funds hold of it. Leave it empty and the
                 policy is in asset classes only; set it and the path prices bringing each name
@@ -288,6 +320,11 @@ export function PolicyStage({
                   </button>
                 ))}
               </div>
+              {needsRevisit && (
+                <div style={{ ...TYPE.caption, color: "var(--tone-warn)" }}>
+                  Add at least one condition, so the plan has a trigger instead of “nothing recorded.”
+                </div>
+              )}
             </div>
           </Card>
         </div>
@@ -296,11 +333,12 @@ export function PolicyStage({
       {error && <ErrorNote detail={error} />}
 
       <div style={{ display: "flex", gap: SPACE.md, alignItems: "center", flexWrap: "wrap" }}>
-        <button type="button" onClick={commit} disabled={tooShort || saving}
-          style={{ ...primaryButton, opacity: tooShort || saving ? 0.5 : 1, cursor: tooShort || saving ? "not-allowed" : "pointer" }}>
+        <button type="button" onClick={commit} disabled={cannotRecord}
+          style={{ ...primaryButton, opacity: cannotRecord ? 0.5 : 1, cursor: cannotRecord ? "not-allowed" : "pointer" }}>
           {saving ? "Recording…" : ips ? "Record a new version" : "Record this policy"}
         </button>
-        {tooShort && <span style={TYPE.caption}>A policy is recorded with the reason for it.</span>}
+        {tooShort && <span style={TYPE.caption}>A policy needs the reason for the target.</span>}
+        {!tooShort && needsRevisit && <span style={TYPE.caption}>Add one condition that would bring you back.</span>}
         {ips && (
           <button type="button" onClick={onNext} style={{ ...chip, borderStyle: "solid", padding: "7px 13px" }}>
             See what getting there costs →
