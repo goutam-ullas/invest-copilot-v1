@@ -5,6 +5,7 @@
  *   `#portfolio`            → { screen: "portfolio" }
  *   `#analysis`             → { screen: "portfolio" }  (legacy alias)
  *   `#research`             → { screen: "opportunities" }  (legacy alias)
+ *   `#research/stocks`      → { screen: "opportunities", researchTab: "stocks" }
  *   `#strategy`             → { screen: "strategy" }
  *   `#tax-cost-map`         → { screen: "strategy" }  (Plan opens focused map)
  *   `#symbol/AAPL`          → { symbol: "AAPL" }
@@ -17,7 +18,7 @@
 export type Screen = "strategy" | "updates" | "portfolio" | "analysis" | "research" | "opportunities" | "deploy";
 
 /** Sub-tab inside the Research screen. `null` = default (Stocks). */
-export type ResearchTab = "stocks" | "macro" | "watchlist";
+export type ResearchTab = "stocks" | "themes" | "ipo" | "sectors" | "macro" | "saved" | "watchlist";
 
 export type HashState = {
   screen: Screen | null;
@@ -125,16 +126,21 @@ export function parseHash(raw?: string): HashState {
   if (h === "analysis") {
     return { screen: "portfolio", symbol: null, researchTab: null };
   }
-  // `research/macro` (or any future research/<tab>) routes to the Research
-  // screen with a sub-tab selected. Unknown sub-tabs fall through to null
-  // (the screen treats null as the default Stocks tab).
-  // `#research/macro` + `#research/watchlist` alias to Opportunities; the sub
-  // is carried in researchTab so AppLayout lands on the right segment
-  // (watchlist → Saved view, macro → Market-backdrop open).
+  // `research/<tab>` routes to the Research screen with the matching segment
+  // selected. `watchlist` is a legacy spelling for Saved.
   if (h.startsWith("research/")) {
     const sub = h.slice("research/".length).split("/", 1)[0].toLowerCase().trim();
+    const normalized = sub === "watchlist" ? "watchlist" : sub;
     const tab: ResearchTab | null =
-      sub === "macro" || sub === "watchlist" ? (sub as ResearchTab) : null;
+      normalized === "stocks" ||
+      normalized === "themes" ||
+      normalized === "ipo" ||
+      normalized === "sectors" ||
+      normalized === "macro" ||
+      normalized === "saved" ||
+      normalized === "watchlist"
+        ? (normalized as ResearchTab)
+        : null;
     return { screen: "opportunities", symbol: null, researchTab: tab };
   }
   // Unknown non-empty hash — caller decides whether to fall back or

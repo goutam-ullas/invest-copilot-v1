@@ -229,12 +229,14 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
 
   it("preserves /demo#tax-cost-map through demo session creation", () => {
     expect(DEMO_PAGE_SRC).toContain("window.location.hash.replace");
-    expect(DEMO_PAGE_SRC).toContain("parseHash(requestedHash)");
-    expect(DEMO_PAGE_SRC).toContain("requestedHash === TAX_COST_MAP_HASH");
+    expect(DEMO_PAGE_SRC).toContain('requestedHash === "opportunities" || requestedHash === "research"');
+    expect(DEMO_PAGE_SRC).toContain(' ? "research/stocks"');
+    expect(DEMO_PAGE_SRC).toContain("parseHash(normalizedHash)");
+    expect(DEMO_PAGE_SRC).toContain("normalizedHash === TAX_COST_MAP_HASH");
     expect(DEMO_PAGE_SRC).toContain("requestTaxCostMapFocus();");
     expect(DEMO_PAGE_SRC).toContain("route = `/#${TAX_COST_MAP_HASH}`");
     expect(DEMO_PAGE_SRC).toContain("parsedHash?.screen || parsedHash?.compare");
-    expect(DEMO_PAGE_SRC).toContain("route = `/#${requestedHash}`");
+    expect(DEMO_PAGE_SRC).toContain("route = `/#${normalizedHash}`");
   });
 
   it("renders portfolio holdings before slow analysis enrichment finishes", () => {
@@ -422,6 +424,13 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(dock).toContain('selectedSymbol ? `Ask about ${selectedSymbol.symbol}…`');
     expect(dock).toContain('compareSyms ? `Ask about ${compareSyms.join(" vs. ")}…`');
     expect(SRC).not.toContain("!selectedSymbol && !compareSyms && (");
+  });
+
+  it("does not let persisted mobile chat cover explicit content deep links", () => {
+    expect(CHAT_PROVIDER_SRC).toContain("explicitContentRoute");
+    expect(CHAT_PROVIDER_SRC).toContain('window.location.hash !== "#"');
+    expect(CHAT_PROVIDER_SRC).toContain('localStorage.setItem("dawo_chat_drawer", "0")');
+    expect(CHAT_PROVIDER_SRC).toContain("setChatDrawerOpen(false)");
   });
 
   it("keeps public read copy free of internal model-version language", () => {

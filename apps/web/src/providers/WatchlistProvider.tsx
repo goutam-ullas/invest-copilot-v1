@@ -41,7 +41,7 @@ type WatchlistContextValue = {
   /** Cheap membership check (case-insensitive). */
   isWatched: (symbol: string) => boolean;
   /** Optimistically add/remove; persists to the backend. */
-  toggle: (symbol: string) => Promise<void>;
+  toggle: (symbol: string, notes?: string | null) => Promise<void>;
   /** Re-pull the set from the server (e.g. after a remove on the tab). */
   refresh: () => Promise<void>;
 };
@@ -92,7 +92,7 @@ export function WatchlistProvider({ children }: { children: ReactNode }) {
   );
 
   const toggle = useCallback(
-    async (symbol: string) => {
+    async (symbol: string, notes?: string | null) => {
       const sym = (symbol || "").toUpperCase();
       if (!sym) return;
       const currentlyWatched = watched.has(sym);
@@ -105,7 +105,7 @@ export function WatchlistProvider({ children }: { children: ReactNode }) {
       });
       try {
         if (currentlyWatched) await watchlistRemove(sym);
-        else await watchlistAdd(sym);
+        else await watchlistAdd(sym, notes ?? null);
       } catch {
         // Revert on failure.
         setWatched((prev) => {

@@ -243,10 +243,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   // Initialize panels from localStorage
   useEffect(() => {
     const isMobile = window.innerWidth < 768;
+    const explicitContentRoute = isMobile && !!window.location.hash && window.location.hash !== "#";
     const storedViz = localStorage.getItem("dawo_viz_panel");
     setVizPanelOpen(storedViz !== null ? storedViz === "1" : !isMobile);
     const storedChat = localStorage.getItem("dawo_chat_drawer");
-    setChatDrawerOpen(storedChat !== null ? storedChat === "1" : !isMobile);
+    if (explicitContentRoute) {
+      localStorage.setItem("dawo_chat_drawer", "0");
+      setChatDrawerOpen(false);
+    } else {
+      setChatDrawerOpen(storedChat !== null ? storedChat === "1" : !isMobile);
+    }
   }, []);
 
   const toggleVizPanel = useCallback(() => {

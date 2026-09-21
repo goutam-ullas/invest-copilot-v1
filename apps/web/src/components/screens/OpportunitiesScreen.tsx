@@ -17,7 +17,7 @@ import { useEffect, useState, useMemo, useCallback } from "react";
 import { opportunities, watchlistGet, getMarketRead, portfolioEnrichedHoldings, portfolioPositions, ideasDiscover, promoteIdea, recordIdeaFeedback } from "@/lib/client";
 import type { MarketRead } from "@/lib/client";
 import { MarketReadCard } from "@/components/screens/MarketReadCard";
-import type { UnifiedOpportunity, OpportunitiesResponse, WatchlistItem, EnrichedHolding, IdeaCandidate } from "@/lib/types";
+import type { UnifiedOpportunity, OpportunitiesResponse, WatchlistItem, EnrichedHolding, IdeaCandidate, IdeaCandidateReason } from "@/lib/types";
 import { IpoPanel } from "@/components/opportunities/IpoPanel";
 import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { useWatchlist } from "@/providers/WatchlistProvider";
@@ -36,6 +36,15 @@ import { ThemesSection } from "@/components/themes/ThemesSection";
 import { fmtFilterChip, SCREEN_PRESETS } from "@/lib/screenerFilters";
 
 export type OppView = "ideas" | "themes" | "saved" | "sectors" | "macro" | "ipo";
+
+const RESEARCH_HASH_FOR_VIEW: Record<OppView, string> = {
+  ideas: "#research/stocks",
+  themes: "#research/themes",
+  saved: "#research/saved",
+  sectors: "#research/sectors",
+  macro: "#research/macro",
+  ipo: "#research/ipo",
+};
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
@@ -109,6 +118,15 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
   const [compareSet, setCompareSet] = useState<Set<string>>(new Set());
   const [showCompare, setShowCompare] = useState(false);
   const { isWatched, toggle: toggleWatch, watched } = useWatchlist();
+
+  const selectView = useCallback((next: OppView) => {
+    setView(next);
+    if (typeof window === "undefined") return;
+    const target = RESEARCH_HASH_FOR_VIEW[next];
+    if (target && window.location.hash !== target) {
+      history.replaceState(null, "", target);
+    }
+  }, []);
 
   const toggleCompare = useCallback((symbol: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -189,7 +207,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
           <SectionNav
             title={VIEW_TITLES.ideas}
             active={view}
-            onSelect={(v) => setView(v as OppView)}
+            onSelect={(v) => selectView(v as OppView)}
             items={[
               { key: "ideas" as OppView, label: "Stocks", hint: "A company you arrived with" },
               { key: "themes" as OppView, label: "Themes", hint: "GLP-1, AI, nuclear — is it real, and do you already own it?" },
@@ -204,7 +222,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
       {/* Search/research a ticker OR describe a screen — the prominent top entry. */}
       <div style={{ position: "relative", marginTop: 12, marginBottom: 4 }}>
         <ResearchSearchBar
-          onSelectSymbol={(ticker) => onOpenResearch(ticker)}
+          onSelectSymbol={(ticker) => onOpenResearch(ticker, { source: "search", portfolio_tags: ["explicit-lookup"] })}
           onScreenResults={setScreenResult}
           onScreenLoading={setScreenLoading}
           presets={SCREEN_PRESETS}
@@ -296,9 +314,9 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
       {/* ── Market backdrop (macro) ──────────────────────────────── */}
       {view === "macro" && (
         <div style={{ marginTop: 12 }}>
-          {marketRead && (
-            <MarketReadCard read={marketRead} onAskDawo={askDawo} onOpenSymbol={onOpenResearch} />
-          )}
+          {marketRead
+            ? <MarketReadCard read={marketRead} onAskDawo={askDawo} onOpenSymbol={onOpenResearch} />
+            : <MarketLiveFallback />}
           <MacroResearchPanel />
         </div>
       )}
@@ -313,13 +331,13 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
       {/* ── Ideas feed (portfolio-name starters + filters + compare + grid) ── */}
       {view === "ideas" && (
         <>
-          <PortfolioResearchStarter onOpenResearch={onOpenResearch} />
           <ScreenedCandidatesSection
             onOpenResearch={onOpenResearch}
             onCountChange={setScreenedCandidateCount}
             isWatched={isWatched}
             onToggleWatch={toggleWatch}
           />
+          <PortfolioResearchStarter onOpenResearch={onOpenResearch} />
           {opps.length > 0 ? (
             <section style={{ marginTop: 12 }}>
               {feedGated && (
@@ -602,7 +620,7 @@ function ScreenedCandidatesSection({ onOpenResearch, onCountChange, isWatched, o
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
   onCountChange?: (count: number) => void;
   isWatched: (symbol: string) => boolean;
-  onToggleWatch: (symbol: string) => Promise<void>;
+  onToggleWatch: (symbol: string, notes?: string | null) => Promise<void>;
 }) {
   const [candidates, setCandidates] = useState<IdeaCandidate[]>([]);
   const [runId, setRunId] = useState<string | null>(null);
@@ -705,14 +723,15 @@ function IdeaCandidateCard({ idea, runId, onOpenResearch, onDismiss, isWatched, 
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
   onDismiss: (idea: IdeaCandidate) => void;
   isWatched: boolean;
-  onToggleWatch: (symbol: string) => Promise<void>;
+  onToggleWatch: (symbol: string, notes?: string | null) => Promise<void>;
 }) {
   const symbol = symbolForIdea(idea);
-  const reasons = (idea.reason_codes || []).filter((r) => r?.code !== "channel").slice(0, 3);
+  const evidenceSignals = ideaCandidateSignals(idea);
+  const reasons = evidenceSignals.slice(0, 3);
   const rawScore = numberOrNull(idea.idea_score);
   const score = rawScore == null ? null : Math.round(rawScore);
-  const topReason = cleanSentence(idea.why_surfaced) || `${symbol} screened well enough to examine.`;
-  const caveat = cleanSentence(idea.caveat);
+  const topReason = ideaCandidateHeadline(symbol, idea, evidenceSignals);
+  const caveat = ideaCandidateCaveat(idea) || cleanSentence(idea.caveat);
   const channel = idea.channel_label || idea.channel || "Candidate";
   const facts = ideaCandidateFacts(idea);
 
@@ -731,7 +750,14 @@ function IdeaCandidateCard({ idea, runId, onOpenResearch, onDismiss, isWatched, 
 
   const toggleSaved = () => {
     if (!symbol) return;
-    onToggleWatch(symbol).catch(() => {});
+    const notes = makeIdeaWatchNote(idea, {
+      reason: topReason,
+      caveat,
+      score,
+      runId,
+      channel,
+    });
+    onToggleWatch(symbol, notes).catch(() => {});
     if (!isWatched) {
       recordIdeaFeedback({
         symbol,
@@ -837,6 +863,143 @@ function ideaCandidateFacts(idea: IdeaCandidate): { label: string; value: string
   return facts.slice(0, 3);
 }
 
+function ideaCandidateSignals(idea: IdeaCandidate): IdeaCandidateReason[] {
+  const f = idea.feature_snapshot || {};
+  const breakdown = idea.score_breakdown || {};
+  const eps = numberOrNull(f.eps_growth);
+  const negativeGrowth = eps != null && eps < 0;
+  const signals: IdeaCandidateReason[] = [];
+  const used = new Set<string>();
+
+  const add = (code: string, label: string | null | undefined, score?: number | null) => {
+    const cleaned = cleanSentence(label);
+    if (!cleaned || used.has(code)) return;
+    signals.push({ code, label: cleaned, score: score == null ? undefined : score });
+    used.add(code);
+  };
+
+  const portfolioFit = (idea.reason_codes || []).find((r) => {
+    const label = String(r?.label || "");
+    return r?.code === "portfolio_fit" || /\b(missing|underweight|already owned|concentration|exposure)\b/i.test(label);
+  });
+  add("portfolio_fit", portfolioFit?.label, numberOrNull(portfolioFit?.score));
+
+  const scored: Array<{ code: string; score: number; label: string | null }> = [
+    {
+      code: "quality",
+      score: scoreBreakdownPct(breakdown.quality),
+      label: withRank("Quality", breakdown.quality),
+    },
+    {
+      code: "valuation",
+      score: scoreBreakdownPct(breakdown.valuation),
+      label: valuationSignalLabel(idea),
+    },
+    {
+      code: "growth",
+      score: negativeGrowth ? -1 : scoreBreakdownPct(breakdown.growth),
+      label: negativeGrowth ? null : growthSignalLabel(idea),
+    },
+    {
+      code: "momentum",
+      score: scoreBreakdownPct(breakdown.momentum),
+      label: withRank("Momentum", breakdown.momentum),
+    },
+    {
+      code: "risk_control",
+      score: scoreBreakdownPct(breakdown.risk_control),
+      label: riskSignalLabel(idea),
+    },
+  ].filter((item) => item.label);
+
+  scored
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 4)
+    .forEach((item) => add(item.code, item.label, item.score));
+
+  if (negativeGrowth) {
+    add("growth_blocked", `EPS growth ${formatGrowthPct(eps)}; do not treat this as a growth screen`, 0);
+  }
+
+  if (signals.length < 3) {
+    (idea.reason_codes || [])
+      .filter((r) => r?.code !== "channel")
+      .forEach((r) => {
+        if (r?.code === "growth" && negativeGrowth) return;
+        add(r?.code || `reason_${signals.length}`, r?.label, numberOrNull(r?.score));
+      });
+  }
+
+  return signals.slice(0, 4);
+}
+
+function ideaCandidateHeadline(symbol: string, idea: IdeaCandidate, signals: IdeaCandidateReason[]): string {
+  const primary = signals
+    .filter((s) => s.code !== "growth_blocked")
+    .map((s) => s.label)
+    .filter(Boolean)
+    .slice(0, 2);
+  if (primary.length > 0) {
+    return `${symbol} screens on ${primary.map(lowerFirst).join(primary.length === 2 ? " and " : "")}.`;
+  }
+  return cleanSentence(idea.why_surfaced) || `${symbol} screened well enough to examine.`;
+}
+
+function ideaCandidateCaveat(idea: IdeaCandidate): string {
+  const eps = numberOrNull(idea.feature_snapshot?.eps_growth);
+  if (eps != null && eps < 0) {
+    return `EPS growth is ${formatGrowthPct(eps)}; require the full read to prove a turn before calling this a growth idea.`;
+  }
+  return "";
+}
+
+function withRank(label: string, value: unknown): string | null {
+  const rank = scoreRankLabel(value);
+  return rank ? `${label.toLowerCase()} rank ${rank}` : null;
+}
+
+function valuationSignalLabel(idea: IdeaCandidate): string | null {
+  const pe = numberOrNull(idea.feature_snapshot?.pe_fwd);
+  const rank = scoreRankLabel(idea.score_breakdown?.valuation);
+  if (pe != null && pe > 0 && rank) return `forward P/E ${pe.toFixed(pe >= 100 ? 0 : 1)}x; value rank ${rank}`;
+  if (pe != null && pe > 0) return `forward P/E ${pe.toFixed(pe >= 100 ? 0 : 1)}x`;
+  return rank ? `value rank ${rank}` : null;
+}
+
+function growthSignalLabel(idea: IdeaCandidate): string | null {
+  const eps = numberOrNull(idea.feature_snapshot?.eps_growth);
+  const rank = scoreRankLabel(idea.score_breakdown?.growth);
+  if (eps != null && rank) return `EPS growth ${formatGrowthPct(eps)}; growth rank ${rank}`;
+  if (eps != null) return `EPS growth ${formatGrowthPct(eps)}`;
+  return rank ? `growth rank ${rank}` : null;
+}
+
+function riskSignalLabel(idea: IdeaCandidate): string | null {
+  const beta = numberOrNull(idea.feature_snapshot?.beta);
+  const vol = numberOrNull(idea.feature_snapshot?.vol_1y);
+  const rank = scoreRankLabel(idea.score_breakdown?.risk_control);
+  if (beta != null && beta > 0 && rank) return `beta ${beta.toFixed(2)}; risk-control rank ${rank}`;
+  if (vol != null && vol > 0 && rank) return `1Y vol ${formatYieldPct(vol)}; risk-control rank ${rank}`;
+  return rank ? `risk-control rank ${rank}` : null;
+}
+
+function scoreRankLabel(value: unknown): string | null {
+  const pct = scoreBreakdownPct(value);
+  if (pct < 0) return null;
+  return `${Math.round(pct)}/100`;
+}
+
+function scoreBreakdownPct(value: unknown): number {
+  const n = numberOrNull(value);
+  if (n == null) return -1;
+  const pct = Math.abs(n) <= 1 ? n * 100 : n;
+  return Math.max(0, Math.min(100, pct));
+}
+
+function lowerFirst(s: string): string {
+  return s ? s.charAt(0).toLowerCase() + s.slice(1) : s;
+}
+
 function ideaFreshnessLabel(idea: IdeaCandidate): string {
   const age = numberOrNull(idea.freshness?.age_days);
   if (age == null) return "freshness unknown";
@@ -862,38 +1025,105 @@ function SavedRow({ it, onOpen, onRemove }: {
   const dc = it.day_change_pct;
   const dcColor = dc == null ? "var(--muted)" : dc >= 0 ? "var(--tone-good, #34d399)" : "var(--tone-bad, #f87171)";
   const fmtPct = (v: number | null | undefined) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`);
+  const notes = parseSavedIdeaNotes(it.notes);
   return (
     <div
       onClick={() => onOpen(it.symbol)}
-      style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px",
-        cursor: "pointer", borderRadius: 8, transition: "background 0.12s" }}
-      onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-inset)")}
-      onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+      className="savedResearchRow"
     >
       <button
         onClick={(e) => { e.stopPropagation(); onRemove(it.symbol); }}
         title="Remove from saved" aria-label="Remove from saved"
-        style={{ background: "none", border: "none", cursor: "pointer", padding: 0,
-          fontSize: "1rem", lineHeight: 1, color: "var(--accent, #1A8FD4)", flexShrink: 0 }}
+        className="savedResearchStar"
       >★</button>
-      <span className="rd-display" style={{ fontWeight: 700, color: "var(--text)", minWidth: 64 }}>{it.symbol}</span>
-      <span style={{ flex: 1 }} />
-      {it.analyst_view && (
-        <span style={{ fontSize: "0.7rem", fontWeight: 700, letterSpacing: "0.03em",
-          color: it.analyst_view === "POSITIVE" ? "var(--tone-good, #34d399)"
-            : it.analyst_view === "NEGATIVE" ? "var(--tone-bad, #f87171)" : "var(--muted)" }}>
-          {it.analyst_view === "POSITIVE" ? "Undervalued"
-            : it.analyst_view === "NEGATIVE" ? "Overvalued" : "Fair value"}
-        </span>
-      )}
-      <span className="rd-num" style={{ minWidth: 88, textAlign: "right", color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>
-        {it.price == null ? "—" : `$${it.price.toFixed(2)}`}
-      </span>
-      <span className="rd-num" style={{ minWidth: 72, textAlign: "right", color: dcColor, fontVariantNumeric: "tabular-nums" }}>
-        {fmtPct(dc)}
-      </span>
+      <div className="savedResearchBody">
+        <div className="savedResearchTop">
+          <span className="savedResearchSymbol rd-display">{it.symbol}</span>
+          {notes?.sourceLabel && <span className="savedResearchSource">{notes.sourceLabel}</span>}
+          {it.analyst_view && (
+            <span className={`savedResearchView savedResearchView_${it.analyst_view.toLowerCase()}`}>
+              {it.analyst_view === "POSITIVE" ? "Undervalued"
+                : it.analyst_view === "NEGATIVE" ? "Overvalued" : "Fair value"}
+            </span>
+          )}
+          <span className="savedResearchSpacer" />
+          <span className="savedResearchPrice rd-num">
+            {it.price == null ? "—" : `$${it.price.toFixed(2)}`}
+          </span>
+          <span className="savedResearchMove rd-num" style={{ color: dcColor }}>
+            {fmtPct(dc)}
+          </span>
+        </div>
+        <p className="savedResearchReason">
+          {notes?.reason || "Saved for a full read or follow-up check."}
+        </p>
+        <div className="savedResearchNext">
+          <span>Next check</span>
+          <b>{notes?.nextCheck || "Open the read and decide what would change your view."}</b>
+        </div>
+      </div>
     </div>
   );
+}
+
+function MarketLiveFallback() {
+  return (
+    <div className="marketLiveFallback">
+      <div>
+        <span className="marketLiveFallbackEyebrow">Market read</span>
+        <h2>Live backdrop while the synthesized read refreshes</h2>
+        <p>
+          Use the live macro panels below for rates, credit, cycle, news, and sector pressure. Dawo will replace this with the synthesized regime read once the daily orchestration finishes.
+        </p>
+      </div>
+      <div className="marketLiveFallbackGrid">
+        <span><b>Rates</b> live indicators</span>
+        <span><b>Credit</b> stress checks</span>
+        <span><b>Sectors</b> portfolio pressure</span>
+      </div>
+    </div>
+  );
+}
+
+type SavedIdeaNotes = {
+  reason?: string;
+  nextCheck?: string;
+  sourceLabel?: string;
+};
+
+function makeIdeaWatchNote(idea: IdeaCandidate, ctx: {
+  reason: string;
+  caveat: string;
+  score: number | null;
+  runId: string | null;
+  channel: string;
+}): string {
+  return JSON.stringify({
+    source: "research_candidate",
+    source_label: ctx.channel,
+    reason: ctx.reason,
+    next_check: ctx.caveat || "Open the full read to test the driver math, valuation bridge, and evidence behind the screen.",
+    score: ctx.score,
+    run_id: ctx.runId,
+    channel: idea.channel,
+    has_full_read: !!idea.has_full_read,
+    saved_at: new Date().toISOString(),
+  });
+}
+
+function parseSavedIdeaNotes(raw: string | null | undefined): SavedIdeaNotes | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    return {
+      reason: typeof parsed.reason === "string" ? parsed.reason : undefined,
+      nextCheck: typeof parsed.next_check === "string" ? parsed.next_check : undefined,
+      sourceLabel: typeof parsed.source_label === "string" ? parsed.source_label : undefined,
+    };
+  } catch {
+    return { reason: raw };
+  }
 }
 
 const clearBtn: React.CSSProperties = {

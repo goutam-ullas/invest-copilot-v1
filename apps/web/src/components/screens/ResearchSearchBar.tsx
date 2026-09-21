@@ -41,6 +41,13 @@ type Props = {
   presets?: { label: string; query: string }[];
 };
 
+type SymbolPreview = {
+  ticker: string;
+  name?: string | null;
+  exchange?: string | null;
+  source: "typed" | "lookup";
+};
+
 // Heuristic: does this text read as a screen (vs a ticker/company lookup)?
 // Single token → never a screen (ticker or one-word name). Multi-word →
 // screen only if it carries criteria signals; this lets real company names
@@ -66,6 +73,7 @@ export function ResearchSearchBar({
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
   const [screening, setScreening] = useState(false);
+  const [preview, setPreview] = useState<SymbolPreview | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -103,12 +111,26 @@ export function ResearchSearchBar({
     return () => document.removeEventListener("mousedown", onDocClick);
   }, []);
 
-  function pickSymbol(ticker: string) {
-    onSelectSymbol(ticker);
-    setQuery("");
+  function previewSymbol(candidate: SymbolCandidate | string) {
+    const ticker = typeof candidate === "string" ? candidate : candidate.ticker;
+    const sym = (ticker || "").trim().toUpperCase();
+    if (!sym) return;
+    setPreview(typeof candidate === "string"
+      ? { ticker: sym, source: "typed" }
+      : { ticker: sym, name: candidate.name, exchange: candidate.exchange, source: "lookup" });
+    setQuery(sym);
     setCandidates([]);
     setOpen(false);
     inputRef.current?.blur();
+  }
+
+  function openPreviewSymbol() {
+    if (!preview?.ticker) return;
+    onSelectSymbol(preview.ticker);
+    setPreview(null);
+    setQuery("");
+    setCandidates([]);
+    setOpen(false);
   }
 
   async function runScreen(qOverride?: string) {
@@ -116,6 +138,7 @@ export function ResearchSearchBar({
     if (!q || screening) return;
     if (qOverride) setQuery(qOverride); // reflect the preset in the input
     setOpen(false);
+    setPreview(null);
     setScreening(true);
     onScreenLoading(true);
     onScreenResults(null);
@@ -141,10 +164,10 @@ export function ResearchSearchBar({
       if (isScreen) {
         runScreen();
       } else if (candidates.length) {
-        pickSymbol(candidates[highlighted]?.ticker || candidates[0].ticker);
+        previewSymbol(candidates[highlighted] || candidates[0]);
       } else if (query.trim()) {
         // No candidates but a plausible single token → treat as ticker.
-        pickSymbol(query.trim().toUpperCase());
+        previewSymbol(query.trim().toUpperCase());
       }
       return;
     }
@@ -171,7 +194,11 @@ export function ResearchSearchBar({
         placeholder={placeholder}
         disabled={screening}
         onFocus={() => setOpen(true)}
-        onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setOpen(true);
+          if (preview && e.target.value.trim().toUpperCase() !== preview.ticker) setPreview(null);
+        }}
         onKeyDown={onKeyDown}
         autoComplete="off"
         spellCheck={false}
@@ -228,7 +255,7 @@ export function ResearchSearchBar({
                 type="button"
                 role="option"
                 aria-selected={isHi}
-                onMouseDown={(e) => { e.preventDefault(); pickSymbol(c.ticker); }}
+                onMouseDown={(e) => { e.preventDefault(); previewSymbol(c); }}
                 onMouseEnter={() => setHighlighted(i)}
                 style={{
                   width: "100%", display: "flex", alignItems: "center", gap: 10,
@@ -248,6 +275,29 @@ export function ResearchSearchBar({
               </button>
             );
           })}
+        </div>
+      )}
+
+      {preview && (
+        <div className="researchSearchPreview" role="status" aria-live="polite">
+          <div className="researchSearchPreviewMain">
+            <span className="researchSearchPreviewEyebrow">Cheap lookup · no full run yet</span>
+            <div className="researchSearchPreviewTitle">
+              <span className="rd-num">{preview.ticker}</span>
+              {preview.name && <span>{preview.name}</span>}
+            </div>
+            <p>
+              Open the existing read if Dawo already has one, or start the full analyst pipeline only when you are ready.
+            </p>
+          </div>
+          <div className="researchSearchPreviewActions">
+            <button type="button" onClick={() => setPreview(null)}>
+              Keep browsing
+            </button>
+            <button type="button" className="researchSearchPreviewPrimary" onClick={openPreviewSymbol}>
+              Open full read →
+            </button>
+          </div>
         </div>
       )}
 

@@ -22,7 +22,7 @@ from ..db import get_engine
 log = logging.getLogger(__name__)
 
 IDEAS_ENGINE_V2_ENABLED = os.getenv("IDEAS_ENGINE_V2_ENABLED", "1").lower() in ("1", "true", "yes", "on")
-IDEAS_ENGINE_V2_MODEL_VERSION = "ideas_engine:v2.0"
+IDEAS_ENGINE_V2_MODEL_VERSION = "ideas_engine:v2.1"
 IDEAS_ENGINE_CACHE_HOURS = float(os.getenv("IDEAS_ENGINE_CACHE_HOURS", "12"))
 IDEAS_ENGINE_STALE_DAYS = float(os.getenv("IDEAS_ENGINE_STALE_DAYS", "10"))
 IDEAS_ENGINE_MIN_MARKET_CAP = float(os.getenv("IDEAS_ENGINE_MIN_MARKET_CAP", "300000000"))
@@ -375,15 +375,17 @@ def _portfolio_fit(row: dict[str, Any], portfolio: dict[str, Any]) -> tuple[floa
 
 
 def _assign_channel(row: dict[str, Any], f: dict[str, float], held: bool) -> str:
+    eps_growth = _safe_float(row.get("eps_growth"))
+    growth_is_plausibly_positive = eps_growth is None or eps_growth >= 0
     if held:
         return "owned_under_review"
     if f["portfolio_fit"] >= 0.78:
         return "portfolio_fit"
     if f["quality"] >= 0.70 and f["valuation"] >= 0.52 and f["momentum"] <= 0.55:
         return "quality_pullback"
-    if f["growth"] >= 0.65 and f["momentum"] >= 0.60:
+    if growth_is_plausibly_positive and f["growth"] >= 0.65 and f["momentum"] >= 0.60:
         return "revision_inflection"
-    if f["growth"] >= 0.62 and f["valuation"] >= 0.48 and f["quality"] >= 0.55:
+    if growth_is_plausibly_positive and f["growth"] >= 0.62 and f["valuation"] >= 0.48 and f["quality"] >= 0.55:
         return "garp"
     if _dividend_norm(row.get("div_yield")) >= 0.35 and f["risk_control"] >= 0.45:
         return "income_quality"
@@ -392,28 +394,85 @@ def _assign_channel(row: dict[str, Any], f: dict[str, float], held: bool) -> str
     return "balanced"
 
 
+def _percentile_label(v: float) -> str:
+    pct = int(round(_clamp(v) * 100))
+    if pct >= 90:
+        return f"top {100 - pct + 1}%"
+    if pct >= 60:
+        return f"{pct}th percentile"
+    if pct >= 50:
+        return "above median"
+    return f"{pct}th percentile"
+
+
+def _fmt_multiple(v: Any) -> str | None:
+    n = _safe_float(v)
+    if n is None or n <= 0:
+        return None
+    return f"{n:.0f}x" if n >= 100 else f"{n:.1f}x"
+
+
+def _fmt_growth(v: Any) -> str | None:
+    n = _safe_float(v)
+    if n is None:
+        return None
+    pct = n * 100.0 if abs(n) <= 2 else n
+    return f"{pct:+.0f}%" if abs(pct) >= 100 else f"{pct:+.1f}%"
+
+
+def _reason_label(row: dict[str, Any], key: str, score: float, fit_notes: list[str]) -> str | None:
+    pct = _percentile_label(score)
+    if key == "portfolio_fit":
+        return fit_notes[0] if fit_notes else "fits the portfolio exposure gap"
+    if key == "quality":
+        return f"quality score ranks {pct}"
+    if key == "valuation":
+        pe = _fmt_multiple(row.get("pe_fwd"))
+        if pe:
+            return f"forward P/E {pe}; value score ranks {pct}"
+        return f"value score ranks {pct}"
+    if key == "growth":
+        eps = _safe_float(row.get("eps_growth"))
+        if eps is not None and eps < 0:
+            return None
+        growth = _fmt_growth(eps)
+        if growth:
+            return f"EPS growth {growth}; growth score ranks {pct}"
+        return f"growth score ranks {pct}"
+    if key == "momentum":
+        return f"momentum score ranks {pct}"
+    if key == "risk_control":
+        beta = _safe_float(row.get("beta"))
+        vol = _safe_float(row.get("vol_1y"))
+        if beta is not None and beta > 0:
+            return f"risk-control score ranks {pct} (beta {beta:.2f})"
+        if vol is not None and vol > 0:
+            vol_pct = vol * 100.0 if abs(vol) <= 2 else vol
+            return f"risk-control score ranks {pct} (1Y vol {vol_pct:.0f}%)"
+        return f"risk-control score ranks {pct}"
+    return key
+
+
 def _reason_codes(row: dict[str, Any], f: dict[str, float], fit_notes: list[str], channel: str) -> list[dict[str, Any]]:
     parts = sorted(
         [(k, v) for k, v in f.items() if k not in ("freshness",)],
         key=lambda item: item[1],
         reverse=True,
     )
-    labels = {
-        "portfolio_fit": fit_notes[0] if fit_notes else "portfolio fit",
-        "quality": "quality screens well versus the universe",
-        "valuation": "valuation screens favorably versus peers",
-        "growth": "growth/revision profile is above average",
-        "momentum": "price momentum is improving",
-        "risk_control": "risk profile is controlled relative to peers",
-    }
     out: list[dict[str, Any]] = [{"code": "channel", "label": CHANNEL_LABELS.get(channel, channel), "value": channel}]
     for key, val in parts[:3]:
         if val >= 0.52 or key == "portfolio_fit":
-            out.append({"code": key, "label": labels.get(key, key), "score": round(val * 100, 1)})
+            label = _reason_label(row, key, val, fit_notes)
+            if label:
+                out.append({"code": key, "label": label, "score": round(val * 100, 1)})
     return out[:4]
 
 
 def _caveat(row: dict[str, Any], f: dict[str, float]) -> str:
+    eps_growth = _safe_float(row.get("eps_growth"))
+    if eps_growth is not None and eps_growth < 0:
+        growth = _fmt_growth(eps_growth) or "negative"
+        return f"EPS growth is {growth}; treat any growth signal as a revision-watch item until the full read proves the turn."
     if f["risk_control"] < 0.30:
         return "Risk screen is weak, so a full read should check balance-sheet, volatility, and forensic flags first."
     if f["valuation"] < 0.35:

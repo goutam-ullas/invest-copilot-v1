@@ -34,24 +34,28 @@ function DemoLoader() {
         let route = "/#portfolio";
         try {
           const requestedHash = window.location.hash.replace(/^#/, "").trim();
-          const parsedHash = requestedHash ? parseHash(requestedHash) : null;
-          if (requestedHash === TAX_COST_MAP_HASH) {
+          const normalizedHash =
+            requestedHash === "opportunities" || requestedHash === "research"
+              ? "research/stocks"
+              : requestedHash;
+          const parsedHash = normalizedHash ? parseHash(normalizedHash) : null;
+          if (normalizedHash === TAX_COST_MAP_HASH) {
             requestTaxCostMapFocus();
             sessionStorage.setItem("dawo_demo_landed_on_portfolio", "1");
             sessionStorage.removeItem("dawo_demo_landed_on_read");
             route = `/#${TAX_COST_MAP_HASH}`;
-          } else if (requestedHash.startsWith(SYMBOL_HASH_PREFIX)) {
+          } else if (normalizedHash.startsWith(SYMBOL_HASH_PREFIX)) {
             sessionStorage.setItem("dawo_demo_landed_on_read", "1");
             sessionStorage.removeItem("dawo_demo_landed_on_portfolio");
-            route = `/#${requestedHash}`;
-          } else if (requestedHash && (parsedHash?.screen || parsedHash?.compare)) {
+            route = `/#${normalizedHash}`;
+          } else if (normalizedHash && (parsedHash?.screen || parsedHash?.compare)) {
             if (parsedHash.screen === "portfolio" || parsedHash.screen === "strategy") {
               sessionStorage.setItem("dawo_demo_landed_on_portfolio", "1");
             } else {
               sessionStorage.removeItem("dawo_demo_landed_on_portfolio");
             }
             sessionStorage.removeItem("dawo_demo_landed_on_read");
-            route = `/#${requestedHash}`;
+            route = `/#${normalizedHash}`;
           } else if (sessionStorage.getItem("dawo_demo_you")) {
             sessionStorage.setItem("dawo_demo_landed_on_read", "1");
             route = `/#symbol/${DEMO_LANDING_SYMBOL}`;

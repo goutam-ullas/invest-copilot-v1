@@ -124,8 +124,12 @@ function rightViewForScreen(s: Screen): ViewId | undefined {
 
 function rightViewForHashState(state: HashState, fallback?: ViewId): ViewId | undefined {
   if (state.screen === "opportunities") {
+    if (state.researchTab === "stocks") return "ideas";
+    if (state.researchTab === "themes") return "themes";
+    if (state.researchTab === "ipo") return "ipo";
+    if (state.researchTab === "sectors") return "sectors";
     if (state.researchTab === "macro") return "markets";
-    if (state.researchTab === "watchlist") return "saved";
+    if (state.researchTab === "saved" || state.researchTab === "watchlist") return "saved";
   }
   return state.screen ? rightViewForScreen(state.screen) : fallback;
 }
@@ -866,6 +870,9 @@ export function AppLayout() {
     panelDispatch({ action: "clear_focus" });
     if (s === "portfolio") {
       history.replaceState(null, "", window.location.pathname);
+    } else if (s === "opportunities") {
+      suppressHashSyncRef.current = true;
+      window.location.hash = "research/stocks";
     } else {
       suppressHashSyncRef.current = true;
       window.location.hash = s;
@@ -920,6 +927,27 @@ export function AppLayout() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Explicit mobile content routes should show their destination, even if a
+  // previous visit persisted "chat open" in localStorage. Run once only; after
+  // the content appears, the Ask Dawo dock can open chat normally.
+  const mobileExplicitContentRouteHandledRef = useRef(false);
+  useEffect(() => {
+    if (mobileExplicitContentRouteHandledRef.current) return;
+    if (!MOBILE_CHAT_HOME || typeof window === "undefined") return;
+    const isMobile = window.matchMedia("(max-width: 768px)").matches;
+    const explicitHash = window.location.hash && window.location.hash !== "#";
+    if (!isMobile || !explicitHash) return;
+    if (chatDrawerOpen) {
+      mobileExplicitContentRouteHandledRef.current = true;
+      toggleChatDrawer();
+      return;
+    }
+    const markHandled = window.setTimeout(() => {
+      mobileExplicitContentRouteHandledRef.current = true;
+    }, 900);
+    return () => window.clearTimeout(markHandled);
+  }, [chatDrawerOpen, toggleChatDrawer]);
 
   // 2026-06-16 — the left rail's primary nav must drive BOTH surfaces: the
   // `screen` (mobile content zone + the #hash + the updates→view effect) AND
@@ -1006,8 +1034,13 @@ export function AppLayout() {
     enrichedHoldings.length > 0 &&
     (isDemoSession ||
       (onboardingDone === false && isSampleHoldings(enrichedHoldings)));
+  const shouldShowOnboardingConviction =
+    onboardingConvictionActive &&
+    screen !== "opportunities" &&
+    !selectedSymbol &&
+    !compareSyms;
   const onboardingConvictionEligible = (() => {
-    if (!rd || !onboardingConvictionActive) return false;
+    if (!rd || !shouldShowOnboardingConviction) return false;
     try {
       const done =
         typeof window !== "undefined" &&
@@ -1068,7 +1101,6 @@ export function AppLayout() {
       {screen === "opportunities" && (
         <OpportunitiesScreen
           key={refreshKey}
-          hideTabs
           initialView={opportunitiesInitialView(rightView)}
           onOpenResearch={(sym) => openResearch(sym, { source: "opportunity" })}
         />
@@ -1535,7 +1567,7 @@ export function AppLayout() {
         // authed; real new user → only the client-side sample set) is computed
         // once as `onboardingConvictionActive` above and reused for the
         // competing-surface suppression, so the two stay in lockstep.
-        active={onboardingConvictionActive}
+        active={shouldShowOnboardingConviction}
         holdings={enrichedHoldings}
         onOpenBrief={(sym) => openResearch(sym, { source: "onboarding" })}
         onImportPortfolio={() => setShowCsvModal(true)}
