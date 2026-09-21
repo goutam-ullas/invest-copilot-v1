@@ -10031,6 +10031,44 @@ body.dawo-app-active .landing {
   overflow: hidden;
 }
 
+.ideaCandidateFacts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.ideaCandidateFact {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 7px;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--bg-inset) 72%, var(--card) 28%);
+}
+
+.ideaCandidateFactLabel {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.56rem;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ideaCandidateFactValue {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 0.74rem;
+  font-weight: 760;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .ideaCandidateSignals {
   min-height: 25px;
 }
@@ -10060,6 +10098,7 @@ body.dawo-app-active .landing {
   gap: 6px;
 }
 
+.ideaCandidateSave,
 .ideaCandidateDismiss,
 .ideaCandidateOpen {
   min-height: 30px;
@@ -10068,6 +10107,19 @@ body.dawo-app-active .landing {
   font-weight: 750;
   cursor: pointer;
   transition: border-color 0.14s ease, background 0.14s ease, transform 0.14s ease;
+}
+
+.ideaCandidateSave {
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--card) 88%, var(--bg-inset) 12%);
+  color: var(--muted);
+}
+
+.ideaCandidateSave.isSaved {
+  color: var(--accent-text, var(--accent));
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
+  background: color-mix(in srgb, var(--accent-bg, var(--card)) 70%, var(--card));
 }
 
 .ideaCandidateDismiss {

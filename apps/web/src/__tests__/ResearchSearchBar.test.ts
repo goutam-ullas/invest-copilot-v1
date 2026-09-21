@@ -7,6 +7,7 @@ vi.mock("@/lib/client", () => ({
 }));
 
 import { looksLikeScreen } from "@/components/screens/ResearchSearchBar";
+import { rankSymbolCandidates } from "@/lib/symbolRanking";
 
 describe("looksLikeScreen — ticker/company lookup vs NL screen routing", () => {
   it("treats single tokens as lookups (ticker or one-word name)", () => {
@@ -36,5 +37,14 @@ describe("looksLikeScreen — ticker/company lookup vs NL screen routing", () =>
   it("catches operator/symbol signals", () => {
     expect(looksLikeScreen("market cap > 5000000000")).toBe(true);
     expect(looksLikeScreen("price below 50")).toBe(true);
+  });
+
+  it("keeps an exact ticker above related funds or wrappers", () => {
+    const ranked = rankSymbolCandidates("JPM", [
+      { ticker: "BBAG", name: "JPMorgan BetaBuilders Aggregate Bond ETF", exchange: "NYSE", match_tier: 2, confidence: 0.7 },
+      { ticker: "JPMB", name: "JPMorgan USD Emerging Markets Sovereign Bond ETF", exchange: "NYSE", match_tier: 2, confidence: 0.7 },
+      { ticker: "JPM", name: "JPMorgan Chase & Co.", exchange: "NYSE", match_tier: 1, confidence: 1.0 },
+    ]);
+    expect(ranked[0].ticker).toBe("JPM");
   });
 });

@@ -43,7 +43,6 @@ function fmtMktCap(m?: number | null): string {
 
 export function ThemesSection({ onOpenResearch }: Props) {
   const [catalog, setCatalog] = useState<ThemeCatalogItem[]>([]);
-  const [disclaimer, setDisclaimer] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [slug, setSlug] = useState<string | null>(null);
 
@@ -54,7 +53,6 @@ export function ThemesSection({ onOpenResearch }: Props) {
       .then((r) => {
         if (cancelled) return;
         setCatalog((r?.themes || []) as ThemeCatalogItem[]);
-        setDisclaimer(r?.disclaimer || "");
       })
       .catch(() => { if (!cancelled) setCatalog([]); })
       .finally(() => { if (!cancelled) setLoading(false); });
@@ -74,7 +72,7 @@ export function ThemesSection({ onOpenResearch }: Props) {
       </div>
       <p style={{ fontSize: "0.8rem", color: "var(--text-2, var(--muted))", margin: "6px 0 4px", lineHeight: 1.5, maxWidth: 620 }}>
         Start from a secular wave, then map who captures it — including the non-obvious
-        &ldquo;picks &amp; shovels&rdquo; the crowd overlooks. {disclaimer || "Research, not advice — companies to examine, not recommendations to buy."}
+        &ldquo;picks &amp; shovels&rdquo; the crowd overlooks.
       </p>
       {loading && catalog.length === 0 ? (
         <div style={{ padding: "24px 4px", color: "var(--muted)", fontSize: "0.85rem" }}>Loading themes…</div>
@@ -182,7 +180,7 @@ function ThemeDetailView({ slug, onBack, onOpenResearch }: {
             padding: "8px 12px", borderRadius: 8, marginBottom: 16, fontSize: "0.76rem", lineHeight: 1.5,
             background: "var(--card2, var(--card))", border: "1px solid var(--border-soft, var(--border))", color: "var(--muted)",
           }}>
-            {detail.disclaimer || "Research, not advice — companies to examine, not recommendations to buy."}
+            Use this as a value-chain map. Open a name to test its own drivers, valuation, and evidence.
           </div>
 
           {/* Direct exposure (pure-plays) */}

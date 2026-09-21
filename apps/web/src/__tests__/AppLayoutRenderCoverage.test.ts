@@ -229,9 +229,12 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
 
   it("preserves /demo#tax-cost-map through demo session creation", () => {
     expect(DEMO_PAGE_SRC).toContain("window.location.hash.replace");
+    expect(DEMO_PAGE_SRC).toContain("parseHash(requestedHash)");
     expect(DEMO_PAGE_SRC).toContain("requestedHash === TAX_COST_MAP_HASH");
     expect(DEMO_PAGE_SRC).toContain("requestTaxCostMapFocus();");
     expect(DEMO_PAGE_SRC).toContain("route = `/#${TAX_COST_MAP_HASH}`");
+    expect(DEMO_PAGE_SRC).toContain("parsedHash?.screen || parsedHash?.compare");
+    expect(DEMO_PAGE_SRC).toContain("route = `/#${requestedHash}`");
   });
 
   it("renders portfolio holdings before slow analysis enrichment finishes", () => {
@@ -327,12 +330,23 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("promoteIdea(symbol");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("recordIdeaFeedback");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain('source: "idea_candidate"');
-    expect(OPPORTUNITIES_SCREEN_SRC).toContain("<ScreenedCandidatesSection onOpenResearch={onOpenResearch} />");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("onCountChange={setScreenedCandidateCount}");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("ideaCandidateFacts");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain('action: "saved"');
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("isWatched={isWatched(symbolForIdea(idea))}");
     expect(CLIENT_SRC).toContain("/engines/ideas/discover");
     expect(CLIENT_SRC).toContain("/engines/ideas/feedback");
     expect(CLIENT_SRC).toContain("/promote");
     expect(GLOBALS_SRC).toContain(".ideaCandidateGrid");
     expect(GLOBALS_SRC).toContain(".ideaCandidateCard");
+    expect(GLOBALS_SRC).toContain(".ideaCandidateFacts");
+    expect(GLOBALS_SRC).toContain(".ideaCandidateSave");
+  });
+
+  it("keeps stale market reads and unrelated conviction refreshes from leaking into Research", () => {
+    expect(CLIENT_SRC).toContain("shouldSuppressFetchFailureToast");
+    expect(CLIENT_SRC).toContain("/\\/engines\\/thesis\\/examined-conviction\\//");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain('view === "macro"');
   });
 
   it("keeps the mobile drawer on the current product spine", () => {
@@ -428,7 +442,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     const hashHandler = SRC.slice(SRC.indexOf("const onHash = () =>"), SRC.indexOf('window.addEventListener("hashchange"'));
     expect(hashHandler).toContain("setBoardSymbol(null);");
     expect(hashHandler).toContain("setBoardContext(null);");
-    expect(hashHandler).toContain("rightViewForScreen(s)");
+    expect(hashHandler).toContain("rightViewForHashState(parsed)");
 
     const navigateBlock = SRC.slice(SRC.indexOf("const navigate = useCallback"), SRC.indexOf("// C1"));
     expect(navigateBlock).toContain("setBoardSymbol(null);");

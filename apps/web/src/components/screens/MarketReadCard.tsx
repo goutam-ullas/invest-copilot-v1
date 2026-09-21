@@ -12,6 +12,20 @@
 
 import type { MarketRead } from "@/lib/client";
 
+const MARKET_READ_MAX_AGE_DAYS = 14;
+
+export function marketReadAgeDays(read: Pick<MarketRead, "run_ts">, nowMs = Date.now()): number | null {
+  if (!read.run_ts) return null;
+  const ts = Date.parse(String(read.run_ts));
+  if (!Number.isFinite(ts)) return null;
+  return Math.max(0, (nowMs - ts) / 86_400_000);
+}
+
+export function isMarketReadFresh(read: Pick<MarketRead, "run_ts">, nowMs = Date.now()): boolean {
+  const age = marketReadAgeDays(read, nowMs);
+  return age != null && age <= MARKET_READ_MAX_AGE_DAYS;
+}
+
 export function MarketReadCard({
   read,
   onAskDawo,
@@ -21,6 +35,9 @@ export function MarketReadCard({
   onAskDawo?: (prompt: string) => void;
   onOpenSymbol?: (symbol: string) => void;
 }) {
+  if (!isMarketReadFresh(read)) {
+    return <MarketReadRefreshingNotice read={read} />;
+  }
   const regime = (read.regime || "").replace(/_/g, " ");
   return (
     <div
@@ -119,6 +136,32 @@ export function MarketReadCard({
           Research, not advice. {read.run_ts ? `Read as of ${String(read.run_ts).slice(0, 10)}.` : ""}
         </span>
       </div>
+    </div>
+  );
+}
+
+function MarketReadRefreshingNotice({ read }: { read: MarketRead }) {
+  const age = marketReadAgeDays(read);
+  const ageText = age == null
+    ? "The last synthesized market read has no dated run."
+    : `The last synthesized market read is ${Math.round(age)} days old.`;
+  return (
+    <div
+      style={{
+        border: "1px solid var(--border)",
+        background: "var(--card)",
+        borderRadius: 12,
+        padding: "12px 14px",
+        marginBottom: 12,
+        color: "var(--text-2)",
+        fontSize: "0.82rem",
+        lineHeight: 1.45,
+      }}
+    >
+      <div style={{ fontSize: "0.66rem", textTransform: "uppercase", letterSpacing: "0.06em", color: "var(--muted)", fontWeight: 700, marginBottom: 4 }}>
+        Dawo's market read is refreshing
+      </div>
+      {ageText} Live macro indicators below remain available while the synthesized regime read refreshes.
     </div>
   );
 }

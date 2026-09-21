@@ -20,6 +20,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { searchSymbols, nlScreen } from "@/lib/client";
 import type { SymbolCandidate } from "@/lib/types";
 import { ScrollHint } from "@/components/shared/ScrollHint";
+import { rankSymbolCandidates } from "@/lib/symbolRanking";
 
 export type NlScreenResult = {
   ok: boolean;
@@ -83,7 +84,7 @@ export function ResearchSearchBar({
     debounceRef.current = setTimeout(() => {
       searchSymbols(query, 6)
         .then((res) => {
-          setCandidates(res.candidates || []);
+          setCandidates(rankSymbolCandidates(query, res.candidates));
           setHighlighted(0);
         })
         .catch(() => setCandidates([]))

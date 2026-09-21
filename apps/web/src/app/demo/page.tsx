@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { AuthProvider, useAuth } from "@/providers/AuthProvider";
 import { useRouter } from "next/navigation";
 import { requestTaxCostMapFocus, TAX_COST_MAP_HASH } from "@/lib/taxCostFocus";
-import { SYMBOL_HASH_PREFIX } from "@/lib/hashRoute";
+import { parseHash, SYMBOL_HASH_PREFIX } from "@/lib/hashRoute";
 
 /**
  * /demo route — starts a demo session and redirects to the app.
@@ -34,6 +34,7 @@ function DemoLoader() {
         let route = "/#portfolio";
         try {
           const requestedHash = window.location.hash.replace(/^#/, "").trim();
+          const parsedHash = requestedHash ? parseHash(requestedHash) : null;
           if (requestedHash === TAX_COST_MAP_HASH) {
             requestTaxCostMapFocus();
             sessionStorage.setItem("dawo_demo_landed_on_portfolio", "1");
@@ -42,6 +43,14 @@ function DemoLoader() {
           } else if (requestedHash.startsWith(SYMBOL_HASH_PREFIX)) {
             sessionStorage.setItem("dawo_demo_landed_on_read", "1");
             sessionStorage.removeItem("dawo_demo_landed_on_portfolio");
+            route = `/#${requestedHash}`;
+          } else if (requestedHash && (parsedHash?.screen || parsedHash?.compare)) {
+            if (parsedHash.screen === "portfolio" || parsedHash.screen === "strategy") {
+              sessionStorage.setItem("dawo_demo_landed_on_portfolio", "1");
+            } else {
+              sessionStorage.removeItem("dawo_demo_landed_on_portfolio");
+            }
+            sessionStorage.removeItem("dawo_demo_landed_on_read");
             route = `/#${requestedHash}`;
           } else if (sessionStorage.getItem("dawo_demo_you")) {
             sessionStorage.setItem("dawo_demo_landed_on_read", "1");

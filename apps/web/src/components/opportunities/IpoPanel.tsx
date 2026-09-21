@@ -39,6 +39,11 @@ function statusBadge(s: string): { label: string; color: string } {
   }
 }
 
+function isNoisyIpoEntry(entry: IpoCalendarEntry): boolean {
+  const text = `${entry.symbol || ""} ${entry.company_name || ""}`.toLowerCase();
+  return /\b(etf|fund|trust|warrant|warrants|right|rights|unit|units|note|notes)\b/.test(text);
+}
+
 export function IpoPanel({ onOpenResearch, onAskDawo }: Props) {
   const { planTier } = useAuth();
   const isPro = planTier === "pro" || planTier === "investor" || planTier === "advisor";
@@ -72,7 +77,7 @@ export function IpoPanel({ onOpenResearch, onAskDawo }: Props) {
     const allSymbols = [
       ...(calData.upcoming || []),
       ...(calData.recent || []),
-    ].map((e) => e.symbol);
+    ].filter((entry) => !isNoisyIpoEntry(entry)).map((e) => e.symbol);
     const unique = [...new Set(allSymbols)];
     if (unique.length === 0) return;
 
@@ -100,8 +105,11 @@ export function IpoPanel({ onOpenResearch, onAskDawo }: Props) {
     return () => { cancelled = true; };
   }, [calData, isPro]);
 
-  const upcoming = useMemo(() => calData?.upcoming || [], [calData]);
-  const recent = useMemo(() => calData?.recent || [], [calData]);
+  const upcomingRaw = useMemo(() => calData?.upcoming || [], [calData]);
+  const recentRaw = useMemo(() => calData?.recent || [], [calData]);
+  const upcoming = useMemo(() => upcomingRaw.filter((entry) => !isNoisyIpoEntry(entry)), [upcomingRaw]);
+  const recent = useMemo(() => recentRaw.filter((entry) => !isNoisyIpoEntry(entry)), [recentRaw]);
+  const s1DisplayEntries = useMemo(() => s1Entries.filter((entry) => !isNoisyIpoEntry(entry)), [s1Entries]);
   const researchedSymbols = useMemo(() => Object.keys(researchMap), [researchMap]);
 
   // Calendar entry lookup
@@ -139,20 +147,20 @@ export function IpoPanel({ onOpenResearch, onAskDawo }: Props) {
       )}
 
       {/* Section 0b: S-1 Filed (auto-detected) */}
-      {s1Entries.length > 0 && (
+      {s1DisplayEntries.length > 0 && (
         <div style={{ marginBottom: 24 }}>
           <h3 className="rd-sechead" style={{ fontSize: "0.85rem", fontWeight: 700, color: "var(--text)", margin: "0 0 10px", display: "flex", alignItems: "center", gap: 8 }}>
             <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--tone-info, #60a5fa)", flexShrink: 0 }} />
             S-1 Filed
             <span className="rd-num" style={{ fontSize: "0.72rem", fontWeight: 500, color: "var(--muted)" }}>
-              ({s1Entries.length} detected)
+              ({s1DisplayEntries.length} detected)
             </span>
           </h3>
           <div style={{
             display: "flex", gap: 10, overflowX: "auto", paddingBottom: 8,
             scrollSnapType: "x mandatory",
           }}>
-            {s1Entries.map((ipo) => (
+            {s1DisplayEntries.map((ipo) => (
               <CalendarCard
                 key={ipo.symbol}
                 ipo={ipo}

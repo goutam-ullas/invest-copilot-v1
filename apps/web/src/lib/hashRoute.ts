@@ -92,9 +92,6 @@ export function parseHash(raw?: string): HashState {
     }
     return { screen: null, symbol: null };
   }
-  // 2026-08-24 — `#markets` retired with the Markets screen. It aliases to the
-  // transition flow rather than resolving to a view with no renderer, which
-  // showed an empty content column instead of failing.
   // The tab's label went Plan → Strategy (2026-08-24) → Plan (2026-08-26).
   // Both hashes resolve throughout, because renaming a label is not a reason
   // to break a URL somebody may already have open — and this one has now been
@@ -104,7 +101,7 @@ export function parseHash(raw?: string): HashState {
     return { screen: "strategy", symbol: null, researchTab: null };
   }
   if (h === "markets") {
-    return { screen: "strategy", symbol: null, researchTab: null };
+    return { screen: "opportunities", symbol: null, researchTab: "macro" };
   }
   if (h === "portfolio" || h === "opportunities" || h === "updates" || h === "deploy") {
     // 2026-06-14 — `#updates` restored as a real route (the de-gamified

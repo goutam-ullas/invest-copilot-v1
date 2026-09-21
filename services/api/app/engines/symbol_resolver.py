@@ -89,6 +89,53 @@ def _is_known_locally(ticker: str, conn) -> bool:
     return False
 
 
+def _local_symbol_name(ticker: str, conn) -> str | None:
+    """Best-effort company name lookup for an already-known local ticker."""
+    for table, col in [
+        ("universe_us", "name"),
+        ("company_profiles", "name"),
+        ("company_facts", "company_name"),
+        ("symbol_enrichment", "name"),
+        ("analyst_research", "company_name"),
+    ]:
+        try:
+            with conn.begin_nested():
+                row = conn.execute(
+                    text(f"SELECT {col} FROM {table} WHERE symbol = :sym AND {col} IS NOT NULL LIMIT 1"),
+                    {"sym": ticker},
+                ).fetchone()
+            if row and row[0]:
+                return str(row[0])
+        except Exception:
+            continue
+    return None
+
+
+def _local_exact_candidate(ticker: str) -> dict | None:
+    """Return a tier-1 candidate when the typed token is already in our universe.
+
+    Polygon can omit a common stock from a small autocomplete page when there
+    are many related funds or wrappers. The UI should still put a clean known
+    ticker like JPM or MSFT first.
+    """
+    if not _looks_like_ticker(ticker):
+        return None
+    try:
+        with get_engine().connect() as conn:
+            if not _is_known_locally(ticker, conn):
+                return None
+            return {
+                "ticker": ticker,
+                "name": _local_symbol_name(ticker, conn) or ticker,
+                "exchange": None,
+                "match_tier": 1,
+                "confidence": CONFIDENCE_EXACT,
+                "source": "local_universe",
+            }
+    except Exception:
+        return None
+
+
 def _alias_lookup(raw_input: str, conn) -> dict | None:
     """Return cached resolution for `raw_input` or None."""
     try:
@@ -195,7 +242,7 @@ def _external_search(query: str) -> dict | None:
     # query (length-bounded to avoid matching "Apple" inside "Application").
     for r in results:
         name = _name_of(r).upper()
-        if name and name.startswith(q_clean + " ") or name == q_clean or name.startswith(q_clean + ","):
+        if name and (name.startswith(q_clean + " ") or name == q_clean or name.startswith(q_clean + ",")):
             sym = _ticker_of(r)
             if sym:
                 return {
@@ -326,14 +373,16 @@ def search_candidates(query: str, *, limit: int = 8) -> list[dict]:
     if not cleaned:
         return []
 
+    local_exact = _local_exact_candidate(cleaned)
+
     try:
         from ..integrations.polygon import search_tickers
         results = search_tickers(cleaned, limit=max(limit * 2, 15))
     except Exception as e:
         log.debug("polygon search failed for %r: %s", cleaned, e)
-        return []
+        return [local_exact] if local_exact else []
     if not results:
-        return []
+        return [local_exact] if local_exact else []
 
     def _ticker_of(row: dict) -> str:
         return (row.get("ticker") or row.get("symbol") or "").upper()
@@ -348,7 +397,7 @@ def search_candidates(query: str, *, limit: int = 8) -> list[dict]:
             return 5
         if sym == cleaned:
             return 1
-        if name.startswith(cleaned + " ") or name == cleaned or name.startswith(cleaned + ","):
+        if name and (name.startswith(cleaned + " ") or name == cleaned or name.startswith(cleaned + ",")):
             return 2
         if cleaned in name:
             return 3
@@ -360,8 +409,16 @@ def search_candidates(query: str, *, limit: int = 8) -> list[dict]:
     )
 
     out: list[dict] = []
-    for r in tiered[:limit]:
+    seen: set[str] = set()
+    if local_exact:
+        out.append(local_exact)
+        seen.add(str(local_exact.get("ticker") or "").upper())
+    for r in tiered:
         sym = _ticker_of(r)
+        if sym in seen:
+            if local_exact and local_exact.get("ticker") == sym and local_exact.get("name") == sym:
+                local_exact["name"] = _name_of(r) or sym
+            continue
         tier = _tier(r)
         confidence = {
             1: CONFIDENCE_EXACT,
@@ -376,7 +433,10 @@ def search_candidates(query: str, *, limit: int = 8) -> list[dict]:
             "match_tier": tier,
             "confidence": confidence,
         })
-    return out
+        seen.add(sym)
+        if len(out) >= limit:
+            break
+    return out[:limit]
 
 
 def resolve_and_cache(raw_input: str) -> dict:

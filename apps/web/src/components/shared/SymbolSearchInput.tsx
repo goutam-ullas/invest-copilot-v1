@@ -20,6 +20,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { searchSymbols } from "@/lib/client";
 import type { SymbolCandidate } from "@/lib/types";
+import { rankSymbolCandidates } from "@/lib/symbolRanking";
 
 type Props = {
   placeholder?: string;
@@ -74,7 +75,7 @@ export function SymbolSearchInput({
     debounceRef.current = setTimeout(() => {
       searchSymbols(query, 8)
         .then((res) => {
-          setCandidates(res.candidates || []);
+          setCandidates(rankSymbolCandidates(query, res.candidates));
           setHighlighted(0);
         })
         .catch(() => setCandidates([]))

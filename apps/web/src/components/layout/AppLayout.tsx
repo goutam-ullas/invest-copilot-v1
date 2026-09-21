@@ -54,6 +54,7 @@ import {
   buildSymbolHash,
   buildCompareHash,
   type Screen as HashScreen,
+  type HashState,
 } from "@/lib/hashRoute";
 import { CompareScreen } from "@/components/symbol/CompareScreen";
 import { requestTaxCostMapFocus, TAX_COST_MAP_HASH } from "@/lib/taxCostFocus";
@@ -121,11 +122,24 @@ function rightViewForScreen(s: Screen): ViewId | undefined {
     : undefined;
 }
 
+function rightViewForHashState(state: HashState, fallback?: ViewId): ViewId | undefined {
+  if (state.screen === "opportunities") {
+    if (state.researchTab === "macro") return "markets";
+    if (state.researchTab === "watchlist") return "saved";
+  }
+  return state.screen ? rightViewForScreen(state.screen) : fallback;
+}
+
+function opportunitiesInitialView(view: ViewId): OppView {
+  return view === "markets" ? "macro" : view as OppView;
+}
+
 export function AppLayout() {
   // 2026-06-14 — Default landing is the "Today" surface, not Portfolio.
   // A specific hash (#portfolio, #symbol/…) is still honoured; only a
   // bare/empty hash falls through to Today.
   const _noInitialHash = typeof window !== "undefined" && (!window.location.hash || window.location.hash === "#");
+  const _initialHashState = typeof window === "undefined" ? parseHash("") : parseHash();
   const _initialScreen: Screen = _noInitialHash ? "strategy" : screenFromHash();
   const [screen, setScreen] = useState<Screen>(_initialScreen);
 
@@ -222,10 +236,9 @@ export function AppLayout() {
     // screen→view mapper only runs on navigation, so arriving straight at the
     // hash left the content column blank while the rail and chat both knew
     // which surface they were on.
-    _initialScreen === "strategy" ? "plan"
-      : _noInitialHash ? "plan"
-      : _initialScreen === "updates" ? "updates"
-      : "portfolio"
+    _noInitialHash
+      ? "plan"
+      : rightViewForHashState(_initialHashState, "portfolio") || "portfolio"
   );
   const [boardSymbol, setBoardSymbol] = useState<string | null>(null);
   // Pitch context carried into the desktop board (why_now/channel) so the deep
@@ -586,7 +599,8 @@ export function AppLayout() {
       }
       const focusTaxCostMap = window.location.hash.replace(/^#/, "").trim().toLowerCase() === TAX_COST_MAP_HASH;
       if (focusTaxCostMap) requestTaxCostMapFocus();
-      const { screen: s, symbol: sym, compare: cmp } = parseHash();
+      const parsed = parseHash();
+      const { screen: s, symbol: sym, compare: cmp } = parsed;
       // `#compare/A,B` → the head-to-head overlay (precedence over symbol).
       if (cmp && cmp.length >= 2) {
         setCompareSyms(cmp);
@@ -624,7 +638,7 @@ export function AppLayout() {
         panelDispatch({ action: "clear_focus" });
         if (s) {
           setScreen(s);
-          const v = rightViewForScreen(s);
+          const v = rightViewForHashState(parsed);
           if (v) setRightView(v);
         }
       }
@@ -1055,6 +1069,7 @@ export function AppLayout() {
         <OpportunitiesScreen
           key={refreshKey}
           hideTabs
+          initialView={opportunitiesInitialView(rightView)}
           onOpenResearch={(sym) => openResearch(sym, { source: "opportunity" })}
         />
       )}
@@ -1227,7 +1242,7 @@ export function AppLayout() {
                 Under the redesign, the Idea Studio (ideas/sectors/saved) brings
                 its own market-pulse header, so suppress the plain title there —
                 IPOs keep theirs (still a separate tab in this phase). */}
-            {(rightView === "ipo" || rightView === "themes" || (!rd && (rightView === "ideas" || rightView === "sectors" || rightView === "saved"))) && (
+            {(rightView === "ipo" || rightView === "themes" || rightView === "markets" || (!rd && (rightView === "ideas" || rightView === "sectors" || rightView === "saved"))) && (
               <ViewHeader title={viewTitle(rightView, boardSymbol)} />
             )}
             {/* Themes — comprehension discovery surface (research-not-advice). Its own
@@ -1243,10 +1258,10 @@ export function AppLayout() {
                 beside it, because "what themes are running" and "what names
                 are interesting" are the same question asked two ways. */}
             {(rightView === "ideas" || rightView === "themes" || rightView === "saved"
-              || rightView === "sectors" || rightView === "ipo") && (
+              || rightView === "sectors" || rightView === "ipo" || rightView === "markets") && (
               <OpportunitiesScreen
                 onOpenResearch={openBoard}
-                initialView={rightView as OppView}
+                initialView={opportunitiesInitialView(rightView)}
               />
             )}
             {rightView === "plan" && (

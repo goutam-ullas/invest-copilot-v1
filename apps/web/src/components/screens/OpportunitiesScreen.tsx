@@ -84,6 +84,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
   const [wlItems, setWlItems] = useState<WatchlistItem[]>([]);
   const [wlLoading, setWlLoading] = useState(false);
   const [marketRead, setMarketRead] = useState<MarketRead | null>(null);
+  const [screenedCandidateCount, setScreenedCandidateCount] = useState(0);
 
   // NL screener (search bar) state
   const [screenResult, setScreenResult] = useState<NlScreenResult | null>(null);
@@ -264,7 +265,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
           <div style={{ padding: "24px 4px", color: "var(--muted)", fontSize: "0.85rem" }}>Loading saved…</div>
         ) : wlItems.length === 0 ? (
           <div style={{ padding: "32px 4px", color: "var(--muted)", fontSize: "0.86rem" }}>
-            Nothing saved yet. Tap the ☆ on any idea or symbol page to save it here.
+            Nothing saved yet. Use Save on a candidate or the star on a symbol page to keep it here.
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 1, marginTop: 12 }}>
@@ -313,7 +314,12 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
       {view === "ideas" && (
         <>
           <PortfolioResearchStarter onOpenResearch={onOpenResearch} />
-          <ScreenedCandidatesSection onOpenResearch={onOpenResearch} />
+          <ScreenedCandidatesSection
+            onOpenResearch={onOpenResearch}
+            onCountChange={setScreenedCandidateCount}
+            isWatched={isWatched}
+            onToggleWatch={toggleWatch}
+          />
           {opps.length > 0 ? (
             <section style={{ marginTop: 12 }}>
               {feedGated && (
@@ -376,13 +382,15 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
               </div>
             </section>
           ) : (
-            <div style={{ padding: "18px 0 32px", fontSize: "0.85rem", color: "var(--muted)", textAlign: "center" }}>
-              {loading
-                ? "Loading ranked ideas…"
-                : meta?.deep_analyzed_count
-                  ? "No ranked ideas right now — try a screen above."
-                  : "No ranked ideas yet. Use the search above to screen for stocks."}
-            </div>
+            screenedCandidateCount > 0 && !loading ? null : (
+              <div style={{ padding: "18px 0 32px", fontSize: "0.85rem", color: "var(--muted)", textAlign: "center" }}>
+                {loading
+                  ? "Loading ranked ideas…"
+                  : meta?.deep_analyzed_count
+                    ? "Full analyst-ranked feed is empty right now; screened candidates above are ready to examine."
+                    : "No ranked ideas yet. Use the search above to screen for stocks."}
+              </div>
+            )
           )}
         </>
       )}
@@ -590,8 +598,11 @@ function PortfolioSymbolCard({ holding, totalValue, onOpenResearch }: {
   );
 }
 
-function ScreenedCandidatesSection({ onOpenResearch }: {
+function ScreenedCandidatesSection({ onOpenResearch, onCountChange, isWatched, onToggleWatch }: {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
+  onCountChange?: (count: number) => void;
+  isWatched: (symbol: string) => boolean;
+  onToggleWatch: (symbol: string) => Promise<void>;
 }) {
   const [candidates, setCandidates] = useState<IdeaCandidate[]>([]);
   const [runId, setRunId] = useState<string | null>(null);
@@ -619,6 +630,10 @@ function ScreenedCandidatesSection({ onOpenResearch }: {
       });
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    onCountChange?.(loading ? 0 : candidates.length);
+  }, [candidates.length, loading, onCountChange]);
 
   const dismiss = useCallback((idea: IdeaCandidate) => {
     const symbol = (idea.symbol || "").toUpperCase();
@@ -659,6 +674,8 @@ function ScreenedCandidatesSection({ onOpenResearch }: {
             runId={runId}
             onOpenResearch={onOpenResearch}
             onDismiss={dismiss}
+            isWatched={isWatched(symbolForIdea(idea))}
+            onToggleWatch={onToggleWatch}
           />
         ))}
       </div>
@@ -672,7 +689,7 @@ function IdeaCandidatesHeader({ count }: { count: number | null }) {
       <div>
         <h2 className="ideaCandidateTitle">Screened candidates</h2>
         <p className="ideaCandidateCopy">
-          Structured screens for names that may deserve a full read.
+          Low-cost screens surface names worth testing before a full analyst run.
         </p>
       </div>
       <span className="ideaCandidateCount">
@@ -682,19 +699,22 @@ function IdeaCandidatesHeader({ count }: { count: number | null }) {
   );
 }
 
-function IdeaCandidateCard({ idea, runId, onOpenResearch, onDismiss }: {
+function IdeaCandidateCard({ idea, runId, onOpenResearch, onDismiss, isWatched, onToggleWatch }: {
   idea: IdeaCandidate;
   runId: string | null;
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
   onDismiss: (idea: IdeaCandidate) => void;
+  isWatched: boolean;
+  onToggleWatch: (symbol: string) => Promise<void>;
 }) {
-  const symbol = (idea.symbol || "").toUpperCase();
+  const symbol = symbolForIdea(idea);
   const reasons = (idea.reason_codes || []).filter((r) => r?.code !== "channel").slice(0, 3);
   const rawScore = numberOrNull(idea.idea_score);
   const score = rawScore == null ? null : Math.round(rawScore);
   const topReason = cleanSentence(idea.why_surfaced) || `${symbol} screened well enough to examine.`;
   const caveat = cleanSentence(idea.caveat);
   const channel = idea.channel_label || idea.channel || "Candidate";
+  const facts = ideaCandidateFacts(idea);
 
   const open = () => {
     if (!symbol) return;
@@ -707,6 +727,20 @@ function IdeaCandidateCard({ idea, runId, onOpenResearch, onDismiss }: {
       portfolio_tags: ["screened-candidate", channel].filter(Boolean),
       why_now: topReason,
     });
+  };
+
+  const toggleSaved = () => {
+    if (!symbol) return;
+    onToggleWatch(symbol).catch(() => {});
+    if (!isWatched) {
+      recordIdeaFeedback({
+        symbol,
+        action: "saved",
+        channel: idea.channel,
+        run_id: runId,
+        context: { source: "research_screened_candidates" },
+      }).catch(() => {});
+    }
   };
 
   return (
@@ -724,12 +758,25 @@ function IdeaCandidateCard({ idea, runId, onOpenResearch, onDismiss }: {
 
       <div className="ideaCandidateBadges">
         <span className="ideaCandidateBadge">{channel}</span>
-        {idea.has_full_read && <span className="ideaCandidateBadge isReady">Read ready</span>}
+        {idea.has_full_read
+          ? <span className="ideaCandidateBadge isReady">Full read available</span>
+          : <span className="ideaCandidateBadge">Screened candidate</span>}
         {idea.held && <span className="ideaCandidateBadge isHeld">Owned</span>}
       </div>
 
       <p className="ideaCandidateReason">{topReason}</p>
       {caveat && <p className="ideaCandidateCaveat">{caveat}</p>}
+
+      {facts.length > 0 && (
+        <div className="ideaCandidateFacts" aria-label={`${symbol} quick facts`}>
+          {facts.map((fact) => (
+            <span key={`${symbol}-${fact.label}`} className="ideaCandidateFact">
+              <span className="ideaCandidateFactLabel">{fact.label}</span>
+              <span className="ideaCandidateFactValue rd-num">{fact.value}</span>
+            </span>
+          ))}
+        </div>
+      )}
 
       <div className="ideaCandidateSignals">
         {reasons.map((reason) => (
@@ -742,6 +789,14 @@ function IdeaCandidateCard({ idea, runId, onOpenResearch, onDismiss }: {
       <div className="ideaCandidateFooter">
         <span className="ideaCandidateFreshness">{ideaFreshnessLabel(idea)}</span>
         <div className="ideaCandidateActions">
+          <button
+            type="button"
+            className={`ideaCandidateSave ${isWatched ? "isSaved" : ""}`}
+            onClick={toggleSaved}
+            aria-pressed={isWatched}
+          >
+            {isWatched ? "★ Saved" : "☆ Save"}
+          </button>
           <button
             type="button"
             className="ideaCandidateDismiss"
@@ -760,6 +815,26 @@ function IdeaCandidateCard({ idea, runId, onOpenResearch, onDismiss }: {
       </div>
     </article>
   );
+}
+
+function symbolForIdea(idea: IdeaCandidate): string {
+  return (idea.symbol || "").toUpperCase();
+}
+
+function ideaCandidateFacts(idea: IdeaCandidate): { label: string; value: string }[] {
+  const f = idea.feature_snapshot || {};
+  const facts: { label: string; value: string }[] = [];
+  const mcap = numberOrNull(f.market_cap);
+  const pe = numberOrNull(f.pe_fwd);
+  const eps = numberOrNull(f.eps_growth);
+  const div = numberOrNull(f.div_yield);
+  const quality = numberOrNull(f.score_quality);
+  if (mcap != null && mcap > 0) facts.push({ label: "Mkt cap", value: compactLargeMoney(mcap) });
+  if (pe != null && pe > 0) facts.push({ label: "Fwd P/E", value: `${pe.toFixed(pe >= 100 ? 0 : 1)}x` });
+  if (eps != null) facts.push({ label: "EPS growth", value: formatGrowthPct(eps) });
+  if (facts.length < 3 && div != null && div > 0) facts.push({ label: "Yield", value: formatYieldPct(div) });
+  if (facts.length < 3 && quality != null) facts.push({ label: "Quality", value: `${Math.round(quality)}` });
+  return facts.slice(0, 3);
 }
 
 function ideaFreshnessLabel(idea: IdeaCandidate): string {
@@ -917,6 +992,18 @@ function signedPct(v: number, digits = 1): string {
   return `${v >= 0 ? "+" : ""}${v.toFixed(digits)}%`;
 }
 
+function formatGrowthPct(v: number): string {
+  if (!Number.isFinite(v)) return "—";
+  const pct = Math.abs(v) <= 2 ? v * 100 : v;
+  return signedPct(pct, Math.abs(pct) >= 100 ? 0 : 1);
+}
+
+function formatYieldPct(v: number): string {
+  if (!Number.isFinite(v)) return "—";
+  const pct = Math.abs(v) <= 1 ? v * 100 : v;
+  return `${pct.toFixed(pct >= 10 ? 0 : 1)}%`;
+}
+
 function formatMoney(v: number, digits = 0): string {
   if (!Number.isFinite(v) || v <= 0) return "—";
   return `$${v.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
@@ -928,6 +1015,14 @@ function compactMoney(v: number | null | undefined): string {
   if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`;
   if (n >= 1_000) return `$${(n / 1_000).toFixed(n >= 100_000 ? 0 : 1)}k`;
   return `$${n.toFixed(0)}`;
+}
+
+function compactLargeMoney(v: number | null | undefined): string {
+  const n = Number(v || 0);
+  if (!Number.isFinite(n) || n <= 0) return "$0";
+  if (n >= 1_000_000_000_000) return `$${(n / 1_000_000_000_000).toFixed(n >= 10_000_000_000_000 ? 0 : 1)}T`;
+  if (n >= 1_000_000_000) return `$${(n / 1_000_000_000).toFixed(n >= 100_000_000_000 ? 0 : 1)}B`;
+  return compactMoney(n);
 }
 
 function cleanSentence(v: string | null | undefined): string {

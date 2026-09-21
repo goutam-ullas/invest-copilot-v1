@@ -145,6 +145,29 @@ def test_search_candidates_returns_tiered_results(monkeypatch):
     assert out[0]["confidence"] == 1.0
 
 
+def test_search_candidates_prepends_known_local_exact_when_polygon_misses(db_engine, monkeypatch):
+    """A clean known ticker must win even if provider autocomplete returns
+    related ETFs/funds first and omits the common stock from the page."""
+    from app.engines import symbol_resolver
+
+    monkeypatch.setattr(symbol_resolver, "get_engine", lambda: db_engine)
+    monkeypatch.setattr(symbol_resolver, "_is_known_locally", lambda ticker, conn: ticker == "JPM")
+    monkeypatch.setattr(symbol_resolver, "_local_symbol_name", lambda ticker, conn: "JPMorgan Chase & Co.")
+    monkeypatch.setattr(
+        "app.integrations.polygon.search_tickers",
+        lambda q, limit=15: [
+            {"symbol": "BBAG", "description": "JPMorgan BetaBuilders Aggregate Bond ETF"},
+            {"symbol": "JPMB", "description": "JPMorgan USD Emerging Markets Sovereign Bond ETF"},
+        ],
+    )
+
+    out = symbol_resolver.search_candidates("JPM", limit=5)
+    assert out[0]["ticker"] == "JPM"
+    assert out[0]["match_tier"] == 1
+    assert out[0]["name"] == "JPMorgan Chase & Co."
+    assert {row["ticker"] for row in out[1:]} == {"BBAG", "JPMB"}
+
+
 def test_search_candidates_empty_input():
     from app.engines import symbol_resolver
     assert symbol_resolver.search_candidates("") == []

@@ -34,8 +34,10 @@ describe('parseHash', () => {
     expect(parseHash('research')).toMatchObject({ screen: 'opportunities', symbol: null })
     expect(parseHash('#research')).toMatchObject({ screen: 'opportunities', symbol: null })
     expect(parseHash('#research/macro')).toMatchObject({ screen: 'opportunities' })
+    expect(parseHash('#research/macro')).toMatchObject({ screen: 'opportunities', researchTab: 'macro' })
     expect(parseHash('#research/watchlist')).toMatchObject({ screen: 'opportunities' })
     expect(parseHash('opportunities')).toMatchObject({ screen: 'opportunities', symbol: null })
+    expect(parseHash('#markets')).toMatchObject({ screen: 'opportunities', researchTab: 'macro' })
   })
 
   it('maps plan/strategy hashes to the current Plan screen', () => {
@@ -85,6 +87,7 @@ describe('screenFromHash', () => {
     expect(screenFromHash('analysis')).toBe('portfolio')  // legacy alias
     expect(screenFromHash('research')).toBe('opportunities')  // 2026-05-31 alias
     expect(screenFromHash('opportunities')).toBe('opportunities')
+    expect(screenFromHash('markets')).toBe('opportunities')
     expect(screenFromHash('portfolio')).toBe('portfolio')
   })
 

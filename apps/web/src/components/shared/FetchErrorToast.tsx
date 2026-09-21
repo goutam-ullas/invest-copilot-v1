@@ -24,6 +24,7 @@ export function FetchErrorToast() {
     // not load. A toast is for something the person asked for.
     const QUIET = [
       /\/engines\/screener\//,
+      /\/engines\/thesis\/examined-conviction\//,
       /\/engines\/consensus-trend\//,
       /\/engines\/drivers\/[^/]+\/(frontier|history)/,
       /\/engines\/public\//,

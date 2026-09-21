@@ -422,7 +422,7 @@ def _caveat(row: dict[str, Any], f: dict[str, float]) -> str:
         return "Quality is below average, so this may be a value trap rather than a clean opportunity."
     if f["momentum"] < 0.25:
         return "Momentum is still weak; this may need a catalyst before it deserves full research time."
-    return "This is a cheap-screen candidate, not a Dawo read yet; the full pipeline still needs to test the driver math."
+    return "Next check: open the full read to test the driver math, valuation bridge, and evidence behind the screen."
 
 
 def _integrity_gate(row: dict[str, Any], f: dict[str, float], reasons: list[dict[str, Any]], caveat: str, run_ts: Any) -> tuple[str, list[str]]:

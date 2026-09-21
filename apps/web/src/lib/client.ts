@@ -197,6 +197,22 @@ function _safePath(input: RequestInfo | URL): string {
   }
 }
 
+export function shouldSuppressFetchFailureToast(path: string): boolean {
+  const p = String(path || "");
+  return [
+    /\/engines\/thesis\/examined-conviction\//,
+    /\/engines\/screener\//,
+    /\/engines\/consensus-trend\//,
+    /\/engines\/drivers\/[^/]+\/(frontier|history)/,
+    /\/engines\/public\//,
+    /\/engines\/ledger\//,
+    /\/engines\/ideas\//,
+    /\/engines\/expectations\//,
+    /\/engines\/analyst\/(refresh|progress|runs\/active|latest|latest-meta|latest-bundle|research|history)\b/,
+    /\/stock\/demo\//,
+  ].some((re) => re.test(p));
+}
+
 /** Record a fetch outcome to Sentry breadcrumbs + dispatch a window event
  *  the toast layer can subscribe to. */
 function _recordFetchOutcome(
@@ -221,7 +237,7 @@ function _recordFetchOutcome(
     }
   } catch { /* never break on telemetry */ }
   // Toast / UI signal — only fire for failure outcomes the user should know about.
-  if (outcome === "retried_failed" || outcome === "network_error") {
+  if ((outcome === "retried_failed" || outcome === "network_error") && !shouldSuppressFetchFailureToast(path)) {
     try {
       window.dispatchEvent(new CustomEvent("dawo:fetch-failed", {
         detail: { method, path, ...detail },
