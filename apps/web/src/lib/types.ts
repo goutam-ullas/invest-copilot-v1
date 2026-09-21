@@ -562,6 +562,64 @@ export type OpportunitiesResponse = {
   error?: string | null;
 };
 
+export type IdeaCandidateReason = {
+  code: string;
+  label: string;
+  score?: number | null;
+  value?: string | number | null;
+};
+
+export type IdeaCandidate = {
+  rank?: number | null;
+  symbol: string;
+  name?: string | null;
+  sector?: string | null;
+  industry?: string | null;
+  channel: string;
+  channel_label?: string | null;
+  idea_score: number;
+  score_breakdown?: Record<string, number>;
+  reason_codes?: IdeaCandidateReason[];
+  why_surfaced?: string | null;
+  caveat?: string | null;
+  freshness?: {
+    source?: string | null;
+    source_run_ts?: string | null;
+    age_days?: number | null;
+  };
+  feature_snapshot?: Record<string, unknown>;
+  gate_status?: "pass" | "degraded" | "blocked" | string;
+  gate_reasons?: string[];
+  has_full_read?: boolean;
+  held?: boolean;
+  source?: "cheap_ideas_engine" | string;
+  data_depth?: "candidate" | string;
+};
+
+export type IdeaDiscoveryResponse = {
+  ok: boolean;
+  cached?: boolean;
+  run_id?: string | null;
+  generated_at?: string | null;
+  source_screener_run_ts?: string | null;
+  ideas?: IdeaCandidate[];
+  channels?: Record<string, string[]>;
+  meta?: {
+    model_version?: string;
+    universe_count?: number;
+    candidate_pool_count?: number;
+    suppressed_by_integrity_gate?: number;
+    degraded_count?: number;
+    cheap?: boolean;
+    llm_calls?: number;
+    reason?: string;
+  };
+  disclosure?: string | null;
+  skipped?: boolean;
+  reason?: string | null;
+  error?: string | null;
+};
+
 // ── Themes: comprehension discovery surface (research-not-advice) ──────────
 // A durable secular theme mapped to its value chain: exposed pure-plays, NON-OBVIOUS
 // second-order "picks & shovels", the crowded/priced-in DOWN-rank, mechanism + falsifiers,

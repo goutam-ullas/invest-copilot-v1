@@ -10099,6 +10099,77 @@ async def get_public_research(symbol: str):
 
 # ── Unified Opportunities ──────────────────────────────────────────────────
 
+@router.get("/ideas/discover")
+def discover_ideas_v2(
+    limit: int = Query(default=24, ge=1, le=50),
+    region: str | None = None,
+    channel: str | None = None,
+    refresh: bool = False,
+    user_id: str = Depends(get_request_user_id),
+):
+    """Cheap deterministic idea candidates for investigation.
+
+    This is the scalable discovery layer upstream of the full Lead Analyst
+    pipeline: no per-symbol LLM calls, cached candidate rows, explicit
+    integrity/usefulness gates, and promotion only after user intent.
+    """
+    from ..engines.ideas_engine_v2 import discover_ideas
+
+    return discover_ideas(
+        user_id=user_id,
+        region=region or "us",
+        limit=limit,
+        channel=channel,
+        refresh=refresh,
+    )
+
+
+@router.get("/ideas/{symbol}/explain")
+def explain_idea_v2(
+    symbol: str,
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    from ..engines.ideas_engine_v2 import explain_idea
+
+    return explain_idea(symbol=symbol, user_id=user_id, region=region or "us")
+
+
+@router.post("/ideas/feedback")
+def feedback_idea_v2(
+    payload: dict[str, Any] = Body(default={}),
+    user_id: str = Depends(get_request_user_id),
+):
+    from ..engines.ideas_engine_v2 import record_idea_feedback
+
+    return record_idea_feedback(
+        user_id=user_id,
+        symbol=str(payload.get("symbol") or ""),
+        action=str(payload.get("action") or ""),
+        region=str(payload.get("region") or "us"),
+        channel=payload.get("channel"),
+        run_id=payload.get("run_id"),
+        context=payload.get("context") if isinstance(payload.get("context"), dict) else None,
+    )
+
+
+@router.post("/ideas/{symbol}/promote")
+def promote_idea_v2(
+    symbol: str,
+    payload: dict[str, Any] = Body(default={}),
+    region: str | None = None,
+    user_id: str = Depends(get_request_user_id),
+):
+    from ..engines.ideas_engine_v2 import promote_idea
+
+    return promote_idea(
+        symbol=symbol,
+        user_id=user_id,
+        region=region or str(payload.get("region") or "us"),
+        run_id=payload.get("run_id"),
+    )
+
+
 @router.get("/opportunities")
 def opportunities(
     limit: int = 20,

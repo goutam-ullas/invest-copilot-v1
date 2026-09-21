@@ -1586,6 +1586,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="v20260917_0289",
         module="app.migrations.versions.v20260918_0290_driver_operator_actions",
     ),
+    Migration(
+        revision="v20260921_0291",
+        down_revision="v20260918_0290",
+        module="app.migrations.versions.v20260921_0291_ideas_engine_v2",
+    ),
 ]
 
 

@@ -12,7 +12,7 @@
  */
 
 export type ResearchContext = {
-  source: "opportunity" | "holding" | "search" | "copilot" | "onboarding" | "theme";
+  source: "opportunity" | "holding" | "search" | "copilot" | "onboarding" | "theme" | "idea_candidate";
   channel?: string;
   channel_reason?: string;
   portfolio_tags?: string[];

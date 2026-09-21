@@ -14,10 +14,10 @@
  */
 
 import { useEffect, useState, useMemo, useCallback } from "react";
-import { opportunities, watchlistGet, getMarketRead, portfolioEnrichedHoldings, portfolioPositions } from "@/lib/client";
+import { opportunities, watchlistGet, getMarketRead, portfolioEnrichedHoldings, portfolioPositions, ideasDiscover, promoteIdea, recordIdeaFeedback } from "@/lib/client";
 import type { MarketRead } from "@/lib/client";
 import { MarketReadCard } from "@/components/screens/MarketReadCard";
-import type { UnifiedOpportunity, OpportunitiesResponse, WatchlistItem, EnrichedHolding } from "@/lib/types";
+import type { UnifiedOpportunity, OpportunitiesResponse, WatchlistItem, EnrichedHolding, IdeaCandidate } from "@/lib/types";
 import { IpoPanel } from "@/components/opportunities/IpoPanel";
 import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { useWatchlist } from "@/providers/WatchlistProvider";
@@ -313,6 +313,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
       {view === "ideas" && (
         <>
           <PortfolioResearchStarter onOpenResearch={onOpenResearch} />
+          <ScreenedCandidatesSection onOpenResearch={onOpenResearch} />
           {opps.length > 0 ? (
             <section style={{ marginTop: 12 }}>
               {feedGated && (
@@ -587,6 +588,186 @@ function PortfolioSymbolCard({ holding, totalValue, onOpenResearch }: {
       </div>
     </article>
   );
+}
+
+function ScreenedCandidatesSection({ onOpenResearch }: {
+  onOpenResearch: (symbol: string, context?: ResearchContext) => void;
+}) {
+  const [candidates, setCandidates] = useState<IdeaCandidate[]>([]);
+  const [runId, setRunId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setFailed(false);
+    ideasDiscover(18)
+      .then((res) => {
+        if (cancelled) return;
+        setCandidates((res?.ideas || []).filter((idea) => !!idea?.symbol));
+        setRunId(res?.run_id || null);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCandidates([]);
+          setFailed(true);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  const dismiss = useCallback((idea: IdeaCandidate) => {
+    const symbol = (idea.symbol || "").toUpperCase();
+    if (!symbol) return;
+    setCandidates((prev) => prev.filter((c) => (c.symbol || "").toUpperCase() !== symbol));
+    recordIdeaFeedback({
+      symbol,
+      action: "dismissed",
+      channel: idea.channel,
+      run_id: runId,
+      context: { source: "research_screened_candidates" },
+    }).catch(() => {});
+  }, [runId]);
+
+  if (loading && candidates.length === 0) {
+    return (
+      <section className="ideaCandidateStarter" aria-label="Screened candidates">
+        <IdeaCandidatesHeader count={null} />
+        <div className="ideaCandidateGrid" aria-hidden="true">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div key={idx} className="ideaCandidateCard ideaCandidateCardSkeleton" />
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  if (failed || candidates.length === 0) return null;
+
+  return (
+    <section className="ideaCandidateStarter" aria-label="Screened candidates">
+      <IdeaCandidatesHeader count={candidates.length} />
+      <div className="ideaCandidateGrid">
+        {candidates.map((idea) => (
+          <IdeaCandidateCard
+            key={idea.symbol}
+            idea={idea}
+            runId={runId}
+            onOpenResearch={onOpenResearch}
+            onDismiss={dismiss}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function IdeaCandidatesHeader({ count }: { count: number | null }) {
+  return (
+    <div className="ideaCandidateHeader">
+      <div>
+        <h2 className="ideaCandidateTitle">Screened candidates</h2>
+        <p className="ideaCandidateCopy">
+          Structured screens for names that may deserve a full read.
+        </p>
+      </div>
+      <span className="ideaCandidateCount">
+        {count == null ? "loading" : `${count} ${count === 1 ? "candidate" : "candidates"}`}
+      </span>
+    </div>
+  );
+}
+
+function IdeaCandidateCard({ idea, runId, onOpenResearch, onDismiss }: {
+  idea: IdeaCandidate;
+  runId: string | null;
+  onOpenResearch: (symbol: string, context?: ResearchContext) => void;
+  onDismiss: (idea: IdeaCandidate) => void;
+}) {
+  const symbol = (idea.symbol || "").toUpperCase();
+  const reasons = (idea.reason_codes || []).filter((r) => r?.code !== "channel").slice(0, 3);
+  const rawScore = numberOrNull(idea.idea_score);
+  const score = rawScore == null ? null : Math.round(rawScore);
+  const topReason = cleanSentence(idea.why_surfaced) || `${symbol} screened well enough to examine.`;
+  const caveat = cleanSentence(idea.caveat);
+  const channel = idea.channel_label || idea.channel || "Candidate";
+
+  const open = () => {
+    if (!symbol) return;
+    promoteIdea(symbol, { run_id: runId }).catch(() => {});
+    onOpenResearch(symbol, {
+      source: "idea_candidate",
+      channel: idea.channel,
+      channel_reason: topReason,
+      opportunity_score: score == null ? undefined : score,
+      portfolio_tags: ["screened-candidate", channel].filter(Boolean),
+      why_now: topReason,
+    });
+  };
+
+  return (
+    <article className="ideaCandidateCard">
+      <div className="ideaCandidateTop">
+        <div className="ideaCandidateIdentity">
+          <span className="ideaCandidateTicker">{symbol}</span>
+          <span className="ideaCandidateName">{idea.name || idea.sector || "Screened name"}</span>
+        </div>
+        <div className="ideaCandidateScore">
+          <span className="ideaCandidateScoreValue rd-num">{score == null ? "—" : score}</span>
+          <span className="ideaCandidateScoreLabel">score</span>
+        </div>
+      </div>
+
+      <div className="ideaCandidateBadges">
+        <span className="ideaCandidateBadge">{channel}</span>
+        {idea.has_full_read && <span className="ideaCandidateBadge isReady">Read ready</span>}
+        {idea.held && <span className="ideaCandidateBadge isHeld">Owned</span>}
+      </div>
+
+      <p className="ideaCandidateReason">{topReason}</p>
+      {caveat && <p className="ideaCandidateCaveat">{caveat}</p>}
+
+      <div className="ideaCandidateSignals">
+        {reasons.map((reason) => (
+          <span key={`${symbol}-${reason.code}`} className="ideaCandidateSignal">
+            {reason.label}
+          </span>
+        ))}
+      </div>
+
+      <div className="ideaCandidateFooter">
+        <span className="ideaCandidateFreshness">{ideaFreshnessLabel(idea)}</span>
+        <div className="ideaCandidateActions">
+          <button
+            type="button"
+            className="ideaCandidateDismiss"
+            onClick={() => onDismiss(idea)}
+          >
+            Dismiss
+          </button>
+          <button
+            type="button"
+            className="ideaCandidateOpen"
+            onClick={open}
+          >
+            Deep dive →
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function ideaFreshnessLabel(idea: IdeaCandidate): string {
+  const age = numberOrNull(idea.freshness?.age_days);
+  if (age == null) return "freshness unknown";
+  if (age < 1) return "updated today";
+  const days = Math.round(age);
+  return `updated ${days} ${days === 1 ? "day" : "days"} ago`;
 }
 
 function Metric({ label, value, tone = "neutral" }: { label: string; value: string; tone?: "neutral" | "good" | "bad" }) {

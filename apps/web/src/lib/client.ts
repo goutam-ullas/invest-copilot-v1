@@ -1487,6 +1487,58 @@ export async function opportunities(limit = 20, region?: string | null) {
   return fetchJson<import("./types").OpportunitiesResponse>(`/engines/opportunities?${qs}`);
 }
 
+export async function ideasDiscover(
+  limit = 24,
+  region?: string | null,
+  channel?: string | null,
+  refresh = false,
+) {
+  const qs = new URLSearchParams({ limit: String(limit) });
+  if (region) qs.set("region", region);
+  if (channel) qs.set("channel", channel);
+  if (refresh) qs.set("refresh", "true");
+  return fetchJson<import("./types").IdeaDiscoveryResponse>(`/engines/ideas/discover?${qs.toString()}`);
+}
+
+export async function explainIdeaCandidate(symbol: string, region?: string | null) {
+  const qs = new URLSearchParams();
+  if (region) qs.set("region", region);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return fetchJson<{ ok: boolean; symbol?: string; idea?: import("./types").IdeaCandidate; explanation?: any; reason?: string; error?: string }>(
+    `/engines/ideas/${encodeURIComponent(symbol)}/explain${suffix}`,
+  );
+}
+
+export async function recordIdeaFeedback(payload: {
+  symbol: string;
+  action: "saved" | "dismissed" | "deep_dive_requested" | "not_relevant" | "opened";
+  region?: string | null;
+  channel?: string | null;
+  run_id?: string | null;
+  context?: Record<string, unknown> | null;
+}) {
+  return fetchJson<{ ok: boolean; stored?: boolean; symbol?: string; action?: string; error?: string }>(
+    "/engines/ideas/feedback",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export async function promoteIdea(symbol: string, payload: {
+  region?: string | null;
+  run_id?: string | null;
+} = {}) {
+  return fetchJson<{ ok: boolean; symbol?: string; next?: string; promotion_path?: string; feedback?: any }>(
+    `/engines/ideas/${encodeURIComponent(symbol)}/promote`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
 export async function analystChanges(limit = 10, region?: string | null) {
   const qs = new URLSearchParams();
   qs.set("limit", String(limit));

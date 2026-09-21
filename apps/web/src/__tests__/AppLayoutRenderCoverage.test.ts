@@ -320,6 +320,21 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(GLOBALS_SRC).toContain(".portfolioSymbolCard");
   });
 
+  it("keeps the cheap ideas engine connected to the Research stocks tab", () => {
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("function ScreenedCandidatesSection");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("function IdeaCandidateCard");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("ideasDiscover(18)");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("promoteIdea(symbol");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("recordIdeaFeedback");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain('source: "idea_candidate"');
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("<ScreenedCandidatesSection onOpenResearch={onOpenResearch} />");
+    expect(CLIENT_SRC).toContain("/engines/ideas/discover");
+    expect(CLIENT_SRC).toContain("/engines/ideas/feedback");
+    expect(CLIENT_SRC).toContain("/promote");
+    expect(GLOBALS_SRC).toContain(".ideaCandidateGrid");
+    expect(GLOBALS_SRC).toContain(".ideaCandidateCard");
+  });
+
   it("keeps the mobile drawer on the current product spine", () => {
     const drawer = SRC.slice(SRC.indexOf('className="mobileMenuSheetBrand"'));
     expect(drawer).toContain('railNavigate("portfolio")');
