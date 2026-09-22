@@ -1,13 +1,12 @@
 "use client";
 
 /**
- * OpportunitiesScreen — canonical Opportunities surface.
+ * OpportunitiesScreen — canonical Research surface.
  *
- * Curated feed of investment ideas (distinct from symbol-first Research).
- * 2026-05-23: enriched to be a self-contained discovery surface — users
- * naturally land here to BOTH screen/research a name AND browse ranked
- * ideas, so it now carries:
- *   - the hybrid search bar (ticker lookup → research; NL phrase → screener
+ * Users arrive here with a company, theme, listing, or candidate set they want
+ * to examine. Candidate filters are evidence triage, not recommendations.
+ * 2026-05-23: enriched to carry:
+ *   - the hybrid search bar (ticker lookup → research; NL phrase → candidate filter
  *     with inline results) — same as Research;
  *   - the richer filter set (channel + sort + sector + deep-only) and
  *     compare mode that previously only lived in Research's "Explore Next".
@@ -106,7 +105,8 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
     }
   }, [pinnedResult]);
 
-  // Filters (default sort by upside — the "biggest potential first" instinct)
+  // Candidate filters and sort controls. This is research triage, not a ranked
+  // instruction list.
   const [oppChannel, setOppChannel] = useState<string>("all");
   const [oppSort, setOppSort] = useState<string>("upside");
   const [oppSector, setOppSector] = useState<string>("all");
@@ -219,7 +219,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
         </div>
       )}
 
-      {/* Search/research a ticker OR describe a screen — the prominent top entry. */}
+      {/* Search/research a ticker OR describe a candidate filter — the prominent top entry. */}
       <div style={{ position: "relative", marginTop: 12, marginBottom: 4 }}>
         <ResearchSearchBar
           onSelectSymbol={(ticker) => onOpenResearch(ticker, { source: "search", portfolio_tags: ["explicit-lookup"] })}
@@ -229,17 +229,17 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
         />
       </div>
 
-      {/* ── Inline screener results ──────────────────────────────── */}
+      {/* ── Inline candidate-filter results ──────────────────────── */}
       {(screenLoading || screenResult) && (
         <div style={{ marginTop: 12, marginBottom: 12 }}>
           {screenLoading ? (
             <div style={{ padding: "16px 0", fontSize: "0.82rem", color: "var(--muted)", fontStyle: "italic" }}>
-              Screening…
+              Filtering candidates…
             </div>
           ) : screenResult && !screenResult.ok ? (
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
               <span style={{ fontSize: "0.82rem", color: "var(--tone-bad, #f87171)" }}>
-                {screenResult.error || "Screen failed. Try rephrasing your criteria."}
+                {screenResult.error || "Filter failed. Try rephrasing your criteria."}
               </span>
               <button onClick={() => setScreenResult(null)} style={clearBtn}>Clear</button>
             </div>
@@ -328,7 +328,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
         </div>
       )}
 
-      {/* ── Ideas feed (portfolio-name starters + filters + compare + grid) ── */}
+      {/* ── Research candidates (portfolio-name starters + filters + compare + grid) ── */}
       {view === "ideas" && (
         <>
           <PortfolioResearchStarter onOpenResearch={onOpenResearch} />
@@ -347,7 +347,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
                   fontSize: "0.78rem", color: "var(--text)", lineHeight: 1.5,
                   display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap",
                 }}>
-                  <span>You&apos;re seeing a preview of Dawo&apos;s research. Pro unlocks the full ranked feed with unlimited depth.</span>
+                  <span>You&apos;re seeing a preview of Dawo&apos;s research candidates. Pro unlocks the full research set with unlimited depth.</span>
                   <a href="#settings/billing" style={{ fontWeight: 600, color: "var(--accent-text, var(--accent))", whiteSpace: "nowrap" }}>
                     See Pro →
                   </a>
@@ -355,7 +355,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
               )}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
                 <h2 className="rd-display" style={{ fontSize: "0.95rem", fontWeight: 700, color: "var(--text)", margin: 0 }}>
-                  Ideas <span className="rd-num" style={{ color: "var(--muted)", fontWeight: 500 }}>({filteredOpps.length})</span>
+                  Research candidates <span className="rd-num" style={{ color: "var(--muted)", fontWeight: 500 }}>({filteredOpps.length})</span>
                 </h2>
                 {compareSet.size >= 2 && (
                   <button onClick={() => setShowCompare((v) => !v)} style={{
@@ -403,10 +403,10 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
             screenedCandidateCount > 0 && !loading ? null : (
               <div style={{ padding: "18px 0 32px", fontSize: "0.85rem", color: "var(--muted)", textAlign: "center" }}>
                 {loading
-                  ? "Loading ranked ideas…"
+                  ? "Loading research candidates…"
                   : meta?.deep_analyzed_count
-                    ? "Full analyst-ranked feed is empty right now; screened candidates above are ready to examine."
-                    : "No ranked ideas yet. Use the search above to screen for stocks."}
+                    ? "Full research-candidate set is empty right now; candidate filters above are ready to examine."
+                    : "No research candidates yet. Use the search above to research a ticker or test a candidate filter."}
               </div>
             )
           )}
@@ -668,7 +668,7 @@ function ScreenedCandidatesSection({ onOpenResearch, onCountChange, isWatched, o
 
   if (loading && candidates.length === 0) {
     return (
-      <section className="ideaCandidateStarter" aria-label="Screened candidates">
+      <section className="ideaCandidateStarter" aria-label="Research candidates">
         <IdeaCandidatesHeader count={null} />
         <div className="ideaCandidateGrid" aria-hidden="true">
           {Array.from({ length: 6 }).map((_, idx) => (
@@ -682,7 +682,7 @@ function ScreenedCandidatesSection({ onOpenResearch, onCountChange, isWatched, o
   if (failed || candidates.length === 0) return null;
 
   return (
-    <section className="ideaCandidateStarter" aria-label="Screened candidates">
+    <section className="ideaCandidateStarter" aria-label="Research candidates">
       <IdeaCandidatesHeader count={candidates.length} />
       <div className="ideaCandidateGrid">
         {candidates.map((idea) => (
@@ -705,9 +705,9 @@ function IdeaCandidatesHeader({ count }: { count: number | null }) {
   return (
     <div className="ideaCandidateHeader">
       <div>
-        <h2 className="ideaCandidateTitle">Screened candidates</h2>
+        <h2 className="ideaCandidateTitle">Research candidates</h2>
         <p className="ideaCandidateCopy">
-          Low-cost screens surface names worth testing before a full analyst run.
+          Candidate filters surface names to examine. They are not recommendations.
         </p>
       </div>
       <span className="ideaCandidateCount">
@@ -774,7 +774,7 @@ function IdeaCandidateCard({ idea, runId, onOpenResearch, onDismiss, isWatched, 
       <div className="ideaCandidateTop">
         <div className="ideaCandidateIdentity">
           <span className="ideaCandidateTicker">{symbol}</span>
-          <span className="ideaCandidateName">{idea.name || idea.sector || "Screened name"}</span>
+          <span className="ideaCandidateName">{idea.name || idea.sector || "Research candidate"}</span>
         </div>
         <div className="ideaCandidateScore">
           <span className="ideaCandidateScoreValue rd-num">{score == null ? "—" : score}</span>
@@ -786,7 +786,7 @@ function IdeaCandidateCard({ idea, runId, onOpenResearch, onDismiss, isWatched, 
         <span className="ideaCandidateBadge">{channel}</span>
         {idea.has_full_read
           ? <span className="ideaCandidateBadge isReady">Full read available</span>
-          : <span className="ideaCandidateBadge">Screened candidate</span>}
+          : <span className="ideaCandidateBadge">Research candidate</span>}
         {idea.held && <span className="ideaCandidateBadge isHeld">Owned</span>}
       </div>
 
@@ -918,7 +918,7 @@ function ideaCandidateSignals(idea: IdeaCandidate): IdeaCandidateReason[] {
     .forEach((item) => add(item.code, item.label, item.score));
 
   if (negativeGrowth) {
-    add("growth_blocked", `EPS growth ${formatGrowthPct(eps)}; do not treat this as a growth screen`, 0);
+    add("growth_blocked", `EPS growth ${formatGrowthPct(eps)}; do not treat this as growth evidence`, 0);
   }
 
   if (signals.length < 3) {
@@ -940,9 +940,9 @@ function ideaCandidateHeadline(symbol: string, idea: IdeaCandidate, signals: Ide
     .filter(Boolean)
     .slice(0, 2);
   if (primary.length > 0) {
-    return `${symbol} screens on ${primary.map(lowerFirst).join(primary.length === 2 ? " and " : "")}.`;
+    return `${symbol} meets the filter on ${primary.map(lowerFirst).join(primary.length === 2 ? " and " : "")}.`;
   }
-  return cleanSentence(idea.why_surfaced) || `${symbol} screened well enough to examine.`;
+  return cleanSentence(idea.why_surfaced) || `${symbol} has enough evidence to examine.`;
 }
 
 function ideaCandidateCaveat(idea: IdeaCandidate): string {
@@ -1102,7 +1102,7 @@ function makeIdeaWatchNote(idea: IdeaCandidate, ctx: {
     source: "research_candidate",
     source_label: ctx.channel,
     reason: ctx.reason,
-    next_check: ctx.caveat || "Open the full read to test the driver math, valuation bridge, and evidence behind the screen.",
+    next_check: ctx.caveat || "Open the full read to test the driver math, valuation bridge, and evidence behind the filter.",
     score: ctx.score,
     run_id: ctx.runId,
     channel: idea.channel,

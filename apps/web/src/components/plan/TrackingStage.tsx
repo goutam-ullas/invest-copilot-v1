@@ -14,8 +14,9 @@ import React, { useEffect, useState } from "react";
 import { getIps, type TransitionPlan } from "@/lib/client";
 import {
   SAVED_REVISIT_TRIGGER_EVENT,
+  classifySavedRevisitTriggers,
   readSavedRevisitTriggers,
-  type SavedRevisitTrigger,
+  type ClassifiedRevisitTrigger,
 } from "@/lib/manualConcentration";
 import { Card, Caveat, SectionHeading, money, pct } from "./shared";
 import { SLEEVE_COLOURS } from "./FrontierStage";
@@ -41,7 +42,7 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
   // quotes it rather than a number written into the copy.
   const [band, setBand] = useState<number | null>(null);
   const [nameLimit, setNameLimit] = useState<number | null>(null);
-  const [quickTriggers, setQuickTriggers] = useState<SavedRevisitTrigger[]>([]);
+  const [quickTriggers, setQuickTriggers] = useState<ClassifiedRevisitTrigger[]>([]);
   useEffect(() => {
     let alive = true;
     getIps(plan.id).then((r: any) => {
@@ -55,7 +56,7 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
   useEffect(() => {
     const load = () => {
       try {
-        setQuickTriggers(readSavedRevisitTriggers(window.localStorage));
+        setQuickTriggers(classifySavedRevisitTriggers(readSavedRevisitTriggers(window.localStorage)));
       } catch {
         setQuickTriggers([]);
       }
@@ -146,7 +147,7 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
                   {quickTriggers.slice(0, 3).map((trigger) => (
                     <div key={trigger.id} style={{ display: "grid", gap: 4, paddingBottom: 10, borderBottom: "1px solid var(--border-soft, var(--border))" }}>
                       <div style={{ fontSize: "0.82rem", fontWeight: 650, color: "var(--text)" }}>
-                        {trigger.symbol}: {trigger.label}{trigger.date ? ` on ${trigger.date}` : ""}
+                        {trigger.symbol}: {trigger.label} · {trigger.stateLabel} · {trigger.timingLabel}
                       </div>
                       <div style={{ fontSize: "0.76rem", color: "var(--text-2)", lineHeight: 1.55 }}>
                         {trigger.note} At save time, all-in exposure was {pct(trigger.exposurePct / 100, 1)} against a {pct(trigger.targetWeightPct / 100, 0)} target.

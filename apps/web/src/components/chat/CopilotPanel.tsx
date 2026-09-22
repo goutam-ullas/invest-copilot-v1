@@ -90,8 +90,8 @@ const PLACEHOLDERS: Record<Screen, string> = {
   portfolio: "Is my portfolio too risky?",
   analysis: "What should I prioritize?",
   research: "Is AAPL expensive?",
-  opportunities: "Why this stock — or find safer?",
-  deploy: "Where should I deploy new capital?",
+  opportunities: "Research a holding or ticker",
+  deploy: "Place cash inside the plan",
 };
 
 function planPlaceholder(context?: PlanAssistantContext | null): string {
@@ -149,9 +149,9 @@ const TOOL_LABELS: Record<string, string> = {
   earnings_prediction: "Predicting earnings surprise",
   options_deep_dive: "Reading options market",
   // Discovery tools
-  natural_language_screen: "Searching for stocks",
-  get_opportunities: "Finding opportunities",
-  rank_symbols: "Ranking stocks",
+  natural_language_screen: "Checking the research universe",
+  get_opportunities: "Reading research candidates",
+  rank_symbols: "Comparing symbols",
   etf_analysis: "Analyzing ETF",
   sector_lens: "Analyzing the sector",
   market_pulse: "Reading the market",
@@ -192,8 +192,8 @@ function cleanToolSummary(toolName: string, summary: string | undefined, result:
 // Tools whose results are visual/interactive enough to be worth the working
 // surface (right panel). On desktop these auto-promote to the panel and show
 // a compact chip in chat instead of a full inline card (no double-render).
-// Scannable/compact tools (screener, forensic, sizing, opportunities) stay
-// inline. Each listed tool has a real renderer in CanvasPanel's PanelBody.
+// Compact tools stay inline. Each listed tool has a real renderer in
+// CanvasPanel's PanelBody.
 // A2 — mid-stream steering UX. Default off; when on, the composer stays usable
 // during a stream and Enter sends a redirect into the running analysis. Matches
 // the backend CHAT_STEERING_ENABLED gate.
@@ -342,15 +342,13 @@ type DepthMode = "quick" | "auto" | "deep";
 const TOOL_SHORTCUTS: {
   icon: IconName;
   label: string;
-  actionType: "stress_test" | "what_if" | "screen" | "forensics";
+  actionType: ActionType;
   tip: string;
 }[] = [
   { icon: "actions", label: "Crash test", actionType: "stress_test",
     tip: "What would happen to my portfolio in a downturn?" },
   { icon: "whatif", label: "What if...", actionType: "what_if",
     tip: "See what happens if I buy, sell, or change a position" },
-  { icon: "search", label: "Find stocks", actionType: "screen",
-    tip: "Describe what you want and I'll find matching stocks" },
   { icon: "document", label: "Check the books", actionType: "forensics",
     tip: "Look for red flags in a company's financials" },
 ];
@@ -1045,13 +1043,17 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
         return;
       }
       if (cmd === "/screen") {
-        sendWithContext(`Screen for stocks: ${arg || "quality value growth"}`);
+        sendWithContext(
+          arg
+            ? `Do not screen for new stocks. Use "${arg}" only as research context, then help me connect it to holdings I already own or a ticker I name.`
+            : "Dawo is scoped to decisions around holdings I already own. Help me research a holding I name, or show which parts of my current portfolio need evidence, tax-cost, or revisit work.",
+        );
         setChatSendCount((c) => c + 1);
         return;
       }
       if (cmd === "/compare" && arg) {
         const symbols = arg.split(/[,\s]+/).filter(Boolean).map(s => s.toUpperCase()).join(", ");
-        sendWithContext(`Compare ${symbols} head to head on valuation, quality, and momentum.`);
+        sendWithContext(`Compare ${symbols} head to head as research: valuation, quality, evidence strength, concentration impact, and what would make each thesis worth revisiting. Do not recommend a trade.`);
         setChatSendCount((c) => c + 1);
         return;
       }
@@ -2416,7 +2418,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
         </div>
       )}
 
-      {/* ── Action Picker (one of: stress/whatif/screen/forensics) ─── */}
+      {/* ── Action Picker (one of: stress/whatif/forensics) ─── */}
       {openAction && (
         <div style={{ padding: "0 12px 8px" }}>
           <ActionPanel

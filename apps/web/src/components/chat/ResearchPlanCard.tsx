@@ -93,7 +93,7 @@ export function ResearchPlanCard({
           Research plan
         </div>
         <div style={{ fontSize: "0.82rem", color: "var(--text-2)", lineHeight: 1.45 }}>
-          {result.user_message || "I couldn't build a research plan for that. Tell me what to screen for (e.g. 'quality growth tech under $50B')."}
+          {result.user_message || "I couldn't build a research plan for that. Tell me the holding, ticker, or portfolio question you want researched."}
         </div>
       </Card>
     );

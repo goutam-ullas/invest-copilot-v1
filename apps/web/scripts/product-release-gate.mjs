@@ -51,6 +51,10 @@ function readSource(localPath) {
   return fs.readFileSync(path.join(repoRoot, localPath), "utf8");
 }
 
+function stripSourceComments(source) {
+  return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+}
+
 async function timed(label, fn) {
   const started = Date.now();
   try {
@@ -549,6 +553,13 @@ function checkSourceProductShape() {
   const portfolioPath = "apps/web/src/components/screens/PortfolioScreen.tsx";
   const welcomePath = "apps/web/src/components/onboarding/WelcomeCard.tsx";
   const manualCheckPath = "apps/web/src/components/activation/ManualConcentrationCheck.tsx";
+  const manualConcentrationPath = "apps/web/src/lib/manualConcentration.ts";
+  const revisitCenterPath = "apps/web/src/components/portfolio/RevisitTriggerCenter.tsx";
+  const trackingPath = "apps/web/src/components/plan/TrackingStage.tsx";
+  const commandPalettePath = "apps/web/src/components/chat/CommandPalette.tsx";
+  const contextualSuggestionsPath = "apps/web/src/components/chat/contextualSuggestions.ts";
+  const copilotPanelPath = "apps/web/src/components/chat/CopilotPanel.tsx";
+  const chatEmptyStatePath = "apps/web/src/components/chat/EmptyState.tsx";
   const opportunitiesPath = "apps/web/src/components/screens/OpportunitiesScreen.tsx";
   const analysisTerminalPath = "apps/web/src/components/screens/AnalysisTerminal.tsx";
   const clientPath = "apps/web/src/lib/client.ts";
@@ -645,6 +656,13 @@ function checkSourceProductShape() {
   const portfolio = readSource(portfolioPath);
   const welcome = readSource(welcomePath);
   const manualCheck = readSource(manualCheckPath);
+  const manualConcentration = readSource(manualConcentrationPath);
+  const revisitCenter = readSource(revisitCenterPath);
+  const tracking = readSource(trackingPath);
+  const commandPalette = readSource(commandPalettePath);
+  const contextualSuggestions = readSource(contextualSuggestionsPath);
+  const copilotPanel = readSource(copilotPanelPath);
+  const chatEmptyState = readSource(chatEmptyStatePath);
   const analysisTerminal = readSource(analysisTerminalPath);
   const appCss = readSource(appCssPath);
   const client = readSource(clientPath);
@@ -682,6 +700,53 @@ function checkSourceProductShape() {
     "app_onboarding_manual_quick_check",
     "Authenticated onboarding must offer a manual big-position check before requiring import or broker connection.",
     { files: [rel(path.join(repoRoot, portfolioPath)), rel(path.join(repoRoot, welcomePath)), rel(path.join(repoRoot, manualCheckPath))] }
+  );
+  assertBlock(
+    portfolio.includes("RevisitTriggerCenter") &&
+      tracking.includes("classifySavedRevisitTriggers") &&
+      tracking.includes("trigger.stateLabel") &&
+      manualConcentration.includes("classifySavedRevisitTriggers") &&
+      manualConcentration.includes("state = \"due\"") &&
+      revisitCenter.includes("What Dawo is watching for you") &&
+      revisitCenter.includes("dueCount"),
+    "revisit_triggers_fire_in_product",
+    "Saved revisit triggers must surface as due/upcoming/watching in Portfolio and Tracking.",
+    { files: [rel(path.join(repoRoot, portfolioPath)), rel(path.join(repoRoot, trackingPath)), rel(path.join(repoRoot, manualConcentrationPath)), rel(path.join(repoRoot, revisitCenterPath))] }
+  );
+  const visibleCopilotEntrySource = stripSourceComments([
+    commandPalette,
+    contextualSuggestions,
+    copilotPanel,
+    chatEmptyState,
+  ].join("\n"));
+  const discoveryPatterns = [
+    /Screen for stocks/i,
+    /Find stocks/i,
+    /Top opportunities/i,
+    /Best opportunity/i,
+    /ideas feed/i,
+    /Build me a deployment plan/i,
+    /Where should I deploy/i,
+    /Where should I lean/i,
+    /IPO calendar/i,
+    /Best sector right now/i,
+    /Sector rotation signals/i,
+  ];
+  assertBlock(
+    discoveryPatterns.every((pattern) => !pattern.test(visibleCopilotEntrySource)) &&
+      commandPalette.includes("Set revisit triggers") &&
+      contextualSuggestions.includes("Research a holding") &&
+      copilotPanel.includes("Do not screen for new stocks") &&
+      chatEmptyState.includes("Research what you already own") &&
+      chatEmptyState.includes("Place cash inside the plan"),
+    "copilot_entry_points_scoped_to_holdings",
+    "Visible copilot entry points must stay scoped to holdings, policy, cost, and revisit work rather than stock discovery.",
+    { files: [
+      rel(path.join(repoRoot, commandPalettePath)),
+      rel(path.join(repoRoot, contextualSuggestionsPath)),
+      rel(path.join(repoRoot, copilotPanelPath)),
+      rel(path.join(repoRoot, chatEmptyStatePath)),
+    ] }
   );
   assertBlock(
     />What changed<\/h2>/.test(portfolio) &&
@@ -731,7 +796,7 @@ function checkSourceProductShape() {
       opportunities.indexOf("<ScreenedCandidatesSection") >= 0 &&
       opportunities.indexOf("<PortfolioResearchStarter") < opportunities.indexOf("<ScreenedCandidatesSection"),
     "research_portfolio_cards_before_discovery",
-    "Research stocks tab must lead with portfolio-name cards before the cheap ideas feed.",
+    "Research stocks tab must lead with portfolio-name cards before broader research candidates.",
     { file: rel(path.join(repoRoot, opportunitiesPath)) }
   );
   assertBlock(

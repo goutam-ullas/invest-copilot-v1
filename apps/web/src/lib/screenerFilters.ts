@@ -1,17 +1,16 @@
-// Shared helpers for rendering NL-screener "filters applied" chips, so the
-// Research and Opportunities surfaces show how a natural-language query was
+// Shared helpers for rendering candidate-filter chips, so the Research surface
+// shows how a natural-language query was
 // interpreted (incl. the GARP/PEG factor-proxy mapping) consistently.
 
-// One-click preset screens (shared by the Research + Opportunities search
-// bars). Each exercises real screener capabilities — literal PEG/EPS-growth,
+// One-click preset filters. Each exercises real screener capabilities — literal PEG/EPS-growth,
 // market-cap thresholds, sector + value/quality/momentum/dividend factors.
 export const SCREEN_PRESETS: { label: string; query: string }[] = [
   { label: "GARP", query: "GARP: EPS growth >= 15%, PEG < 1.5, market cap > $5B" },
-  { label: "Quality value", query: "large-cap quality value stocks with P/E under 18" },
-  { label: "Dividend income", query: "dividend stocks with yield above 3%, market cap > $10B" },
-  { label: "High growth tech", query: "technology stocks with EPS growth >= 20%" },
-  { label: "Cheap large caps", query: "large cap stocks with P/E under 15" },
-  { label: "Momentum leaders", query: "large-cap momentum stocks" },
+  { label: "Quality value", query: "large-cap quality value companies with P/E under 18" },
+  { label: "Dividend income", query: "companies with dividend yield above 3%, market cap > $10B" },
+  { label: "High growth tech", query: "technology companies with EPS growth >= 20%" },
+  { label: "Low P/E large caps", query: "large cap companies with P/E under 15" },
+  { label: "Momentum check", query: "large-cap companies with high momentum scores" },
 ];
 
 export const FILTER_FIELD_LABEL: Record<string, string> = {

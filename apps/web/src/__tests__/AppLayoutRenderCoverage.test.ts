@@ -370,7 +370,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(GLOBALS_SRC).toContain(".portfolioSymbolCard");
   });
 
-  it("keeps the cheap ideas engine connected to the Research stocks tab", () => {
+  it("keeps the research-candidate engine connected to the Research stocks tab", () => {
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("function ScreenedCandidatesSection");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("function IdeaCandidateCard");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("ideasDiscover(18)");

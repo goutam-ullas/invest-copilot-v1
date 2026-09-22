@@ -108,7 +108,7 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
         cards: [
           { icon: "M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12", label: "Upload your portfolio", subtitle: "Get updates on your own holdings", action: "upload" },
           { icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z", label: "What's moving the market?", subtitle: "Indices, sectors, rates today", message: "What's driving the broad market today — indices, sectors, rates, and risk appetite? Keep it to what matters." },
-          { icon: "M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z", label: "Today's top idea", subtitle: "A fresh opportunity to research", message: "Show me a timely, high-quality opportunity worth researching today, with the bull and bear case." },
+          { icon: "M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z", label: "Research a ticker", subtitle: "Bring a name, get the read", message: "I want to research a ticker I already have in mind. Ask me for the symbol, then show what the price assumes and what evidence matters." },
         ],
       };
     }
@@ -116,7 +116,7 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
     const topU = topHoldings(holdings, 1);
     const cards: Card[] = [
       { icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", label: "What changed today?", subtitle: "Earnings, ratings, filings, big moves", message: "Catch me up on what changed across my holdings today — earnings, ratings, filings, and big price moves. Lead with what actually matters and skip the noise." },
-      { icon: "M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z", label: "Anything to act on?", subtitle: "Signal vs noise, ranked", message: "Across today's updates on my portfolio, is there anything that actually warrants action versus just noise? Rank by importance and explain why." },
+      { icon: "M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z", label: "Anything worth reviewing?", subtitle: "Signal vs noise, ranked", message: "Across today's updates on my portfolio, what is decision-relevant versus just noise? Rank by importance and explain why." },
       { icon: "M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z", label: "Any thesis at risk?", subtitle: "What's under pressure + the trigger", message: "Which of my holdings' theses are under pressure right now, and what's the specific trigger? Tell me what would confirm or break each one." },
     ];
     if (topU.length > 0) {
@@ -178,24 +178,31 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
   }
 
   if (screen === "opportunities") {
+    const top = topHoldings(holdings, 1);
+    const cards: Card[] = [];
+    if (top.length > 0) {
+      cards.push({ icon: "M15 12a3 3 0 11-6 0 3 3 0 016 0z", label: `Open ${top[0].symbol}`, subtitle: "Research your largest holding", message: `Open the research read on ${top[0].symbol}, my largest holding. Start with what the price assumes and what evidence supports or weakens it.` });
+    } else {
+      cards.push({ icon: "M15 12a3 3 0 11-6 0 3 3 0 016 0z", label: "Research a ticker", subtitle: "Bring a name, get the read", message: "I want to research a ticker I already have in mind. Ask me for the symbol, then show what the price assumes and what evidence matters." });
+    }
+    cards.push(
+      { icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z", label: "Compare my holdings", subtitle: "Evidence, valuation, concentration", message: "Compare my largest holdings on evidence quality, valuation pressure, and concentration impact. Do not recommend a trade." },
+      { icon: "M13 10V3L4 14h7v7l9-11h-7z", label: "What is priced in?", subtitle: "Growth, margin, evidence", message: "For a holding I name, show what growth or margin the market is pricing in and how that compares with dated evidence." },
+      { icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", label: "Set a watch trigger", subtitle: "What would change the read", message: "Help me turn a holding's thesis into a specific revisit trigger tied to a driver print, date, or policy band." },
+    );
     return {
-      heading: "Ideas that fit your portfolio",
-      cards: [
-        { icon: "M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z", label: "Best opportunity for me", subtitle: "Matched to your portfolio gaps", message: "Which opportunity from the ideas feed best fits my portfolio's gaps? Walk me through why." },
-        { icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z", label: "Explain the top pick", subtitle: "Bull case, bear case, what to watch", message: "Walk me through the #1 ranked opportunity. What's the bull case, bear case, and what would you watch?" },
-        { icon: "M4 6h16M4 12h8m-8 6h16", label: "Fill my sector gaps", subtitle: "Ideas where I'm underweight", message: "Show me opportunities in sectors I'm underweight. Rank by conviction." },
-        { icon: "M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z", label: "Find dividend plays", subtitle: "Quality income stocks I don't own", message: "Find high-quality dividend stocks I don't already own. Piotroski 7 or above, yield over 2%." },
-      ],
+      heading: "Research what you already own",
+      cards: cards.slice(0, 4),
     };
   }
 
   if ((screen as string) === "sectors" || (screen as string) === "markets") {
     return {
-      heading: "Markets — sectors & macro",
+      heading: "Sector exposure in your portfolio",
       cards: [
-        { icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z", label: "Best sector right now?", subtitle: "Valuation + momentum + macro", message: "Which sector has the strongest outlook right now? Consider valuation, earnings momentum, and macro positioning." },
-        { icon: "M13 10V3L4 14h7v7l9-11h-7z", label: "Sector rotation signals", subtitle: "What's gaining, what's fading", message: "Are there any sector rotation signals? Which sectors are gaining momentum and which are losing it?" },
-        { icon: "M4 6h16M4 12h8m-8 6h16", label: "My sector exposure", subtitle: "Where am I overweight?", message: "How is my portfolio positioned across sectors? Am I overweight or underweight anywhere that matters?" },
+        { icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z", label: "My sector exposure", subtitle: "Where concentration hides", message: "How is my portfolio positioned across sectors? Where is concentration higher than it first appears?" },
+        { icon: "M13 10V3L4 14h7v7l9-11h-7z", label: "Sector risk to holdings", subtitle: "What would change the read", message: "Which sectors matter most to my current holdings, and what specific macro or earnings print would change that read?" },
+        { icon: "M4 6h16M4 12h8m-8 6h16", label: "Fund look-through", subtitle: "Hidden sector overlap", message: "Where do my funds add hidden sector exposure on top of my direct stock positions?" },
         { icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", label: "Macro impact", subtitle: "Rates, growth, inflation → sectors", message: "How would rising rates, slowing growth, or inflation affect each sector? Map the macro risks to my holdings." },
       ],
     };
@@ -219,7 +226,7 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
     return {
       heading: "Your research library",
       cards: [
-        { icon: "M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z", label: "Star a symbol", subtitle: "From Ideas or Board", message: "Show me the top 5 ideas ranked by upside. I'll star the ones I want to track." },
+        { icon: "M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z", label: "Research a symbol", subtitle: "Bring a ticker, save the read", message: "I want to research a ticker I already have in mind. Ask me for the symbol, then show the read I can save." },
         { icon: "M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4", label: "Save an analysis", subtitle: "Cmd+S after any tool runs", message: "Diagnose my portfolio so I can save the results with Cmd+S." },
       ],
     };
@@ -227,11 +234,11 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
 
   if ((screen as string) === "ipo") {
     return {
-      heading: "IPO research",
+      heading: "IPO research for a name you bring",
       cards: [
-        { icon: "M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z", label: "IPO calendar", subtitle: "What's coming up next", message: "What IPOs are coming up in the next few weeks? Show the calendar with price ranges, expected proceeds, and sectors." },
+        { icon: "M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z", label: "Research an IPO", subtitle: "Ask for company or ticker", message: "I want to research an IPO I already know about. Ask me for the company or ticker, then show business quality, valuation context, risks, and lockup dates." },
         { icon: "M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z", label: "Scan S-1 risks", subtitle: "Red flags in the prospectus", message: "Scan the S-1 for an IPO I'll name and pull out the most serious risk factors — concentration, dilution, governance, and cash runway." },
-        { icon: "M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z", label: "Is this IPO fairly priced?", subtitle: "Valuation vs peers", message: "Give me your IPO verdict on a ticker I'll name — is it fairly priced? Compare its implied valuation to peers and call it cheap, fair, or expensive." },
+        { icon: "M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z", label: "Valuation context", subtitle: "What the price requires", message: "For an IPO I'll name, compare the implied valuation to peers and explain what the price requires, without telling me whether to buy it." },
         { icon: "M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z", label: "Lockup expiration", subtitle: "Float expansion risk", message: "When does the lockup expire on an IPO I'll name, and how much does the float expand? Flag the selling-pressure risk." },
       ],
     };
@@ -318,23 +325,21 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
   }
 
   if (screen === "deploy") {
-    // The Deploy surface is the "I have $X — what now?" moment. Frame the chat
-    // around the deployment decision (the regime read, portfolio fit, the plan,
-    // entry timing) — not the generic portfolio diagnostic. Research, not advice:
-    // Dawo supplies the case + names; the allocation call stays the user's.
+    // Legacy route, product-scoped: cash is analyzed against the user's current
+    // book and policy. No name generation, no target proposal.
     const sector = biggestSector(holdings);
     const cards: Card[] = [
-      { icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z", label: "Where should I lean?", subtitle: "What the regime favors now", message: "I've got cash to put to work. Given the current market regime, which sectors and factors does the cycle favor right now — and where does it say to be cautious? Keep it grounded in the regime read." },
-      { icon: "M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z", label: "Build me a deployment plan", subtitle: "Sized by conviction, work shown", message: "Build me a deployment plan for new capital — screen for high-quality names in the sectors the regime favors, size them by conviction, and show your work. This is research; the call is mine." },
+      { icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z", label: "What would cash change?", subtitle: "Exposure before action", message: "If I hold new cash for now, what changes in concentration, risk, currency exposure, and policy drift versus my current portfolio?" },
+      { icon: "M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z", label: "Against my policy", subtitle: "Bands closer or offside", message: "Compare cash against my written target policy. Which bands get closer, which stay offside, and what remains undecided?" },
     ];
     if (sector) {
       const pct = (sector.pct * 100).toFixed(0);
-      cards.push({ icon: "M4 6h16M4 12h8m-8 6h16", label: `You're ${pct}% in ${sector.name}`, subtitle: "Where new capital diversifies", message: `My portfolio is ${pct}% ${sector.name}. If I'm adding new capital, which underweight sectors should it fill to cut that concentration without selling — and what quality names fit?` });
+      cards.push({ icon: "M4 6h16M4 12h8m-8 6h16", label: `You're ${pct}% in ${sector.name}`, subtitle: "How cash changes the read", message: `My portfolio is ${pct}% ${sector.name}. Show how much new cash would reduce that concentration if it stayed uninvested first, before I choose a target.` });
     } else {
-      cards.push({ icon: "M4 6h16M4 12h8m-8 6h16", label: "Quality names to start with", subtitle: "Matched to the regime", message: "I'm putting new capital to work and starting fresh. Screen for high-quality names in the sectors the regime favors right now — show me the top 5 with the bull and bear case." });
+      cards.push({ icon: "M4 6h16M4 12h8m-8 6h16", label: "Exposure before action", subtitle: "Sectors, factors, currencies", message: "Show my current sector, factor and currency exposure before I decide what this cash is for." });
     }
-    cards.push({ icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", label: "Deploy now or phase in?", subtitle: "Entry timing for this market", message: "Given current valuations and the regime, should I deploy all at once or phase in over several tranches? Walk me through the trade-off." });
-    return { heading: "Put new capital to work", cards: cards.slice(0, 4) };
+    cards.push({ icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", label: "Phase vs hold cash", subtitle: "Compare consequences", message: "Compare the consequences of phasing into my existing target versus holding cash: risk, opportunity cost, tax complexity and revisit dates." });
+    return { heading: "Place cash inside the plan", cards: cards.slice(0, 4) };
   }
 
   // Default / research / analysis
@@ -344,7 +349,7 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
       { icon: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2", label: "Review my portfolio", subtitle: "Full diagnostic with priorities", message: "Give me a comprehensive portfolio review. Lead with the single most important finding." },
       { icon: "M15 12a3 3 0 11-6 0 3 3 0 016 0z", label: "Deep dive on a stock", subtitle: "Pick any ticker", message: "Give me a deep dive on NVDA. Is the valuation justified, what's the bear case, and what would break the thesis?" },
       { icon: "M13 10V3L4 14h7v7l9-11h-7z", label: "Crash-test my portfolio", subtitle: "What if markets drop?", message: "Run all stress test scenarios on my portfolio (2020 COVID, 2008 crisis, rate shock, tech crash). What's my worst case?" },
-      { icon: "M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z", label: "Find new stocks", subtitle: "Quality names I'm missing", message: "Screen for quality stocks in sectors I'm under-exposed to. Show top 5 candidates per missing sector." },
+      { icon: "M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z", label: "Set watch triggers", subtitle: "What would bring me back", message: "Turn the biggest risks in this review into watch conditions: drift bands, thesis breaks, tax dates and portfolio changes." },
     ],
   };
 }

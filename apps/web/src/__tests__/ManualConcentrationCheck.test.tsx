@@ -6,6 +6,7 @@ import { ManualConcentrationCheck } from "@/components/activation/ManualConcentr
 import {
   SAVED_REVISIT_TRIGGERS_KEY,
   calculateManualConcentrationCheck,
+  classifySavedRevisitTriggers,
   readSavedRevisitTriggers,
 } from "@/lib/manualConcentration";
 
@@ -105,5 +106,53 @@ describe("manual concentration check", () => {
     expect(onUseData).toHaveBeenCalledOnce();
 
     window.removeEventListener("dawo-manual-check-completed", onCompleted);
+  });
+
+  it("classifies saved revisit triggers as due, upcoming, or watching", () => {
+    const today = new Date("2026-09-22T12:00:00Z");
+    const triggers = classifySavedRevisitTriggers([
+      {
+        id: "watch",
+        symbol: "MSFT",
+        kind: "driver_print",
+        label: "Driver print",
+        date: null,
+        note: "Watch cloud growth.",
+        exposurePct: 12,
+        targetWeightPct: 15,
+        createdAt: "2026-09-20T00:00:00.000Z",
+        source: "manual_check",
+      },
+      {
+        id: "due",
+        symbol: "ACME",
+        kind: "vest_date",
+        label: "Vest date",
+        date: "2026-09-20",
+        note: "Next vest.",
+        exposurePct: 41.5,
+        targetWeightPct: 15,
+        createdAt: "2026-09-21T00:00:00.000Z",
+        source: "manual_check",
+      },
+      {
+        id: "soon",
+        symbol: "NVDA",
+        kind: "long_term_date",
+        label: "Long-term date",
+        date: "2026-10-02",
+        note: "Lot date.",
+        exposurePct: 18,
+        targetWeightPct: 15,
+        createdAt: "2026-09-19T00:00:00.000Z",
+        source: "manual_check",
+      },
+    ], today);
+
+    expect(triggers.map((trigger) => [trigger.id, trigger.state, trigger.timingLabel])).toEqual([
+      ["due", "due", "2d overdue"],
+      ["soon", "upcoming", "in 10d"],
+      ["watch", "watching", "No date set"],
+    ]);
   });
 });

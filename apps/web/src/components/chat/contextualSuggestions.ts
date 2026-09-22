@@ -39,7 +39,7 @@ const DEMO_CHIPS: SuggestionChip[] = [
   { label: "Review this portfolio", message: "Give me a quick review of this sample portfolio. What stands out?" },
   { label: "Biggest risk?", message: "What is the single biggest risk in this portfolio?" },
   { label: "Stress test: tech crash", message: "What happens to this portfolio if tech stocks drop 30%?" },
-  { label: "Missing sectors?", message: "What sectors is this portfolio missing? Suggest quality stocks to fill the gaps." },
+  { label: "Hidden exposure?", message: "Where is this portfolio more exposed than it looks: single names, sectors, factors, or funds?" },
 ];
 
 // ─── Helpers ────────────────────────────────────────────────────────
@@ -135,14 +135,14 @@ function portfolioChips(holdings: Holding[]): SuggestionChip[] {
     const sym = top3.map((h) => h.symbol).join(", ");
     out.push({
       label: `Compare my top ${top3.length}`,
-      message: `Compare my top ${top3.length} holdings (${sym}) across quality, valuation, and momentum. Which is the strongest, which is the weakest?`,
+      message: `Compare my top ${top3.length} holdings (${sym}) across quality, valuation, evidence strength, and concentration impact. What is fragile in each case?`,
     });
   }
 
   out.push({
-    label: "Analyze a $50k addition",
+    label: "What would cash change?",
     message:
-      "Analyze how a $50k addition could be allocated given my current portfolio. Walk through what the math implies for missing sectors, factor tilts, and risk-adjusted return — the decision is mine.",
+      "If I added $50k as cash first, what would change in concentration, sector mix, factor tilt, and risk before I decide where it belongs?",
   });
 
   return out.slice(0, 5);
@@ -154,7 +154,7 @@ function analysisChips(holdings: Holding[]): SuggestionChip[] {
     {
       label: "Full portfolio review",
       message:
-        "Give me a comprehensive portfolio review. Lead with the single most important diagnostic finding, then a ranked list of 5 observations worth understanding, with the data behind each.",
+        "Give me a comprehensive portfolio review. Lead with the single most important diagnostic finding, then the 5 observations worth understanding, with the data behind each.",
     },
   ];
 
@@ -180,8 +180,8 @@ function analysisChips(holdings: Holding[]): SuggestionChip[] {
       message: "Run all stress test scenarios on my portfolio (2020 COVID, 2008 crisis, rate shock, tech crash). What's my worst case?",
     },
     {
-      label: "Find new stocks",
-      message: "Screen for quality stocks in sectors I'm under-exposed to. Show top 5 candidates per missing sector with Piotroski + valuation.",
+      label: "Set watch conditions",
+      message: "Turn the biggest risks in this review into watch conditions: drift bands, thesis breaks, tax dates and portfolio changes.",
     },
   );
 
@@ -196,26 +196,26 @@ function researchChips(holdings: Holding[]): SuggestionChip[] {
     const sym = top3.map((h) => h.symbol).join(", ");
     out.push({
       label: "Compare my top holdings",
-      message: `Compare my top ${top3.length} holdings (${sym}) head to head — valuation, quality, momentum. Which is the strongest?`,
+      message: `Compare my top ${top3.length} holdings (${sym}) head to head: valuation, quality, evidence strength, and what each would make me watch.`,
     });
   }
 
   out.push(
     {
       label: "Quality red flags?",
-      message: "Run forensic checks on all my holdings. Flag any concerning Beneish, Piotroski, or Altman scores. Rank by severity.",
+      message: "Run forensic checks on all my holdings. Flag concerning Beneish, Piotroski, or Altman scores and explain why they matter for large positions.",
     },
     {
-      label: "Best opportunity?",
-      message: "Which stock in my portfolio has the most upside given valuation, consensus estimates, and momentum? Walk through your reasoning.",
+      label: "Most demanding price?",
+      message: "Which holding asks the most from the future price: growth, margins, or multiple? Show the evidence behind that demand.",
     },
     {
-      label: "Weakest positions",
-      message: "Which positions in my portfolio rate weakest on quality + valuation? Give me a ranked list with one reason per position.",
+      label: "Weak evidence?",
+      message: "Which holdings have the weakest evidence behind the current thesis? Give one concrete reason per position.",
     },
     {
-      label: "Find similar stocks",
-      message: "Find 5 stocks similar to my best-performing holdings but trading at lower multiples. Use quality screens (Piotroski ≥7) to filter.",
+      label: "What should I watch?",
+      message: "For my largest holdings, name the specific print or event that would make me revisit the thesis.",
     },
   );
 
@@ -284,89 +284,91 @@ function planChips(holdings: Holding[], context?: PlanAssistantContext | null): 
 }
 
 function opportunitiesChips(holdings: Holding[]): SuggestionChip[] {
-  return [
+  const top = topHoldingsByWeight(holdings, 1)[0];
+  const chips: SuggestionChip[] = [];
+  if (top) {
+    chips.push({
+      label: `Open ${top.symbol}`,
+      message: `Open the research read on ${top.symbol}, my largest holding. Start with what the price assumes and what evidence supports or weakens it.`,
+    });
+  }
+  chips.push(
     {
-      label: "Best opportunity for me",
-      message: "Which opportunity from the ideas feed best fits my portfolio's gaps? Walk me through why.",
+      label: "Research a holding",
+      message: "I want to research a holding I already own. Ask me for the ticker, then show price assumptions, evidence, bear case, and watch triggers.",
     },
     {
-      label: "Explain the top pick",
-      message: "Walk me through the #1 ranked opportunity. What's the bull case, bear case, and what would you watch?",
+      label: "Compare my holdings",
+      message: "Compare my largest holdings on evidence quality, valuation pressure, and concentration impact. Do not recommend a trade.",
     },
     {
-      label: "Fill my sector gaps",
-      message: "Show me opportunities in sectors I'm underweight. Rank by conviction.",
+      label: "What is priced in?",
+      message: "For a holding I name, show what growth or margin the market is pricing in and how that compares with dated evidence.",
     },
     {
-      label: "Find dividend plays",
-      message: "Find high-quality dividend stocks I don't already own. Piotroski 7 or above, yield over 2%.",
+      label: "Set a watch trigger",
+      message: "Help me turn a holding's thesis into a specific revisit trigger tied to a driver print, date, or policy band.",
     },
-  ];
+  );
+  return chips.slice(0, 5);
 }
 
-// ─── Deploy-tab chips (the "I have $X — what now?" moment) ──────────
-// Framed around the deployment decision — the regime read, the plan, portfolio
-// fit, entry timing. Research, not advice: Dawo supplies the case + names; the
-// allocation call stays the user's.
+// ─── Deploy-tab chips ───────────────────────────────────────────────
+// Legacy route, product-scoped: cash is analyzed against the user's current
+// book and policy. No name generation, no target proposal.
 function deployChips(holdings: Holding[]): SuggestionChip[] {
   const sector = biggestSector(holdings);
   const out: SuggestionChip[] = [
     {
-      label: "Where to lean now?",
-      message: "I've got cash to put to work. Which sectors and factors does the current market regime favor right now, and where should I be cautious? Keep it grounded in the regime read.",
+      label: "What would cash change?",
+      message: "If I hold new cash for now, what changes in concentration, risk, currency exposure, and policy drift versus my current portfolio?",
     },
     {
-      label: "Build a deployment plan",
-      message: "Build me a deployment plan for new capital — screen for high-quality names in the sectors the regime favors, size them by conviction, and show your work. Research, not advice — the call is mine.",
+      label: "Against my policy",
+      message: "Compare cash against my written target policy. Which bands get closer, which stay offside, and what remains undecided?",
     },
   ];
   if (sector) {
     out.push({
-      label: `Diversify out of ${sector}`,
-      message: `My portfolio leans heavily into ${sector}. If I'm adding new capital, which underweight sectors should it fill to cut that concentration without selling — and what quality names fit?`,
+      label: `${sector} concentration`,
+      message: `My portfolio leans heavily into ${sector}. Show how much new cash would reduce that concentration if it stayed uninvested first, before I choose a target.`,
     });
   } else {
     out.push({
-      label: "Fill my sector gaps",
-      message: "If I'm adding new capital, which underweight sectors should it fill to improve diversification? Suggest quality names that fit.",
+      label: "Exposure before action",
+      message: "Show my current sector, factor and currency exposure before I decide what this cash is for.",
     });
   }
   out.push({
-    label: "Now or phase in?",
-    message: "Given current valuations and the regime, should I deploy all at once or phase in over several tranches? Walk me through the trade-off.",
+    label: "Phase vs hold cash",
+    message: "Compare the consequences of phasing into my existing target versus holding cash: risk, opportunity cost, tax complexity and revisit dates.",
   });
   return out;
 }
 
 // ─── IPO-tab chips ──────────────────────────────────────────────────
-// Each message routes to a focused IPO tool (ipo_calendar / ipo_prospectus_risks
-// / ipo_verdict / ipo_lockup).
+// Focused IPO research for a named company, not a calendar or discovery feed.
 function ipoChips(): SuggestionChip[] {
   return [
     {
-      // → ipo_calendar (upcoming)
-      label: "IPO calendar",
-      message: "What IPOs are coming up in the next few weeks? Show the calendar with price ranges, expected proceeds, and sectors.",
+      label: "Research an IPO",
+      message: "I want to research an IPO I already know about. Ask me for the company or ticker, then show business quality, valuation context, risks, and lockup dates.",
     },
     {
-      // → ipo_prospectus_risks
       label: "Scan an S-1's risks",
       message: "Scan the S-1 for an IPO I'll name and pull out the most serious risk factors — concentration, dilution, governance, and cash runway.",
     },
     {
-      // → ipo_verdict (carries valuation_vs_peers)
-      label: "Is this IPO fairly priced?",
-      message: "Give me your IPO verdict on a ticker I'll name — is it fairly priced? Compare its implied valuation to peers and call it cheap, fair, or expensive.",
+      label: "Valuation context",
+      message: "For an IPO I'll name, compare the implied valuation to peers and explain what the price requires, without telling me whether to buy it.",
     },
     {
-      // → ipo_lockup
       label: "Lockup expiry risk",
       message: "When does the lockup expire on an IPO I'll name, and how much does the float expand? Flag the selling-pressure risk.",
     },
     {
-      // → ipo_calendar (recent)
-      label: "Recent IPO performance",
-      message: "Which IPOs priced in the last 90 days, and how are they trading versus their offer price?",
+      label: "What would I watch?",
+      message: "For an IPO I'll name, turn the prospectus risks and first public prints into revisit conditions.",
     },
   ];
 }
@@ -377,7 +379,6 @@ const _STAGE_TOOLS: [string, string[]][] = [
   ["sizing", ["position_sizing", "portfolio_what_if"]],
   ["risks", ["stress_test", "monte_carlo_simulation", "historical_scenario_replay"]],
   ["deep_dive", ["get_la_verdict", "valuation_deep_dive", "peer_comparison", "compare_symbols", "forensic_check"]],
-  ["idea_generation", ["natural_language_screen", "get_opportunities", "estimate_momentum"]],
   ["strategy", ["portfolio_summary", "factor_attribution", "concentration_analysis"]],
 ];
 
@@ -411,21 +412,14 @@ function postAnalysisChips(
       });
     }
     out.push({
-      label: "Find opportunities",
-      message: "Based on my portfolio's gaps, screen for the best opportunities to improve it.",
+      label: "Set watch triggers",
+      message: "Based on the portfolio gaps and concentration, turn the important issues into watch triggers.",
     });
     out.push({
-      label: "Deep dive on weakest holding",
-      message: "Which of my holdings rates weakest on quality + valuation? Deep dive on it.",
+      label: "Deep dive on fragile evidence",
+      message: "Which of my holdings has the most fragile evidence behind the thesis? Deep dive on that evidence.",
     });
     return out.slice(0, 4);
-  }
-
-  if (stage === "idea_generation") {
-    return [
-      { label: "Deep dive on top pick", message: "Deep dive on the top result — fundamentals, valuation, and competitive position. Does the thesis hold up?" },
-      { label: "Compare the finalists", message: "Compare the top candidates head to head across quality, valuation, and momentum." },
-    ];
   }
 
   if (stage === "deep_dive") {
@@ -460,8 +454,8 @@ function postAnalysisChips(
   }
   if (!completedTools.has("natural_language_screen")) {
     out.push({
-      label: "Find stocks to add",
-      message: "Based on what you just found, screen for stocks that would improve my portfolio. Rank by fit.",
+      label: "Tie it to my holdings",
+      message: "Based on what you just found, show which of my current holdings or policy choices it affects.",
     });
   }
   out.push({
@@ -560,8 +554,8 @@ function updatesChips(holdings: Holding[]): SuggestionChip[] {
       message: "Catch me up on what changed across my holdings today — earnings, ratings, filings, and big price moves. Lead with what actually matters and skip the noise.",
     },
     {
-      label: "Anything I should act on?",
-      message: "Across today's updates on my portfolio, is there anything that actually warrants action versus just noise? Rank by importance and explain why.",
+      label: "Anything worth reviewing?",
+      message: "Across today's updates on my portfolio, what is decision-relevant versus just noise? Rank by importance and explain why.",
     },
     {
       label: "Any thesis at risk?",
@@ -580,8 +574,8 @@ function updatesChips(holdings: Holding[]): SuggestionChip[] {
     });
   } else {
     out.push({
-      label: "An idea worth a look",
-      message: "Show me today's most relevant new opportunity for my portfolio. Why does it fit, and what's the bull and bear case?",
+      label: "What should I revisit?",
+      message: "From today's market and company updates, what existing holding or policy condition is most worth revisiting?",
     });
   }
   return out.slice(0, 5);
@@ -592,25 +586,24 @@ function updatesChips(holdings: Holding[]): SuggestionChip[] {
 function sectorChips(): SuggestionChip[] {
   return [
     {
-      label: "Best sector right now?",
-      message: "Which sector has the strongest outlook right now? Consider valuation, earnings momentum, and macro positioning.",
-    },
-    {
-      label: "Sector rotation signals",
-      message: "Are there any sector rotation signals? Which sectors are gaining momentum and which are losing it?",
-    },
-    {
       label: "My sector exposure",
-      message: "How is my portfolio positioned across sectors? Am I overweight or underweight anywhere that matters?",
+      message: "How is my portfolio positioned across sectors? Where is concentration higher than it first appears?",
+    },
+    {
+      label: "Sector risk to holdings",
+      message: "Which sectors matter most to my current holdings, and what specific macro or earnings print would change that read?",
+    },
+    {
+      label: "Funds look-through",
+      message: "Where do my funds add hidden sector exposure on top of my direct stock positions?",
     },
     {
       label: "Macro impact on sectors",
       message: "How would rising rates / slowing growth / inflation affect each sector? Map the macro risks to my holdings.",
     },
     {
-      // → sector_whatif
-      label: "Reprice a sector under a scenario",
-      message: "Apply a macro scenario across a sector's top names and show which move most — e.g. financials if rates rise 200bp, or semiconductors if a demand drop hits. Tell me the sector and the scenario.",
+      label: "Set sector triggers",
+      message: "Turn my largest sector exposure into monitorable revisit triggers: earnings breadth, rates, spreads, or demand prints.",
     },
   ];
 }

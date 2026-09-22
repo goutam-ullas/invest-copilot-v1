@@ -11,7 +11,6 @@
 export type ActionType =
   | "stress_test"
   | "what_if"
-  | "screen"
   | "forensics";
 
 export type ActionPickerProps = {

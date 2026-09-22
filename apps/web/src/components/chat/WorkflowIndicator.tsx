@@ -4,7 +4,7 @@ import React from "react";
 
 const STAGES = [
   { id: "strategy", label: "Strategy", tools: ["portfolio_summary", "factor_attribution", "concentration_analysis"] },
-  { id: "ideas", label: "Ideas", tools: ["natural_language_screen", "get_opportunities", "estimate_momentum"] },
+  { id: "research", label: "Research", tools: ["natural_language_screen", "get_opportunities", "estimate_momentum"] },
   { id: "deep_dive", label: "Deep Dive", tools: ["get_la_verdict", "valuation_deep_dive", "peer_comparison", "compare_symbols", "forensic_check"] },
   { id: "risks", label: "Risks", tools: ["stress_test", "monte_carlo_simulation", "historical_scenario_replay"] },
   { id: "contrarian", label: "Contrarian", tools: [] },

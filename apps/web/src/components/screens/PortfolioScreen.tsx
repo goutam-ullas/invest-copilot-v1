@@ -15,6 +15,7 @@ import { useRedesign } from "@/lib/useRedesign";
 import { ConvictionCapture } from "@/components/symbol/hero/ConvictionCapture";
 import { supabase } from "@/lib/supabase";
 import { WhatMovedYou } from "@/components/portfolio/WhatMovedYou";
+import { RevisitTriggerCenter } from "@/components/portfolio/RevisitTriggerCenter";
 import { SectionNav } from "@/components/nav/SectionNav";
 import { VIEW_TITLES } from "@/components/views/viewTitles";
 import { PerformanceChart } from "@/components/portfolio/PerformanceChart";
@@ -1937,6 +1938,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             isDemo={isDemoSession}
             onAsk={askDawo}
           />
+          <RevisitTriggerCenter compact />
         </>
       )}
 

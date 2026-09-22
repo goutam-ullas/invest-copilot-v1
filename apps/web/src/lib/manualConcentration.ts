@@ -55,6 +55,15 @@ export type SavedRevisitTrigger = {
   source: "manual_check";
 };
 
+export type RevisitTriggerState = "due" | "upcoming" | "watching";
+
+export type ClassifiedRevisitTrigger = SavedRevisitTrigger & {
+  state: RevisitTriggerState;
+  daysUntil: number | null;
+  stateLabel: string;
+  timingLabel: string;
+};
+
 const TRIGGER_LABELS: Record<TriggerKind, string> = {
   vest_date: "Vest date",
   long_term_date: "Long-term date",
@@ -63,6 +72,8 @@ const TRIGGER_LABELS: Record<TriggerKind, string> = {
   year_end: "Year-end",
   life_change: "Life change",
 };
+
+const UPCOMING_WINDOW_DAYS = 45;
 
 function cleanNumber(value: number): number {
   return Number.isFinite(value) ? Math.max(0, value) : 0;
@@ -147,4 +158,71 @@ export function readSavedRevisitTriggers(storage: Pick<Storage, "getItem">): Sav
 
 export function writeSavedRevisitTriggers(storage: Pick<Storage, "setItem">, triggers: SavedRevisitTrigger[]) {
   storage.setItem(SAVED_REVISIT_TRIGGERS_KEY, JSON.stringify(triggers.slice(0, 10)));
+}
+
+function parseDateOnly(value: string | null): Date | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function todayUtc(today: Date): Date {
+  return new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+}
+
+function dayDiff(target: Date, today: Date): number {
+  const ms = target.getTime() - todayUtc(today).getTime();
+  return Math.round(ms / 86_400_000);
+}
+
+export function classifySavedRevisitTrigger(
+  trigger: SavedRevisitTrigger,
+  today: Date = new Date(),
+): ClassifiedRevisitTrigger {
+  const date = parseDateOnly(trigger.date);
+  const daysUntil = date ? dayDiff(date, today) : null;
+  const policyBandAlreadyBreached =
+    trigger.kind === "policy_band" && trigger.exposurePct > trigger.targetWeightPct;
+
+  let state: RevisitTriggerState = "watching";
+  if (policyBandAlreadyBreached || (daysUntil != null && daysUntil <= 0)) {
+    state = "due";
+  } else if (daysUntil != null && daysUntil <= UPCOMING_WINDOW_DAYS) {
+    state = "upcoming";
+  }
+
+  const stateLabel = state === "due" ? "Due now" : state === "upcoming" ? "Upcoming" : "Watching";
+  let timingLabel = "No date set";
+  if (daysUntil != null) {
+    if (daysUntil < 0) timingLabel = `${Math.abs(daysUntil)}d overdue`;
+    else if (daysUntil === 0) timingLabel = "today";
+    else timingLabel = `in ${daysUntil}d`;
+  } else if (policyBandAlreadyBreached) {
+    timingLabel = "above saved band";
+  }
+
+  return {
+    ...trigger,
+    state,
+    daysUntil,
+    stateLabel,
+    timingLabel,
+  };
+}
+
+export function classifySavedRevisitTriggers(
+  triggers: SavedRevisitTrigger[],
+  today: Date = new Date(),
+): ClassifiedRevisitTrigger[] {
+  const rank: Record<RevisitTriggerState, number> = { due: 0, upcoming: 1, watching: 2 };
+  return triggers
+    .map((trigger) => classifySavedRevisitTrigger(trigger, today))
+    .sort((a, b) => {
+      const stateDelta = rank[a.state] - rank[b.state];
+      if (stateDelta !== 0) return stateDelta;
+      const aDays = a.daysUntil ?? Number.POSITIVE_INFINITY;
+      const bDays = b.daysUntil ?? Number.POSITIVE_INFINITY;
+      if (aDays !== bDays) return aDays - bDays;
+      return b.createdAt.localeCompare(a.createdAt);
+    });
 }

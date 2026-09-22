@@ -1,19 +1,19 @@
 "use client";
 
 /**
- * ResearchSearchBar — hybrid ticker lookup + natural-language screener.
+ * ResearchSearchBar — hybrid ticker lookup + natural-language candidate filter.
  *
  * One input, two behaviors:
  *  - Single ticker / company name → symbol type-ahead (as before) → opens
  *    research on select (onSelectSymbol).
  *  - A natural-language phrase ("large-cap quality value, P/E under 18") →
- *    runs the NL screener (nlScreen) and hands results to the parent
+ *    runs the candidate filter (nlScreen) and hands results to the parent
  *    (onScreenResults), which renders them inline.
  *
  * The dropdown always shows ticker candidates; when the text reads as a
- * screen it also shows a "⏎ Screen for: …" action at the top, so the user
+ * filter it also shows a "⏎ Filter for: …" action at the top, so the user
  * can pick either path explicitly. Enter routes to whichever the text
- * looks like (screen phrase → screen; otherwise top ticker candidate).
+ * looks like (filter phrase → filter; otherwise top ticker candidate).
  */
 
 import React, { useEffect, useRef, useState } from "react";
@@ -37,7 +37,7 @@ type Props = {
   onScreenResults: (result: NlScreenResult | null) => void;
   onScreenLoading: (loading: boolean) => void;
   placeholder?: string;
-  /** Optional one-click preset screens rendered as chips below the input. */
+  /** Optional one-click candidate filters rendered as chips below the input. */
   presets?: { label: string; query: string }[];
 };
 
@@ -64,7 +64,7 @@ export function ResearchSearchBar({
   onSelectSymbol,
   onScreenResults,
   onScreenLoading,
-  placeholder = "Research a stock, or describe a screen — e.g. \"large-cap quality value, P/E under 18\"",
+  placeholder = "Research a ticker, or test a candidate filter — e.g. \"large-cap quality value, P/E under 18\"",
   presets,
 }: Props) {
   const [query, setQuery] = useState("");
@@ -202,7 +202,7 @@ export function ResearchSearchBar({
         onKeyDown={onKeyDown}
         autoComplete="off"
         spellCheck={false}
-        aria-label="Research or screen"
+        aria-label="Research or filter candidates"
         style={{
           width: "100%", padding: "8px 12px", height: 36, lineHeight: "20px",
           boxSizing: "border-box", fontSize: "0.88rem", color: "var(--text)",
@@ -234,11 +234,11 @@ export function ResearchSearchBar({
             >
               <span style={{ fontSize: "0.9rem" }}>⏎</span>
               <span style={{ flex: 1, fontSize: "0.82rem" }}>
-                Screen for: <strong>{query.trim()}</strong>
+                Filter for: <strong>{query.trim()}</strong>
               </span>
               <span style={{ fontSize: "0.62rem", fontWeight: 600, letterSpacing: "0.06em",
                 textTransform: "uppercase", color: "var(--accent, #1A8FD4)" }}>
-                Screen
+                Filter
               </span>
             </button>
           )}
@@ -301,7 +301,7 @@ export function ResearchSearchBar({
         </div>
       )}
 
-      {/* Preset one-click screens. On mobile the chip row scrolls horizontally;
+      {/* Preset one-click filters. On mobile the chip row scrolls horizontally;
           ScrollHint fades the right edge so it's clear more presets sit offscreen
           (mobile review). On desktop the inner row flex-wraps → no overflow → no
           fade. */}

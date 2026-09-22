@@ -9262,6 +9262,90 @@ body.dawo-app-active .landing {
 .portfolioScreen > .portfolioManualCheckInline {
   margin: 0 0 24px;
 }
+.revisitCenter {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  padding: 14px 16px;
+  display: grid;
+  gap: 12px;
+  margin: 14px 0 0;
+}
+.revisitCenterCompact {
+  margin-top: 14px;
+}
+.revisitCenterHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  align-items: flex-start;
+}
+.revisitCenterKicker {
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 760;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.revisitCenter h3 {
+  margin: 3px 0 0;
+  color: var(--text);
+  font-size: 0.94rem;
+  line-height: 1.25;
+}
+.revisitCenterSummary {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.revisitCenterSummary span,
+.revisitCenterItemTop span {
+  border: 1px solid var(--border-soft, var(--border));
+  border-radius: 999px;
+  color: var(--text-2, var(--muted));
+  background: color-mix(in srgb, var(--card2) 84%, transparent);
+  font-size: 0.68rem;
+  font-weight: 720;
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+.revisitCenterSummary .is-hot {
+  color: var(--tone-warn);
+  border-color: var(--tone-warn-border);
+  background: var(--tone-warn-bg);
+}
+.revisitCenterList {
+  display: grid;
+  gap: 8px;
+}
+.revisitCenterItem {
+  border: 1px solid var(--border-soft, var(--border));
+  border-left-width: 3px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--card2) 82%, transparent);
+  padding: 10px 12px;
+}
+.revisitCenterItem-due { border-left-color: var(--tone-warn); }
+.revisitCenterItem-upcoming { border-left-color: var(--accent); }
+.revisitCenterItem-watching { border-left-color: var(--muted); }
+.revisitCenterItemTop {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.revisitCenterItemTop strong {
+  color: var(--text);
+  font-size: 0.82rem;
+}
+.revisitCenterItem p {
+  margin: 6px 0 0;
+  color: var(--text-2, var(--muted));
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
 
 /* Refreshing state: dim chart while loading new data */
 .perfChartRefreshing { opacity: 0.5; transition: opacity 0.2s; }

@@ -9,7 +9,7 @@ type Props = {
 };
 
 const NEXT_STAGE_LABEL: Record<string, string> = {
-  strategy: "Ideas",
+  strategy: "Research",
   idea_generation: "Deep Dive",
   deep_dive: "Risks",
   risks: "Contrarian",

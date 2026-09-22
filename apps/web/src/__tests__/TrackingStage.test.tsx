@@ -70,7 +70,7 @@ describe("TrackingStage", () => {
         symbol: "ACME",
         kind: "vest_date",
         label: "Vest date",
-        date: "2026-12-15",
+        date: "2000-01-01",
         note: "Next vest; decide whether new shares are held or sold on vest.",
         exposurePct: 41.5,
         targetWeightPct: 15,
@@ -82,7 +82,7 @@ describe("TrackingStage", () => {
     render(<TrackingStage plan={plan} currency="USD" />);
 
     await waitFor(() => expect(screen.getByText("Saved from quick check")).toBeTruthy());
-    expect(screen.getByText("ACME: Vest date on 2026-12-15")).toBeTruthy();
+    expect(screen.getByText(/ACME: Vest date · Due now ·/)).toBeTruthy();
     expect(screen.getByText(/all-in exposure was 41\.5% against a 15% target/)).toBeTruthy();
   });
 });
