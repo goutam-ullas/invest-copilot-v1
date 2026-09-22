@@ -5454,12 +5454,12 @@ body.dawo-app-active .landing {
 @media (max-width: 640px) { :root { --view-inset: 10px; } }
 
 .viewHeader {
-  position: sticky; top: 0; z-index: 10;
+  position: sticky; top: 0; z-index: 30;
   display: flex; align-items: baseline; gap: 10px;
   padding: 8px var(--view-inset);
   border-bottom: 1px solid var(--border-soft, var(--border));
-  background: color-mix(in srgb, var(--bg) 60%, transparent);
-  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  background: transparent;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
   flex-shrink: 0; white-space: nowrap;
 }
 /* No explicit line-height: the title inherits the same computed line-height as
@@ -7159,7 +7159,7 @@ body.dawo-app-active .landing {
     width: 100%;
     min-width: 0;
     max-width: 100%;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
   .mobileContentZone [data-plan-screen] > * {
     min-width: 0;
@@ -8436,17 +8436,25 @@ body.dawo-app-active .landing {
 }
 
 /* ── Product tab sticky header: shared by Portfolio, Plan and Research. ─────
-   It deliberately stays translucent so the tab menu feels attached to the
-   canvas instead of sitting in an opaque toolbar. */
+   The menu itself is transparent; stickiness comes from its position, not from
+   an opaque strip painted over the canvas. */
 .tabStickyHeader {
   position: sticky;
   top: 0;
-  z-index: 10;
-  background: color-mix(in srgb, var(--bg) 42%, transparent);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  z-index: 30;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   padding-top: 0;
   margin-top: 0;
+  flex-shrink: 0;
+}
+.tabStickyHeader,
+.tabStickyHeader .portfolioTabRow,
+.tabStickyHeader .sectionNav,
+.tabStickyHeader .portfolioSectionTabs,
+.tabStickyHeader .portfolioSectionTabsScroller {
+  background: transparent !important;
 }
 .tabStickyHeader .sectionNav {
   border-bottom-color: color-mix(in srgb, var(--border) 72%, transparent);
@@ -10142,7 +10150,7 @@ body.dawo-app-active .landing {
    375px all four narrow together instead of Research narrowing alone. */
 .opportunitiesScreenRoot { padding-left: var(--view-inset); padding-right: var(--view-inset); }
 @media (max-width: 768px) {
-  .opportunitiesScreenRoot { overflow-x: hidden; width: 100%; min-width: 0; box-sizing: border-box; }
+  .opportunitiesScreenRoot { overflow-x: clip; width: 100%; min-width: 0; box-sizing: border-box; }
   .mobileContentZone .opportunitiesScreenRoot {
     padding-left: 0;
     padding-right: 0;
