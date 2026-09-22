@@ -12,6 +12,11 @@
 
 import React, { useEffect, useState } from "react";
 import { getIps, type TransitionPlan } from "@/lib/client";
+import {
+  SAVED_REVISIT_TRIGGER_EVENT,
+  readSavedRevisitTriggers,
+  type SavedRevisitTrigger,
+} from "@/lib/manualConcentration";
 import { Card, Caveat, SectionHeading, money, pct } from "./shared";
 import { SLEEVE_COLOURS } from "./FrontierStage";
 
@@ -36,6 +41,7 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
   // quotes it rather than a number written into the copy.
   const [band, setBand] = useState<number | null>(null);
   const [nameLimit, setNameLimit] = useState<number | null>(null);
+  const [quickTriggers, setQuickTriggers] = useState<SavedRevisitTrigger[]>([]);
   useEffect(() => {
     let alive = true;
     getIps(plan.id).then((r: any) => {
@@ -45,6 +51,20 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
     }).catch(() => undefined);
     return () => { alive = false; };
   }, [plan.id]);
+
+  useEffect(() => {
+    const load = () => {
+      try {
+        setQuickTriggers(readSavedRevisitTriggers(window.localStorage));
+      } catch {
+        setQuickTriggers([]);
+      }
+    };
+    load();
+    window.addEventListener(SAVED_REVISIT_TRIGGER_EVENT, load);
+    return () => window.removeEventListener(SAVED_REVISIT_TRIGGER_EVENT, load);
+  }, []);
+
   const bandWords = band == null ? "the band you set" : `${band % 1 === 0 ? band.toFixed(0) : band.toFixed(1)} points`;
   const unpriced = position?.unpriced ?? [];
   const targetHeadline = plan.target?.risk_point?.trim() || "Target mix";
@@ -116,6 +136,27 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
           What to watch
         </div>
         <div style={{ display: "grid", gap: 12 }}>
+          {quickTriggers.length > 0 && (
+            <Card>
+              <div style={{ padding: "16px 20px", display: "grid", gap: 10 }}>
+                <div style={{ fontSize: "0.62rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>
+                  Saved from quick check
+                </div>
+                <div style={{ display: "grid", gap: 10 }}>
+                  {quickTriggers.slice(0, 3).map((trigger) => (
+                    <div key={trigger.id} style={{ display: "grid", gap: 4, paddingBottom: 10, borderBottom: "1px solid var(--border-soft, var(--border))" }}>
+                      <div style={{ fontSize: "0.82rem", fontWeight: 650, color: "var(--text)" }}>
+                        {trigger.symbol}: {trigger.label}{trigger.date ? ` on ${trigger.date}` : ""}
+                      </div>
+                      <div style={{ fontSize: "0.76rem", color: "var(--text-2)", lineHeight: 1.55 }}>
+                        {trigger.note} At save time, all-in exposure was {pct(trigger.exposurePct / 100, 1)} against a {pct(trigger.targetWeightPct / 100, 0)} target.
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </Card>
+          )}
           <Trigger
             title="Drift back past your target"
             body={

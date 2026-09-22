@@ -3,6 +3,7 @@
 import React from "react";
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
+import { SAVED_REVISIT_TRIGGERS_KEY } from "@/lib/manualConcentration";
 
 vi.mock("@/lib/client", () => ({ getIps: vi.fn() }));
 vi.mock("@/components/plan/FrontierStage", () => ({ SLEEVE_COLOURS: {} }));
@@ -16,8 +17,23 @@ const plan: any = {
   rationale: "because", created_at: "2026-09-01", updated_at: "2026-09-01",
 };
 
+function installLocalStorage() {
+  const store = new Map<string, string>();
+  Object.defineProperty(window, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, String(value)),
+      removeItem: (key: string) => store.delete(key),
+      clear: () => store.clear(),
+    },
+  });
+}
+
 describe("TrackingStage", () => {
   beforeEach(async () => {
+    installLocalStorage();
+    window.localStorage.clear();
     const client = await import("@/lib/client");
     (client.getIps as any).mockReset();
   });
@@ -43,5 +59,30 @@ describe("TrackingStage", () => {
     expect(screen.getByText("Target mix")).toBeTruthy();
     expect(screen.getByText("70% global equity")).toBeTruthy();
     expect(screen.queryByText("—")).toBeNull();
+  });
+
+  it("shows revisit triggers saved from the manual quick check", async () => {
+    const client = await import("@/lib/client");
+    (client.getIps as any).mockResolvedValue(null);
+    window.localStorage.setItem(SAVED_REVISIT_TRIGGERS_KEY, JSON.stringify([
+      {
+        id: "quick-1",
+        symbol: "ACME",
+        kind: "vest_date",
+        label: "Vest date",
+        date: "2026-12-15",
+        note: "Next vest; decide whether new shares are held or sold on vest.",
+        exposurePct: 41.5,
+        targetWeightPct: 15,
+        createdAt: "2026-09-22T00:00:00.000Z",
+        source: "manual_check",
+      },
+    ]));
+
+    render(<TrackingStage plan={plan} currency="USD" />);
+
+    await waitFor(() => expect(screen.getByText("Saved from quick check")).toBeTruthy());
+    expect(screen.getByText("ACME: Vest date on 2026-12-15")).toBeTruthy();
+    expect(screen.getByText(/all-in exposure was 41\.5% against a 15% target/)).toBeTruthy();
   });
 });

@@ -1,6 +1,7 @@
 import { FaqAccordion, HashScroller } from "./LandingInteractive";
 import { LandingNav } from "./LandingNav";
 import { TrackedLandingLink } from "./TrackedLandingLink";
+import { ManualConcentrationCheck } from "@/components/activation/ManualConcentrationCheck";
 import { BuildBar, CompareBars, Swatch } from "@/components/charts/Bars";
 import { PRODUCT_CONTRACT } from "@/lib/productContract";
 import { PUBLIC_FOOTER_LINKS } from "@/lib/publicNav";
@@ -80,17 +81,17 @@ const DECISION_DOORS = [
   {
     title: "Should I sell my RSUs?",
     body: "Count vested shares, unvested grants, salary exposure and fund-through holdings before the sell-or-hold question turns emotional.",
-    href: "/demo#portfolio",
+    href: "#manual-check",
   },
   {
     title: "What would it cost to diversify?",
     body: "Pick a target weight and see the lots, gains, tax estimate and timing cliffs before you choose a path.",
-    href: "/demo#tax-cost-map",
+    href: "#manual-check",
   },
   {
     title: "What would make me revisit?",
     body: "Write the driver, print, vest date or policy band that should bring the decision back later.",
-    href: "/demo#strategy",
+    href: "#manual-check",
   },
 ];
 
@@ -294,10 +295,11 @@ export function LandingPage() {
             >
               <strong>{door.title}</strong>
               <span>{door.body}</span>
-              <em>Open sample →</em>
+              <em>Run check →</em>
             </TrackedLandingLink>
           ))}
         </div>
+        <ManualConcentrationCheck />
       </section>
 
       {/* ── Product workflow: what a new user actually does in Dawo ── */}

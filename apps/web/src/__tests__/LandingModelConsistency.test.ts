@@ -192,6 +192,8 @@ describe("the landing page stays lean", () => {
     expect(SRC).toContain("Should I sell my RSUs?");
     expect(SRC).toContain("What would it cost to diversify?");
     expect(SRC).toContain("Earn trust in steps.");
+    expect(SRC).toContain("ManualConcentrationCheck");
+    expect(SRC).toContain('href: "#manual-check"');
     expect(betaBranchOnly(SRC)).not.toContain("Every number is a print.");
     expect(SRC).toContain("landingHeroHeadlinePrimary");
     expect(SRC).toContain("landingHeroHeadlineSecondary");

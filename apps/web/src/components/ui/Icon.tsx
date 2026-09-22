@@ -142,7 +142,7 @@ export type IconProps = {
 };
 
 export function Icon({ name, size = 18, strokeWidth = 1.8, className, style, "aria-label": ariaLabel }: IconProps) {
-  const Glyph = ICON_MAP[name];
+  const Glyph = ICON_MAP[name] ?? CircleHelp;
   return (
     <Glyph
       width={size}

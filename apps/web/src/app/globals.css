@@ -1801,6 +1801,267 @@ body.dawo-app-active .landing {
   font-weight: 700;
   font-style: normal;
 }
+.manualCheck {
+  max-width: 1180px;
+  margin: 18px auto 0;
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: var(--elev-2);
+  padding: 18px;
+}
+.manualCheck-app {
+  margin-top: 0;
+}
+.manualCheckHeader {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 18px;
+  align-items: start;
+  margin-bottom: 16px;
+}
+.manualCheckHeader h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: 1.08rem;
+  line-height: 1.25;
+  font-weight: 700;
+}
+.manualCheckHeader p {
+  margin: 7px 0 0;
+  color: var(--text-2, var(--muted));
+  font-size: 0.86rem;
+  line-height: 1.55;
+  max-width: 70ch;
+}
+.manualCheckMode {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 300px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card2);
+  padding: 3px;
+}
+.manualCheckMode button {
+  appearance: none;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2, var(--muted));
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 740;
+  padding: 8px 10px;
+}
+.manualCheckMode button.is-active {
+  background: var(--card);
+  color: var(--accent-text, var(--accent));
+  box-shadow: var(--elev-1);
+}
+.manualCheckBody {
+  display: grid;
+  grid-template-columns: minmax(0, 0.96fr) minmax(300px, 0.74fr);
+  gap: 16px;
+  align-items: start;
+}
+.manualCheckForm {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.manualCheckField {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+.manualCheckField span {
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 760;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.manualCheckField input,
+.manualCheckField select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--input-bg, var(--card2));
+  color: var(--text);
+  font: inherit;
+  font-size: 0.88rem;
+  min-height: 38px;
+  padding: 8px 10px;
+  outline: none;
+}
+.manualCheckField input:focus,
+.manualCheckField select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-bg, rgba(var(--accent-rgb), 0.16));
+}
+.manualCheckRange {
+  grid-column: span 2;
+  grid-template-columns: minmax(120px, 0.8fr) minmax(140px, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid var(--border-soft, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--card2) 78%, transparent);
+  padding: 8px 10px;
+}
+.manualCheckRange input {
+  min-height: auto;
+  padding: 0;
+  border: none;
+  accent-color: var(--accent);
+}
+.manualCheckRange strong {
+  color: var(--text);
+  font-size: 0.9rem;
+}
+.manualCheckResultPanel {
+  display: grid;
+  gap: 12px;
+}
+.manualCheckResultGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.manualCheckResultCell {
+  min-width: 0;
+  border: 1px solid var(--border-soft, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--card2) 82%, transparent);
+  padding: 10px;
+  display: grid;
+  gap: 3px;
+}
+.manualCheckResultCell span {
+  color: var(--muted);
+  font-size: 0.64rem;
+  font-weight: 760;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.manualCheckResultCell strong {
+  color: var(--text);
+  font-size: 1rem;
+  line-height: 1.15;
+}
+.manualCheckResultCell em {
+  color: var(--text-2, var(--muted));
+  font-size: 0.72rem;
+  font-style: normal;
+  line-height: 1.35;
+}
+.manualCheckResultCell-good strong { color: var(--tone-good); }
+.manualCheckResultCell-warn strong { color: var(--tone-warn); }
+.manualCheckCallout {
+  border: 1px solid var(--accent-border, var(--border));
+  border-radius: 8px;
+  background: var(--accent-bg, rgba(var(--accent-rgb), 0.16));
+  padding: 12px 13px;
+  display: grid;
+  gap: 4px;
+}
+.manualCheckCallout strong {
+  color: var(--text);
+  font-size: 0.88rem;
+}
+.manualCheckCallout span {
+  color: var(--text-2, var(--muted));
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+.manualCheckCallout-good {
+  border-color: var(--tone-good-border);
+  background: var(--tone-good-bg);
+}
+.manualCheckCallout-warn {
+  border-color: var(--tone-warn-border);
+  background: var(--tone-warn-bg);
+}
+.manualCheckActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.manualCheckPrimary,
+.manualCheckSecondary,
+.manualCheckSave {
+  min-height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 0.8rem;
+  font-weight: 760;
+  text-decoration: none;
+  cursor: pointer;
+}
+.manualCheckPrimary {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+.manualCheckSecondary,
+.manualCheckSave {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+}
+.manualCheckSave:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.manualCheckTrigger {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 15px;
+  border-top: 1px solid var(--border-soft, var(--border));
+}
+.manualCheckTrigger p {
+  margin: 0;
+  color: var(--text-2, var(--muted));
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+.manualCheckTriggerControls {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.8fr) minmax(150px, 0.7fr) minmax(220px, 1.5fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+.manualCheckNote {
+  min-width: 0;
+}
+.manualCheckSaved {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  color: var(--text-2, var(--muted));
+  font-size: 0.76rem;
+}
+.manualCheckSaved strong,
+.manualCheckSaved span {
+  border: 1px solid var(--border-soft, var(--border));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--card2) 80%, transparent);
+  padding: 5px 8px;
+}
+.manualCheckSaved strong {
+  color: var(--tone-good);
+  border-color: var(--tone-good-border);
+  background: var(--tone-good-bg);
+}
 .landingDecisionPathGrid,
 .landingEventGrid,
 .landingInputLadder {
@@ -1980,10 +2241,34 @@ body.dawo-app-active .landing {
   .landingCardRow { grid-template-columns: 1fr; }
   .landingSectionSplit,
   .landingDoorGrid,
+  .manualCheckHeader,
+  .manualCheckBody,
   .landingDecisionPathGrid,
   .landingEventGrid,
   .landingInputLadder {
     grid-template-columns: 1fr;
+  }
+  .manualCheckMode {
+    min-width: 0;
+    width: 100%;
+  }
+  .manualCheckForm,
+  .manualCheckResultGrid,
+  .manualCheckTriggerControls {
+    grid-template-columns: 1fr;
+  }
+  .manualCheckRange {
+    grid-column: auto;
+    grid-template-columns: 1fr;
+    align-items: start;
+  }
+  .manualCheckActions {
+    flex-direction: column;
+  }
+  .manualCheckPrimary,
+  .manualCheckSecondary,
+  .manualCheckSave {
+    width: 100%;
   }
   .landingSectionSubLeft {
     text-align: center;

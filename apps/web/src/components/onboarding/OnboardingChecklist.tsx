@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { fetchGoals, portfolioPositions, updatePreferences } from "@/lib/client";
+import { MANUAL_CHECK_COMPLETED_EVENT } from "@/lib/manualConcentration";
 
 type Props = {
   /** Number of chat messages sent this session */
@@ -23,7 +24,7 @@ type CheckItem = {
 };
 
 const ITEMS: CheckItem[] = [
-  { key: "portfolio", label: "Load holdings", description: "Manual entry, CSV, screenshot, or read-only broker", icon: "1" },
+  { key: "portfolio", label: "Run exposure check", description: "Manual entry, CSV, screenshot, or read-only broker", icon: "1" },
   { key: "goal", label: "Write the rule", description: "Set a target mix or single-company limit", icon: "2" },
   { key: "chat", label: "Ask the decision question", description: "Try: \"What would cutting my largest position cost?\"", icon: "3" },
 ];
@@ -107,9 +108,11 @@ export function OnboardingChecklist({
     const onPortfolio = () => markDone("portfolio");
     window.addEventListener("goal-saved", onGoal);
     window.addEventListener("portfolio-imported", onPortfolio);
+    window.addEventListener(MANUAL_CHECK_COMPLETED_EVENT, onPortfolio);
     return () => {
       window.removeEventListener("goal-saved", onGoal);
       window.removeEventListener("portfolio-imported", onPortfolio);
+      window.removeEventListener(MANUAL_CHECK_COMPLETED_EVENT, onPortfolio);
     };
   }, [markDone]);
 
