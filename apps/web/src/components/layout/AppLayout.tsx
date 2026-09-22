@@ -186,6 +186,8 @@ export function AppLayout() {
     return c && c.length >= 2 ? c : null;
   });
   const contentZoneRef = useRef<HTMLElement | null>(null);
+  const mobileContentZoneRef = useRef<HTMLDivElement | null>(null);
+  const desktopViewScrollRef = useRef<HTMLDivElement | null>(null);
   // Guard: hash updates from in-app actions also fire hashchange. Without this,
   // the listener would clobber `selectedSymbol` with a fresh stub (losing
   // holdingData + context) every time we open a symbol.
@@ -306,6 +308,44 @@ export function AppLayout() {
     media.addEventListener?.("change", sync);
     return () => media.removeEventListener?.("change", sync);
   }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const panes = [mobileContentZoneRef.current, desktopViewScrollRef.current].filter(Boolean) as HTMLDivElement[];
+    const cleanups = panes.map((pane) => {
+      let lastY = pane.scrollTop;
+      let hidden = false;
+      let ticking = false;
+
+      const setHidden = (next: boolean) => {
+        if (hidden === next) return;
+        hidden = next;
+        pane.classList.toggle("tabMenusHidden", next);
+      };
+      setHidden(false);
+
+      const onScroll = () => {
+        if (ticking) return;
+        ticking = true;
+        window.requestAnimationFrame(() => {
+          const nextY = pane.scrollTop;
+          const delta = nextY - lastY;
+          if (nextY <= 8) setHidden(false);
+          else if (delta > 8) setHidden(true);
+          else if (delta < -8) setHidden(false);
+          lastY = nextY;
+          ticking = false;
+        });
+      };
+
+      pane.addEventListener("scroll", onScroll, { passive: true });
+      return () => {
+        pane.removeEventListener("scroll", onScroll);
+        pane.classList.remove("tabMenusHidden");
+      };
+    });
+    return () => cleanups.forEach((cleanup) => cleanup());
+  }, [isMobileViewport, rightView, screen, selectedSymbol, compareSyms, focusArtifact]);
 
   useEffect(() => {
     if (!mobileAskExpanded) return;
@@ -1285,6 +1325,7 @@ export function AppLayout() {
         {/* Mobile content zone — full-screen, single column.
             Hidden on desktop via CSS; shows on ≤768px. */}
         <div
+          ref={mobileContentZoneRef}
           className="mobileContentZone"
           aria-hidden={!isMobileViewport}
           inert={!isMobileViewport ? true : undefined}
@@ -1329,7 +1370,13 @@ export function AppLayout() {
           inert={isMobileViewport ? true : undefined}
           data-active-surface={!isMobileViewport ? "desktop" : undefined}
         >
-          <div style={{ flex: 1, overflow: "auto" }}>
+          <div
+            ref={(node) => {
+              desktopViewScrollRef.current = node;
+              contentZoneRef.current = node;
+            }}
+            style={{ flex: 1, overflow: "auto" }}
+          >
             {/* Single-focus working surface: a conversation-promoted (or
                 user-opened) tool artifact takes over the right panel as the
                 one thing being worked on. Explicit navigation clears it. */}

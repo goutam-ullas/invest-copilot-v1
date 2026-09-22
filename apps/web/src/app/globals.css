@@ -5461,6 +5461,8 @@ body.dawo-app-active .landing {
   background: transparent;
   -webkit-backdrop-filter: none; backdrop-filter: none;
   flex-shrink: 0; white-space: nowrap;
+  transition: transform 160ms ease, opacity 160ms ease;
+  will-change: transform;
 }
 /* No explicit line-height: the title inherits the same computed line-height as
    the metrics strip's text (both columns share it), so the header's content box
@@ -8448,6 +8450,8 @@ body.dawo-app-active .landing {
   padding-top: 0;
   margin-top: 0;
   flex-shrink: 0;
+  transition: transform 160ms ease, opacity 160ms ease;
+  will-change: transform;
 }
 .tabStickyHeader,
 .tabStickyHeader .portfolioTabRow,
@@ -8458,6 +8462,18 @@ body.dawo-app-active .landing {
 }
 .tabStickyHeader .sectionNav {
   border-bottom-color: color-mix(in srgb, var(--border) 72%, transparent);
+}
+.tabMenusHidden .tabStickyHeader,
+.tabMenusHidden .viewHeader {
+  transform: translateY(calc(-100% - 2px));
+  opacity: 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tabStickyHeader,
+  .viewHeader {
+    transition: none;
+  }
 }
 /* ── Portfolio Sticky Header (summary + tabs) ─────────────────── */
 .portfolioStickyHeader {
@@ -13114,12 +13130,18 @@ body {
 }
 .landingBriefDotWarn { background: var(--tone-warn, #D89B1E); }
 .landingBriefDotQuiet { background: var(--muted); opacity: 0.55; }
-.landingResearchGrid,
-.landingFeatureGrid {
+.landingResearchGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 14px;
   max-width: 1040px;
+  margin: 24px auto 0;
+}
+.landingFeatureGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  max-width: 960px;
   margin: 24px auto 0;
 }
 .landingResearchCard,
@@ -13189,6 +13211,12 @@ body {
   }
   .landingProductTop strong {
     font-size: 1.1rem;
+  }
+}
+@media (min-width: 701px) and (max-width: 980px) {
+  .landingFeatureGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 680px;
   }
 }
 
