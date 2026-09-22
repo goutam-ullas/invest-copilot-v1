@@ -20,7 +20,7 @@ export const VIEW_TITLES: Record<Exclude<ViewId, "board">, string> = {
   // they say they will not pay 1% for one. The route id stays `plan`, which it
   // always was.
   plan: "Plan",
-  updates: "Today",
+  updates: "Daily brief",
   portfolio: "Portfolio",
   positions: "Positions",
   // Renamed from "Ideas" 2026-08-26. This surface answers a name, a theme or a

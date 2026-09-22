@@ -129,7 +129,7 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
     // "NVDA is carrying you today; XOM is the drag.") — distinct from the
     // market-news headline the Today hero already shows. Inviting fallback while
     // the brief loads / when there's nothing notable.
-    return { heading: (updatesInsight?.text || "").trim() || "Today, in focus", cards: cards.slice(0, 4) };
+    return { heading: (updatesInsight?.text || "").trim() || "Daily brief", cards: cards.slice(0, 4) };
   }
 
   if (screen === "portfolio") {
@@ -405,10 +405,10 @@ export function EmptyState(props: Props) {
         <div className="chatTodayHeadline">{props.todaySnapshot.headline}</div>
       )}
       {props.screen === "updates" && props.todaySnapshot && props.onOpenToday && (
-        <button type="button" className="chatTodayPulse" onClick={props.onOpenToday} aria-label="Open Today">
+        <button type="button" className="chatTodayPulse" onClick={props.onOpenToday} aria-label="Open daily brief">
           <span className={`chatTodayPulseDot pulse-${props.todaySnapshot.pulse || "steady"}`} />
           <span className="chatTodayPulseText">
-            <strong>{PULSE_LABEL[props.todaySnapshot.pulse || ""] || "Today"}</strong>
+            <strong>{PULSE_LABEL[props.todaySnapshot.pulse || ""] || "Daily brief"}</strong>
             {props.todaySnapshot.mover?.symbol && (
               <span className="chatTodayPulseDim">
                 {" · "}

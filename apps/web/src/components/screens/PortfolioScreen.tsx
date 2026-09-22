@@ -7,10 +7,10 @@ import {
   portfolioRiskAnalytics, portfolioFactorExposure,
   portfolioXray, portfolioImportCsv, portfolioPerformance,
   clearApiCache, getTaxUnrealized,
-  fetchGoals, brokerConnections,
+  fetchGoals, brokerConnections, fetchMorningBrief,
   getExaminedConvictions, getOpenQuestions, preloadTaxCostMap,
 } from "@/lib/client";
-import type { EnrichedHolding } from "@/lib/types";
+import type { EnrichedHolding, MorningBrief } from "@/lib/types";
 import { useRedesign } from "@/lib/useRedesign";
 import { ConvictionCapture } from "@/components/symbol/hero/ConvictionCapture";
 import { supabase } from "@/lib/supabase";
@@ -328,6 +328,106 @@ function PortfolioDecisionHeader({
               : hasTaxLots ? "short/long-term lots are available" : "uses transactions when available"}
           </em>
         </div>
+      </div>
+    </section>
+  );
+}
+
+function PortfolioDailyBriefPreview({
+  isDemo,
+  onAsk,
+}: {
+  isDemo: boolean;
+  onAsk: (prompt: string) => void;
+}) {
+  const [brief, setBrief] = useState<MorningBrief | null>(null);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    fetchMorningBrief()
+      .then((next) => {
+        if (alive) setBrief(next);
+      })
+      .catch(() => {
+        if (alive) setBrief(null);
+      })
+      .finally(() => {
+        if (alive) setLoaded(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  if (!loaded || !brief?.ok || brief.empty || brief.skipped || brief.market_only) return null;
+
+  const recap = brief.portfolio_recap;
+  const mover = Array.isArray(recap?.top_movers) ? recap.top_movers[0] : null;
+  const thesis = brief.thesis_dashboard;
+  const atRisk = Array.isArray(thesis)
+    ? thesis.filter((t) => t.status === "threatened" || t.status === "watch").length
+    : 0;
+  const headline = (brief.narrative?.headline || "").trim()
+    || (atRisk
+      ? `${atRisk} ${atRisk === 1 ? "holding needs" : "holdings need"} a closer look.`
+      : "Nothing major needs your attention right now.");
+  const dayChangePct = typeof recap?.day_change_pct === "number" ? recap.day_change_pct : null;
+  const pulse = brief.pulse || "steady";
+  const pulseLabel = pulse === "attention" ? "Needs review" : pulse === "strong" ? "Constructive" : "Steady";
+  const openBrief = () => {
+    try {
+      trackEvent("portfolio_daily_brief_opened", {
+        mode: isDemo ? "demo" : "real",
+        pulse,
+        at_risk: atRisk,
+        has_mover: Boolean(mover?.symbol),
+      });
+    } catch { /* ignore analytics failures */ }
+    window.location.hash = "updates";
+  };
+  const askBrief = () => {
+    try {
+      trackEvent("portfolio_daily_brief_ask", {
+        mode: isDemo ? "demo" : "real",
+        pulse,
+        at_risk: atRisk,
+      });
+    } catch { /* ignore analytics failures */ }
+    onAsk("Summarize my daily brief. What changed, what matters, and what should I inspect first?");
+  };
+
+  return (
+    <section className="portfolioDailyBriefPreview" aria-label="Daily brief preview">
+      <div className="portfolioDailyBriefMain">
+        <div className="portfolioDailyBriefKicker">
+          <span className={`portfolioDailyBriefDot portfolioDailyBriefDot-${pulse}`} />
+          <span>Daily brief</span>
+          {isDemo && <em>sample portfolio</em>}
+        </div>
+        <div className="portfolioDailyBriefHeadline rd-display">{headline}</div>
+        <div className="portfolioDailyBriefMeta">
+          {dayChangePct != null && (
+            <span className="rd-num">{dayChangePct >= 0 ? "+" : ""}{dayChangePct.toFixed(1)}% portfolio</span>
+          )}
+          {mover?.symbol && (
+            <span>
+              <b className="rd-display">{mover.symbol}</b>
+              {typeof mover.change_pct === "number" && (
+                <> <span className="rd-num">{mover.change_pct >= 0 ? "+" : ""}{mover.change_pct.toFixed(1)}%</span></>
+              )}
+            </span>
+          )}
+          <span>{atRisk ? `${atRisk} to review` : pulseLabel}</span>
+        </div>
+      </div>
+      <div className="portfolioDailyBriefActions">
+        <button type="button" className="portfolioDailyBriefPrimary" onClick={openBrief}>
+          Open brief
+        </button>
+        <button type="button" className="portfolioDailyBriefSecondary" onClick={askBrief}>
+          Ask Dawo
+        </button>
       </div>
     </section>
   );
@@ -1716,10 +1816,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         />
       )}
 
-      {/* 2026-06-14 — Morning Brief moved to the dedicated "Today" surface
-          (#updates), its natural daily home. Keeps the Portfolio screen
-          focused on holdings/diagnostics and avoids a double-render. */}
-
       {/* ══════════════════════════════════════════
           STICKY HEADER: Summary + Section Tabs
           ══════════════════════════════════════════ */}
@@ -1800,16 +1896,22 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       )}
 
       {showDecisionHeader && (
-        <PortfolioDecisionHeader
-          holdings={holdings}
-          totalValue={totalValue}
-          concentration={concentration}
-          taxSplitBySymbol={taxSplitBySymbol}
-          isDemo={isDemoSession}
-          onOpenResearch={onOpenResearch}
-          onAsk={askDawo}
-          onOpenTaxCostMap={onOpenTaxCostMap}
-        />
+        <>
+          <PortfolioDecisionHeader
+            holdings={holdings}
+            totalValue={totalValue}
+            concentration={concentration}
+            taxSplitBySymbol={taxSplitBySymbol}
+            isDemo={isDemoSession}
+            onOpenResearch={onOpenResearch}
+            onAsk={askDawo}
+            onOpenTaxCostMap={onOpenTaxCostMap}
+          />
+          <PortfolioDailyBriefPreview
+            isDemo={isDemoSession}
+            onAsk={askDawo}
+          />
+        </>
       )}
 
       {/* Data warming banner — below sticky header so it's never overlapped */}

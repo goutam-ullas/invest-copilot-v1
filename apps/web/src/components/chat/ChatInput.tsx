@@ -14,8 +14,8 @@ type QuickActionExtra = QuickAction & { navigate?: string };
 const QUICK_ACTIONS: QuickActionExtra[] = [
   { label: "Review portfolio", artifact: { type: "portfolio_review" } },
   { label: "Where to invest?", artifact: { type: "contribution" } },
-  // 2026-05-18 — chip now navigates to the canonical Updates feed.
-  { label: "Today's updates", navigate: "updates" },
+  // 2026-05-18 — chip now navigates to the canonical updates feed.
+  { label: "Daily brief", navigate: "updates" },
   { label: "Tax overview", artifact: { type: "tax_summary" } },
 ];
 

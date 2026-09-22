@@ -217,8 +217,8 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
           Full-width (outside the centered content) so its divider aligns
           with the left panel's line, like every other view. */}
       <ViewHeader
-        title="Today"
-        subtitle="Has anything you decided stopped being true?"
+        title="Daily brief"
+        subtitle="What changed, what matters, and what deserves a look."
         actions={
           <button
             onClick={() => { trackEvent("updates_refreshed", {}); load(); }}

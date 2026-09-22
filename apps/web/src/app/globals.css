@@ -7208,6 +7208,17 @@ body.dawo-app-active .landing {
      absent (demo, pre-load, $0). That's the "no message/cards on mobile" bug. */
   .mobileChatScreen .copilotPanel { padding-left: 0 !important; }
   .mobileChatScreen .copilotPanel > .copilotMetricsStrip { display: none !important; }
+  .mobileChatScreen .copilotComposer:focus-within {
+    border-color: var(--border-strong, var(--border)) !important;
+    box-shadow: var(--elev-1) !important;
+  }
+  .mobileChatScreen .copilotInput:focus,
+  .mobileChatScreen .copilotInput:focus-visible,
+  .mobileChatScreen .copilotAttachBtn:focus-visible,
+  .mobileChatScreen .copilotSendBtn:focus-visible {
+    outline: none !important;
+    box-shadow: none !important;
+  }
   /* Hide floating FAB on mobile — chat has its own tab */
   .mobileChatFab { display: none !important; }
   .feedbackContainer { display: none !important; }
@@ -7474,6 +7485,23 @@ body.dawo-app-active .landing {
   .mobileAskDockSend:disabled {
     opacity: 0.45;
     cursor: default;
+  }
+  .mobileChatHome .mobileAskDock,
+  .mobileChatHome .mobileAskDock * {
+    -webkit-tap-highlight-color: transparent;
+  }
+  .mobileChatHome .mobileAskDock:focus,
+  .mobileChatHome .mobileAskDock:focus-within,
+  .mobileChatHome .mobileAskDockPrompt:focus,
+  .mobileChatHome .mobileAskDockPrompt:focus-visible,
+  .mobileChatHome .mobileAskDockInput:focus,
+  .mobileChatHome .mobileAskDockInput:focus-visible,
+  .mobileChatHome .mobileAskDockCancel:focus,
+  .mobileChatHome .mobileAskDockCancel:focus-visible,
+  .mobileChatHome .mobileAskDockSend:focus,
+  .mobileChatHome .mobileAskDockSend:focus-visible {
+    outline: none !important;
+    box-shadow: none !important;
   }
   /* The menu = a left slide-in drawer (account pinned at the bottom via the
      base rule's display:flex column + .mobileMenuSheetAccount margin-top:auto). */
@@ -8520,6 +8548,100 @@ body.dawo-app-active .landing {
   line-height: 1.2;
 }
 .portfolioDecisionFactWarn strong { color: var(--tone-warn-text, var(--tone-warn)); }
+.portfolioDailyBriefPreview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-soft, var(--border));
+  border-radius: 10px;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--accent-bg, #E7F3FF) 48%, transparent), transparent 68%),
+    color-mix(in srgb, var(--card) 88%, transparent);
+}
+.portfolioDailyBriefMain { min-width: 0; }
+.portfolioDailyBriefKicker {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.portfolioDailyBriefKicker em {
+  color: var(--text-2);
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.portfolioDailyBriefDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  background: var(--muted);
+}
+.portfolioDailyBriefDot-strong { background: var(--tone-good, #1F9D64); }
+.portfolioDailyBriefDot-attention { background: var(--tone-bad, #D43A3A); }
+.portfolioDailyBriefDot-steady { background: var(--accent, #1A8FD4); }
+.portfolioDailyBriefHeadline {
+  margin-top: 5px;
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 740;
+  line-height: 1.3;
+}
+.portfolioDailyBriefMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 7px;
+  color: var(--text-2, var(--muted));
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+.portfolioDailyBriefMeta b {
+  color: var(--text);
+  font-weight: 760;
+}
+.portfolioDailyBriefActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.portfolioDailyBriefPrimary,
+.portfolioDailyBriefSecondary {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 6px 11px;
+  border-radius: 7px;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 720;
+  cursor: pointer;
+}
+.portfolioDailyBriefPrimary {
+  border: 1px solid var(--accent, #1A8FD4);
+  background: var(--accent, #1A8FD4);
+  color: #fff;
+}
+.portfolioDailyBriefSecondary {
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--card) 85%, transparent);
+  color: var(--text);
+}
+.portfolioDailyBriefSecondary:hover {
+  border-color: var(--accent);
+  color: var(--accent-text, var(--accent));
+}
 @media (max-width: 900px) {
   .portfolioDecisionHeader { grid-template-columns: 1fr; }
 }
@@ -8528,6 +8650,26 @@ body.dawo-app-active .landing {
   .portfolioDecisionFacts { grid-template-columns: 1fr; }
   .portfolioDecisionActions { display: grid; grid-template-columns: 1fr; }
   .portfolioDecisionPrimary, .portfolioDecisionSecondary { width: 100%; }
+  .portfolioDailyBriefPreview {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    margin-bottom: 10px;
+    border-radius: 8px;
+  }
+  .portfolioDailyBriefHeadline { font-size: 0.95rem; }
+  .portfolioDailyBriefActions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .portfolioDailyBriefPrimary,
+  .portfolioDailyBriefSecondary {
+    width: 100%;
+    min-height: 30px;
+    padding: 5px 9px;
+    font-size: 0.76rem;
+  }
 }
 /* ── Portfolio Section Tabs (inside sticky header) ────────────── */
 .portfolioSectionTabs {
