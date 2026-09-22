@@ -794,6 +794,31 @@ def test_usefulness_gate_requires_price_needs_summary_on_top_driver():
     assert gate["checks"]["top_decision_driver"]["price_needs_summary"] is False
 
 
+def test_usefulness_gate_accepts_non_price_needs_top_driver_with_scenario_support():
+    read = _investor_useful_read()
+    read["drivers"]["mobility_growth"].pop("price_implied", None)
+    read["drivers"]["mobility_growth"]["label"] = "Google Services revenue"
+    read["expectations"] = {}
+    read["fragile"] = []
+    read["sensitivities"] = [{
+        "driver_id": "mobility_growth",
+        "span_pct": 0.50,
+        "price_up": 90.0,
+        "price_down": 55.0,
+    }]
+
+    gate = A._analysis_usefulness_gate(read)
+
+    codes = {w["code"] for w in gate["warnings"]}
+    top = gate["checks"]["top_decision_driver"]
+    assert gate["status"] == "pass"
+    assert "usefulness_missing_price_needs_summary" not in codes
+    assert "usefulness_top_driver_hidden" not in codes
+    assert top["price_needs_summary_required"] is False
+    assert top["scenario"] is True
+    assert top["front_surface"] is True
+
+
 def test_usefulness_gate_accepts_common_growth_sentence_for_total_revenue_driver():
     read = _investor_useful_read()
     read["structure"]["segments"] = [{"id": "total", "label": "Revenue", "growth_expr": "total_growth",

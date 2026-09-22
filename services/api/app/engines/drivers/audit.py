@@ -765,6 +765,10 @@ def _case_quality(read: dict, top_driver_id: str | None = None) -> dict[str, Any
 def _decision_surface_context(read: dict, driver_id: str, share: float) -> dict[str, Any]:
     base = _dominant_sensitivity_context(read, driver_id, share)
     did = str(driver_id or "")
+    row = (read.get("drivers") or {}).get(did) or {}
+    validity = row.get("issuer_driver_validity") or DV.driver_validity(did, row)
+    price_needs_required = bool(validity.get("price_needs_allowed"))
+    display_allowed = bool(validity.get("display_allowed"))
     sentence_driver = (((read.get("expectations") or {}).get("sentence") or {}).get("parts") or {}).get("driver_id")
     fragile_hit = any((f or {}).get("driver_id") == did for f in (read.get("fragile") or []) if isinstance(f, dict))
     watch_hit = any((w or {}).get("driver_id") == did for w in (read.get("watches") or []) if isinstance(w, dict))
@@ -775,7 +779,15 @@ def _decision_surface_context(read: dict, driver_id: str, share: float) -> dict[
     explained_by = list(base.get("explained_by") or [])
     if case_hit:
         explained_by.append("two_sided_case")
-    front = sentence_driver == did or fragile_hit or summary_hit
+    non_price_decision_surface = bool(
+        not price_needs_required
+        and display_allowed
+        and scenario_hit
+        and (case_hit or evidence_hit or watch_hit)
+    )
+    if non_price_decision_surface:
+        explained_by.append("sensitivity_scenario")
+    front = sentence_driver == did or fragile_hit or summary_hit or non_price_decision_surface
     support = evidence_hit or watch_hit or case_hit
     return {
         **base,
@@ -784,6 +796,7 @@ def _decision_surface_context(read: dict, driver_id: str, share: float) -> dict[
         "front_surface": bool(front),
         "support_surface": bool(support),
         "price_needs_summary": bool(summary_hit),
+        "price_needs_summary_required": price_needs_required,
         "evidence": bool(evidence_hit),
         "scenario": bool(scenario_hit),
         "watch": bool(watch_hit),
@@ -859,7 +872,7 @@ def _analysis_usefulness_gate(read: dict, sensitivity_shares: dict[str, float] |
             repair="attach tagged evidence, a watch condition, or bull/bear case support to the largest valuation driver",
         ))
 
-    if not surface.get("price_needs_summary"):
+    if surface.get("price_needs_summary_required", True) and not surface.get("price_needs_summary"):
         warnings.append(_gate_item(
             "usefulness_missing_price_needs_summary",
             f"{label}: the read does not tie the price-needs summary to the largest valuation driver.",
