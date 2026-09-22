@@ -32,6 +32,7 @@ import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { trackEvent } from "@/providers/PostHogProvider";
 import type { ResearchContext } from "@/lib/researchContext";
 import { WelcomeCard } from "@/components/onboarding/WelcomeCard";
+import { ManualConcentrationCheck } from "@/components/activation/ManualConcentrationCheck";
 import { AnalysisTerminal, PortfolioSectionAsk } from "@/components/screens/AnalysisTerminal";
 import { PerformanceSection } from "@/components/portfolio/PerformanceSection";
 import { concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
@@ -489,6 +490,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   // Add position form + CSV import + account filter
   const [showAddForm, setShowAddForm] = useState(false);
   const [showCsvImport, setShowCsvImport] = useState(false);
+  const [showManualCheck, setShowManualCheck] = useState(false);
   const [loadingSample, setLoadingSample] = useState(false);
   const [sampleError, setSampleError] = useState<string | null>(null);
   // 2026-05-17 — user-scope the sample-portfolio flags so a user who
@@ -1510,6 +1512,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               else window.location.hash = "goal";
             }}
             onOpenCsvImport={() => setShowCsvImport(true)}
+            onOpenQuickCheck={() => setShowManualCheck(true)}
           />
         )}
         <div className="portfolioEmptyState">
@@ -1521,8 +1524,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             Import your portfolio to see what you actually own, what each price needs, and what any change would cost.
           </p>
           <div className="portfolioEmptyActions">
+            <button className="portfolioEmptyBtn portfolioEmptyBtnPrimary" onClick={() => setShowManualCheck((open) => !open)}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-4 4"/></svg>
+              {showManualCheck ? "Hide quick check" : "Run quick check"}
+            </button>
             <button
-              className="portfolioEmptyBtn portfolioEmptyBtnPrimary"
+              className="portfolioEmptyBtn portfolioEmptyBtnSecondary"
               onClick={() => loadSamplePortfolio(false)}
               disabled={loadingSample}
             >
@@ -1549,6 +1556,14 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           </p>
           {sampleError && (
             <div className="portfolioEmptyError">{sampleError}</div>
+          )}
+          {showManualCheck && (
+            <div className="portfolioManualCheckInline">
+              <ManualConcentrationCheck
+                variant="app"
+                onUseData={() => setShowCsvImport(true)}
+              />
+            </div>
           )}
         </div>
         {showCsvImport && (
@@ -1813,7 +1828,18 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             else window.location.hash = "goal";
           }}
           onOpenCsvImport={() => setShowCsvImport(true)}
+          onOpenQuickCheck={() => setShowManualCheck(true)}
         />
+      )}
+
+      {!holdingsOnly && !isDemoSession && showManualCheck && (
+        <div className="portfolioManualCheckInline">
+          <ManualConcentrationCheck
+            variant="app"
+            onOpenTaxCostMap={holdings.length > 0 ? onOpenTaxCostMap : undefined}
+            onUseData={() => setShowCsvImport(true)}
+          />
+        </div>
       )}
 
       {/* ══════════════════════════════════════════

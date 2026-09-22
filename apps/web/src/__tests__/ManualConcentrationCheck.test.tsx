@@ -80,4 +80,30 @@ describe("manual concentration check", () => {
     expect(screen.getByText("Saved to revisit triggers")).toBeTruthy();
     expect(trackEvent).toHaveBeenCalledWith("manual_revisit_trigger_saved", expect.objectContaining({ symbol: "ACME" }));
   });
+
+  it("uses app-native actions inside the authenticated app", async () => {
+    const user = userEvent.setup();
+    const onOpenTaxCostMap = vi.fn();
+    const onUseData = vi.fn();
+    const onCompleted = vi.fn();
+    window.addEventListener("dawo-manual-check-completed", onCompleted);
+
+    render(
+      <ManualConcentrationCheck
+        variant="app"
+        onOpenTaxCostMap={onOpenTaxCostMap}
+        onUseData={onUseData}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /open tax-cost map/i }));
+    expect(onOpenTaxCostMap).toHaveBeenCalledOnce();
+    expect(window.sessionStorage.getItem("dawo_manual_check_result")).toContain("ACME");
+    expect(onCompleted).toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: /import my data/i }));
+    expect(onUseData).toHaveBeenCalledOnce();
+
+    window.removeEventListener("dawo-manual-check-completed", onCompleted);
+  });
 });

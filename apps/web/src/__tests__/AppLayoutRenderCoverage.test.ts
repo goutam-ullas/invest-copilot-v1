@@ -537,6 +537,15 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(GLOBALS_SRC).toContain("overflow-x: hidden");
   });
 
+  it("keeps the manual big-position check inside authenticated onboarding", () => {
+    expect(PORTFOLIO_SCREEN_SRC).toContain("ManualConcentrationCheck");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("Run quick check");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("onOpenQuickCheck");
+    expect(PORTFOLIO_SCREEN_SRC).toContain('variant="app"');
+    expect(WELCOME_CARD_SRC).toContain("Run a big-position check");
+    expect(WELCOME_CARD_SRC).toContain("MANUAL_CHECK_COMPLETED_EVENT");
+  });
+
   it("explicit screen navigation clears stale symbol boards", () => {
     const hashHandler = SRC.slice(SRC.indexOf("const onHash = () =>"), SRC.indexOf('window.addEventListener("hashchange"'));
     expect(hashHandler).toContain("setBoardSymbol(null);");

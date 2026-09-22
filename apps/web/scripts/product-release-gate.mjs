@@ -547,6 +547,8 @@ function checkSourceProductShape() {
   const demoPath = "apps/web/src/app/demo/page.tsx";
   const expectationsPath = "apps/web/src/components/symbol/consult/expectations.tsx";
   const portfolioPath = "apps/web/src/components/screens/PortfolioScreen.tsx";
+  const welcomePath = "apps/web/src/components/onboarding/WelcomeCard.tsx";
+  const manualCheckPath = "apps/web/src/components/activation/ManualConcentrationCheck.tsx";
   const opportunitiesPath = "apps/web/src/components/screens/OpportunitiesScreen.tsx";
   const analysisTerminalPath = "apps/web/src/components/screens/AnalysisTerminal.tsx";
   const clientPath = "apps/web/src/lib/client.ts";
@@ -641,6 +643,8 @@ function checkSourceProductShape() {
     { file: rel(path.join(repoRoot, costPath)) }
   );
   const portfolio = readSource(portfolioPath);
+  const welcome = readSource(welcomePath);
+  const manualCheck = readSource(manualCheckPath);
   const analysisTerminal = readSource(analysisTerminalPath);
   const appCss = readSource(appCssPath);
   const client = readSource(clientPath);
@@ -665,6 +669,19 @@ function checkSourceProductShape() {
     "portfolio_guided_section_spine",
     "Portfolio sections must read as a guided investor workflow, not raw dashboard modules.",
     { file: rel(path.join(repoRoot, portfolioPath)) }
+  );
+  assertBlock(
+    portfolio.includes("ManualConcentrationCheck") &&
+      portfolio.includes("onOpenQuickCheck") &&
+      portfolio.includes('variant="app"') &&
+      portfolio.includes("Run quick check") &&
+      welcome.includes("Run a big-position check") &&
+      welcome.includes("MANUAL_CHECK_COMPLETED_EVENT") &&
+      manualCheck.includes("Open tax-cost map") &&
+      manualCheck.includes("Open tax-cost sample"),
+    "app_onboarding_manual_quick_check",
+    "Authenticated onboarding must offer a manual big-position check before requiring import or broker connection.",
+    { files: [rel(path.join(repoRoot, portfolioPath)), rel(path.join(repoRoot, welcomePath)), rel(path.join(repoRoot, manualCheckPath))] }
   );
   assertBlock(
     />What changed<\/h2>/.test(portfolio) &&

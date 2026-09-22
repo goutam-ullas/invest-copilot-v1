@@ -1811,7 +1811,9 @@ body.dawo-app-active .landing {
   padding: 18px;
 }
 .manualCheck-app {
+  max-width: none;
   margin-top: 0;
+  box-shadow: var(--elev-1);
 }
 .manualCheckHeader {
   display: grid;
@@ -9251,6 +9253,14 @@ body.dawo-app-active .landing {
 .portfolioEmptyError {
   margin-top: 12px; padding: 8px 12px; border-radius: 6px; font-size: 0.82rem;
   background: rgba(255,80,80,0.08); color: #ff9090; border: 1px solid rgba(255,80,80,0.18);
+}
+.portfolioManualCheckInline {
+  width: min(100%, 1180px);
+  margin: 22px auto 0;
+  text-align: left;
+}
+.portfolioScreen > .portfolioManualCheckInline {
+  margin: 0 0 24px;
 }
 
 /* Refreshing state: dim chart while loading new data */

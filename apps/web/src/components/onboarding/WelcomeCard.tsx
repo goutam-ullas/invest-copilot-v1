@@ -33,6 +33,10 @@
 import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import { fetchGoals } from "@/lib/client";
+import {
+  MANUAL_CHECK_COMPLETED_EVENT,
+  readSavedRevisitTriggers,
+} from "@/lib/manualConcentration";
 
 type WelcomeCardProps = {
   // When true (real CSV/broker import landed), `hasRealPortfolio`
@@ -43,6 +47,7 @@ type WelcomeCardProps = {
   // flows so we reuse the same modals.
   onOpenGoalSheet: () => void;
   onOpenCsvImport: () => void;
+  onOpenQuickCheck?: () => void;
 };
 
 function hiddenKey(uid: string) { return `dawo_welcome_hidden_${uid}`; }
@@ -52,11 +57,13 @@ export function WelcomeCard({
   hasRealPortfolio,
   onOpenGoalSheet,
   onOpenCsvImport,
+  onOpenQuickCheck,
 }: WelcomeCardProps) {
   const [userId, setUserId] = useState<string | null>(null);
   const [hidden, setHidden] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [goalSet, setGoalSet] = useState(false);
+  const [manualCheckDone, setManualCheckDone] = useState(false);
   const [statusReady, setStatusReady] = useState(false);
 
   // Resolve userId + load persisted dismissal flags + fetch status
@@ -79,6 +86,11 @@ export function WelcomeCard({
           const list = goals?.goals || [];
           if (!cancelled) setGoalSet(Array.isArray(list) && list.length > 0);
         } catch {}
+        try {
+          const hasManualResult = !!sessionStorage.getItem("dawo_manual_check_result");
+          const hasSavedTrigger = readSavedRevisitTriggers(localStorage).length > 0;
+          if (!cancelled) setManualCheckDone(hasManualResult || hasSavedTrigger);
+        } catch {}
         if (!cancelled) setStatusReady(true);
       } catch {
         if (!cancelled) setStatusReady(true);
@@ -90,9 +102,12 @@ export function WelcomeCard({
   // Listen for goal-saved so we update without a full reload.
   useEffect(() => {
     const onGoalSaved = () => setGoalSet(true);
+    const onManualCheckCompleted = () => setManualCheckDone(true);
     window.addEventListener("goal-saved", onGoalSaved);
+    window.addEventListener(MANUAL_CHECK_COMPLETED_EVENT, onManualCheckCompleted);
     return () => {
       window.removeEventListener("goal-saved", onGoalSaved);
+      window.removeEventListener(MANUAL_CHECK_COMPLETED_EVENT, onManualCheckCompleted);
     };
   }, []);
 
@@ -122,8 +137,11 @@ export function WelcomeCard({
   if (hidden || allDone) return null;
 
   // Account creation is always done (we only render for authenticated users),
-  // so it counts toward the total of 3.
-  const completedCount = 1 + Number(goalSet) + Number(hasRealPortfolio);
+  // so it counts toward the total. The manual quick check is shown only while
+  // the user is still in sample/no-real-portfolio mode.
+  const showQuickCheck = Boolean(!hasRealPortfolio && onOpenQuickCheck);
+  const totalCount = showQuickCheck ? 4 : 3;
+  const completedCount = 1 + Number(showQuickCheck && manualCheckDone) + Number(goalSet) + Number(hasRealPortfolio);
 
   // Collapsed pill — small chip at the top of the portfolio screen so
   // the user can return to the checklist without losing screen space.
@@ -132,7 +150,7 @@ export function WelcomeCard({
       <div className="welcomeCardPill" role="status" aria-label="Welcome checklist">
         <span className="welcomeCardPillTag">WELCOME</span>
         <span className="welcomeCardPillText">
-          Get started — <span className="rd-num">{completedCount}/3</span> complete
+          Get started — <span className="rd-num">{completedCount}/{totalCount}</span> complete
         </span>
         <button
           className="welcomeCardPillExpand"
@@ -174,13 +192,21 @@ export function WelcomeCard({
       <div className="welcomeCardSubtitle">
         {hasRealPortfolio
           ? "Set up the rest to unlock Dawo's full analysis."
-          : "Sample portfolio mode. Import your holdings to make Dawo yours:"}
+          : "Sample portfolio mode. Start with rough values, then bring in your holdings when you are ready:"}
       </div>
       <ul className="welcomeCardChecklist">
         <li className="welcomeCardItem welcomeCardItemDone">
           <span className="welcomeCardItemCheck" aria-hidden>✓</span>
           <span className="welcomeCardItemLabel">Account created</span>
         </li>
+        {showQuickCheck && (
+          <Item
+            done={manualCheckDone}
+            label="Run a big-position check"
+            action="Run check →"
+            onClick={onOpenQuickCheck ?? (() => undefined)}
+          />
+        )}
         <Item
           done={goalSet}
           label="Set your investment goal"
@@ -189,7 +215,7 @@ export function WelcomeCard({
         />
         <Item
           done={hasRealPortfolio}
-          label="Import your portfolio"
+          label="Import your holdings"
           action="Upload CSV →"
           onClick={onOpenCsvImport}
         />

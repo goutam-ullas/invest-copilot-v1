@@ -119,7 +119,17 @@ function resultCopy(status: ReturnType<typeof calculateManualConcentrationCheck>
   };
 }
 
-export function ManualConcentrationCheck({ variant = "landing" }: { variant?: "landing" | "app" }) {
+type ManualConcentrationCheckProps = {
+  variant?: "landing" | "app";
+  onOpenTaxCostMap?: () => void;
+  onUseData?: () => void;
+};
+
+export function ManualConcentrationCheck({
+  variant = "landing",
+  onOpenTaxCostMap,
+  onUseData,
+}: ManualConcentrationCheckProps) {
   const [form, setForm] = React.useState<FormState>(DEFAULT_FORM);
   const [hydrated, setHydrated] = React.useState(false);
   const [savedTriggers, setSavedTriggers] = React.useState<SavedRevisitTrigger[]>([]);
@@ -193,6 +203,16 @@ export function ManualConcentrationCheck({ variant = "landing" }: { variant?: "l
     } catch {
       /* navigation should continue */
     }
+  };
+
+  const openAppTaxCostMap = () => {
+    markCompleted();
+    onOpenTaxCostMap?.();
+  };
+
+  const openAppDataImport = () => {
+    markCompleted();
+    onUseData?.();
   };
 
   const saveTrigger = () => {
@@ -306,14 +326,36 @@ export function ManualConcentrationCheck({ variant = "landing" }: { variant?: "l
           </div>
 
           <div className="manualCheckActions">
-            <a href="/demo#tax-cost-map" className="manualCheckPrimary" onClick={markCompleted}>
-              <Icon name="goal" size={16} />
-              Open tax-cost sample
-            </a>
-            <a href="/signup" className="manualCheckSecondary" onClick={markCompleted}>
-              <Icon name="import" size={16} />
-              Use my data
-            </a>
+            {variant === "app" ? (
+              <>
+                {onOpenTaxCostMap ? (
+                  <button type="button" className="manualCheckPrimary" onClick={openAppTaxCostMap}>
+                    <Icon name="goal" size={16} />
+                    Open tax-cost map
+                  </button>
+                ) : (
+                  <a href="/demo#tax-cost-map" className="manualCheckPrimary" onClick={markCompleted}>
+                    <Icon name="goal" size={16} />
+                    Open tax-cost sample
+                  </a>
+                )}
+                <button type="button" className="manualCheckSecondary" onClick={openAppDataImport}>
+                  <Icon name="import" size={16} />
+                  Import my data
+                </button>
+              </>
+            ) : (
+              <>
+                <a href="/demo#tax-cost-map" className="manualCheckPrimary" onClick={markCompleted}>
+                  <Icon name="goal" size={16} />
+                  Open tax-cost sample
+                </a>
+                <a href="/signup" className="manualCheckSecondary" onClick={markCompleted}>
+                  <Icon name="import" size={16} />
+                  Use my data
+                </a>
+              </>
+            )}
           </div>
         </div>
       </div>
