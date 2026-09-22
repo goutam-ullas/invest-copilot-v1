@@ -201,16 +201,19 @@ is where the NRI work lands.
 misses a wash sale is worse than none. Same treatment the PFIC engine got:
 reviewed before anyone acts on it.
 
-### Phase D — Coherence — **PARTLY BUILT**
+### Phase D — Coherence — **BUILT FOR THE LIVE WEDGE; DEEP CLEANUP REMAINS**
 
 **D1. Re-scope the copilot** to the plan and the evidence. Delete tools that
-served the cut surfaces.
+served the cut surfaces. Live-product entry points are now scoped to holdings,
+policy, tax-cost, evidence, and revisit work; deeper backend/tool removal remains
+a cleanup item rather than an activation blocker.
 
 **D2. Conviction capture on the target.** The user authors why they chose this
 allocation. Already built; point it at the plan instead of at single stocks.
 
 **D3. Revisit triggers.** Drift bands, vest dates, regime changes. The vest
-calendar is this product's real clock.
+calendar is this product's real clock. A first live loop now exists for saved
+manual triggers; automated broker/engine-trigger firing remains later work.
 
 ---
 
@@ -251,6 +254,7 @@ coherent.
 ## 6b. Where this actually got to
 
 Executed 2026-08-24. Six commits on `claude/transition-product`.
+Updated 2026-09-22 from the live `main` baseline through `cc34d1f4e`.
 
 | | Status | Evidence |
 |---|---|---|
@@ -262,9 +266,9 @@ Executed 2026-08-24. Six commits on `claude/transition-product`.
 | **A3** the shell | Built | `/plan`, six stages, one object |
 | **C1–C3** tax-aware path | Built | Depleting lot pool, staged routes, residence regime flags |
 | **C4** professional review | Open | The path is computed; nobody qualified has checked it |
-| **D1** copilot re-scope | Open | Chat still carries tools that served the cut surfaces |
+| **D1** copilot re-scope | Built for visible product; cleanup remains | Command palette, empty states, suggestion chips, workflow labels and `/screen` fallback now point to holdings, policy, cost, evidence and revisit work. Product gate `copilot_entry_points_scoped_to_holdings` prevents the old stock-discovery prompts returning. Underlying legacy engines can still be removed later. |
 | **D2** conviction capture | Built | Required rationale on the target, shown back at tracking |
-| **D3** revisit triggers | Partly | Conditions are written and displayed; nothing fires them yet |
+| **D3** revisit triggers | Built v1; automation remains | Saved manual triggers classify as due/upcoming/watching, surface in Portfolio as “What Dawo is watching for you,” and appear in Plan Tracking. Product gate `revisit_triggers_fire_in_product` guards this. Full broker/event notification automation is not yet built. |
 | **The cut** | Built | 6,854 lines removed, production build green |
 
 **243 tests** across the new surface; 598 across the whole new-product suite.
@@ -300,7 +304,55 @@ Executed 2026-08-24. Six commits on `claude/transition-product`.
   a UK route is currently indicative rather than computed.
 - **Fees and costs.** Every figure is gross. All of them subtract.
 - **Currency.** Multi-currency portfolios are flagged, not converted.
-- **The copilot** still carries tools that served the surfaces just cut.
+- **Automated trigger engine.** Saved manual revisit triggers now fire in the
+  live UI, but broker-driven vest calendars, engine-driven regime changes and
+  notification delivery are not yet automated.
+- **Copilot deep cleanup.** Visible assistant entry points are scoped to the new
+  product and guarded by the release gate. The lower-level legacy discovery
+  tools and routes still exist for compatibility and should be removed or
+  isolated in a separate cleanup pass.
+
+### Updated done / to do / not doing now
+
+**Done now, live on `main`**
+
+- Main repo/live baseline verified and deployed from `main`.
+- Landing hero and product contract centered on “A decision system for your
+  biggest investments.”
+- Manual big-position activation check shipped in-app and on landing.
+- Saved manual revisit triggers classify as due/upcoming/watching.
+- Portfolio now surfaces saved triggers as a live “What Dawo is watching for
+  you” loop.
+- Plan Tracking now shows saved quick-check triggers as active watch items.
+- Visible copilot entry points are scoped away from stock discovery and toward
+  holdings, policy, tax-cost, evidence, and revisit work.
+- Research surface copy now frames broader names as research candidates to
+  examine, not ranked opportunities or recommendations.
+- Product release gate passes with guards for manual activation, revisit-loop
+  firing, and copilot scope.
+
+**To do next, excluding pricing**
+
+- Professional tax/path review before external users rely on transition routes.
+- Wire wash-sale detection into the path/cost route.
+- Apply UK Section 104 pooled-cost rules for UK residents instead of only
+  flagging them.
+- Add fees, spreads, and trading costs consistently to path figures.
+- Convert multi-currency portfolios rather than only flagging them.
+- Build automated revisit firing from broker events, vest calendars, regime
+  changes and driver prints, with notification delivery.
+- Remove or isolate lower-level legacy discovery tools/routes that are no
+  longer visible in the product.
+- Add B2 regime-to-episode mapping so users can inspect named periods like 2008,
+  the 1970s, 2020 and 2022.
+
+**Not doing now**
+
+- Pricing changes.
+- New-stock recommendation or portfolio-construction flows.
+- Execution, broker orders, or trade routing.
+- A full rewrite of the Research candidate infrastructure before observing
+  whether the current scoping removes user confusion.
 
 ## 7. Kill criteria, pre-registered
 
