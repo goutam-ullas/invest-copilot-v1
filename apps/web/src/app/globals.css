@@ -8186,7 +8186,7 @@ body.dawo-app-active .landing {
   }
 
   .perfChartControls .jargonHelpBtn {
-    display: none;
+    display: none !important;
   }
 }
 

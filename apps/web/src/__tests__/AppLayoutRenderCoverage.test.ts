@@ -343,6 +343,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(GLOBALS_SRC).toContain("flex-wrap: nowrap");
     expect(GLOBALS_SRC).toContain("min-height: 22px");
     expect(GLOBALS_SRC).toContain(".perfChartControls .jargonHelpBtn");
+    expect(GLOBALS_SRC).toContain("display: none !important");
     expect(GLOBALS_SRC).not.toContain("perfChartWindowBtn,\n  .returnModeBtn {\n    min-height: 40px");
   });
 
