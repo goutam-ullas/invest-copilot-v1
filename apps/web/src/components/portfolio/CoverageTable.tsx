@@ -60,6 +60,13 @@ export function CoverageTable({
 }) {
   const [data, setData] = useState<ConvictionCoverage | null>(initial ?? null);
   const [error, setError] = useState<string | null>(null);
+  const [activeView, setActiveView] = useState<{
+    symbol: string;
+    stance: string;
+    createdAt?: string | null;
+    revisit?: string | null;
+    isDemo: boolean;
+  } | null>(null);
   const fallback = fallbackCoverageFromHoldings(fallbackHoldings);
   useEffect(() => {
     if (initial) return;
@@ -119,6 +126,29 @@ export function CoverageTable({
               const level = (x: number | null | undefined) => (x == null ? "—" : `${x > 0 ? "+" : ""}${(x * 100).toFixed(0)}%`);
               const printText = (x: number | null | undefined) => x == null ? (h.last_print ? "needs mapping" : "pending") : level(x);
               const line2: React.CSSProperties = { ...muted, display: "block", marginTop: 3, fontSize: "var(--fs-app-small, 0.85rem)" };
+              const viewCompact = v?.stance
+                ? isDemo
+                  ? `Sample ${v.stance.toUpperCase()}`
+                  : `${v.stance.toUpperCase()}${v.created_at ? ` · ${fmtDate(v.created_at)}` : ""}`
+                : usingFallback
+                  ? "Open read"
+                  : isDemo
+                    ? "Sample pending"
+                    : "No view";
+              const openView = (event: React.MouseEvent<HTMLButtonElement>) => {
+                event.stopPropagation();
+                if (v?.stance) {
+                  setActiveView({
+                    symbol: h.symbol,
+                    stance: v.stance,
+                    createdAt: v.created_at,
+                    revisit: v.revisit,
+                    isDemo,
+                  });
+                  return;
+                }
+                onOpen?.(h.symbol);
+              };
               return (
                 <tr key={h.symbol} onClick={() => onOpen?.(h.symbol)} style={{ cursor: onOpen ? "pointer" : undefined, verticalAlign: "top" }}
                     title={onOpen ? `Open the read on ${h.symbol}` : undefined}>
@@ -158,14 +188,25 @@ export function CoverageTable({
                   <td className="rd-num" style={{ textAlign: "right", color: "var(--tone-info, #a78bfa)", whiteSpace: "nowrap" }}>
                     {r?.your_bar != null ? <>{level(r.your_bar)}{r.your_state ? <span style={{ ...muted, marginLeft: 4 }}>{r.your_state}</span> : null}</> : <span style={muted}>—</span>}
                   </td>
-                  <td>
-                    {v?.stance
-                      ? isDemo
-                        ? <><b>Sample view: <span style={{ textTransform: "uppercase" }}>{v.stance}</span></b>{v.revisit ? <span style={line2}>sample watch: {v.revisit}</span> : null}</>
-                        : <><b style={{ textTransform: "uppercase" }}>{v.stance}</b> <span style={muted}>{fmtDate(v.created_at)}</span>{v.revisit ? <span style={line2}>revisit: {v.revisit}</span> : null}</>
-                      : usingFallback
-                        ? <span style={{ ...muted, color: "var(--accent-text, var(--accent))" }}>open read →</span>
-                        : <span style={{ ...muted, color: "var(--accent-text, var(--accent))" }}>{isDemo ? "sample view pending →" : "no view recorded →"}</span>}
+                  <td className="coverageViewCell">
+                    <span className="coverageViewDesktopText">
+                      {v?.stance
+                        ? isDemo
+                          ? <><b>Sample view: <span style={{ textTransform: "uppercase" }}>{v.stance}</span></b>{v.revisit ? <span style={line2}>sample watch: {v.revisit}</span> : null}</>
+                          : <><b style={{ textTransform: "uppercase" }}>{v.stance}</b> <span style={muted}>{fmtDate(v.created_at)}</span>{v.revisit ? <span style={line2}>revisit: {v.revisit}</span> : null}</>
+                        : usingFallback
+                          ? <span style={{ ...muted, color: "var(--accent-text, var(--accent))" }}>open read →</span>
+                          : <span style={{ ...muted, color: "var(--accent-text, var(--accent))" }}>{isDemo ? "sample view pending →" : "no view recorded →"}</span>}
+                    </span>
+                    <button
+                      type="button"
+                      className={`coverageViewMobileButton ${v?.stance ? "" : "coverageViewMobileButtonEmpty"}`}
+                      onClick={openView}
+                      aria-label={v?.stance ? `Show full view for ${h.symbol}` : `Open ${h.symbol} read`}
+                    >
+                      <span className="coverageViewMobileLabel">{viewCompact}</span>
+                      <span aria-hidden="true">→</span>
+                    </button>
                   </td>
                 </tr>
               );
@@ -173,6 +214,37 @@ export function CoverageTable({
           </tbody>
         </table>
       </div>
+      {activeView ? (
+        <div className="coverageViewSheetBackdrop" role="presentation" onClick={() => setActiveView(null)}>
+          <section
+            className="coverageViewSheet"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="coverage-view-sheet-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="coverageViewSheetHandle" aria-hidden="true" />
+            <div className="coverageViewSheetTop">
+              <div>
+                <div className="coverageViewSheetEyebrow">Your view</div>
+                <h3 id="coverage-view-sheet-title" className="coverageViewSheetTitle">{activeView.symbol}</h3>
+              </div>
+              <button type="button" className="coverageViewSheetClose" onClick={() => setActiveView(null)} aria-label="Close view detail">x</button>
+            </div>
+            <div className="coverageViewSheetBody">
+              <div className="coverageViewSheetStance">
+                {activeView.isDemo ? "Sample view: " : ""}{activeView.stance.toUpperCase()}
+                {!activeView.isDemo && activeView.createdAt ? <span>{fmtDate(activeView.createdAt)}</span> : null}
+              </div>
+              {activeView.revisit ? (
+                <p>{activeView.isDemo ? "Sample watch" : "Revisit"}: {activeView.revisit}</p>
+              ) : (
+                <p>No watch condition has been recorded yet.</p>
+              )}
+            </div>
+          </section>
+        </div>
+      ) : null}
       {(view.shared_dependencies?.length ?? 0) > 0 && (
         <p data-testid="shared-dependencies" style={{ fontSize: "0.86rem", color: "var(--text-2, var(--text))", margin: "10px 0 0", lineHeight: 1.5 }}>
           <b>Shared dependency:</b>{" "}

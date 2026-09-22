@@ -45,6 +45,18 @@ describe("the coverage table", () => {
     expect(document.body.textContent).not.toContain("Sep 7");
   });
 
+  it("keeps long recorded views out of the mobile table row and opens detail separately", () => {
+    const open = vi.fn();
+    render(<CoverageTable initial={DATA} onOpen={open} />);
+    fireEvent.click(screen.getByRole("button", { name: /show full view for nvda/i }));
+    expect(open).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog", { name: /nvda/i });
+    expect(dialog.textContent).toContain("HOLD");
+    expect(dialog.textContent).toContain("Revisit: data center growth < 24% at next print");
+    fireEvent.click(screen.getByRole("button", { name: /open msft read/i }));
+    expect(open).toHaveBeenCalledWith("MSFT");
+  });
+
   it("the book (What the Price Needs, release 3): what each price rests on, its bar, the state against it, the user's bar, and the shared dependency", () => {
     const book: any = { ...DATA,
       holdings: [

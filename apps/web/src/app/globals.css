@@ -1248,6 +1248,144 @@ body.dawo-app-active .landing {
   border-bottom: none;
 }
 
+.coverageViewMobileButton {
+  display: none;
+}
+
+.coverageViewSheetBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(var(--overlay-rgb), 0.34);
+  padding: 16px;
+}
+
+.coverageViewSheet {
+  width: min(520px, 100%);
+  border: 1px solid var(--border);
+  border-radius: 14px 14px 10px 10px;
+  background: var(--card);
+  box-shadow: 0 24px 80px -36px rgba(var(--overlay-rgb), 0.62);
+  padding: 10px 14px 14px;
+}
+
+.coverageViewSheetHandle {
+  width: 42px;
+  height: 4px;
+  margin: 0 auto 12px;
+  border-radius: 999px;
+  background: var(--border-strong, var(--border));
+}
+
+.coverageViewSheetTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.coverageViewSheetEyebrow {
+  color: var(--muted);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.coverageViewSheetTitle {
+  margin: 2px 0 0;
+  color: var(--text);
+  font-size: 1.15rem;
+}
+
+.coverageViewSheetClose {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card2);
+  color: var(--text);
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.coverageViewSheetBody {
+  margin-top: 14px;
+}
+
+.coverageViewSheetStance {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--text);
+  font-weight: 800;
+}
+
+.coverageViewSheetStance span {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.coverageViewSheetBody p {
+  margin: 10px 0 0;
+  color: var(--text-2, var(--text));
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+@media (max-width: 768px) {
+  .coverageTableFrame .landingStressTable td.coverageViewCell {
+    min-width: 112px;
+    max-width: 132px;
+    vertical-align: middle;
+  }
+
+  .coverageTableFrame .coverageViewDesktopText {
+    display: none !important;
+  }
+
+  .coverageTableFrame .coverageViewMobileButton {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    width: 100%;
+    max-width: 124px;
+    min-height: 26px;
+    padding: 3px 7px;
+    border: 1px solid color-mix(in srgb, var(--border) 72%, var(--accent) 28%);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--card) 92%, var(--accent) 8%);
+    color: var(--accent-text, var(--accent));
+    font: inherit;
+    font-size: 0.72rem;
+    line-height: 1;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .coverageViewMobileButtonEmpty {
+    color: var(--muted);
+    background: var(--card);
+    border-color: var(--border);
+  }
+
+  .coverageViewMobileLabel {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .coverageViewSheetBackdrop {
+    padding: 0 10px calc(env(safe-area-inset-bottom, 0px) + 10px);
+  }
+}
+
 /* Chat preview */
 .landingChatWrap {
   max-width: 620px;
@@ -7011,6 +7149,22 @@ body.dawo-app-active .landing {
      minimum. The table scrolls inside its own box instead. */
   :root { --fs-body: 0.98rem; --fs-small: 0.9rem; --fs-label: 0.94rem; }
   .mobileContentZone > *, .mobileContentZone section, .symbolDetailScreen, .symbolDetailScreen > * { min-width: 0; max-width: 100%; }
+  .mobileContentZone [data-plan-screen],
+  .mobileContentZone [data-plan-screen] *,
+  .mobileContentZone [data-plan-screen] *::before,
+  .mobileContentZone [data-plan-screen] *::after {
+    box-sizing: border-box;
+  }
+  .mobileContentZone [data-plan-screen] {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  .mobileContentZone [data-plan-screen] > * {
+    min-width: 0;
+    max-width: 100%;
+  }
   .copilotZone { display: none; }
   .topNavLinks { display: none; }
   .topNavCopilotBtn { display: none; }
@@ -7230,14 +7384,30 @@ body.dawo-app-active .landing {
     bottom: calc(env(safe-area-inset-bottom, 8px) + 10px);
     z-index: 45;
     padding: 10px 11px 10px 14px;
+    margin: 0;
     background: var(--card);
     border: 1px solid var(--border-strong, var(--border));
     border-radius: 999px;
     box-shadow: 0 8px 26px rgba(0, 0, 0, 0.30);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
+    color: var(--text);
+    font: inherit;
   }
   .mobileAskDockIcon { color: var(--accent-text, var(--accent)); flex-shrink: 0; }
+  .mobileAskDockPrompt {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    align-items: center;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    padding: 0;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
   .mobileAskDockText {
     flex: 1;
     text-align: left;
@@ -7246,6 +7416,45 @@ body.dawo-app-active .landing {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .mobileAskDockExpanded {
+    border-radius: 24px;
+    padding: 8px 9px 8px 12px;
+    cursor: default;
+  }
+  .mobileAskDockInput {
+    min-width: 0;
+    flex: 1;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 16px;
+    line-height: 1.3;
+    padding: 5px 0;
+  }
+  .mobileAskDockInput::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+  .mobileAskDockCancel {
+    flex-shrink: 0;
+    width: 26px;
+    height: 26px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    font: inherit;
+    font-size: 1rem;
+    line-height: 1;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .mobileAskDockCancel:active {
+    background: var(--card2);
+    color: var(--text);
   }
   .mobileAskDockSend {
     flex-shrink: 0;
@@ -7257,6 +7466,14 @@ body.dawo-app-active .landing {
     border-radius: 50%;
     background: var(--accent);
     color: #fff;
+    border: none;
+    cursor: pointer;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .mobileAskDockSend:disabled {
+    opacity: 0.45;
+    cursor: default;
   }
   /* The menu = a left slide-in drawer (account pinned at the bottom via the
      base rule's display:flex column + .mobileMenuSheetAccount margin-top:auto). */

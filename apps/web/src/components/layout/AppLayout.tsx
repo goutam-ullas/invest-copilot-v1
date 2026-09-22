@@ -191,7 +191,7 @@ export function AppLayout() {
   // holdingData + context) every time we open a symbol.
   const suppressHashSyncRef = useRef<boolean>(false);
   const firstWowFiredRef = useRef(false); // M2.4 — once-per-session first-wow guard
-  const { chatDrawerOpen, toggleChatDrawer, sendMessage, newSession } = useChat();
+  const { chatDrawerOpen, toggleChatDrawer, sendMessage, newSession, streaming } = useChat();
   // Session-list visibility lifted here so the rail's New-chat / History controls
   // (AppRail) drive the chat panel (2026-06-16).
   const [showSessions, setShowSessions] = useState(false);
@@ -283,6 +283,9 @@ export function AppLayout() {
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   // Mobile: which Opportunities segment the drawer last navigated to. Each of
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
+  const [mobileAskExpanded, setMobileAskExpanded] = useState(false);
+  const [mobileAskText, setMobileAskText] = useState("");
+  const mobileAskInputRef = useRef<HTMLInputElement | null>(null);
   // 2026-05-20 — Mobile Updates unread badge + polling retired with
   // the Updates tab. Restore alongside the redesigned Updates surface.
   const [analysisData, setAnalysisData] = useState<{ positions: any[]; totalValue: number; attentionItems: any[]; missingSectors: string[] }>({
@@ -303,6 +306,17 @@ export function AppLayout() {
     media.addEventListener?.("change", sync);
     return () => media.removeEventListener?.("change", sync);
   }, []);
+
+  useEffect(() => {
+    if (!mobileAskExpanded) return;
+    const id = window.requestAnimationFrame(() => mobileAskInputRef.current?.focus());
+    return () => window.cancelAnimationFrame(id);
+  }, [mobileAskExpanded]);
+
+  useEffect(() => {
+    if (!chatDrawerOpen) return;
+    setMobileAskExpanded(false);
+  }, [chatDrawerOpen]);
 
   // Listen for portfolio-imported events to refresh screens + AppLayout data
   useEffect(() => {
@@ -1008,6 +1022,42 @@ export function AppLayout() {
     }
   }, [chatDrawerOpen, toggleChatDrawer, navigate, changeView, isDemoSession]);
 
+  const mobileAskPrompt = selectedSymbol ? `Ask about ${selectedSymbol.symbol}…`
+    : compareSyms ? `Ask about ${compareSyms.join(" vs. ")}…`
+    : screen === "updates" ? "Ask about today…"
+    : screen === "portfolio" ? (rightView === "positions" ? "Ask about your positions…" : "Ask about your portfolio…")
+    : screen === "opportunities" ? "Ask about research…"
+    : screen === "deploy" ? "Ask about deploying…"
+    : screen === "strategy" ? "Ask about this mix…"
+    : "Ask Dawo…";
+
+  const openMobileAskDock = useCallback(() => {
+    setMobileMoreOpen(false);
+    setMobileActionsOpen(false);
+    setMobileAskExpanded(true);
+  }, []);
+
+  const submitMobileAsk = useCallback((event?: React.FormEvent<HTMLFormElement>) => {
+    event?.preventDefault();
+    if (!mobileAskExpanded) {
+      openMobileAskDock();
+      return;
+    }
+    const text = mobileAskText.trim();
+    if (!text || streaming) {
+      mobileAskInputRef.current?.focus();
+      return;
+    }
+    setMobileAskText("");
+    setMobileAskExpanded(false);
+    sendMessage(text, {
+      screen,
+      currentSymbol: selectedSymbol?.symbol ?? boardSymbol ?? undefined,
+    });
+    trackEvent("chat_message_sent", { source: "mobile_inline_dock" });
+    if (!chatDrawerOpen) toggleChatDrawer();
+  }, [mobileAskExpanded, mobileAskText, streaming, sendMessage, screen, selectedSymbol?.symbol, boardSymbol, chatDrawerOpen, toggleChatDrawer, openMobileAskDock]);
+
   const [brokerGateOpen, setBrokerGateOpen] = useState(false);
   const startBrokerRedirect = useCallback(async () => {
     setConnectError(null);
@@ -1676,7 +1726,7 @@ export function AppLayout() {
             <div className="mobileMenuSheetGroupLabel">Setup actions</div>
             <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) }); }}>
               <Icon name="goal" size={18} strokeWidth={1.5} />
-              Set Goal
+              Set target
             </button>
             <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); setShowCsvModal(true); }}>
               <Icon name="import" size={18} strokeWidth={1.5} />
@@ -1722,34 +1772,66 @@ export function AppLayout() {
         </>
       )}
 
-      {/* Mobile (chat-home): persistent "Ask Dawo" dock — the conversational
-          front door on every content screen. Under MOBILE_CHAT_HOME the chat is
-          the landing and the bottom tab bar is hidden, so content screens have
-          no composer; this slim pill restores it (in context) + reopens the
-          chat and focuses its composer. Hidden only while the chat is open
-          (its own composer shows). */}
+      {/* Mobile (chat-home): persistent "Ask Dawo" dock — a page-level inline
+          composer. Tapping it stays on the current surface; submitting opens the
+          full chat with the sent message in flight. Hidden while chat is open
+          because the full chat owns its composer then. */}
       {MOBILE_CHAT_HOME && !chatDrawerOpen && (
-        <button
-          type="button"
-          className="mobileAskDock"
+        <form
+          className={`mobileAskDock ${mobileAskExpanded ? "mobileAskDockExpanded" : ""}`}
           aria-label="Ask Dawo"
-          onClick={() => { toggleChatDrawer(); setTimeout(() => window.dispatchEvent(new Event("dawo-focus-composer")), 70); }}
+          onSubmit={submitMobileAsk}
         >
           <Icon name="dawo" size={18} className="mobileAskDockIcon" />
-          <span className="mobileAskDockText">
-            {selectedSymbol ? `Ask about ${selectedSymbol.symbol}…`
-              : compareSyms ? `Ask about ${compareSyms.join(" vs. ")}…`
-              : screen === "updates" ? "Ask about today…"
-              : screen === "portfolio" ? (rightView === "positions" ? "Ask about your positions…" : "Ask about your portfolio…")
-              : screen === "opportunities" ? "Ask about research…"
-              : screen === "deploy" ? "Ask about deploying…"
-              : screen === "strategy" ? "Ask about this mix…"
-              : "Ask Dawo…"}
-          </span>
-          <span className="mobileAskDockSend" aria-hidden>
+          {mobileAskExpanded ? (
+            <input
+              ref={mobileAskInputRef}
+              className="mobileAskDockInput"
+              aria-label="Ask Dawo"
+              placeholder={mobileAskPrompt}
+              value={mobileAskText}
+              onChange={(event) => setMobileAskText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  setMobileAskText("");
+                  setMobileAskExpanded(false);
+                }
+              }}
+            />
+          ) : (
+            <button
+              type="button"
+              className="mobileAskDockPrompt"
+              onClick={openMobileAskDock}
+              aria-label={mobileAskPrompt}
+            >
+              <span className="mobileAskDockText">{mobileAskPrompt}</span>
+            </button>
+          )}
+          {mobileAskExpanded && (
+            <button
+              type="button"
+              className="mobileAskDockCancel"
+              onClick={() => {
+                setMobileAskText("");
+                setMobileAskExpanded(false);
+              }}
+              aria-label="Close Ask Dawo"
+            >
+              x
+            </button>
+          )}
+          <button
+            type={mobileAskExpanded ? "submit" : "button"}
+            className="mobileAskDockSend"
+            aria-label={mobileAskExpanded ? "Send message" : "Start asking Dawo"}
+            disabled={mobileAskExpanded && (!mobileAskText.trim() || streaming)}
+            onClick={mobileAskExpanded ? undefined : openMobileAskDock}
+          >
             <Icon name="send" size={15} />
-          </span>
-        </button>
+          </button>
+        </form>
       )}
 
       {/* Mobile: Bottom Tab Bar — Portfolio, Dawo, and More */}

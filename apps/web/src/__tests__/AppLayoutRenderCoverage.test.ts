@@ -64,6 +64,10 @@ const PATH_STAGE_SRC = readFileSync(
   join(__dirname, "..", "components", "plan", "PathStage.tsx"),
   "utf8",
 );
+const TRACKING_STAGE_SRC = readFileSync(
+  join(__dirname, "..", "components", "plan", "TrackingStage.tsx"),
+  "utf8",
+);
 const STAGE_RAIL_SRC = readFileSync(
   join(__dirname, "..", "components", "plan", "StageRail.tsx"),
   "utf8",
@@ -230,6 +234,9 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(SRC).toContain("TAX_COST_MAP_HASH");
     expect(SRC).toContain('window.history.replaceState(null, "", `#${TAX_COST_MAP_HASH}`)');
     expect(SRC).toContain("focusTaxCostMap");
+    expect(PLAN_SCREEN_SRC).toContain("taxMapUsefulReady");
+    expect(PLAN_SCREEN_SRC).toContain("onTaxMapReady");
+    expect(PLAN_SCREEN_SRC).toContain("(!taxMapFirstMode || taxMapUsefulReady)");
     expect(PORTFOLIO_SCREEN_SRC).toContain("onOpenTaxCostMap");
     expect(PORTFOLIO_SCREEN_SRC).toContain("portfolio_decision_header_open_tax_cost_map");
     expect(PORTFOLIO_SCREEN_SRC).toContain("preloadTaxCostMap");
@@ -245,6 +252,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PLAN_SCREEN_SRC).toContain("target.scrollIntoView");
     expect(COST_TO_REDUCE_SRC).toContain("data-tax-cost-map");
     expect(COST_TO_REDUCE_SRC).toContain("data-tax-cost-map-ready");
+    expect(COST_TO_REDUCE_SRC).toContain("onReady?.()");
   });
 
   it("preserves /demo#tax-cost-map through demo session creation", () => {
@@ -352,6 +360,9 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("portfolioEnrichedHoldings");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("portfolioPositions");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain('<PortfolioResearchStarter onOpenResearch={onOpenResearch} />');
+    expect(OPPORTUNITIES_SCREEN_SRC.indexOf("<PortfolioResearchStarter")).toBeLessThan(
+      OPPORTUNITIES_SCREEN_SRC.indexOf("<ScreenedCandidatesSection"),
+    );
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("Portfolio names");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain('source: "holding"');
     expect(OPPORTUNITIES_SCREEN_SRC).toContain('portfolio_tags: ["portfolio-name", "research-tab"]');
@@ -382,6 +393,8 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
   it("keeps stale market reads and unrelated conviction refreshes from leaking into Research", () => {
     expect(CLIENT_SRC).toContain("shouldSuppressFetchFailureToast");
     expect(CLIENT_SRC).toContain("/\\/engines\\/thesis\\/examined-conviction\\//");
+    expect(CLIENT_SRC).toContain("/\\/portfolio\\/(xray|risk-analytics|factor-exposure|performance|enriched-holdings)\\b/");
+    expect(CLIENT_SRC).toContain("/\\/transition\\/(lab|position\\/tax-cost-map|plans\\/[^/]+\\/ips)\\b/");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain('view === "macro"');
   });
 
@@ -400,6 +413,8 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(drawer).toContain("Product");
     expect(drawer).toContain("Workspace");
     expect(drawer).toContain("Setup actions");
+    expect(drawer).toContain("Set target");
+    expect(drawer).not.toContain("Set Goal");
     expect(drawer.indexOf("Product")).toBeLessThan(drawer.indexOf("Workspace"));
     expect(drawer.indexOf("Workspace")).toBeLessThan(drawer.indexOf("Setup actions"));
     expect(SRC).toContain("Ask about research…");
@@ -454,9 +469,12 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
   });
 
   it("keeps the mobile ask dock available on symbol and compare reads", () => {
-    const dock = SRC.slice(SRC.indexOf('className="mobileAskDock"'));
-    expect(dock).toContain('selectedSymbol ? `Ask about ${selectedSymbol.symbol}…`');
-    expect(dock).toContain('compareSyms ? `Ask about ${compareSyms.join(" vs. ")}…`');
+    const dock = SRC.slice(SRC.indexOf("mobileAskDock"));
+    expect(SRC).toContain('selectedSymbol ? `Ask about ${selectedSymbol.symbol}…`');
+    expect(SRC).toContain('compareSyms ? `Ask about ${compareSyms.join(" vs. ")}…`');
+    expect(dock).toContain("mobileAskDockExpanded");
+    expect(dock).toContain("mobileAskDockInput");
+    expect(SRC).toContain("sendMessage(text");
     expect(SRC).not.toContain("!selectedSymbol && !compareSyms && (");
   });
 
@@ -502,6 +520,21 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PATH_STAGE_SRC).toContain("No transition under this policy");
     expect(PATH_STAGE_SRC).toContain("onBackToPolicy");
     expect(PATH_STAGE_SRC).toContain("Add a concentration limit");
+  });
+
+  it("keeps Plan route copy, empty-policy reads, and mobile containment from regressing", () => {
+    expect(PATH_STAGE_SRC).toContain("routeNarrativeFor");
+    expect(PATH_STAGE_SRC).toContain("fastest route is also the lowest explicit cost");
+    expect(PATH_STAGE_SRC).not.toContain("They differ only in how fast you take the tax");
+    expect(PATH_STAGE_SRC).toContain("isGenericRouteTradeoffNote");
+    expect(CLIENT_SRC).toContain("soft404: true");
+    expect(POLICY_STAGE_SRC).toContain("if (cancelled || !res) return");
+    expect(POLICY_STAGE_SRC).toContain('aria-label="Policy rationale"');
+    expect(TRACKING_STAGE_SRC).toContain('plan.target?.risk_point?.trim() || "Target mix"');
+    expect(TRACKING_STAGE_SRC).not.toContain('plan.target?.risk_point ?? "—"');
+    expect(PLAN_SCREEN_SRC).toContain("Reset sample plan");
+    expect(GLOBALS_SRC).toContain(".mobileContentZone [data-plan-screen]");
+    expect(GLOBALS_SRC).toContain("overflow-x: hidden");
   });
 
   it("explicit screen navigation clears stale symbol boards", () => {
