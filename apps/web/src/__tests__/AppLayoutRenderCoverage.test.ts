@@ -334,10 +334,15 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
   });
 
   it("keeps mobile portfolio performance chart controls compact", () => {
+    expect(GLOBALS_SRC.indexOf("Mobile performance chart compact rail")).toBeGreaterThan(
+      GLOBALS_SRC.indexOf(".perfChartControls { display: flex; flex-direction: column;"),
+    );
     expect(GLOBALS_SRC).toContain(".perfChartControlRow");
     expect(GLOBALS_SRC).toContain("overflow-x: auto");
+    expect(GLOBALS_SRC).toContain("flex-direction: row");
     expect(GLOBALS_SRC).toContain("flex-wrap: nowrap");
-    expect(GLOBALS_SRC).toContain("min-height: 26px");
+    expect(GLOBALS_SRC).toContain("min-height: 22px");
+    expect(GLOBALS_SRC).toContain(".perfChartControls .jargonHelpBtn");
     expect(GLOBALS_SRC).not.toContain("perfChartWindowBtn,\n  .returnModeBtn {\n    min-height: 40px");
   });
 
