@@ -7140,12 +7140,46 @@ body.dawo-app-active .landing {
   .anInsightHeadline { white-space: normal; }
   .anInsightMain { flex-wrap: wrap; }
   .persistentHeader { margin: -16px -16px 12px; padding: 8px 16px; padding-right: 36px; }
-  .perfChartHeader { flex-wrap: wrap; }
-  .perfChartControls { flex-wrap: wrap; width: 100%; justify-content: flex-start; gap: 8px; }
-  .perfChartWindows { flex-wrap: wrap; }
+  .perfChartHeader { flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+  .perfChartControls {
+    width: 100%;
+    align-items: stretch;
+    gap: 4px;
+    overflow: hidden;
+  }
+  .perfChartControlRow {
+    width: 100%;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .perfChartControlRow::-webkit-scrollbar { display: none; }
+  .perfChartWindows,
+  .benchmarkPills {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    gap: 3px;
+  }
+  .chartModeToggle {
+    flex: 0 0 auto;
+    padding: 1px;
+    border-radius: 5px;
+  }
+  .perfChartWindowBtn,
+  .chartModeBtn,
+  .benchmarkPill {
+    min-height: 28px;
+    padding: 3px 7px;
+    font-size: 0.68rem;
+    line-height: 1;
+    white-space: nowrap;
+  }
   .perfChartMetricsRow { flex-wrap: wrap; gap: 8px; }
   .perfChartMetrics { flex-wrap: wrap; gap: 12px; }
-  .benchmarkPills { flex-wrap: wrap; }
   .holdingsSort { flex-wrap: wrap; }
   .actionsPanelCloseChevron { display: none; }
   .actionsPanelCloseX { display: block; }
@@ -7360,22 +7394,28 @@ body.dawo-app-active .landing {
   .portfolioEmptyState { padding: 32px 16px; min-height: 40vh; }
   /* Fix: persistent header matches 8px contentZone padding */
   .persistentHeader { margin: -8px -8px 8px; padding: 8px 12px; padding-right: 32px; }
-  /* Fix: tighter chart controls */
-  .perfChartWindowBtn { padding: 4px 7px; font-size: 0.7rem; }
-  .chartModeBtn { padding: 3px 7px; font-size: 0.7rem; }
-  .benchmarkPill { padding: 2px 8px; font-size: 0.65rem; }
+  /* Portfolio chart controls: two compact rows, no button wrap pile-up. */
+  .perfChartControls { gap: 3px; }
+  .perfChartControlRow { gap: 3px; }
+  .perfChartWindowBtn,
+  .chartModeBtn,
+  .benchmarkPill {
+    min-height: 26px;
+    padding: 3px 6px;
+    font-size: 0.65rem;
+  }
 
   /* ── Tap targets (mobile review D2) ──────────────────────────────
      Grow ONLY the egregious sub-40px controls to a ≥40px HIT AREA. Prefer
      growing the hit box (min-height / a transparent ::after overlay) over the
      visual size so the dense terminal UI doesn't bloat. */
 
-  /* Perf-chart period / $ / % / TWR-MWR toggles (~17-25px tall). Center the
-     text in a 40px-tall flex box; the visible pill text is unchanged. */
+  /* Keep these visually compact; the rows scroll instead of wrapping into a
+     three-line control stack. */
   .chartModeBtn,
   .perfChartWindowBtn,
   .returnModeBtn {
-    min-height: 40px; display: inline-flex; align-items: center; justify-content: center;
+    display: inline-flex; align-items: center; justify-content: center;
   }
 
   /* Jargon "?" help button (18×18). Keep the 18px circle; extend the tappable

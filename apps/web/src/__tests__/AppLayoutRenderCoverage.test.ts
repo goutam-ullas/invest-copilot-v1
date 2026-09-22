@@ -333,6 +333,14 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(APP_CSS_SRC).toContain("color-mix(in srgb, var(--card) 96%, var(--accent) 4%)");
   });
 
+  it("keeps mobile portfolio performance chart controls compact", () => {
+    expect(GLOBALS_SRC).toContain(".perfChartControlRow");
+    expect(GLOBALS_SRC).toContain("overflow-x: auto");
+    expect(GLOBALS_SRC).toContain("flex-wrap: nowrap");
+    expect(GLOBALS_SRC).toContain("min-height: 26px");
+    expect(GLOBALS_SRC).not.toContain("perfChartWindowBtn,\n  .returnModeBtn {\n    min-height: 40px");
+  });
+
   it("keeps the Research stocks tab anchored on portfolio-name cards before the idea feed", () => {
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("function PortfolioResearchStarter");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("portfolioEnrichedHoldings");
