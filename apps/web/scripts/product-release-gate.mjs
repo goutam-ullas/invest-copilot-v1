@@ -238,12 +238,12 @@ async function checkLiveLanding() {
   const html = await fetch(`${siteBase}/?gate=${Date.now()}`).then((r) => r.text());
   measurements.landingHtmlBytes = html.length;
   assertBlock(
-    /Investment research that shows its work/i.test(html),
+    /Before you sell or hold concentrated stock/i.test(html),
     "landing_current_tagline",
-    "Live landing page must render the current tagline."
+    "Live landing page must render the current concentrated-stock tagline."
   );
   assertBlock(
-    !/Know what you own|shows it math|shows it work/i.test(html),
+    !/Investment research that shows its work|Know what you own|shows it math|shows it work/i.test(html),
     "landing_no_retired_tagline",
     "Live landing page must not contain retired tagline variants."
   );
@@ -368,15 +368,64 @@ async function checkDemoApiAndReads() {
     }
   }
 
-  await checkPublicReads(symbols);
+  await checkPublicReads(symbols, token);
   return symbols;
 }
 
-async function checkPublicReads(symbols) {
+function readDefects(read) {
+  const gateStatus = read?.audit?.gate?.status || "missing";
+  const polish = read?.audit?.polish || read?.audit?.checks?.polish || {};
+  const auditFlags = Array.isArray(read?.audit?.flags) ? read.audit.flags : [];
+  const mediumFlags = auditFlags.filter((f) => f?.severity === "medium").map((f) => f?.code).filter(Boolean);
+  return {
+    gateStatus,
+    polish,
+    mediumFlags,
+    needsRepair: gateStatus !== "pass" || polish.grade !== "showcase" || mediumFlags.length > 0,
+  };
+}
+
+async function loadPublicRead(symbol, labelSuffix = "") {
+  const bust = labelSuffix ? `&gate_bust=${Date.now()}` : "";
+  return timed(`public read ${symbol}${labelSuffix}`, () => api(`/engines/public/read/${encodeURIComponent(symbol)}?region=us${bust}`));
+}
+
+async function maybeRepairPublicRead(symbol, token, read) {
+  const defects = readDefects(read);
+  if (!defects.needsRepair) return { read, repaired: false, defects };
+  const repair = await timed(`repair read ${symbol}`, () => authApi(`/engines/drivers/${encodeURIComponent(symbol)}?region=us&persist=true`, token));
+  if (!repair.ok || !repair.value?.ok) {
+    issue("warning", `read_${symbol}_repair_attempt_failed`, `${symbol} read repair path did not complete before final gate evaluation.`, {
+      ms: repair.ms,
+      error: repair.error?.message,
+      reason: repair.value?.reason,
+    });
+    return { read, repaired: false, defects };
+  }
+  measurements.readRepairs ||= {};
+  measurements.readRepairs[symbol] = {
+    ms: repair.ms,
+    gateStatus: repair.value?.audit?.gate?.status || null,
+    repair: repair.value?.audit?.repair || null,
+  };
+  const fresh = await loadPublicRead(symbol, " after repair");
+  if (fresh.ok && fresh.value?.ok) {
+    pass(`read_${symbol}_repair_path`, `${symbol} degraded public read was rechecked through the persisted repair path.`, measurements.readRepairs[symbol]);
+    return { read: fresh.value, repaired: true, defects: readDefects(fresh.value) };
+  }
+  issue("warning", `read_${symbol}_repair_reload_failed`, `${symbol} repair ran, but the public read could not be reloaded for final evaluation.`, {
+    ms: fresh.ms,
+    error: fresh.error?.message,
+    reason: fresh.value?.reason,
+  });
+  return { read, repaired: true, defects };
+}
+
+async function checkPublicReads(symbols, token) {
   const readSummaries = {};
   const lowAnalyticalFlags = [];
   for (const symbol of symbols) {
-    const res = await timed(`public read ${symbol}`, () => api(`/engines/public/read/${encodeURIComponent(symbol)}?region=us`));
+    const res = await loadPublicRead(symbol);
     if (!res.ok || !res.value?.ok) {
       issue("blocker", `read_${symbol}_load`, `${symbol} public read must load.`, {
         ms: res.ms,
@@ -385,8 +434,9 @@ async function checkPublicReads(symbols) {
       });
       continue;
     }
-    const read = res.value;
-    const gateStatus = read.audit?.gate?.status || "missing";
+    const repaired = await maybeRepairPublicRead(symbol, token, res.value);
+    const read = repaired.read;
+    const gateStatus = repaired.defects.gateStatus;
     readSummaries[symbol] = { ms: res.ms, gateStatus, staleDrivers: [] };
     if (gateStatus !== "pass") {
       issue("blocker", `read_${symbol}_integrity_gate`, `${symbol} read integrity gate must pass.`, {
@@ -397,9 +447,9 @@ async function checkPublicReads(symbols) {
     } else {
       pass(`read_${symbol}_integrity_gate`, `${symbol} read integrity gate passes.`, { ms: res.ms });
     }
-    const polish = read.audit?.polish || read.audit?.checks?.polish || {};
+    const polish = repaired.defects.polish;
     const auditFlags = Array.isArray(read.audit?.flags) ? read.audit.flags : [];
-    const mediumFlags = auditFlags.filter((f) => f?.severity === "medium").map((f) => f?.code).filter(Boolean);
+    const mediumFlags = repaired.defects.mediumFlags;
     const lowFlags = auditFlags.filter((f) => f?.severity === "low");
     for (const flag of lowFlags) {
       lowAnalyticalFlags.push({
@@ -497,6 +547,7 @@ function checkSourceProductShape() {
   const demoPath = "apps/web/src/app/demo/page.tsx";
   const expectationsPath = "apps/web/src/components/symbol/consult/expectations.tsx";
   const portfolioPath = "apps/web/src/components/screens/PortfolioScreen.tsx";
+  const opportunitiesPath = "apps/web/src/components/screens/OpportunitiesScreen.tsx";
   const analysisTerminalPath = "apps/web/src/components/screens/AnalysisTerminal.tsx";
   const clientPath = "apps/web/src/lib/client.ts";
   const appCssPath = "apps/web/src/app/app.css";
@@ -528,6 +579,12 @@ function checkSourceProductShape() {
     productIdx >= 0 && workspaceIdx > productIdx && setupIdx > workspaceIdx,
     "mobile_menu_product_first_order",
     "Mobile menu must open product-first, then workspace, then setup actions.",
+    { file: rel(path.join(repoRoot, appLayoutPath)) }
+  );
+  assertBlock(
+    /Set target/.test(mobileMenu) && !/Set Goal/.test(mobileMenu),
+    "mobile_menu_current_setup_language",
+    "Mobile setup actions must use current Plan vocabulary instead of the old goal-setting label.",
     { file: rel(path.join(repoRoot, appLayoutPath)) }
   );
   const railProductIdx = appRail.indexOf("{railItems.map");
@@ -577,6 +634,12 @@ function checkSourceProductShape() {
     "Tax-cost map must expose an explicit useful-ready marker for release checks.",
     { file: rel(path.join(repoRoot, costPath)) }
   );
+  assertBlock(
+    /onReady\?: \(\) => void/.test(cost) && /onReady\?\.\(\)/.test(cost),
+    "tax_map_emits_useful_ready_signal",
+    "Tax-cost map must notify Plan when useful rows are ready so the lab can load below it.",
+    { file: rel(path.join(repoRoot, costPath)) }
+  );
   const portfolio = readSource(portfolioPath);
   const analysisTerminal = readSource(analysisTerminalPath);
   const appCss = readSource(appCssPath);
@@ -589,7 +652,10 @@ function checkSourceProductShape() {
     { files: [rel(path.join(repoRoot, portfolioPath)), rel(path.join(repoRoot, clientPath))] }
   );
   assertBlock(
-    /window\.location\.hash\.replace/.test(demo) && /requestedHash === TAX_COST_MAP_HASH/.test(demo) && /requestTaxCostMapFocus\(\)/.test(demo),
+    /window\.location\.hash\.replace/.test(demo) &&
+      /(requestedHash|normalizedHash) === TAX_COST_MAP_HASH/.test(demo) &&
+      /requestTaxCostMapFocus\(\)/.test(demo) &&
+      /route = `\/#\$\{TAX_COST_MAP_HASH\}`/.test(demo),
     "demo_preserves_tax_map_deeplink",
     "/demo#tax-cost-map must preserve the requested tax-cost map destination through demo session creation.",
     { file: rel(path.join(repoRoot, demoPath)) }
@@ -642,6 +708,22 @@ function checkSourceProductShape() {
     "Tax-cost map must not rely on a fixed 600px+ table width that clips on mobile.",
     { file: rel(path.join(repoRoot, costPath)) }
   );
+  const opportunities = readSource(opportunitiesPath);
+  assertBlock(
+    opportunities.indexOf("<PortfolioResearchStarter") >= 0 &&
+      opportunities.indexOf("<ScreenedCandidatesSection") >= 0 &&
+      opportunities.indexOf("<PortfolioResearchStarter") < opportunities.indexOf("<ScreenedCandidatesSection"),
+    "research_portfolio_cards_before_discovery",
+    "Research stocks tab must lead with portfolio-name cards before the cheap ideas feed.",
+    { file: rel(path.join(repoRoot, opportunitiesPath)) }
+  );
+  assertBlock(
+    client.includes("/\\/portfolio\\/(xray|risk-analytics|factor-exposure|performance|enriched-holdings)\\b/") &&
+      /shouldSuppressFetchFailureToast\(String\(detail\.path/.test(readSource("apps/web/src/components/shared/FetchErrorToast.tsx")),
+    "background_fetch_failures_do_not_leak_globally",
+    "Background portfolio and plan fetch failures must not show unrelated global connection toasts.",
+    { files: [rel(path.join(repoRoot, clientPath)), rel(path.join(repoRoot, "apps/web/src/components/shared/FetchErrorToast.tsx"))] }
+  );
 
   const authProvider = readSource(authProviderPath);
   const authLoader = readSource(authLoaderPath);
@@ -666,10 +748,11 @@ function checkSourceProductShape() {
 
   const productContract = readSource(productContractPath);
   assertBlock(
-    productContract.includes("Investment research that shows its work") &&
-      !/Know what you own|shows it math|shows it work/.test(productContract),
+    productContract.includes("Before you sell or hold concentrated stock.") &&
+      productContract.includes("Know your true exposure, tax cost, and decision trigger.") &&
+      !/Investment research that shows its work|Know what you own|shows it math|shows it work/.test(productContract),
     "landing_source_current_copy",
-    "Product contract must contain current hero copy and no retired tagline variants.",
+    "Product contract must contain current concentrated-stock hero copy and no retired tagline variants.",
     { file: rel(path.join(repoRoot, productContractPath)) }
   );
   const landing = readSource(landingPath);
@@ -722,7 +805,7 @@ async function checkOptionalBrowserJourneys() {
     const desktop = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const page = await desktop.newPage();
     await page.goto(`${siteBase}/`, { waitUntil: "domcontentloaded", timeout: 30_000 });
-    await page.getByText(/Investment research that shows its work/i).first().waitFor({ timeout: 15_000 });
+    await page.getByText(/Before you sell or hold concentrated stock/i).first().waitFor({ timeout: 15_000 });
     pass("journey_landing_desktop", "Desktop landing renders the current product promise.");
 
     await page.goto(`${siteBase}/demo#${TAX_COST_MAP_HASH}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
@@ -748,7 +831,7 @@ async function checkOptionalBrowserJourneys() {
     });
     const mpage = await mobile.newPage();
     await mpage.goto(`${siteBase}/`, { waitUntil: "domcontentloaded", timeout: 30_000 });
-    await mpage.getByText(/Investment research that shows its work/i).first().waitFor({ timeout: 15_000 });
+    await mpage.getByText(/Before you sell or hold concentrated stock/i).first().waitFor({ timeout: 15_000 });
     const overflow = await mpage.evaluate(() => Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth));
     assertBlock(overflow <= 2, "journey_mobile_landing_no_overflow", "Mobile landing must not horizontally overflow.", { overflow });
     await mpage.goto(`${siteBase}/demo`, { waitUntil: "domcontentloaded", timeout: 30_000 });

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { LandingNav } from "@/components/landing/LandingNav";
 import { PRODUCT_CONTRACT } from "@/lib/productContract";
-import { BROKER_CONNECTOR, TRUST_FACTS } from "@/lib/trust";
+import { BROKER_CONNECTOR, INPUT_LADDER, TRUST_FACTS } from "@/lib/trust";
 
 export const metadata: Metadata = {
   title: "Data & Access",
@@ -78,6 +78,14 @@ export default function TrustPage() {
             You can try the demo without an account. If you later connect a broker, Dawo receives position, balance and transaction data through {BROKER_CONNECTOR};
             it does not receive your broker password and has no trading or money-movement tools.
           </p>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 10, marginTop: 16 }}>
+            {INPUT_LADDER.map((step) => (
+              <div key={step.title} style={{ border: "1px solid var(--border-soft)", borderRadius: 8, padding: "12px 14px", background: "var(--card2)" }}>
+                <h2 style={{ margin: "0 0 5px", fontSize: "0.9rem" }}>{step.title}</h2>
+                <p style={{ margin: 0, color: "var(--text-2)", lineHeight: 1.5, fontSize: "0.82rem" }}>{step.body}</p>
+              </div>
+            ))}
+          </div>
           <div style={{ marginTop: 18, display: "flex", gap: 12, flexWrap: "wrap" }}>
             <a href="/demo" className="landingCtaPrimary">See it live</a>
             <a href="/privacy" className="landingHeroSecondary">Read the privacy policy -&gt;</a>

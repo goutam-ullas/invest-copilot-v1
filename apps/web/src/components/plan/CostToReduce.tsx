@@ -23,6 +23,7 @@ import {
 import { SPACE, TYPE } from "@/components/ds/tokens";
 import { Card, Caveat, Stat, errorMessage, money, pct } from "./shared";
 import { CompareBars } from "@/components/charts/Bars";
+import { trackEvent } from "@/providers/PostHogProvider";
 
 function lotDate(iso: string | null): string {
   if (!iso) return "undated";
@@ -70,17 +71,73 @@ function coverageTone(status?: string): "good" | "warn" | "bad" | undefined {
   return undefined;
 }
 
-export function CostToReduce({ concentration, onSetLimit }: { concentration: TrueConcentration; onSetLimit?: (weight: number) => void }) {
+function confidenceFor(map: TaxCostMap | null): {
+  label: string;
+  tone: "good" | "warn" | "bad";
+  detail: string;
+  checklist: string[];
+} | null {
+  if (!map?.data_quality) return null;
+  const q = map.data_quality;
+  const coverage = q.lot_coverage ?? 0;
+  const unmapped = money(q.unmapped_value ?? 0, map.currency);
+  const baseChecklist = [
+    "purchase dates and prices",
+    "grant vesting schedule",
+    "current residence and tax currency",
+  ];
+
+  if (q.status === "pass" && coverage >= 0.98) {
+    return {
+      label: "Lot-level estimate",
+      tone: "good",
+      detail: `${q.lot_count} lot${q.lot_count === 1 ? "" : "s"} cover the holding. The selected row is priced from the mapped lots and the stated cost assumptions.`,
+      checklist: ["export assumptions for your records"],
+    };
+  }
+
+  if (q.status === "missing_lots" || coverage < 0.25) {
+    return {
+      label: "Quick estimate only",
+      tone: "bad",
+      detail: `${unmapped} has no mapped purchase history, so Dawo can show exposure and known lots but cannot price the full sale with confidence.`,
+      checklist: baseChecklist,
+    };
+  }
+
+  return {
+    label: "Partial lot-level estimate",
+    tone: "warn",
+    detail: `${pct(coverage, 0)} of the holding has mapped lot history. ${unmapped} is outside the priced rows until you add the missing history.`,
+    checklist: [
+      ...(q.unmapped_value > 1 ? ["missing lots or transferred cost basis"] : []),
+      ...(q.unconvertible_lots > 0 ? ["native-currency lots that need conversion"] : []),
+      ...baseChecklist.slice(1),
+    ],
+  };
+}
+
+export function CostToReduce({
+  concentration,
+  onSetLimit,
+  onReady,
+}: {
+  concentration: TrueConcentration;
+  onSetLimit?: (weight: number) => void;
+  onReady?: () => void;
+}) {
   const symbol = concentration.symbol;
   const current = concentration.broker_weight ?? 0;
   const [map, setMap] = React.useState<TaxCostMap | null>(null);
   const [selectedKey, setSelectedKey] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const readyTrackedRef = React.useRef(false);
 
   React.useEffect(() => {
     if (!symbol || current <= 0.005) return undefined;
     let cancelled = false;
+    readyTrackedRef.current = false;
     setBusy(true);
     setError(null);
     setMap(null);
@@ -100,13 +157,51 @@ export function CostToReduce({ concentration, onSetLimit }: { concentration: Tru
     return () => { cancelled = true; };
   }, [symbol, current]);
 
+  const frontierRows = map?.frontier ?? [];
+
+  React.useEffect(() => {
+    if (map?.ok && frontierRows.length > 0) {
+      onReady?.();
+      if (!readyTrackedRef.current) {
+        readyTrackedRef.current = true;
+        try {
+          trackEvent("tax_cost_map_ready", {
+            symbol,
+            current_weight: map.current_weight,
+            frontier_rows: frontierRows.length,
+            data_quality_status: map.data_quality?.status ?? null,
+            lot_coverage: map.data_quality?.lot_coverage ?? null,
+          });
+        } catch {
+          /* ignore analytics failures */
+        }
+      }
+    }
+  }, [frontierRows.length, map, map?.ok, onReady, symbol]);
+
+  const selectTarget = React.useCallback((key: string, row: TaxCostMapFrontierPoint, source: "table" | "card") => {
+    setSelectedKey(key);
+    try {
+      trackEvent("tax_cost_map_target_selected", {
+        symbol,
+        source,
+        to_weight: row.to_weight,
+        sell_value: row.sell_value,
+        total_cost: row.total_cost,
+        data_quality_status: map?.data_quality?.status ?? null,
+      });
+    } catch {
+      /* ignore analytics failures */
+    }
+  }, [map?.data_quality?.status, symbol]);
+
   if (!symbol || current <= 0.005) return null;
 
   const selected = pointFor(map, selectedKey);
   const selectedFrontier = frontierFor(map, selectedKey);
   const dataQuality = map?.data_quality;
-  const maxCost = Math.max(1, ...(map?.frontier ?? []).map((p) => Math.abs(p.total_cost ?? 0)));
-  const frontierRows = map?.frontier ?? [];
+  const confidence = confidenceFor(map);
+  const maxCost = Math.max(1, ...frontierRows.map((p) => Math.abs(p.total_cost ?? 0)));
 
   return (
     <div
@@ -174,6 +269,24 @@ export function CostToReduce({ concentration, onSetLimit }: { concentration: Tru
                 />
               </div>
 
+              {confidence && (
+                <div className="taxCostConfidence" data-tone={confidence.tone}>
+                  <div className="taxCostConfidenceMain">
+                    <div style={TYPE.microLabel}>Estimate confidence</div>
+                    <strong>{confidence.label}</strong>
+                    <p>{confidence.detail}</p>
+                  </div>
+                  <div className="taxCostConfidenceList">
+                    <div style={TYPE.microLabel}>To improve precision</div>
+                    <div>
+                      {confidence.checklist.map((item) => (
+                        <span key={item}>{item}</span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div className="taxCostFrontierWrap">
                 <table
                   className="landingStressTable taxCostFrontierTable"
@@ -199,7 +312,7 @@ export function CostToReduce({ concentration, onSetLimit }: { concentration: Tru
                         <tr
                           key={key}
                           aria-selected={selectedRow}
-                          onClick={() => !row.nothing_to_do && setSelectedKey(key)}
+                          onClick={() => !row.nothing_to_do && selectTarget(key, row, "table")}
                           style={{
                             cursor: row.nothing_to_do ? "default" : "pointer",
                             background: selectedRow ? "color-mix(in srgb, var(--accent) 9%, transparent)" : undefined,
@@ -211,7 +324,7 @@ export function CostToReduce({ concentration, onSetLimit }: { concentration: Tru
                               disabled={row.nothing_to_do}
                               onClick={(event) => {
                                 event.stopPropagation();
-                                if (!row.nothing_to_do) setSelectedKey(key);
+                                if (!row.nothing_to_do) selectTarget(key, row, "table");
                               }}
                               style={{
                                 appearance: "none",
@@ -273,7 +386,7 @@ export function CostToReduce({ concentration, onSetLimit }: { concentration: Tru
                         className="taxCostFrontierCard"
                         data-selected={selectedRow ? "true" : "false"}
                         disabled={row.nothing_to_do}
-                        onClick={() => !row.nothing_to_do && setSelectedKey(key)}
+                        onClick={() => !row.nothing_to_do && selectTarget(key, row, "card")}
                       >
                         <span className="taxCostFrontierCardHead">
                           <span className="taxCostFrontierPill">{row.nothing_to_do ? "today" : pct(row.to_weight, 0)}</span>
@@ -336,7 +449,14 @@ export function CostToReduce({ concentration, onSetLimit }: { concentration: Tru
                     {onSetLimit && (
                       <button
                         type="button"
-                        onClick={() => onSetLimit(selected.to_weight)}
+                        onClick={() => {
+                          try {
+                            trackEvent("tax_cost_map_limit_written", { symbol, to_weight: selected.to_weight });
+                          } catch {
+                            /* ignore analytics failures */
+                          }
+                          onSetLimit(selected.to_weight);
+                        }}
                         style={{
                           appearance: "none",
                           background: "none",

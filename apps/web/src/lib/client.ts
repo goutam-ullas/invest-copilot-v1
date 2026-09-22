@@ -209,6 +209,8 @@ export function shouldSuppressFetchFailureToast(path: string): boolean {
     /\/engines\/ideas\//,
     /\/engines\/expectations\//,
     /\/engines\/analyst\/(refresh|progress|runs\/active|latest|latest-meta|latest-bundle|research|history)\b/,
+    /\/portfolio\/(xray|risk-analytics|factor-exposure|performance|enriched-holdings)\b/,
+    /\/transition\/(lab|position\/tax-cost-map|plans\/[^/]+\/ips)\b/,
     /\/stock\/demo\//,
   ].some((re) => re.test(p));
 }
@@ -6183,8 +6185,8 @@ export async function getIps(planId: number): Promise<{
   current: IpsVersion;
   history: IpsVersion[];
   note: string;
-}> {
-  return fetchJson(`/transition/plans/${planId}/ips`);
+} | null> {
+  return fetchJson(`/transition/plans/${planId}/ips`, undefined, { soft404: true });
 }
 
 export async function commitIps(

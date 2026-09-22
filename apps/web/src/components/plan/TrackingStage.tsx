@@ -21,7 +21,7 @@ const SLEEVE_ORDER = [
 ] as const;
 
 const SLEEVE_LABELS: Record<string, string> = {
-  global_equity: "Equity",
+  global_equity: "Global equity",
   nominal_bonds: "Nominal bonds",
   inflation_linked_bonds: "Inflation-linked",
   gold: "Gold",
@@ -47,6 +47,8 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
   }, [plan.id]);
   const bandWords = band == null ? "the band you set" : `${band % 1 === 0 ? band.toFixed(0) : band.toFixed(1)} points`;
   const unpriced = position?.unpriced ?? [];
+  const targetHeadline = plan.target?.risk_point?.trim() || "Target mix";
+  const targetEquityShare = plan.target?.equity_share ?? target.global_equity ?? null;
 
   return (
     <div style={{ display: "grid", gap: 24 }}>
@@ -75,11 +77,13 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
           <div style={{ display: "grid", gap: 10, maxWidth: 460 }}>
             <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
               <span style={{ fontSize: "1.05rem", fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>
-                {plan.target?.risk_point ?? "—"}
+                {targetHeadline}
               </span>
-              <span style={{ fontSize: "0.74rem", color: "var(--muted)" }}>
-                {pct(plan.target?.equity_share ?? null, 0)} equity
-              </span>
+              {targetEquityShare != null && (
+                <span style={{ fontSize: "0.74rem", color: "var(--muted)" }}>
+                  {pct(targetEquityShare, 0)} global equity
+                </span>
+              )}
             </div>
             <div
               style={{ display: "flex", height: 9, borderRadius: 5, overflow: "hidden", background: "var(--card2)" }}

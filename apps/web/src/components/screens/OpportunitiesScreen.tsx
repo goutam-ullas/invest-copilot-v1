@@ -331,13 +331,13 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
       {/* ── Ideas feed (portfolio-name starters + filters + compare + grid) ── */}
       {view === "ideas" && (
         <>
+          <PortfolioResearchStarter onOpenResearch={onOpenResearch} />
           <ScreenedCandidatesSection
             onOpenResearch={onOpenResearch}
             onCountChange={setScreenedCandidateCount}
             isWatched={isWatched}
             onToggleWatch={toggleWatch}
           />
-          <PortfolioResearchStarter onOpenResearch={onOpenResearch} />
           {opps.length > 0 ? (
             <section style={{ marginTop: 12 }}>
               {feedGated && (

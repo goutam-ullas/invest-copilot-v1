@@ -18,10 +18,11 @@ def test_public_read_serves_active_structures_without_user_fields(monkeypatch):
     calls = {"n": 0}
     def fake_consult(sym, region="us", **kw):
         calls["n"] += 1
-        assert kw.get("persist") is False and kw.get("user_id") is None
+        assert kw.get("persist") is True and kw.get("user_id") is None
         return {"ok": True, "symbol": sym,
                 "structure": {"taxonomy_admission": {"status": "pass", "blockers": [], "repairs": []}},
-                "audit": {"gate": {"checks": {"issuer_driver_validity": {"x": {"status": "pass"}}}}},
+                "audit": {"gate": {"status": "pass", "checks": {"issuer_driver_validity": {"x": {"status": "pass"}}}},
+                          "polish": {"grade": "showcase"}, "flags": []},
                 "drivers": {"x": {"issuer_driver_validity": {"status": "pass"}}}, "price": {"spot": 1}, "occasion": {"kind": "price"}, "capture": {"stance": "hold"},
                 "record": [1], "coverage": {"n": 1}, "case": {"a": 1}, "watches": [], "events": [], "evidence": {}}
     monkeypatch.setattr("app.engines.drivers.consultation.consult", fake_consult)
@@ -82,6 +83,38 @@ def test_public_read_cache_contract_rejects_material_blocked_driver():
     }
 
     assert PR._has_validity_contract(cached) is False
+
+
+def test_public_read_cache_contract_rejects_degraded_showcase_status():
+    cached = {
+        "ok": True,
+        "structure": {"taxonomy_admission": {"status": "pass", "blockers": [], "repairs": []}},
+        "audit": {
+            "gate": {"status": "degraded", "checks": {"issuer_driver_validity": {"growth": {"status": "pass"}}}},
+            "polish": {"grade": "showcase"},
+            "flags": [],
+        },
+        "drivers": {"growth": {"issuer_driver_validity": {"status": "pass"}}},
+    }
+
+    assert PR._has_validity_contract(cached) is True
+    assert PR._public_cache_ready(cached) is False
+
+
+def test_public_read_cache_contract_rejects_medium_public_flags():
+    cached = {
+        "ok": True,
+        "structure": {"taxonomy_admission": {"status": "pass", "blockers": [], "repairs": []}},
+        "audit": {
+            "gate": {"status": "pass", "checks": {"issuer_driver_validity": {"growth": {"status": "pass"}}}},
+            "polish": {"grade": "showcase"},
+            "flags": [{"severity": "medium", "code": "usefulness_top_driver_hidden"}],
+        },
+        "drivers": {"growth": {"issuer_driver_validity": {"status": "pass"}}},
+    }
+
+    assert PR._has_validity_contract(cached) is True
+    assert PR._public_cache_ready(cached) is False
 
 
 def test_showcase_public_read_attempts_repair_before_refusing(monkeypatch):

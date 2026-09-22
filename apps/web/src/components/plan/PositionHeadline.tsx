@@ -30,10 +30,12 @@ import { BuildBar, Swatch } from "@/components/charts/Bars";
 export function PositionHeadline({
   onAct,
   onSetLimit,
+  onTaxMapReady,
   taxMapOnly = false,
 }: {
   onAct?: (step: NextStep["step"]) => void;
   onSetLimit?: (weight: number) => void;
+  onTaxMapReady?: () => void;
   taxMapOnly?: boolean;
 }) {
   const [conc, setConc] = React.useState<TrueConcentration | null>(null);
@@ -145,7 +147,7 @@ export function PositionHeadline({
           asks "so what would it cost to fix that" immediately — and the answer
           is the deepest thing this product has. */}
       {conc?.ok && conc.notable && conc.symbol && (
-        <CostToReduce concentration={conc} onSetLimit={onSetLimit} />
+        <CostToReduce concentration={conc} onSetLimit={onSetLimit} onReady={onTaxMapReady} />
       )}
 
       {step?.ok && step.step !== "hold" && !taxMapOnly && (

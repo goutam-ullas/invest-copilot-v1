@@ -23,9 +23,9 @@ type CheckItem = {
 };
 
 const ITEMS: CheckItem[] = [
-  { key: "goal", label: "Set an investment goal", description: "Tell Dawo what you're optimizing for", icon: "\u{1F3AF}" },
-  { key: "portfolio", label: "Import your portfolio", description: "CSV upload or broker connection", icon: "\u{1F4C8}" },
-  { key: "chat", label: "Ask Dawo a question", description: "Try: \"Review my portfolio\"", icon: "\u{1F4AC}" },
+  { key: "portfolio", label: "Load holdings", description: "Manual entry, CSV, screenshot, or read-only broker", icon: "1" },
+  { key: "goal", label: "Write the rule", description: "Set a target mix or single-company limit", icon: "2" },
+  { key: "chat", label: "Ask the decision question", description: "Try: \"What would cutting my largest position cost?\"", icon: "3" },
 ];
 
 function getKey(uid: string, item: string) {
@@ -147,7 +147,7 @@ export function OnboardingChecklist({
   return (
     <div className="onboardChecklist">
       <div className="onboardChecklistHeader">
-        <span className="onboardChecklistTitle rd-display">Get started</span>
+        <span className="onboardChecklistTitle rd-display">Run the first check</span>
         <span className="onboardChecklistProgress rd-num">{completedCount} of {ITEMS.length}</span>
         <button className="onboardChecklistDismiss" onClick={handleDismiss} title="Dismiss">✕</button>
       </div>

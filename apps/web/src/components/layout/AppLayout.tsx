@@ -1325,8 +1325,8 @@ export function AppLayout() {
         {/* Mobile content zone — full-screen, single column.
             Hidden on desktop via CSS; shows on ≤768px. */}
         <div
-          ref={mobileContentZoneRef}
           className="mobileContentZone"
+          ref={mobileContentZoneRef}
           aria-hidden={!isMobileViewport}
           inert={!isMobileViewport ? true : undefined}
           data-active-surface={isMobileViewport ? "mobile" : undefined}

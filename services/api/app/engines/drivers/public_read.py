@@ -103,6 +103,23 @@ def _has_validity_contract(read: dict) -> bool:
     return True
 
 
+def _public_cache_ready(read: dict) -> bool:
+    """Only reuse cached public reads that are ready for investor display."""
+    if not _has_validity_contract(read):
+        return False
+    audit = read.get("audit") or {}
+    gate = audit.get("gate") or {}
+    if gate.get("status") != "pass":
+        return False
+    polish = audit.get("polish") or ((audit.get("checks") or {}).get("polish") or {})
+    if polish.get("grade") != "showcase":
+        return False
+    flags = audit.get("flags") or []
+    if any(isinstance(f, dict) and f.get("severity") == "medium" for f in flags):
+        return False
+    return True
+
+
 def _ensure_cache_table(conn) -> None:
     conn.execute(text("""
         CREATE TABLE IF NOT EXISTS driver_public_read_cache (
@@ -146,7 +163,7 @@ def _load_persistent(conn, symbol: str, region: str, version: int) -> dict | Non
         payload = json.loads(row[0] or "{}")
         if isinstance(payload, dict):
             payload = _payload(payload)
-        if isinstance(payload, dict) and payload.get("ok") and _has_validity_contract(payload):
+        if isinstance(payload, dict) and payload.get("ok") and _public_cache_ready(payload):
             return payload
         return None
     except Exception as e:
@@ -286,7 +303,7 @@ def public_read(symbol: str, region: str = "us") -> dict:
     key = f"{region}:{sym}"
     hit = _CACHE.get(key)
     if hit and _MEMORY_TTL_S and time.time() - hit[0] < _MEMORY_TTL_S:
-        if _has_validity_contract(hit[1]):
+        if _public_cache_ready(hit[1]):
             return hit[1]
         _CACHE.pop(key, None)
     try:
@@ -305,7 +322,11 @@ def public_read(symbol: str, region: str = "us") -> dict:
             _CACHE[key] = (time.time(), persisted)
             return persisted
         from .consultation import consult
-        out = consult(sym, region, persist=False, user_id=None)
+        # If no display-ready cached read exists, run the persisted consultation
+        # path. That path owns deterministic integrity repair and updates the
+        # public cache on success, preventing degraded payloads from lingering
+        # behind a fresh-cache timestamp.
+        out = consult(sym, region, persist=True, user_id=None)
         if not out.get("ok"):
             return {"ok": False, "symbol": sym, "reason": out.get("reason") or out.get("error") or "no read"}
         read = _payload(out)

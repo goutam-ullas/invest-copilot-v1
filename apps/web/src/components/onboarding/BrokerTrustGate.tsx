@@ -56,6 +56,12 @@ export function BrokerTrustGate({ open, onContinue, onClose, who }: { open: bool
         <div><div style={h}>What it can never do</div><ul style={ul}>{TRUST_GATE.never.map((t) => <li key={t}>{t}</li>)}</ul></div>
         <div><div style={h}>Where your data goes</div><p style={{ ...ul, paddingLeft: 0, listStyle: "none" }}>{TRUST_GATE.where}</p></div>
         <div><div style={h}>Taking it back</div><p style={{ ...ul, paddingLeft: 0 }}>{TRUST_GATE.leave}</p></div>
+        <div>
+          <div style={h}>You can start lighter</div>
+          <p style={{ ...ul, paddingLeft: 0 }}>
+            Manual positions, CSV uploads and screenshots work before broker access. Connect {BROKER_CONNECTOR} only when you want Dawo to keep the portfolio current for watches and tax-cost maps.
+          </p>
+        </div>
         <p style={{ margin: 0, fontSize: "0.8rem", color: "var(--muted)" }}>
           Positions, balances and transactions arrive through {BROKER_CONNECTOR}, read-only. The detail is in the <a href="/privacy" target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent-text)" }}>privacy policy</a>. Research, not advice; nothing is executed and nothing is recommended, here or through any assistant you connect to Dawo.
         </p>

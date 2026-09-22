@@ -1298,9 +1298,9 @@ def compute_path(
                     "realised gain as possible. That is arithmetic about your own "
                     "cost basis."
                 ),
-                "Routes are shown side by side and deliberately unranked. Paying "
-                "less tax and reaching your target sooner pull against each other, "
-                "and which you mind more is yours to weigh.",
+                "Routes are shown side by side and deliberately unranked. The "
+                "interface compares the computed costs before describing whether "
+                "staging lowers explicit tax cost or mainly changes exposure time.",
                 "Proceeds are shown gross and net of an assumed trading cost. The "
                 "cost is an assumption; the gain figures are not.",
             ],

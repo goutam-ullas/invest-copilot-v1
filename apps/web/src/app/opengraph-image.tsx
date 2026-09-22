@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 
 export const runtime = "edge";
-export const alt = "Dawo - investment research that shows its work";
+export const alt = "Dawo - concentrated stock decisions with sourced research";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -40,43 +40,19 @@ export default function OGImage() {
           }}
         />
 
-        {/* Subtle accent glow */}
-        <div
-          style={{
-            position: "absolute",
-            top: -150,
-            right: -150,
-            width: 500,
-            height: 500,
-            borderRadius: "50%",
-            background: "radial-gradient(circle, rgba(51,136,204,0.12) 0%, transparent 70%)",
-          }}
-        />
-        <div
-          style={{
-            position: "absolute",
-            bottom: -100,
-            left: -100,
-            width: 400,
-            height: 400,
-            borderRadius: "50%",
-            background: "radial-gradient(circle, rgba(51,136,204,0.08) 0%, transparent 70%)",
-          }}
-        />
-
         {/* Logo text */}
-        <div style={{ fontSize: 80, fontWeight: 700, color: "white", letterSpacing: "-0.02em", lineHeight: 1, display: "flex" }}>
+        <div style={{ fontSize: 80, fontWeight: 700, color: "white", letterSpacing: 0, lineHeight: 1, display: "flex" }}>
           Dawo
         </div>
 
         {/* Tagline */}
         <div style={{ fontSize: 28, fontWeight: 400, color: "#8B949E", marginTop: 20, display: "flex" }}>
-          Investment research that shows its work
+          Before you sell or hold concentrated stock.
         </div>
 
         {/* Feature pills */}
         <div style={{ display: "flex", gap: 16, marginTop: 44 }}>
-          {["True Exposure", "Price Assumptions", "Driver Evidence", "Tax-Cost Maps"].map((label) => (
+          {["True Exposure", "Tax Cost", "Decision Trigger", "Sourced Reads"].map((label) => (
             <div
               key={label}
               style={{

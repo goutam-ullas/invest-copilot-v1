@@ -61,7 +61,7 @@ export function Card({
   style?: React.CSSProperties;
 }) {
   return (
-    <DsCard padding={padding} style={style}>
+    <DsCard padding={padding} style={{ width: "100%", minWidth: 0, maxWidth: "100%", boxSizing: "border-box", ...style }}>
       {children}
     </DsCard>
   );

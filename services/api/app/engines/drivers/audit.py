@@ -355,6 +355,7 @@ def _kernel_reconciliation(read: dict, bridge: dict | None, kernel_inputs: dict 
     lv = price.get("levers") or {}
     dr = lv.get("discount_rate") or {}
     w, wk = _num(dr.get("value")), _num(dr.get("kernel"))
+    w_edge, w_edge_price = _num(dr.get("edge")), _num(dr.get("price_at_edge"))
     if w is not None and wk is not None:
         out["required_discount_rate"] = {"value": round(w, 4), "kernel": round(wk, 4), "delta_bps": round((w - wk) * 10000)}
         if 0.03 <= w <= 0.25 and abs(w - wk) <= WACC_EXPLANATION_BAND:
@@ -375,8 +376,26 @@ def _kernel_reconciliation(read: dict, bridge: dict | None, kernel_inputs: dict 
                 "outside_calibrated_band": True,
                 "text": f"market-implied discount rate is {w:.1%} versus the kernel's {wk:.1%}",
             })
+    elif w_edge is not None and w_edge_price is not None:
+        out["required_discount_rate"] = {
+            "value": None,
+            "edge": round(w_edge, 4),
+            "price_at_edge": round(w_edge_price, 2),
+            "kernel": round(wk, 4) if wk is not None else None,
+        }
+        if abs(w_edge_price / spot - 1.0) > PRICE_SOLVE_TOLERANCE:
+            explanations.append({
+                "kind": "market_valuation_premium",
+                "basis": "discount_rate_out_of_range",
+                "edge": round(w_edge, 4),
+                "price_at_edge": round(w_edge_price, 2),
+                "kernel": round(wk, 4) if wk is not None else None,
+                "outside_calibrated_band": True,
+                "text": f"even the discount-rate edge of {w_edge:.1%} prices the trend case at ${w_edge_price:,.0f} versus spot ${spot:,.0f}",
+            })
     em = lv.get("exit_multiple") or {}
     m, mk = _num(em.get("value")), _num(em.get("kernel"))
+    m_edge, m_edge_price = _num(em.get("edge")), _num(em.get("price_at_edge"))
     if m is not None and mk is not None and mk > 0:
         out["required_exit_multiple"] = {"value": round(m, 2), "kernel": round(mk, 2), "ratio": round(m / mk, 3)}
         if 5.0 <= m <= 30.0 and abs(m / mk - 1.0) <= MULTIPLE_EXPLANATION_RATIO:
@@ -396,6 +415,23 @@ def _kernel_reconciliation(read: dict, bridge: dict | None, kernel_inputs: dict 
                 "ratio": round(m / mk, 3),
                 "outside_calibrated_band": True,
                 "text": f"market-implied terminal multiple is {m:.1f}x versus the kernel's {mk:.1f}x",
+            })
+    elif m_edge is not None and m_edge_price is not None:
+        out["required_exit_multiple"] = {
+            "value": None,
+            "edge": round(m_edge, 2),
+            "price_at_edge": round(m_edge_price, 2),
+            "kernel": round(mk, 2) if mk is not None else None,
+        }
+        if abs(m_edge_price / spot - 1.0) > PRICE_SOLVE_TOLERANCE:
+            explanations.append({
+                "kind": "market_valuation_premium",
+                "basis": "terminal_multiple_out_of_range",
+                "edge": round(m_edge, 2),
+                "price_at_edge": round(m_edge_price, 2),
+                "kernel": round(mk, 2) if mk is not None else None,
+                "outside_calibrated_band": True,
+                "text": f"even the terminal-multiple edge of {m_edge:.1f}x prices the trend case at ${m_edge_price:,.0f} versus spot ${spot:,.0f}",
             })
 
     mismatches = _kernel_input_mismatches(kernel_inputs)

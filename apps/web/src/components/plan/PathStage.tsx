@@ -8,9 +8,9 @@
  * position with the tax attached to each one.
  *
  * The routes are laid out as columns of equal weight. No card is larger, no
- * border is brighter, nothing is labelled as sensible. The trade is stated
- * once in plain words — pay less tax, stay exposed longer — and then the
- * numbers are left to speak.
+ * border is brighter, nothing is labelled as sensible. The trade is described
+ * from the computed route economics, because staged execution is not always
+ * the lower-tax route once lots, rates and repeated trading costs are counted.
  */
 
 import React from "react";
@@ -26,6 +26,67 @@ const SLEEVE_LABELS: Record<string, string> = {
   broad_commodities: "Broad commodities",
   cash: "Cash and short sovereigns",
 };
+
+type RouteNarrative = { lede: string; note: string | null };
+
+function routeExplicitCost(route: TransitionRoute): number | null {
+  const cost = route.total_cost_of_route ?? route.total_estimated_tax;
+  return typeof cost === "number" && Number.isFinite(cost) ? cost : null;
+}
+
+function routeLabel(route: TransitionRoute): string {
+  if (route.years <= 1) return "all at once";
+  return `${route.years}-year route`;
+}
+
+export function routeNarrativeFor(path: Pick<TransitionPath, "routes">, currency = "USD"): RouteNarrative {
+  const priced = path.routes
+    .map((route) => ({ route, cost: routeExplicitCost(route) }))
+    .filter((entry): entry is { route: TransitionRoute; cost: number } => entry.cost != null);
+  const immediate = priced.find((entry) => entry.route.years === 1) ?? priced[0] ?? null;
+
+  if (priced.length < 2 || !immediate) {
+    return {
+      lede: "Three routes to the same target. They differ in how quickly exposure comes down, when gains are realised, and how many trades it takes to get there.",
+      note: null,
+    };
+  }
+
+  const cheapest = priced.reduce((best, entry) => (entry.cost < best.cost ? entry : best), priced[0]);
+  const costs = priced.map((entry) => entry.cost);
+  const lowCost = Math.min(...costs);
+  const highCost = Math.max(...costs);
+  const effectivelyTied = highCost - lowCost < Math.max(25, Math.abs(immediate.cost) * 0.01);
+
+  if (effectivelyTied) {
+    return {
+      lede: "Three routes to the same target. Estimated explicit costs are close; the main difference is how long concentration remains above the rule.",
+      note: "When cost is roughly tied, read the route by exposure time and execution risk rather than by a tax-savings story.",
+    };
+  }
+
+  if (cheapest.route.years <= immediate.route.years) {
+    const nextHigher = priced
+      .filter((entry) => entry.route.years > immediate.route.years)
+      .sort((a, b) => a.cost - b.cost)[0];
+    const comparison = nextHigher
+      ? ` ${routeLabel(nextHigher.route)} estimates ${money(nextHigher.cost, currency)} versus ${money(immediate.cost, currency)} all at once.`
+      : "";
+    return {
+      lede: "Three routes to the same target. Under today's lot and tax assumptions, the fastest route is also the lowest explicit cost; staging mainly buys time, not savings.",
+      note: `Staging is not automatically a tax saver here.${comparison} It leaves concentration above target longer and can cost more when later lots, tax rates or repeated trading costs dominate.`,
+    };
+  }
+
+  return {
+    lede: "Three routes to the same target. Here, staging lowers estimated explicit cost, but leaves concentration above target longer.",
+    note: `The cheapest route is ${routeLabel(cheapest.route)} at ${money(cheapest.cost, currency)}, versus ${money(immediate.cost, currency)} all at once. The gap is the price of time, taxes and exposure.`,
+  };
+}
+
+function isGenericRouteTradeoffNote(note: string): boolean {
+  return note.toLowerCase().includes("paying less tax and reaching your target sooner");
+}
 
 export function PathStage({
   planId,
@@ -92,12 +153,12 @@ export function PathStage({
     );
   }
 
-  const reduce = path.gap.legs.filter((leg) => leg.delta_value < -1);
+  const routeNarrative = routeNarrativeFor(path, currency);
 
   return (
     <div style={{ display: "grid", gap: 28 }}>
       <SectionHeading
-        lede="Three routes to the same target. They differ only in how fast you take the tax — and how long you stay holding the thing you decided you were over-exposed to."
+        lede={routeNarrative.lede}
       />
 
       <Card>
@@ -308,7 +369,8 @@ export function PathStage({
       )}
 
       <div style={{ display: "grid", gap: 10 }}>
-        {path.measurement_notes.map((note) => (
+        {routeNarrative.note && <Caveat>{routeNarrative.note}</Caveat>}
+        {path.measurement_notes.filter((note) => !isGenericRouteTradeoffNote(note)).map((note) => (
           <Caveat key={note}>{note}</Caveat>
         ))}
         <Caveat>{path.cost_assumption.note}</Caveat>

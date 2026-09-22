@@ -1,12 +1,12 @@
 export const PRODUCT_CONTRACT = {
-  headline: "Investment research that shows its work.",
-  audience: "For concentrated portfolios where every move has tax consequences.",
+  headline: "Before you sell or hold concentrated stock.",
+  audience: "Know your true exposure, tax cost, and decision trigger.",
   promise:
-    "Dawo turns your portfolio and any ticker into a sourced decision read: true exposure, market-implied growth, the evidence behind each driver, and a tax-aware cost map for moves you choose to test.",
+    "Dawo starts with the portfolio you actually have: holdings, funds, grants and tax lots. It shows what you really own, what a change would cost, and what would make the decision worth revisiting.",
   shortDescription:
-    "Investment research that shows its work for concentrated, taxable portfolios: what you actually own, what the price assumes, the evidence behind each driver, and what a move would cost in tax. Research, not advice.",
+    "A research workbench for concentrated taxable portfolios: what you actually own, what a move would cost in tax, what the price assumes, and what would make you revisit the call. Research, not advice.",
   manifestDescription:
-    "See what you actually own, what the price assumes, the evidence behind each driver, and what a move would cost in tax — every number traced to a dated source.",
+    "See what you actually own, what a move would cost in tax, what the price assumes, and what would make you revisit the decision.",
   researchOnly:
     "Dawo computes, sources and compares. It does not tell you what to buy, sell or hold, and it does not execute anything.",
   proofPrinciples: [
@@ -27,4 +27,4 @@ export const PRODUCT_CONTRACT = {
     "Historical proof is labeled point-in-time only when every source was available by the anchor date. Anything else is a retrospective replay, not validation.",
 } as const;
 
-export const SITE_TITLE = "Dawo - Investment research that shows its work";
+export const SITE_TITLE = "Dawo - Concentrated stock decisions with sourced research";

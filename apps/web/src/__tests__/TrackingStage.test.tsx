@@ -1,7 +1,7 @@
 /** Register items 35 and 36: the tracking stage quotes the band the person
  *  set, and names what the plan's valuation left out. */
 import React from "react";
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 
 vi.mock("@/lib/client", () => ({ getIps: vi.fn() }));
@@ -17,6 +17,11 @@ const plan: any = {
 };
 
 describe("TrackingStage", () => {
+  beforeEach(async () => {
+    const client = await import("@/lib/client");
+    (client.getIps as any).mockReset();
+  });
+
   it("quotes the policy's band and names the unpriced holdings", async () => {
     const client = await import("@/lib/client");
     (client.getIps as any).mockResolvedValue({ ok: true, current: { drift_band_pct: 5, single_name_limit_pct: 10 } });
@@ -28,5 +33,15 @@ describe("TrackingStage", () => {
     // Register 34: the policy's single-company limit is a trigger of its own.
     expect(screen.getByText("A name back above your 10% limit")).toBeTruthy();
     expect(screen.getByText(/is the policy asking to be re-read, not a sale/)).toBeTruthy();
+  });
+
+  it("does not show a dangling dash when the target has no named risk point", async () => {
+    const client = await import("@/lib/client");
+    (client.getIps as any).mockResolvedValue(null);
+    render(<TrackingStage plan={{ ...plan, target: { ...plan.target, risk_point: null } }} currency="USD" />);
+
+    expect(screen.getByText("Target mix")).toBeTruthy();
+    expect(screen.getByText("70% global equity")).toBeTruthy();
+    expect(screen.queryByText("—")).toBeNull();
   });
 });

@@ -36,6 +36,7 @@ import { PathStage } from "@/components/plan/PathStage";
 import { TrackingStage } from "@/components/plan/TrackingStage";
 import { Card, ErrorNote, money, pct } from "@/components/plan/shared";
 import { SPACE, TYPE } from "@/components/ds/tokens";
+import { useAuth } from "@/providers/AuthProvider";
 import type { PlanAssistantContext } from "@/components/plan/assistantContext";
 import {
   clearTaxCostMapFocus,
@@ -261,12 +262,16 @@ function PlanWorkflowHeader({
   hasDecisionIntent,
   onBuild,
   onPolicy,
+  onReset,
+  resetting,
 }: {
   stage: StageKey;
   hasTarget: boolean;
   hasDecisionIntent: boolean;
   onBuild: () => void;
   onPolicy: () => void;
+  onReset?: () => void;
+  resetting?: boolean;
 }) {
   const step =
     stage === "target" ? "Choose target policy"
@@ -318,6 +323,11 @@ function PlanWorkflowHeader({
           <button type="button" onClick={onPolicy} style={smallActionSecondary}>
             {hasTarget ? "Review policy" : "Write the rule"}
           </button>
+          {onReset && (
+            <button type="button" onClick={onReset} disabled={resetting} style={{ ...smallActionSecondary, opacity: resetting ? 0.55 : 1 }}>
+              {resetting ? "Resetting…" : "Reset sample plan"}
+            </button>
+          )}
         </div>
       </div>
     </Card>
@@ -369,6 +379,7 @@ export function PlanScreen({
   onAskDawo?: (prompt: string) => void;
   onAssistantContextChange?: (context: PlanAssistantContext) => void;
 }) {
+  const { isDemoSession } = useAuth();
   const initialDecisionIntent = React.useMemo(() => getPlanDecisionIntent(), []);
   const [plan, setPlan] = React.useState<TransitionPlan | null>(null);
   const [stage, setStage] = React.useState<StageKey>("lab");
@@ -381,6 +392,8 @@ export function PlanScreen({
   const [loading, setLoading] = React.useState(true);
   const [decisionIntent, setDecisionIntent] = React.useState<DecisionPathIntent | null>(initialDecisionIntent);
   const [focusTaxCostMap, setFocusTaxCostMap] = React.useState(() => hasTaxCostMapFocus() || isTaxCostMapHash() || intentNeedsTaxMap(initialDecisionIntent));
+  const [taxMapUsefulReady, setTaxMapUsefulReady] = React.useState(false);
+  const [resettingSamplePlan, setResettingSamplePlan] = React.useState(false);
   const rootRef = React.useRef<HTMLDivElement | null>(null);
 
   React.useEffect(() => {
@@ -402,6 +415,7 @@ export function PlanScreen({
         setPlan(loaded.plan);
         setStage(shouldFocusTaxCostMap ? "lab" : storedIntent ? "lab" : loaded.plan.stage as StageKey);
         setFocusTaxCostMap(shouldFocusTaxCostMap);
+        if (shouldFocusTaxCostMap) setTaxMapUsefulReady(false);
       } catch (err) {
         if (!cancelled) setError(err);
       } finally {
@@ -417,6 +431,7 @@ export function PlanScreen({
     const onFocusTaxCostMap = () => {
       setStage("lab");
       setFocusTaxCostMap(true);
+      setTaxMapUsefulReady(false);
     };
     const onDecisionIntent = () => {
       const next = getPlanDecisionIntent();
@@ -425,6 +440,7 @@ export function PlanScreen({
       clearPlanDecisionIntent();
       setStage("lab");
       setFocusTaxCostMap(intentNeedsTaxMap(next));
+      setTaxMapUsefulReady(!intentNeedsTaxMap(next));
     };
     window.addEventListener(TAX_COST_MAP_FOCUS_EVENT, onFocusTaxCostMap);
     window.addEventListener(PLAN_DECISION_INTENT_EVENT, onDecisionIntent);
@@ -499,6 +515,35 @@ export function PlanScreen({
   };
 
   const hasTarget = Boolean(plan?.target?.weights || pendingMix?.weights);
+  const taxMapFirstMode = stage === "lab" && !decisionIntent && (focusTaxCostMap || isTaxCostMapHash());
+
+  const resetSamplePlan = React.useCallback(async () => {
+    if (!isDemoSession) return;
+    setResettingSamplePlan(true);
+    setError(null);
+    try {
+      const fresh = await createTransitionPlan({
+        account_id: plan?.account_id ?? undefined,
+        residence: plan?.residence ?? undefined,
+        base_currency: plan?.base_currency ?? "USD",
+        name: "Sample strategy",
+      });
+      setPlan(fresh.plan);
+      setStage("lab");
+      setPendingMix(null);
+      setDecisionIntent(null);
+      setSeedPoint(null);
+      setFocusTaxCostMap(false);
+      setTaxMapUsefulReady(false);
+      clearPlanDecisionIntent();
+      clearTaxCostMapFocus();
+      try { sessionStorage.removeItem("dawo_pending_name_limit"); } catch { /* ignore */ }
+    } catch (err) {
+      setError(err);
+    } finally {
+      setResettingSamplePlan(false);
+    }
+  }, [isDemoSession, plan?.account_id, plan?.base_currency, plan?.residence]);
 
   React.useEffect(() => {
     onAssistantContextChange?.({
@@ -516,7 +561,7 @@ export function PlanScreen({
           {decisionIntent ? (
             <DecisionIntentPanel intent={decisionIntent} onSetLimit={handleIntentSetLimit} onAskDawo={onAskDawo} />
           ) : (
-            <PositionHeadline taxMapOnly onSetLimit={handleIntentSetLimit} />
+            <PositionHeadline taxMapOnly onSetLimit={handleIntentSetLimit} onTaxMapReady={() => setTaxMapUsefulReady(true)} />
           )}
         </div>
       </Frame>
@@ -571,6 +616,8 @@ export function PlanScreen({
           hasDecisionIntent={Boolean(decisionIntent)}
           onBuild={() => goTo("lab")}
           onPolicy={() => goTo("target")}
+          onReset={isDemoSession ? resetSamplePlan : undefined}
+          resetting={resettingSamplePlan}
         />
         {decisionIntent && (
           <DecisionIntentPanel intent={decisionIntent} onSetLimit={handleIntentSetLimit} onAskDawo={onAskDawo} />
@@ -581,7 +628,7 @@ export function PlanScreen({
             people are here at all. */}
         {stage === "lab" && !decisionIntent && (
           <div>
-            <PositionHeadline onSetLimit={(weight) => {
+            <PositionHeadline taxMapOnly={taxMapFirstMode} onTaxMapReady={() => setTaxMapUsefulReady(true)} onSetLimit={(weight) => {
               // The headline's figure becomes the policy's limit (register 34):
               // pending until the person records it at the policy stage.
               try { sessionStorage.setItem("dawo_pending_name_limit", String(Math.round(weight * 100))); } catch { /* ignore */ }
@@ -592,7 +639,7 @@ export function PlanScreen({
             }} />
           </div>
         )}
-        {stage === "lab" && (
+        {stage === "lab" && (!taxMapFirstMode || taxMapUsefulReady) && (
           <LabStage
             seedPoint={seedPoint}
             planId={plan.id}
@@ -632,7 +679,7 @@ function Frame({ children }: { children: React.ReactNode }) {
   // edge that Today's and Portfolio's headers use, and the four were drifting
   // because each screen set it independently.
   return (
-    <div style={{ padding: "0 var(--view-inset) 16px", maxWidth: 1100 }}>{children}</div>
+    <div style={{ padding: "0 var(--view-inset) 16px", maxWidth: 1100, width: "100%", minWidth: 0, boxSizing: "border-box" }}>{children}</div>
   );
 }
 

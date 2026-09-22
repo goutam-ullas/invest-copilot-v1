@@ -58,6 +58,10 @@ export function AuthProvider({ children, skipRedirect = false }: { children: Rea
     // see both successful and failed demo-session creates.
     trackEvent("demo_started", {
       from_page: typeof window !== "undefined" ? window.location.pathname : null,
+      demo_hash: typeof window !== "undefined" ? window.location.hash.replace(/^#/, "") || null : null,
+      demo_intent: typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("intent") || window.location.hash.replace(/^#/, "") || null
+        : null,
       had_prior_real_session: !!email && !isDemoSession,
     });
     try {

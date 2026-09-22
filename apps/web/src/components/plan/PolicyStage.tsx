@@ -78,7 +78,7 @@ export function PolicyStage({
     let cancelled = false;
     getIps(plan.id)
       .then((res) => {
-        if (cancelled) return;
+        if (cancelled || !res) return;
         setIps(res);
         setRationale(res.current.rationale);
         setDrift(res.current.drift_band_pct ?? 5);
@@ -194,6 +194,7 @@ export function PolicyStage({
               </label>
               <textarea
                 id="policy-why"
+                aria-label="Policy rationale"
                 value={rationale}
                 onChange={(e) => setRationale(e.target.value)}
                 rows={4}

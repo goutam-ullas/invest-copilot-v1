@@ -44,6 +44,21 @@ export const TRUST_GATE = {
   leave: "Disconnect a broker or delete your account in Settings; export any read as a memo.",
 } as const;
 
+export const INPUT_LADDER = [
+  {
+    title: "Manual quick check",
+    body: "Enter a ticker and rough position to see whether the question is worth a deeper look.",
+  },
+  {
+    title: "CSV or screenshot",
+    body: "Upload holdings, lots, or a statement when you want better exposure and cost estimates.",
+  },
+  {
+    title: "Read-only broker",
+    body: "Connect only after the sample or upload has earned it; the connection stays read-only.",
+  },
+] as const;
+
 /** What a connected assistant (Claude, ChatGPT or any MCP client) can do
  *  through Dawo's connector, in the words the consent screen and the privacy
  *  policy both use, so the two cannot drift. */

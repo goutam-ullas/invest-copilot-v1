@@ -1734,6 +1734,157 @@ body.dawo-app-active .landing {
 .landingFigValue { font-size: 1.1rem; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
 .landingProofNote { font-size: 0.82rem; color: var(--muted); line-height: 1.55; margin: 12px 0 0; }
 
+.landingQuickCheckSection {
+  padding-top: 36px;
+}
+.landingSectionSplit {
+  max-width: 1180px;
+  margin: 0 auto 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(260px, 0.8fr);
+  gap: 18px;
+  align-items: start;
+}
+.landingSectionSubLeft {
+  text-align: left;
+  margin-left: 0;
+}
+.landingQualification {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  padding: 14px 16px;
+}
+.landingQualification p {
+  margin: 0;
+  color: var(--text-2, var(--muted));
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+.landingDoorGrid {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.landingDoorCard {
+  display: grid;
+  gap: 9px;
+  min-height: 188px;
+  padding: 18px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: inherit;
+  text-decoration: none;
+  box-shadow: var(--elev-1);
+}
+.landingDoorCard:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  transform: translateY(-1px);
+}
+.landingDoorCard strong {
+  color: var(--text);
+  font-size: 1rem;
+  line-height: 1.25;
+}
+.landingDoorCard span {
+  color: var(--text-2, var(--muted));
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+.landingDoorCard em {
+  align-self: end;
+  color: var(--accent-text, var(--accent));
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-style: normal;
+}
+.landingDecisionPathGrid,
+.landingEventGrid,
+.landingInputLadder {
+  max-width: 1180px;
+  margin: 0 auto 18px;
+}
+.landingDecisionPathGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.landingDecisionPathCard {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  padding: 16px 18px;
+}
+.landingDecisionPathCard p {
+  margin: 0;
+  color: var(--text-2, var(--muted));
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+.landingEventGrid {
+  margin-top: 18px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.landingEventItem {
+  border: 1px solid var(--border-soft, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--card) 86%, transparent);
+  padding: 12px 14px;
+  display: grid;
+  gap: 4px;
+}
+.landingEventItem strong {
+  color: var(--text);
+  font-size: 0.84rem;
+}
+.landingEventItem span {
+  color: var(--text-2, var(--muted));
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+.landingInputLadder {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.landingInputStep {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: start;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  padding: 14px;
+}
+.landingInputStep > span {
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--accent-bg, color-mix(in srgb, var(--accent) 12%, transparent));
+  color: var(--accent-text, var(--accent));
+  font-weight: 800;
+  font-size: 0.78rem;
+}
+.landingInputStep strong {
+  color: var(--text);
+  font-size: 0.85rem;
+}
+.landingInputStep p {
+  margin: 4px 0 0;
+  color: var(--text-2, var(--muted));
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
 /* Asset-mix sliders — a still image of the lab, not a live control. */
 .landingMixRow { display: grid; gap: 5px; margin-bottom: 10px; }
 .landingMixRow:last-child { margin-bottom: 0; }
@@ -1827,6 +1978,17 @@ body.dawo-app-active .landing {
   .landingHeroLive .landingStressTable { display: block; overflow-x: auto; }
   .landingTrustStrip { grid-template-columns: 1fr; text-align: left; }
   .landingCardRow { grid-template-columns: 1fr; }
+  .landingSectionSplit,
+  .landingDoorGrid,
+  .landingDecisionPathGrid,
+  .landingEventGrid,
+  .landingInputLadder {
+    grid-template-columns: 1fr;
+  }
+  .landingSectionSubLeft {
+    text-align: center;
+    margin-left: auto;
+  }
 }
 
 /* ── Landing polish 2026-09-11: the hero card lifts, the trust strip has a mark,
@@ -6991,6 +7153,58 @@ body.dawo-app-active .landing {
 .taxCostFrontierCards {
   display: none;
 }
+.taxCostConfidence {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(210px, 0.85fr);
+  gap: 14px;
+  border: 1px solid var(--border-soft, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--card2) 64%, transparent);
+  padding: 14px;
+}
+.taxCostConfidence[data-tone="good"] {
+  border-color: color-mix(in srgb, var(--tone-good, #1F9D64) 32%, var(--border));
+}
+.taxCostConfidence[data-tone="warn"] {
+  border-color: color-mix(in srgb, var(--tone-warn, #B7791F) 40%, var(--border));
+}
+.taxCostConfidence[data-tone="bad"] {
+  border-color: color-mix(in srgb, var(--tone-bad, #D43A3A) 40%, var(--border));
+}
+.taxCostConfidenceMain,
+.taxCostConfidenceList {
+  min-width: 0;
+}
+.taxCostConfidenceMain strong {
+  display: block;
+  margin: 3px 0 4px;
+  color: var(--text);
+  font-size: 0.95rem;
+}
+.taxCostConfidenceMain p {
+  margin: 0;
+  color: var(--text-2, var(--muted));
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+.taxCostConfidenceList > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.taxCostConfidenceList span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text-2, var(--muted));
+  font-size: 0.72rem;
+  line-height: 1.2;
+}
 .taxCostFrontierCard {
   width: 100%;
   appearance: none;
@@ -7071,6 +7285,9 @@ body.dawo-app-active .landing {
 }
 
 @media (max-width: 700px) {
+  .taxCostConfidence {
+    grid-template-columns: 1fr;
+  }
   .taxCostFrontierTable {
     display: none;
   }

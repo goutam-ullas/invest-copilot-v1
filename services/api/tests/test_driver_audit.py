@@ -169,6 +169,46 @@ def test_large_market_valuation_premium_explains_kernel_gap(db_engine):
     assert not any(f["code"] == "kernel_gap" for f in out["flags"])
 
 
+def test_out_of_range_valuation_edges_explain_kernel_gap(db_engine):
+    read = _read(at_trend=138.5, spot=434.67)
+    read["structure"]["status"] = "active"
+    read["structure"]["reviewed_by"] = "reviewer"
+    read["structure"]["collapsed"] = []
+    read["coverage"] = {"n_drivers": 4, "n_meeting": 4}
+    read["price"]["model_baseline"] = 51.92
+    read["price"]["margin_bridge"] = {
+        "label": "GAAP operating margin",
+        "kernel_y5": 0.6034,
+    }
+    read["price"]["stamp"] = {
+        "hist": {"latest_revenue": 52.0e9},
+        "baseline": {"revenue_cagr": 0.1497, "ebitda_margin_y5": 0.15},
+    }
+    read["price"]["levers"] = {
+        "discount_rate": {"value": None, "edge": 0.03, "price_at_edge": 281.79, "kernel": 0.0948},
+        "exit_multiple": {"value": None, "edge": 30.0, "price_at_edge": 144.2, "kernel": 27.0},
+    }
+    for row in read["drivers"].values():
+        row["reported"]["period_end"] = "2026-06-30"
+        row["definition"] = {"text": "Source-defined driver.", "denominator": "source basis"}
+    read["sensitivities"] = [{
+        "driver_id": "mobility_growth",
+        "span_pct": 0.25,
+        "price_up": 180.0,
+        "price_down": 100.0,
+    }]
+
+    with db_engine.connect() as c:
+        out = A.audit(read, c, "us", observations={})
+
+    recon = out["checks"]["kernel_reconciliation"]
+    assert recon["classification"] == "explained_by_market_valuation_premium"
+    assert recon["primary_explanation"]["basis"] in {"discount_rate_out_of_range", "terminal_multiple_out_of_range"}
+    assert recon["primary_explanation"]["outside_calibrated_band"] is True
+    assert not any(w["code"] == "kernel_gap_unexplained" for w in out["gate"]["warnings"])
+    assert not any(f["code"] == "kernel_gap" for f in out["flags"])
+
+
 def test_reconciled_kernel_gap_without_street_path_does_not_degrade_gate(db_engine, monkeypatch):
     read = _read(at_trend=100.0, spot=160.0)
     read["structure"]["status"] = "active"

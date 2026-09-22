@@ -1,5 +1,6 @@
 import { FaqAccordion, HashScroller } from "./LandingInteractive";
 import { LandingNav } from "./LandingNav";
+import { TrackedLandingLink } from "./TrackedLandingLink";
 import { BuildBar, CompareBars, Swatch } from "@/components/charts/Bars";
 import { PRODUCT_CONTRACT } from "@/lib/productContract";
 import { PUBLIC_FOOTER_LINKS } from "@/lib/publicNav";
@@ -73,6 +74,46 @@ const DEMO_TAX = [
   { label: "Realised gain", value: "$20,700", tone: null as string | null },
   { label: "Estimated tax", value: "$4,140", tone: "var(--tone-warn)" },
   { label: "All in", value: "$4,210", tone: "var(--tone-warn)" },
+];
+
+const DECISION_DOORS = [
+  {
+    title: "Should I sell my RSUs?",
+    body: "Count vested shares, unvested grants, salary exposure and fund-through holdings before the sell-or-hold question turns emotional.",
+    href: "/demo#portfolio",
+  },
+  {
+    title: "What would it cost to diversify?",
+    body: "Pick a target weight and see the lots, gains, tax estimate and timing cliffs before you choose a path.",
+    href: "/demo#tax-cost-map",
+  },
+  {
+    title: "What would make me revisit?",
+    body: "Write the driver, print, vest date or policy band that should bring the decision back later.",
+    href: "/demo#strategy",
+  },
+];
+
+const INPUT_LADDER_STEPS = [
+  ["Rough position", "Ticker, size and employer grant amount. Enough to see whether concentration is the issue."],
+  ["Holdings upload", "CSV, screenshot or statement. Better exposure, funds and account context."],
+  ["Tax lots and grants", "Dates, prices and vesting schedule. The tax-cost map becomes lot-level."],
+  ["Read-only broker", "Only after value is clear. Keeps positions current and cannot trade or move money."],
+];
+
+const DECISION_PATHS = [
+  ["Hold", "No sale. Exposure stays high, so Dawo attaches the thesis and the print that would challenge it."],
+  ["Trim now", "Exposure falls today. The map shows the lots used, realised gain, estimated tax and drag on the amount moved."],
+  ["Trim later", "Exposure remains longer. Dawo shows whether a near-term tax date changes the arithmetic materially."],
+];
+
+const EVENT_TRIGGERS = [
+  ["Vest date", "New shares land and reset the concentration."],
+  ["Long-term date", "The same sale can cost a different amount after the lot crosses treatment."],
+  ["Driver print", "The company reports the metric your view depends on."],
+  ["Policy band", "A name or asset class drifts outside the rule you wrote."],
+  ["Year-end", "Tax windows and realised gains become worth reviewing."],
+  ["Life change", "Employer, residence, horizon or cash needs changed the reason."],
 ];
 
 const FAQS = [
@@ -171,13 +212,17 @@ export function LandingPage() {
             </h1>
             <p className="landingSub">{HERO_SUBCOPY}</p>
             <div className="landingHeroProofs" aria-label="What Dawo checks">
-              <span>Back-solves market expectations</span>
-              <span>Looks through funds and grants</span>
-              <span>Sources every claim</span>
+              <span>Finds hidden concentration</span>
+              <span>Maps lot-level tax cost</span>
+              <span>Watches the decision trigger</span>
             </div>
             <div className="landingCtas">
-              <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
-              <a href="/signup" className="landingHeroSecondary">or create a free account →</a>
+              <TrackedLandingLink href="/demo#tax-cost-map" className="landingCtaPrimary" event={{ source: "hero", intent: "tax_cost_map" }}>
+                Run a sample concentration check
+              </TrackedLandingLink>
+              <TrackedLandingLink href="/signup" className="landingHeroSecondary" event={{ source: "hero", intent: "signup" }}>
+                or create a free account →
+              </TrackedLandingLink>
             </div>
             <p className="landingHeroFineprint">
               {PRICING_V2
@@ -222,9 +267,42 @@ export function LandingPage() {
         </ul>
       </section>
 
+      <section id="quick-check" className="landingSection landingQuickCheckSection">
+        <div className="landingSectionSplit">
+          <div>
+            <h2 className="landingSectionTitle">Start with the decision in front of you.</h2>
+            <p className="landingSectionSub landingSectionSubLeft">
+              Dawo is most useful when one position has become large enough that a casual rule of thumb feels expensive.
+              Pick the question, add only the data needed, then decide whether it deserves a deeper read.
+            </p>
+          </div>
+          <div className="landingQualification">
+            <div className="landingProofLabel">Best fit</div>
+            <p>
+              Taxable holdings, RSUs, ESPP, options, concentrated employer stock, or large unrealised gains.
+              If you only want a generic ticker page, the free reads are enough.
+            </p>
+          </div>
+        </div>
+        <div className="landingDoorGrid">
+          {DECISION_DOORS.map((door) => (
+            <TrackedLandingLink
+              key={door.title}
+              href={door.href}
+              className="landingDoorCard"
+              event={{ source: "decision_door", intent: door.title }}
+            >
+              <strong>{door.title}</strong>
+              <span>{door.body}</span>
+              <em>Open sample →</em>
+            </TrackedLandingLink>
+          ))}
+        </div>
+      </section>
+
       {/* ── Product workflow: what a new user actually does in Dawo ── */}
       <section id="portfolio" className="landingSection">
-        <h2 className="landingSectionTitle">Start with the portfolio you actually have.</h2>
+        <h2 className="landingSectionTitle">Get the exposure shock first.</h2>
         <p className="landingSectionSub">
           Dawo looks through holdings, funds, grants, and tax lots so research starts from your
           real exposure, not a generic ticker page.
@@ -251,23 +329,23 @@ export function LandingPage() {
             <div className="landingDecisionStack">
               <div>
                 <span>1</span>
-                <p><strong>What changed</strong> Performance and what moved the book.</p>
+                <p><strong>The question</strong> Sell, hold, diversify, wait, or write a rule.</p>
               </div>
               <div>
                 <span>2</span>
-                <p><strong>What matters</strong> Concentration, factor, sector, and stress signals.</p>
+                <p><strong>The lightest input</strong> Rough position, upload, lots, grants, then broker if useful.</p>
               </div>
               <div>
                 <span>3</span>
-                <p><strong>Holdings &amp; reads</strong> Each position tied to the research and your recorded view.</p>
+                <p><strong>The first finding</strong> Broker weight, all-in exposure, and whether the cost map is ready.</p>
               </div>
               <div>
                 <span>4</span>
-                <p><strong>Open questions</strong> The few places worth inspecting next.</p>
+                <p><strong>The trigger</strong> The event, print, tax date, or policy band worth watching.</p>
               </div>
             </div>
             <p className="landingProofNote">
-              The point is not another dashboard. It is a starting point for the next decision.
+              The point is not another dashboard. It is the shortest route to the next expensive decision.
             </p>
           </div>
         </div>
@@ -277,9 +355,9 @@ export function LandingPage() {
       </section>
 
       <section id="research" className="landingSection">
-        <h2 className="landingSectionTitle">Open the read on any name.</h2>
+        <h2 className="landingSectionTitle">Use research after the position matters.</h2>
         <p className="landingSectionSub">
-          For any holding or ticker, Dawo shows what the current price already assumes, which
+          For a holding or ticker you choose to inspect, Dawo shows what the current price already assumes, which
           reported drivers matter, and what evidence supports or challenges each one.
         </p>
         <div className="landingWorkflowGrid">
@@ -337,11 +415,19 @@ export function LandingPage() {
       </section>
 
       <section id="plan" className="landingSection">
-        <h2 className="landingSectionTitle">Test the move before you make it.</h2>
+        <h2 className="landingSectionTitle">Compare hold, trim now, and trim later.</h2>
         <p className="landingSectionSub">
           Change the target, see the lot-level tax cost, timing trade-off, concentration impact,
-          and path from today&apos;s holdings to the plan you meant to build.
+          and route from today&apos;s holdings to the policy you choose to write.
         </p>
+        <div className="landingDecisionPathGrid" aria-label="decision paths">
+          {DECISION_PATHS.map(([title, body]) => (
+            <article key={title} className="landingDecisionPathCard">
+              <div className="landingProofLabel">{title}</div>
+              <p>{body}</p>
+            </article>
+          ))}
+        </div>
         <div className="landingPlanGrid">
           <div>
             <div className="landingProofCard">
@@ -391,7 +477,7 @@ export function LandingPage() {
       </section>
 
       <section id="brief" className="landingSection">
-        <h2 className="landingSectionTitle">Then let Dawo watch what matters.</h2>
+        <h2 className="landingSectionTitle">Then let Dawo wake up only when it matters.</h2>
         <p className="landingSectionSub">
           Most mornings, nothing needs action. When a filing, print, rating move, or price change
           touches something you decided, Dawo brings it back with the source and the reason.
@@ -427,24 +513,29 @@ export function LandingPage() {
             </div>
           </div>
         </div>
+        <div className="landingEventGrid" aria-label="events Dawo can watch">
+          {EVENT_TRIGGERS.map(([title, body]) => (
+            <div key={title} className="landingEventItem">
+              <strong>{title}</strong>
+              <span>{body}</span>
+            </div>
+          ))}
+        </div>
       </section>
 
-      <section id="discover" className="landingSection">
-        <h2 className="landingSectionTitle">Find names worth a deeper read.</h2>
+      <section id="trust-ladder" className="landingSection">
+        <h2 className="landingSectionTitle">Earn trust in steps.</h2>
         <p className="landingSectionSub">
-          Start with the stocks you already own, then screen cheaply for candidates before spending
-          a full research run.
+          Broker access is not the front door. Start with the least data that can answer the question, then add precision only when the estimate deserves it.
         </p>
-        <div className="landingResearchGrid">
-          {[
-            ["MSFT", "Portfolio name", "Cloud growth below what the price needs; margin still carries the case."],
-            ["AAPL", "Portfolio name", "Services and iPhone assumptions split the read; watch the next print."],
-            ["UBER", "Screened candidate", "Cash conversion improving; valuation depends on take-rate durability."],
-          ].map(([sym, tag, body]) => (
-            <div key={sym} className="landingResearchCard">
-              <div className="landingResearchTop"><strong>{sym}</strong><span>{tag}</span></div>
-              <p>{body}</p>
-              <div className="landingResearchMeta"><span>Full read available</span><b>Open read →</b></div>
+        <div className="landingInputLadder">
+          {INPUT_LADDER_STEPS.map(([title, body], index) => (
+            <div key={title} className="landingInputStep">
+              <span className="rd-num">{index + 1}</span>
+              <div>
+                <strong>{title}</strong>
+                <p>{body}</p>
+              </div>
             </div>
           ))}
         </div>
@@ -505,11 +596,15 @@ export function LandingPage() {
           See the workflow on a sample portfolio.
         </h2>
         <p className="landingSectionSub" style={{ marginBottom: 22 }}>
-          Start from holdings, open a read, test a move, and see what Dawo would watch next.
+          Start from holdings, open the cost map, compare paths, and see what Dawo would watch next.
         </p>
         <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-          <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>
-          <a href="/signup" className="landingHeroSecondary">Create a free account →</a>
+          <TrackedLandingLink href="/demo#tax-cost-map" className="landingCtaPrimary" event={{ source: "final_cta", intent: "tax_cost_map" }}>
+            Run the sample check
+          </TrackedLandingLink>
+          <TrackedLandingLink href="/signup" className="landingHeroSecondary" event={{ source: "final_cta", intent: "signup" }}>
+            Create a free account →
+          </TrackedLandingLink>
         </div>
       </section>
       </main>
