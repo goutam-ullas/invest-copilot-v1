@@ -203,7 +203,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
           Nothing here is gated: these are alternatives you pick between, not
           steps you work through, so every one is always reachable. */}
       {!hideTabs && (
-        <div style={{ marginTop: 8 }}>
+        <div className="tabStickyHeader">
           <SectionNav
             title={VIEW_TITLES.ideas}
             active={view}

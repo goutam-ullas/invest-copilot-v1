@@ -555,14 +555,16 @@ export function PlanScreen({
   return (
     <Frame>
       <div ref={rootRef} data-plan-screen>
-      <StageRail
-        active={stage}
-        reached={plan.stage as StageKey}
-        hasTarget={hasTarget}
-        onSelect={goTo}
-      />
+      <div className="tabStickyHeader">
+        <StageRail
+          active={stage}
+          reached={plan.stage as StageKey}
+          hasTarget={hasTarget}
+          onSelect={goTo}
+        />
+      </div>
 
-      <div style={{ paddingTop: 28, paddingBottom: 64, display: "grid", gap: SPACE.lg }}>
+      <div style={{ paddingTop: 20, paddingBottom: 64, display: "grid", gap: SPACE.lg }}>
         <PlanWorkflowHeader
           stage={stage}
           hasTarget={hasTarget}

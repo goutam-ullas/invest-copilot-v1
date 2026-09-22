@@ -34,11 +34,6 @@ const DEMO_EXPOSURE_PARTS = [
   { label: "Unvested grants", value: "+16.4%", pct: 16.4, swatch: "var(--tone-warn)" },
   { label: "Through your funds", value: "+3.1%", pct: 3.1, swatch: "var(--bars-warn-soft)" },
 ];
-const DEMO_EXPOSURE = [
-  ...DEMO_EXPOSURE_PARTS.map((p) => ({ label: p.label, value: p.value, tone: null as string | null, swatch: p.swatch })),
-  { label: "All in", value: "41.5%", tone: "var(--tone-warn)", swatch: undefined },
-];
-
 const DEMO_MIX = [
   { label: "Global equity", pct: 68 },
   { label: "Government bonds", pct: 14 },
@@ -98,7 +93,7 @@ const LANDING_FAQS = FAQS.slice(0, 5);
 // disclaimer + thesis prefix make this explicit). Run Dawo live for the current
 // view on any ticker.
 // Health tiles carry an inline plain-English gloss in the detail line.
-// Illustrative daily brief (the "Today" surface). Real tickers, demonstration
+// Illustrative daily brief. Real tickers, demonstration
 // figures only (matching the hero) — not a live call or advice.
 // The comparison that matters. This used to be "vs ChatGPT", which anchored
 // the reader on cheap; the alternative they are weighing is paying a slice of
@@ -152,7 +147,7 @@ function DrawdownChart({ rows, scale, label }: { rows: { year: string; depth: nu
   );
 }
 
-// Static, no-network render of the "Today" surface — the hero artifact.
+// Static, no-network render of the daily brief — the hero artifact.
 // `compact` (hero use) drops the "What changed" block for vertical balance and
 // fits the brief into the hero's right column. Token-only; illustrative data.
 // ─── Server Component ───────────────────────────────────────────────────────
@@ -227,46 +222,130 @@ export function LandingPage() {
         </ul>
       </section>
 
-      {/* ── True exposure: the thing a broker statement cannot tell you ──
-          Leads the page because it is the one number that makes this reader
-          act, and because no statement they already have shows it. */}
-      <section id="exposure" className="landingSection">
-        <h2 className="landingSectionTitle">Your broker is understating your biggest bet.</h2>
+      {/* ── Product workflow: what a new user actually does in Dawo ── */}
+      <section id="portfolio" className="landingSection">
+        <h2 className="landingSectionTitle">Start with the portfolio you actually have.</h2>
         <p className="landingSectionSub">
-          Your portfolio wasn&apos;t designed. It accumulated — shares from work, a few names you
-          picked, an index fund because you were supposed to. Your broker reports what has vested.
-          It cannot see what is still vesting, and it does not look inside your index fund.
+          Dawo looks through holdings, funds, grants, and tax lots so research starts from your
+          real exposure, not a generic ticker page.
         </p>
-        <div style={{ maxWidth: 760, margin: "24px auto 0" }}>
-          <div className="landingProofCard">
-            <div className="landingProofLabel">Your largest position</div>
-            <p className="landingProofLead">
-              Your broker shows 22% in ACME. Unvested grants take it to 38%. Your funds hold another 3.1%.
-            </p>
+        <div className="landingWorkflowGrid">
+          <div className="landingProofCard landingProductPanel">
+            <div className="landingProductTop">
+              <div>
+                <div className="landingProofLabel">Portfolio</div>
+                <p className="landingProofLead">Largest all-in exposure</p>
+              </div>
+              <strong className="rd-num">41.5%</strong>
+            </div>
             <BuildBar parts={DEMO_EXPOSURE_PARTS} total="41.5%" label="ACME: 22.0% at the broker, 16.4% unvested, 3.1% through funds, 41.5% all in" />
-            <FigRow figs={DEMO_EXPOSURE} />
-            <p className="landingProofNote">Your salary and 41% of your savings are the same bet.</p>
+            <div className="landingProductRows">
+              <div><span>Broker position</span><b className="rd-num">22.0%</b></div>
+              <div><span>Unvested grants</span><b className="rd-num">+16.4%</b></div>
+              <div><span>Through funds</span><b className="rd-num">+3.1%</b></div>
+              <div><span>Tax-cost map</span><b>ready</b></div>
+            </div>
           </div>
-          <p className="landingDemoDisclaimer" style={{ textAlign: "left" }}>
-            Illustrative $420k portfolio. Yours runs on your actual holdings and the grants you enter.
-          </p>
+          <div className="landingProofCard landingProductPanel">
+            <div className="landingProofLabel">How the product starts</div>
+            <div className="landingDecisionStack">
+              <div>
+                <span>1</span>
+                <p><strong>What changed</strong> Performance and what moved the book.</p>
+              </div>
+              <div>
+                <span>2</span>
+                <p><strong>What matters</strong> Concentration, factor, sector, and stress signals.</p>
+              </div>
+              <div>
+                <span>3</span>
+                <p><strong>Holdings &amp; reads</strong> Each position tied to the research and your recorded view.</p>
+              </div>
+              <div>
+                <span>4</span>
+                <p><strong>Open questions</strong> The few places worth inspecting next.</p>
+              </div>
+            </div>
+            <p className="landingProofNote">
+              The point is not another dashboard. It is a starting point for the next decision.
+            </p>
+          </div>
+        </div>
+        <p className="landingDemoDisclaimer">
+          Illustrative portfolio. Yours runs on connected read-only accounts, CSV upload, or positions you enter.
+        </p>
+      </section>
+
+      <section id="research" className="landingSection">
+        <h2 className="landingSectionTitle">Open the read on any name.</h2>
+        <p className="landingSectionSub">
+          For any holding or ticker, Dawo shows what the current price already assumes, which
+          reported drivers matter, and what evidence supports or challenges each one.
+        </p>
+        <div className="landingWorkflowGrid">
+          <div>
+            <div className="landingChatWrap">
+              <div className="landingChatBubbleUser">
+                Is NVDA still worth holding after the run-up, or is it priced for perfection?
+              </div>
+              <div className="landingChatBubbleBot">
+                <div className="landingProofLabel" style={{ marginBottom: 6 }}>The read</div>
+                <div>
+                  The price needs data-center revenue to grow about <strong>+24%</strong> a year
+                  against a +40% trend; the last print was +117%. With the rest of the model at
+                  trend, no other line can reach the price on its own.
+                </div>
+                <div className="landingEvidenceLine">
+                  <span>Evidence</span>
+                  <b style={{ color: "var(--tone-good)" }}>14 for</b>
+                  <b style={{ color: "var(--tone-bad)" }}>9 against</b>
+                  <em>3 sources</em>
+                </div>
+              </div>
+            </div>
+            <div className="landingChatPills">
+              <span className="landingChatPill">Show me the claims</span>
+              <span className="landingChatPill">Stress the bear case</span>
+              <span className="landingChatPill">Reprice my assumption</span>
+            </div>
+          </div>
+          <div className="landingProofCard landingProductPanel">
+            <div className="landingProofLabel">Bull and bear, side by side</div>
+            <div className="landingCaseGrid">
+              <div className="landingCase landingCaseBear">
+                <span>Bear case</span>
+                <p>Custom silicon, export limits, and supply bottlenecks cap the data-center ramp.</p>
+              </div>
+              <div className="landingCase landingCaseBull">
+                <span>Bull case</span>
+                <p>Backlog, cloud capex, and secured power keep demand ahead of available supply.</p>
+              </div>
+            </div>
+            <table className="landingStressTable" aria-label="price needs by driver">
+              <thead><tr><th>Driver</th><th className="num">Trend</th><th className="num">Price needs</th></tr></thead>
+              <tbody>
+                <tr><td>Data center revenue</td><td className="rd-num">+40%</td><td className="rd-num" style={{ color: "var(--accent-text)" }}>+24%</td></tr>
+                <tr><td>Gross margin</td><td className="rd-num">75%</td><td className="rd-num">72%</td></tr>
+                <tr><td>Gaming revenue</td><td className="rd-num">+8%</td><td className="rd-num">can&apos;t reach alone</td></tr>
+              </tbody>
+            </table>
+            <p className="landingProofNote">
+              Dawo does not hand you a rating. It gives you the math, the evidence, and a place to write your own view.
+            </p>
+          </div>
         </div>
       </section>
 
-      {/* ── The plan half: decide the mix, then price the move to it ──
-          Two peers, matching the portfolio/Today pair further down. */}
       <section id="plan" className="landingSection">
+        <h2 className="landingSectionTitle">Test the move before you make it.</h2>
+        <p className="landingSectionSub">
+          Change the target, see the lot-level tax cost, timing trade-off, concentration impact,
+          and path from today&apos;s holdings to the plan you meant to build.
+        </p>
         <div className="landingPlanGrid">
-          {/* Left — the strategy lab */}
           <div>
-            <h2 className="landingColTitle">Decide what it should be, and write down why.</h2>
-            <p className="landingColSub">
-              Start from your own mix, not a blank page. Move the weights and see what that shape
-              lived through — 1973, 2008, 2022 — measured over the window the data honestly
-              supports, and told plainly when that window is shorter than you&apos;d like.
-            </p>
             <div className="landingProofCard">
-              <div className="landingProofLabel">Your mix</div>
+              <div className="landingProofLabel">Your policy</div>
               {DEMO_MIX.map((m) => (
                 <div key={m.label} className="landingMixRow">
                   <div className="landingMixTop"><span>{m.label}</span><b>{m.pct}%</b></div>
@@ -277,27 +356,12 @@ export function LandingPage() {
             <div className="landingProofCard">
               <div className="landingProofLabel">What this shape lived through</div>
               <FigRow figs={DEMO_MIX_OUTCOMES} />
-              <DrawdownChart rows={DEMO_DRAWDOWNS} scale={DRAWDOWN_SCALE} label="Drawdowns of this mix: 1973 −27%, back to even in 3.8 years; 2008 −31%, 4.5 years; 2022 −11%, 1.6 years" />
-              <p className="landingProofNote">
-                When one looks right, freeze it as your policy — the document you keep, re-read in
-                two years, and hand to whoever has to decide for you.
-              </p>
+              <DrawdownChart rows={DEMO_DRAWDOWNS} scale={DRAWDOWN_SCALE} label="Drawdowns of this mix: 1973 -27%, back to even in 3.8 years; 2008 -31%, 4.5 years; 2022 -11%, 1.6 years" />
             </div>
-            <p className="landingDemoDisclaimer" style={{ textAlign: "left" }}>
-              Illustrative mix and outcomes. Yours are measured over the window your own holdings cover.
-            </p>
           </div>
-
-          {/* Right - the tax-cost map */}
           <div>
-            <h2 className="landingColTitle">The reason it stays that way is the tax. Here&apos;s the number.</h2>
-            <p className="landingColSub">
-              Lot by lot, cheapest gain first — the order with the least tax. Nothing is sold
-              and nothing is recommended. This is the figure, so the decision is yours to make
-              with it in front of you.
-            </p>
             <div className="landingProofCard">
-              <div className="landingProofLabel">ACME 41.5% → 25%</div>
+              <div className="landingProofLabel">Tax-cost map · ACME 41.5% → 25%</div>
               <FigRow figs={DEMO_TAX} />
               <table className="landingStressTable landingLotsTable" aria-label="lots sold, cheapest gain first">
                 <thead><tr><th>Lot</th><th className="num">Sold</th><th className="num">Gain</th><th className="num">Tax</th><th>Treatment</th></tr></thead>
@@ -316,121 +380,92 @@ export function LandingPage() {
               <div className="landingProofLabel" style={{ marginTop: 14 }}>All-in cost, by when you sell</div>
               <CompareBars rows={DEMO_TAX_TIMING} label="All-in cost: $4,210 selling today, $3,180 in 47 days when two lots turn long-term" />
               <p className="landingProofNote">
-                6.1% of what you move. Two lots cross into long-term treatment in 47 days — waiting
-                that long brings it to $3,180.
+                Nothing is sold and nothing is recommended. You see the cost before you decide.
               </p>
             </div>
-            <p className="landingDemoDisclaimer" style={{ textAlign: "left" }}>
-              Illustrative, showing US treatment; UK Section 104 pooling is handled too. Yours is
-              computed from your own purchase history — an estimate, not tax advice.
-            </p>
           </div>
         </div>
-      </section>
-
-      {/* ── One stock: the read, and what it does to your own book ──
-          The driver table itself is in the hero; this is what follows it. */}
-      <section id="depth" className="landingSection">
-        <h2 className="landingSectionTitle">Ask about a name you own. Get the read, not a verdict.</h2>
-        <p className="landingSectionSub">
-          What today&apos;s price needs from the drivers the company reports, where the evidence in the
-          filings and calls leans, and what it does to the mix you already hold. You write down what you
-          believe; Dawo watches the next print.
+        <p className="landingDemoDisclaimer">
+          Illustrative figures. Tax-cost maps are estimates from your own lots, not tax advice.
         </p>
-        <div
-          style={{
-            display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(330px, 1fr))",
-            gap: 24, alignItems: "start", maxWidth: 1180, margin: "24px auto 0",
-          }}
-        >
-          <div>
-            <div className="landingChatWrap">
-              <div className="landingChatBubbleUser">
-                Is NVDA still worth holding after the run-up, or is it priced for perfection?
+      </section>
+
+      <section id="brief" className="landingSection">
+        <h2 className="landingSectionTitle">Then let Dawo watch what matters.</h2>
+        <p className="landingSectionSub">
+          Most mornings, nothing needs action. When a filing, print, rating move, or price change
+          touches something you decided, Dawo brings it back with the source and the reason.
+        </p>
+        <div className="landingWorkflowGrid landingWorkflowGridTight">
+          <div className="landingProofCard landingDailyBriefCard">
+            <div className="landingProductTop">
+              <div>
+                <div className="landingProofLabel">Daily brief</div>
+                <p className="landingProofLead">One thesis needs a look.</p>
               </div>
-              <div className="landingChatBubbleBot">
-                <div style={{ fontSize: "0.62rem", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", marginBottom: 6 }}>
-                  The read
-                </div>
-                <div>
-                  Today&apos;s price needs data-center revenue to grow about <strong>+24%</strong> a year against a +40%
-                  trend; the last print was +117%. With the rest of the model at trend, no other line can reach the
-                  price on its own. The evidence on data center leans higher: 14 claims for, 9 against, from the 10-K
-                  and the last two calls.
-                </div>
-                <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 12, marginTop: 12 }}>
-                  Whether that is a hold is yours to say — type what you believe and record it.
-                </div>
-                <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border-soft)", fontSize: "0.82rem", color: "var(--muted)", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-                  <span><strong>What would change it:</strong> a data-center print below +24%, or gross margin slipping from 75%</span>
-                  <span style={{ color: "var(--accent-text)", fontWeight: 600 }}>3 sources</span>
-                </div>
-              </div>
+              <strong>Open</strong>
             </div>
-            <div className="landingChatPills">
-              <span className="landingChatPill">What does gross margin need to be?</span>
-              <span className="landingChatPill">Show me the 14 claims</span>
-              <span className="landingChatPill">What if data-center growth halves?</span>
+            <div className="landingBriefItem">
+              <span className="landingBriefDot landingBriefDotWarn" />
+              <div><b>NVDA data-center print</b><p>Still above the price-needed bar; gross margin watch unchanged.</p></div>
+            </div>
+            <div className="landingBriefItem">
+              <span className="landingBriefDot" />
+              <div><b>MSFT cloud revenue</b><p>Latest reported growth landed inside your watch range.</p></div>
+            </div>
+            <div className="landingBriefItem">
+              <span className="landingBriefDot landingBriefDotQuiet" />
+              <div><b>No action on the rest</b><p>Dawo checked the portfolio and kept the list short.</p></div>
             </div>
           </div>
-          <div>
-            {/* The half only your own book can answer: not "is this a good
-                company" but "is it good for me". Frequently the honest reply
-                to "should I buy into AI" is: you already have, three ways. */}
-            <div className="landingProofCard">
-              <div className="landingProofLabel">You already own this</div>
-              <p className="landingProofLead" style={{ marginBottom: 0 }}>
-                2.0% of your portfolio is NVDA — all of it through funds you hold rather than the
-                share itself.
-              </p>
-              <p className="landingProofNote">
-                $40,000 more here would take global equity to 74%, outside the 5-point band you set in March.
-              </p>
+          <div className="landingProofCard landingProductPanel">
+            <div className="landingProofLabel">What stays attached</div>
+            <div className="landingDecisionStack">
+              <div><span>✓</span><p><strong>Your view</strong> The decision you wrote down, not a model verdict.</p></div>
+              <div><span>✓</span><p><strong>The condition</strong> The print, filing, or driver that would change it.</p></div>
+              <div><span>✓</span><p><strong>The source</strong> The dated evidence that triggered the revisit.</p></div>
             </div>
-            <div className="landingProofCard">
-              <div className="landingProofLabel">What Dawo watches for you</div>
-              <p className="landingProofLead" style={{ marginBottom: 0 }}>
-                The next data-center print, and the gross-margin line.
-              </p>
-              <p className="landingProofNote">
-                When either crosses what you wrote down, Today says so. Most mornings it is nothing, and it says that too.
-              </p>
-            </div>
-            <p className="landingDemoDisclaimer" style={{ textAlign: "left" }}>
-              Illustrative — yours is written from your actual holdings.
-            </p>
           </div>
         </div>
       </section>
 
-      {/* ── What else you get: one row of three cards, a figure and a line each.
-          These replaced four sections (the risk-desk view, Today, why trust,
-          and what paying a percentage buys) that said the same things at
-          essay length. */}
+      <section id="discover" className="landingSection">
+        <h2 className="landingSectionTitle">Find names worth a deeper read.</h2>
+        <p className="landingSectionSub">
+          Start with the stocks you already own, then screen cheaply for candidates before spending
+          a full research run.
+        </p>
+        <div className="landingResearchGrid">
+          {[
+            ["MSFT", "Portfolio name", "Cloud growth below what the price needs; margin still carries the case."],
+            ["AAPL", "Portfolio name", "Services and iPhone assumptions split the read; watch the next print."],
+            ["UBER", "Screened candidate", "Cash conversion improving; valuation depends on take-rate durability."],
+          ].map(([sym, tag, body]) => (
+            <div key={sym} className="landingResearchCard">
+              <div className="landingResearchTop"><strong>{sym}</strong><span>{tag}</span></div>
+              <p>{body}</p>
+              <div className="landingResearchMeta"><span>Full read available</span><b>Open read →</b></div>
+            </div>
+          ))}
+        </div>
+      </section>
+
       <section id="more" className="landingSection">
-        <h2 className="landingSectionTitle">And the rest of the desk.</h2>
-        <div className="landingCardRow">
-          <div className="landingProofCard">
-            <div className="landingProofLabel">Your portfolio, as a risk desk sees it</div>
-            <div className="landingFigValue rd-num" style={{ fontSize: "1.6rem" }}>VaR 2.8%</div>
-            <p className="landingProofNote">
-              Six health scores and four stress scenarios on your actual holdings. Connect a broker read-only or upload a CSV.
-            </p>
-          </div>
-          <div className="landingProofCard">
-            <div className="landingProofLabel">Today, only what touched your money</div>
-            <div className="landingFigValue rd-num" style={{ fontSize: "1.6rem" }}>1 thesis to review</div>
-            <p className="landingProofNote">
-              The day&apos;s filings, ratings and moves, read against your names. Most mornings that is a short list.
-            </p>
-          </div>
-          <div className="landingProofCard">
-            <div className="landingProofLabel">What paying a percentage buys</div>
-            <div className="landingFigValue rd-num" style={{ fontSize: "1.6rem" }}>$3,000–$6,000 a year</div>
-            <p className="landingProofNote">
-              On a $600k portfolio, for a plan you don&apos;t write and math you don&apos;t see. Dawo is free during beta; you write the plan and it checks the arithmetic.
-            </p>
-          </div>
+        <h2 className="landingSectionTitle">The product, in plain terms.</h2>
+        <div className="landingFeatureGrid">
+          {[
+            ["Portfolio", "True exposure, performance, holdings, health, stress, and open questions."],
+            ["Research", "Ticker reads with price-needs math, driver evidence, sources, and scenarios."],
+            ["Plan", "A target allocation, why it exists, and the path from today to that policy."],
+            ["Tax-cost map", "Lot-level estimated tax and timing trade-offs for moves you choose to test."],
+            ["Daily brief", "Only the changes that touched your holdings, views, or watches."],
+            ["Ask Dawo", "A chat layer that can explain, challenge, and navigate the workbench."],
+          ].map(([title, body]) => (
+            <div key={title} className="landingFeatureCard">
+              <div className="landingProofLabel">{title}</div>
+              <p>{body}</p>
+            </div>
+          ))}
         </div>
         <div className="landingDeskFoot">
           <p className="landingDemoDisclaimer" style={{ margin: 0 }}>
@@ -467,10 +502,10 @@ export function LandingPage() {
       {/* ── Final CTA ─────────────────────────────────────────── */}
       <section className="landingSection" style={{ textAlign: "center", padding: "48px 24px 56px" }}>
         <h2 style={{ fontSize: "1.4rem", fontWeight: 600, color: "var(--text)", marginBottom: 8 }}>
-          See what your portfolio looks like under the hood.
+          See the workflow on a sample portfolio.
         </h2>
         <p className="landingSectionSub" style={{ marginBottom: 22 }}>
-          No signup, no credit card — the demo loads a sample portfolio you can poke at.
+          Start from holdings, open a read, test a move, and see what Dawo would watch next.
         </p>
         <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
           <a href="/demo" className="landingCtaPrimary">See it live — no signup</a>

@@ -8435,20 +8435,25 @@ body.dawo-app-active .landing {
   }
 }
 
-/* ── Portfolio Sticky Header (summary + tabs) ─────────────────── */
-.portfolioStickyHeader {
+/* ── Product tab sticky header: shared by Portfolio, Plan and Research. ─────
+   It deliberately stays translucent so the tab menu feels attached to the
+   canvas instead of sitting in an opaque toolbar. */
+.tabStickyHeader {
   position: sticky;
   top: 0;
   z-index: 10;
-  /* Match the page background. The earlier saturate(140%) boosted the blue in
-     everything behind this sticky bar, so the menu strip read as a bluer band
-     than the flat app background. Keep a light frost for scroll legibility,
-     drop the saturation, and let the page show through so it blends. */
-  background: color-mix(in srgb, var(--bg) 60%, transparent);
+  background: color-mix(in srgb, var(--bg) 42%, transparent);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
   padding-top: 0;
   margin-top: 0;
+}
+.tabStickyHeader .sectionNav {
+  border-bottom-color: color-mix(in srgb, var(--border) 72%, transparent);
+}
+/* ── Portfolio Sticky Header (summary + tabs) ─────────────────── */
+.portfolioStickyHeader {
+  /* `.tabStickyHeader` owns the shared sticky/transparent behavior. */
 }
 .portfolioStickyHeader .portfolioSummary {
   padding: 0 0 8px;
@@ -12934,6 +12939,249 @@ body {
 .landingSectionTitle {
   font-weight: 600;
   letter-spacing: -0.04em;
+}
+
+.landingWorkflowGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  gap: 24px;
+  align-items: start;
+  max-width: 1180px;
+  margin: 24px auto 0;
+}
+.landingWorkflowGridTight { max-width: 980px; }
+.landingProductPanel {
+  min-width: 0;
+  overflow: hidden;
+}
+.landingProductTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 14px;
+}
+.landingProductTop .landingProofLead {
+  margin: 4px 0 0;
+}
+.landingProductTop strong {
+  color: var(--accent-text, var(--accent));
+  font-size: 1.35rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+.landingProductRows {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+.landingProductRows > div {
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--border-soft, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--card2) 78%, transparent);
+}
+.landingProductRows span,
+.landingProductRows b {
+  display: block;
+}
+.landingProductRows span {
+  color: var(--muted);
+  font-size: 0.68rem;
+  line-height: 1.25;
+}
+.landingProductRows b {
+  margin-top: 2px;
+  color: var(--text);
+  font-size: 0.95rem;
+}
+.landingDecisionStack {
+  display: grid;
+  gap: 10px;
+}
+.landingDecisionStack > div {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-soft, var(--border));
+}
+.landingDecisionStack > div:last-child { border-bottom: none; }
+.landingDecisionStack span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--accent-bg, color-mix(in srgb, var(--accent) 12%, transparent));
+  color: var(--accent-text, var(--accent));
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+.landingDecisionStack p {
+  margin: 0;
+  color: var(--text-2, var(--muted));
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+.landingDecisionStack strong { color: var(--text); }
+.landingEvidenceLine {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-soft, var(--border));
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.landingEvidenceLine b,
+.landingEvidenceLine em {
+  font-style: normal;
+  font-weight: 750;
+}
+.landingCaseGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 10px 0 14px;
+}
+.landingCase {
+  border-top: 3px solid var(--border);
+  padding: 10px 0 0;
+}
+.landingCaseBear { border-top-color: var(--tone-bad, #D43A3A); }
+.landingCaseBull { border-top-color: var(--tone-good, #1F9D64); }
+.landingCase span {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.landingCaseBear span { color: var(--tone-bad, #D43A3A); }
+.landingCaseBull span { color: var(--tone-good, #1F9D64); }
+.landingCase p {
+  margin: 0;
+  color: var(--text-2, var(--muted));
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+.landingDailyBriefCard {
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--accent-bg, #E7F3FF) 46%, transparent), transparent 72%),
+    var(--surface-glass) !important;
+}
+.landingBriefItem {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-soft, var(--border));
+}
+.landingBriefItem b {
+  display: block;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+.landingBriefItem p {
+  margin: 3px 0 0;
+  color: var(--text-2, var(--muted));
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+.landingBriefDot {
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 999px;
+  background: var(--accent, #1A8FD4);
+}
+.landingBriefDotWarn { background: var(--tone-warn, #D89B1E); }
+.landingBriefDotQuiet { background: var(--muted); opacity: 0.55; }
+.landingResearchGrid,
+.landingFeatureGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+  max-width: 1040px;
+  margin: 24px auto 0;
+}
+.landingResearchCard,
+.landingFeatureCard {
+  min-width: 0;
+  border: 1px solid var(--premium-border, var(--border-soft));
+  border-radius: 12px;
+  background: var(--surface-glass, var(--card));
+  box-shadow: var(--elev-1);
+  padding: 16px;
+}
+.landingResearchTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.landingResearchTop strong {
+  color: var(--text);
+  font-size: 1.25rem;
+  letter-spacing: 0.02em;
+}
+.landingResearchTop span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.landingResearchCard p,
+.landingFeatureCard p {
+  margin: 10px 0 0;
+  color: var(--text-2, var(--muted));
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+.landingResearchMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-soft, var(--border));
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+.landingResearchMeta b {
+  color: var(--accent-text, var(--accent));
+  white-space: nowrap;
+}
+@media (max-width: 700px) {
+  .landingWorkflowGrid,
+  .landingPlanGrid,
+  .landingResearchGrid,
+  .landingFeatureGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .landingProductRows,
+  .landingCaseGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .landingProductTop {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .landingProductTop strong {
+    font-size: 1.1rem;
+  }
 }
 
 .authPageCentered {

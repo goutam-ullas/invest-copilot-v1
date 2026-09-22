@@ -1819,7 +1819,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       {/* ══════════════════════════════════════════
           STICKY HEADER: Summary + Section Tabs
           ══════════════════════════════════════════ */}
-      <div className="portfolioStickyHeader" ref={stickyHeaderRef} data-tour="portfolio">
+      <div className="tabStickyHeader portfolioStickyHeader" ref={stickyHeaderRef} data-tour="portfolio">
         <div className="portfolioTabRow">
           {/* The view title now lives inside SectionNav, to its sections' left —
               which is the shape every tab shares. Positions keeps its own,
