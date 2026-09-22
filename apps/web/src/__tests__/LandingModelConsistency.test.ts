@@ -180,14 +180,14 @@ describe("the landing page stays lean", () => {
     }
   });
 
-  it("keeps the hero headline unpilled and weighted toward the concentrated-stock decision", () => {
+  it("keeps the hero headline unpilled and oriented around the biggest-investment decision system", () => {
     expect(SRC).toContain("HERO_HEADLINE");
     expect(SRC).toContain("PRODUCT_CONTRACT.headline");
     expect(SRC).toContain("PRODUCT_CONTRACT.audience");
     expect(SRC).toContain("PRODUCT_CONTRACT.promise");
-    expect(CONTRACT_SRC).toContain("Before you sell or hold concentrated stock.");
-    expect(CONTRACT_SRC).toContain("Know your true exposure, tax cost, and decision trigger.");
-    expect(CONTRACT_SRC).toContain("Dawo starts with the portfolio you actually have");
+    expect(CONTRACT_SRC).toContain("A decision system for your biggest investments.");
+    expect(CONTRACT_SRC).toContain("See their health, decide what should change, understand the cost, and know what to watch next.");
+    expect(CONTRACT_SRC).toContain("Dawo connects your portfolio, grants, funds, tax lots, and sourced company research");
     expect(SRC).toContain("Inputs are sourced; model outputs are labeled.");
     expect(SRC).toContain("Should I sell my RSUs?");
     expect(SRC).toContain("What would it cost to diversify?");

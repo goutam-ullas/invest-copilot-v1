@@ -238,12 +238,12 @@ async function checkLiveLanding() {
   const html = await fetch(`${siteBase}/?gate=${Date.now()}`).then((r) => r.text());
   measurements.landingHtmlBytes = html.length;
   assertBlock(
-    /Before you sell or hold concentrated stock/i.test(html),
+    /A decision system for your biggest investments/i.test(html),
     "landing_current_tagline",
-    "Live landing page must render the current concentrated-stock tagline."
+    "Live landing page must render the current biggest-investments tagline."
   );
   assertBlock(
-    !/Investment research that shows its work|Know what you own|shows it math|shows it work/i.test(html),
+    !/Investment research that shows its work|Know your true exposure, tax cost|Know what you own|shows it math|shows it work/i.test(html),
     "landing_no_retired_tagline",
     "Live landing page must not contain retired tagline variants."
   );
@@ -748,11 +748,12 @@ function checkSourceProductShape() {
 
   const productContract = readSource(productContractPath);
   assertBlock(
-    productContract.includes("Before you sell or hold concentrated stock.") &&
-      productContract.includes("Know your true exposure, tax cost, and decision trigger.") &&
-      !/Investment research that shows its work|Know what you own|shows it math|shows it work/.test(productContract),
+    productContract.includes("A decision system for your biggest investments.") &&
+      productContract.includes("See their health, decide what should change, understand the cost, and know what to watch next.") &&
+      productContract.includes("Dawo connects your portfolio, grants, funds, tax lots, and sourced company research") &&
+      !/Investment research that shows its work|Know your true exposure, tax cost|Know what you own|shows it math|shows it work/.test(productContract),
     "landing_source_current_copy",
-    "Product contract must contain current concentrated-stock hero copy and no retired tagline variants.",
+    "Product contract must contain current biggest-investments hero copy and no retired tagline variants.",
     { file: rel(path.join(repoRoot, productContractPath)) }
   );
   const landing = readSource(landingPath);
@@ -805,7 +806,7 @@ async function checkOptionalBrowserJourneys() {
     const desktop = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const page = await desktop.newPage();
     await page.goto(`${siteBase}/`, { waitUntil: "domcontentloaded", timeout: 30_000 });
-    await page.getByText(/Before you sell or hold concentrated stock/i).first().waitFor({ timeout: 15_000 });
+    await page.getByText(/A decision system for your biggest investments/i).first().waitFor({ timeout: 15_000 });
     pass("journey_landing_desktop", "Desktop landing renders the current product promise.");
 
     await page.goto(`${siteBase}/demo#${TAX_COST_MAP_HASH}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
@@ -831,7 +832,7 @@ async function checkOptionalBrowserJourneys() {
     });
     const mpage = await mobile.newPage();
     await mpage.goto(`${siteBase}/`, { waitUntil: "domcontentloaded", timeout: 30_000 });
-    await mpage.getByText(/Before you sell or hold concentrated stock/i).first().waitFor({ timeout: 15_000 });
+    await mpage.getByText(/A decision system for your biggest investments/i).first().waitFor({ timeout: 15_000 });
     const overflow = await mpage.evaluate(() => Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth));
     assertBlock(overflow <= 2, "journey_mobile_landing_no_overflow", "Mobile landing must not horizontally overflow.", { overflow });
     await mpage.goto(`${siteBase}/demo`, { waitUntil: "domcontentloaded", timeout: 30_000 });

@@ -235,7 +235,7 @@ export function ManualConcentrationCheck({ variant = "landing" }: { variant?: "l
       <div className="manualCheckHeader">
         <div>
           <div className="landingProofLabel">Manual quick check</div>
-          <h3>Check the concentration before you connect anything.</h3>
+          <h3>Before you sell or hold a big position, run the quick check.</h3>
           <p>
             Enter rough values for the position, grants, funds and target. Dawo turns that into the exposure,
             estimated tax drag and a saved reason to revisit.

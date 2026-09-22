@@ -96,8 +96,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               offers: [
                 { "@type": "Offer", name: "Beta", price: "0", priceCurrency: "USD" },
               ],
-              description:
-                PRODUCT_CONTRACT.headline.replace(/\.$/, "") + " for concentrated, taxable portfolios",
+              description: PRODUCT_CONTRACT.shortDescription,
             }),
           }}
         />

@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 
 export const runtime = "edge";
-export const alt = "Dawo - concentrated stock decisions with sourced research";
+export const alt = "Dawo - decision system for your biggest investments";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -47,12 +47,12 @@ export default function OGImage() {
 
         {/* Tagline */}
         <div style={{ fontSize: 28, fontWeight: 400, color: "#8B949E", marginTop: 20, display: "flex" }}>
-          Before you sell or hold concentrated stock.
+          A decision system for your biggest investments.
         </div>
 
         {/* Feature pills */}
         <div style={{ display: "flex", gap: 16, marginTop: 44 }}>
-          {["True Exposure", "Tax Cost", "Decision Trigger", "Sourced Reads"].map((label) => (
+          {["Clear Read", "Tax-Aware Path", "Revisit Trigger", "Sourced Research"].map((label) => (
             <div
               key={label}
               style={{

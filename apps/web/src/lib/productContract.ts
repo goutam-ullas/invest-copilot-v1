@@ -1,12 +1,12 @@
 export const PRODUCT_CONTRACT = {
-  headline: "Before you sell or hold concentrated stock.",
-  audience: "Know your true exposure, tax cost, and decision trigger.",
+  headline: "A decision system for your biggest investments.",
+  audience: "See their health, decide what should change, understand the cost, and know what to watch next.",
   promise:
-    "Dawo starts with the portfolio you actually have: holdings, funds, grants and tax lots. It shows what you really own, what a change would cost, and what would make the decision worth revisiting.",
+    "Dawo connects your portfolio, grants, funds, tax lots, and sourced company research so your most important positions have a clear read, a tax-aware path, and a revisit trigger.",
   shortDescription:
-    "A research workbench for concentrated taxable portfolios: what you actually own, what a move would cost in tax, what the price assumes, and what would make you revisit the call. Research, not advice.",
+    "A decision system for your biggest investments: portfolio-aware research, tax-aware paths, and clear revisit triggers. Research, not advice.",
   manifestDescription:
-    "See what you actually own, what a move would cost in tax, what the price assumes, and what would make you revisit the decision.",
+    "See the health of your biggest investments, what should change, what it would cost, and what to watch next.",
   researchOnly:
     "Dawo computes, sources and compares. It does not tell you what to buy, sell or hold, and it does not execute anything.",
   proofPrinciples: [
@@ -27,4 +27,4 @@ export const PRODUCT_CONTRACT = {
     "Historical proof is labeled point-in-time only when every source was available by the anchor date. Anything else is a retrospective replay, not validation.",
 } as const;
 
-export const SITE_TITLE = "Dawo - Concentrated stock decisions with sourced research";
+export const SITE_TITLE = "Dawo - Decision system for your biggest investments";
