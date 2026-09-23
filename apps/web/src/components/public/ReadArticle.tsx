@@ -136,7 +136,7 @@ export function ReadArticle({ c, asOf, frontier, history }: { c: DriverConsultat
       <h2 style={h2}>How this read is made</h2>
       <p style={p}>
         The drivers are the lines {c.symbol} itself reports{st?.archetype ? `, in a ${st.archetype.replace(/_/g, " ")} structure` : ""}{st?.reviewed_by ? `, reviewed by ${st.reviewed_by}` : ""}. Every figure is a dated print from a filing or a release; no model writes a number. &ldquo;Price needs&rdquo; is the first-year rate on a path that fades to the model&apos;s long-run rate, solved so the model price equals today&apos;s, with the other drivers at their own trend. The evidence is the filings&apos; and calls&apos; own sentences, sorted for direction only. The method is on the{" "}
-        <a href="/methodology" style={{ color: "var(--accent-text)" }}>methodology page</a>; every read is sealed on the day and scored by the next print on <a href="/ledger" style={{ color: "var(--accent-text)" }}>the ledger</a>.
+        <a href="/methodology" style={{ color: "var(--accent-text)" }}>methodology page</a>; every read is sealed on the day, then checked against the next print and the market window on <a href="/ledger" style={{ color: "var(--accent-text)" }}>the ledger</a>.
       </p>
       <p style={{ ...p, color: "var(--muted)", fontSize: "0.84rem" }}>{(c as any).note ?? "Research, not advice. Nothing here is a verdict to adopt; the view on this name is yours to write."}</p>
 

@@ -1,22 +1,22 @@
 """The read ledger (2026-09-11): the product's own forward record.
 
-The product shows no verdict. What it shows, per driver, is what today's
-price needs that driver to do, against its own trend and its last print.
-That is a checkable claim, and the thing that checks it is the company's
-next print, not a stock price. So the ledger records, on every read, one
-row per priced driver: what the price needed, the trend, the last print
-and its period, the spot, and a digest over those. When the next print
-lands, the row is scored in its own columns: the print landed above or
-below what the price needed. The claim columns are never edited.
+The public ledger tests the product's research primitive, not a user's private
+hold/trim/buy decision. For each priced driver it records what today's price
+needs that driver to do, against its own trend and last print, plus a digest
+over the claim columns. When the next print lands, the row records whether the
+business cleared the bar and, when price data is available, whether the stock's
+post-print market window agreed with that driver result. The claim columns are
+never edited.
 
 Deterministic, zero LLM, never raises past its entry points.
 """
 from __future__ import annotations
 
+from collections import Counter
 import hashlib
 import json
 import logging
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import text
@@ -24,6 +24,9 @@ from sqlalchemy import text
 log = logging.getLogger(__name__)
 
 TOLERANCE = 0.0025      # a print within a quarter of a point of what was needed is 'at'
+MARKET_REACTION_BENCHMARK = "SPY"
+MARKET_REACTION_DAYS = 5
+MARKET_REACTION_THRESHOLD = 0.01
 
 
 def digest_of(symbol: str, read_at: str, driver_id: str, price_needs: float, trend: float | None,
@@ -88,6 +91,168 @@ def _next_print(obs: list[dict], after_period: str | None) -> dict | None:
     first = min(str(o["period_end"])[:10] for o in later)
     at = [o for o in later if str(o["period_end"])[:10] == first]
     return min(at, key=lambda o: (0 if o.get("cadence") == "annual" else 1, _SOURCE_RANK.get(o.get("source"), 9)))
+
+
+def _day(value: Any) -> str | None:
+    if not value:
+        return None
+    s = str(value)[:10]
+    try:
+        date.fromisoformat(s)
+        return s
+    except Exception:
+        return None
+
+
+def _day_after(day: str) -> datetime | None:
+    try:
+        return datetime.combine(date.fromisoformat(day) + timedelta(days=1), time.min, tzinfo=timezone.utc)
+    except Exception:
+        return None
+
+
+def _price_on_or_before(conn, symbol: str, region: str, day: str) -> dict[str, Any] | None:
+    cutoff = _day_after(day)
+    if cutoff is None:
+        return None
+    try:
+        row = conn.execute(text("""
+            SELECT ts, close
+            FROM market_price_daily
+            WHERE symbol = :s AND region = :r AND ts < :cutoff
+            ORDER BY ts DESC
+            LIMIT 1
+        """), {"s": symbol.upper(), "r": region, "cutoff": cutoff}).fetchone()
+        if not row or row[1] is None:
+            return None
+        return {"date": str(row[0])[:10], "close": float(row[1])}
+    except Exception as e:
+        log.debug("ledger price_on_or_before(%s): %s", symbol, e)
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return None
+
+
+def _price_n_closes_after(conn, symbol: str, region: str, day: str, n: int) -> dict[str, Any] | None:
+    start = _day_after(day)
+    if start is None:
+        return None
+    try:
+        rows = conn.execute(text("""
+            SELECT ts, close
+            FROM market_price_daily
+            WHERE symbol = :s AND region = :r AND ts >= :start
+            ORDER BY ts ASC
+            LIMIT :n
+        """), {"s": symbol.upper(), "r": region, "start": start, "n": max(1, int(n))}).fetchall()
+        if len(rows) < max(1, int(n)):
+            return None
+        row = rows[-1]
+        if row[1] is None:
+            return None
+        return {"date": str(row[0])[:10], "close": float(row[1])}
+    except Exception as e:
+        log.debug("ledger price_n_closes_after(%s): %s", symbol, e)
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return None
+
+
+def _event_return(conn, symbol: str, region: str, event_date: str, days: int = MARKET_REACTION_DAYS) -> dict[str, Any]:
+    entry = _price_on_or_before(conn, symbol, region, event_date)
+    exit_ = _price_n_closes_after(conn, symbol, region, event_date, days)
+    if not entry or not exit_:
+        return {"status": "pending_market_window" if entry else "no_market_data"}
+    p0, p1 = entry.get("close"), exit_.get("close")
+    if not p0 or p0 <= 0 or p1 is None:
+        return {"status": "no_market_data"}
+    return {
+        "status": "available",
+        "entry_date": entry.get("date"),
+        "entry_close": round(float(p0), 4),
+        "exit_date": exit_.get("date"),
+        "exit_close": round(float(p1), 4),
+        "return": round(float(p1) / float(p0) - 1.0, 6),
+    }
+
+
+def _market_classification(outcome: str | None, score_return: float | None) -> str:
+    if outcome == "pending":
+        return "pending_print"
+    if score_return is None:
+        return "no_market_data"
+    if outcome == "at" or abs(float(score_return)) < MARKET_REACTION_THRESHOLD:
+        return "inconclusive"
+    if outcome == "above":
+        return "confirmed" if score_return > 0 else "business_cleared_market_disagreed"
+    if outcome == "below":
+        return "confirmed" if score_return < 0 else "business_missed_market_rose"
+    return "inconclusive"
+
+
+def _next_print_event(conn, symbol: str, region: str, driver_id: str, after_period: str | None) -> dict[str, Any] | None:
+    try:
+        from . import values as V
+        return _next_print((V.observations(symbol, conn, region).get(driver_id) or []), after_period)
+    except Exception as e:
+        log.debug("ledger next_print_event(%s/%s): %s", symbol, driver_id, e)
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        return None
+
+
+def _market_reaction(conn, row: dict[str, Any], region: str) -> dict[str, Any]:
+    outcome = str(row.get("outcome") or "pending")
+    if outcome == "pending":
+        return {"status": "pending_print", "classification": "pending_print"}
+
+    symbol = str(row.get("symbol") or "").upper()
+    event = _next_print_event(conn, symbol, region, str(row.get("driver_id") or ""), row.get("last_print_period"))
+    event_date = _day((event or {}).get("dated_at"))
+    event_date_source = "source_date" if event_date else None
+    if not event_date:
+        event_date = _day(row.get("scored_at"))
+        event_date_source = "scored_at" if event_date else None
+    if not event_date:
+        event_date = _day(row.get("next_print_period"))
+        event_date_source = "period_end" if event_date else None
+    if not event_date:
+        return {"status": "no_event_date", "classification": "no_market_data"}
+
+    stock = _event_return(conn, symbol, region, event_date)
+    if stock.get("status") != "available":
+        return {
+            "status": stock.get("status") or "no_market_data",
+            "classification": "no_market_data",
+            "event_date": event_date,
+            "event_date_source": event_date_source,
+            "window_days": MARKET_REACTION_DAYS,
+            "benchmark_symbol": MARKET_REACTION_BENCHMARK,
+        }
+    bench = _event_return(conn, MARKET_REACTION_BENCHMARK, region, event_date)
+    bench_return = bench.get("return") if bench.get("status") == "available" else None
+    excess = round(float(stock["return"]) - float(bench_return), 6) if bench_return is not None else None
+    score_return = excess if excess is not None else stock.get("return")
+    return {
+        "status": "scored",
+        "event_date": event_date,
+        "event_date_source": event_date_source,
+        "window_days": MARKET_REACTION_DAYS,
+        "entry_date": stock.get("entry_date"),
+        "exit_date": stock.get("exit_date"),
+        "stock_return": stock.get("return"),
+        "benchmark_symbol": MARKET_REACTION_BENCHMARK,
+        "benchmark_return": bench_return,
+        "excess_return": excess,
+        "basis": "benchmark_adjusted" if excess is not None else "absolute",
+        "classification": _market_classification(outcome, score_return),
+    }
 
 
 def score_reads(conn, symbol: str, region: str = "us") -> int:
@@ -237,33 +402,45 @@ def public_reads(region: str = "us", limit: int = 500, *, all_drivers: bool = Fa
                 "last_print, last_print_period, spot, digest, next_print, next_print_period, next_print_source, outcome, scored_at "
                 "FROM driver_read_ledger WHERE region = :r ORDER BY read_at DESC, symbol, driver_id LIMIT :n"),
                 {"r": region, "n": max(limit, 2000)}).fetchall()
-        keys = ["symbol", "read_at", "structure_version", "driver_id", "driver_label", "unit", "kind", "price_needs", "trend",
-                "last_print", "last_print_period", "spot", "digest", "next_print", "next_print_period", "next_print_source", "outcome", "scored_at"]
-        out_rows = []
-        for r in rows:
-            d = dict(zip(keys, r))
-            if active is not None and d["symbol"] not in active:
-                continue
-            if not all_drivers and top.get(d["symbol"]) and d["driver_id"] != top[d["symbol"]]:
-                continue
-            d["driver_label"] = humanize_label(d.get("driver_label"), d.get("driver_id"))
-            d["digest"] = (d["digest"] or "")[:16]
-            d["scored_at"] = str(d["scored_at"])[:10] if d["scored_at"] else None
-            out_rows.append(d)
+            keys = ["symbol", "read_at", "structure_version", "driver_id", "driver_label", "unit", "kind", "price_needs", "trend",
+                    "last_print", "last_print_period", "spot", "digest", "next_print", "next_print_period", "next_print_source", "outcome", "scored_at"]
+            out_rows = []
+            for r in rows:
+                d = dict(zip(keys, r))
+                if active is not None and d["symbol"] not in active:
+                    continue
+                if not all_drivers and top.get(d["symbol"]) and d["driver_id"] != top[d["symbol"]]:
+                    continue
+                d["driver_label"] = humanize_label(d.get("driver_label"), d.get("driver_id"))
+                d["digest"] = (d["digest"] or "")[:16]
+                d["scored_at"] = str(d["scored_at"])[:10] if d["scored_at"] else None
+                d["market_reaction"] = _market_reaction(conn, d, region)
+                out_rows.append(d)
         out_rows = out_rows[:limit]
         days = {d["read_at"] for d in out_rows}
         by = lambda o: sum(1 for d in out_rows if d["outcome"] == o)
+        market = Counter((d.get("market_reaction") or {}).get("classification") for d in out_rows)
+        market_scored = sum(1 for d in out_rows if (d.get("market_reaction") or {}).get("status") == "scored")
         return {
             "ok": True, "region": region, "generated_at": datetime.now(timezone.utc).isoformat(),
             "scope": {"active_only": active is not None, "all_drivers": all_drivers},
             "counts": {"reads": len(out_rows), "names": len({d["symbol"] for d in out_rows}), "read_days": len(days),
                        "pending": by("pending"), "above": by("above"), "below": by("below"), "at": by("at"),
-                       "first_read": min(days) if days else None, "last_read": max(days) if days else None},
+                       "first_read": min(days) if days else None, "last_read": max(days) if days else None,
+                       "market": {
+                           "scored": market_scored,
+                           "confirmed": int(market.get("confirmed") or 0),
+                           "business_cleared_market_disagreed": int(market.get("business_cleared_market_disagreed") or 0),
+                           "business_missed_market_rose": int(market.get("business_missed_market_rose") or 0),
+                           "inconclusive": int(market.get("inconclusive") or 0),
+                           "no_market_data": int(market.get("no_market_data") or 0),
+                           "pending_print": int(market.get("pending_print") or 0),
+                       }},
             "rule": {
                 "claim": "For each driver the price can be solved for, the read states the rate that driver would have to run at, from today, for today's price to be right, with the others at their own trend. That rate is the claim.",
-                "score": "The company's next print for that driver, after the one the read saw, lands above, below or at that rate. Nothing else scores a read: not a stock price, not a verdict.",
+                "score": "The company's next print for that driver, after the one the read saw, lands above, below or at that rate. A separate market test records how the stock moved over the following closes, absolute and versus SPY.",
                 "seal": "Each row carries a digest over the symbol, the date, the driver, what the price needed, the trend, the last print, the spot and the structure version. Those columns are never edited; the print is written into its own columns when it lands.",
-                "not_a_call": "A print above what the price needed does not make the read right or the stock a buy; it says that quarter ran ahead of the price's requirement. The record is of the requirement and the print, side by side, over time.",
+                "not_a_call": "A print above what the price needed does not make the stock a universal buy, and a market move is not a personalized decision score. The public record tests whether the named pressure point mattered.",
                 "tolerance": f"'At' means within {TOLERANCE * 100:.2f} points of the rate the price needed.",
             },
             "rows": out_rows,

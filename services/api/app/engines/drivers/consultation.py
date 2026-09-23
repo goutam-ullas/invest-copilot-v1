@@ -463,8 +463,9 @@ def consult(symbol: str, region: str = "us", *, conn=None, persist: bool = True,
         case = _case_v2(read_for_x, region, conn) or _case(sym, region, conn)
         if persist:
             # The read ledger: today's claim per priced driver, appended once a
-            # day and never edited; the next print scores it. It runs only after
-            # issuer-driver validity and admission metadata are attached.
+            # day and never edited; the next print scores the business bar, and
+            # the public ledger can add the market window once prices exist. It
+            # runs only after issuer-driver validity and admission metadata are attached.
             try:
                 from . import read_ledger as RL
                 RL.record_reads(conn, sym, row["version"], table, ctx.get("spot"), region)

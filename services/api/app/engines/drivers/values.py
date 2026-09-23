@@ -314,10 +314,10 @@ def price_drivers(ctx: dict, structure: dict, driver_paths: dict[str, list[float
 def observations(symbol: str, conn, region: str = "us") -> dict[str, list[dict]]:
     """{driver_id: [{period_end, value, cadence, source, unit, quote}, ...]} newest last."""
     rows = conn.execute(text("""
-        SELECT driver_id, period_end, value, cadence, source, unit, source_ref, quote FROM driver_kpi_observations
+        SELECT driver_id, period_end, value, cadence, source, unit, source_ref, quote, dated_at FROM driver_kpi_observations
         WHERE symbol = :s AND region = :r ORDER BY driver_id, period_end"""), {"s": symbol.upper(), "r": region}).fetchall()
     out: dict[str, list[dict]] = {}
-    for did, pe, v, cad, src, unit, ref, quote in rows:
+    for did, pe, v, cad, src, unit, ref, quote, dated_at in rows:
         out.setdefault(did, []).append({
             "period_end": str(pe)[:10],
             "value": float(v),
@@ -326,6 +326,7 @@ def observations(symbol: str, conn, region: str = "us") -> dict[str, list[dict]]
             "unit": unit,
             "source_ref": ref,
             "quote": quote,
+            "dated_at": str(dated_at)[:10] if dated_at else None,
         })
     return out
 

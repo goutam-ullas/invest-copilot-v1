@@ -20,7 +20,7 @@ export const PRODUCT_CONTRACT = {
     },
     {
       title: "Every live claim can be checked later",
-      body: "The read ledger records what the price needed from a driver and scores it only when the next company print arrives.",
+      body: "The read ledger records what the price needed from a driver, what the next company print showed, and whether the stock moved as if that pressure point mattered.",
     },
   ],
   backtestBoundary:

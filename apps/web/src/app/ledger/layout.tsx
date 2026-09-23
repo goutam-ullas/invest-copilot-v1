@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "The Ledger",
-  description: "Every read Dawo has given, per driver: what the price needed, sealed on the day, and what the company printed next.",
+  description: "Every Dawo read, sealed on the day: what the price needed, what the company printed next, and whether the stock moved as if that driver mattered.",
   alternates: { canonical: "/ledger" },
 };
 

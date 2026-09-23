@@ -3925,12 +3925,37 @@ export type ReadLedger = {
   ok: boolean;
   region: string;
   generated_at: string;
-  counts: { reads: number; names: number; read_days: number; pending: number; above: number; below: number; at: number; first_read: string | null; last_read: string | null };
+  counts: {
+    reads: number; names: number; read_days: number; pending: number; above: number; below: number; at: number; first_read: string | null; last_read: string | null;
+    market?: {
+      scored: number;
+      confirmed: number;
+      business_cleared_market_disagreed: number;
+      business_missed_market_rose: number;
+      inconclusive: number;
+      no_market_data: number;
+      pending_print: number;
+    };
+  };
   rule: { claim: string; score: string; seal: string; not_a_call: string; tolerance: string };
   rows: {
     symbol: string; read_at: string; structure_version: number | null; driver_id: string; driver_label: string | null; unit: string | null; kind: string | null;
     price_needs: number; trend: number | null; last_print: number | null; last_print_period: string | null; spot: number | null; digest: string;
     next_print: number | null; next_print_period: string | null; next_print_source: string | null; outcome: "pending" | "above" | "below" | "at"; scored_at: string | null;
+    market_reaction?: {
+      status: "pending_print" | "scored" | "pending_market_window" | "no_market_data" | "no_event_date" | string;
+      classification: "pending_print" | "confirmed" | "business_cleared_market_disagreed" | "business_missed_market_rose" | "inconclusive" | "no_market_data" | string;
+      event_date?: string | null;
+      event_date_source?: "source_date" | "scored_at" | "period_end" | string | null;
+      window_days?: number;
+      entry_date?: string | null;
+      exit_date?: string | null;
+      stock_return?: number | null;
+      benchmark_symbol?: string | null;
+      benchmark_return?: number | null;
+      excess_return?: number | null;
+      basis?: "benchmark_adjusted" | "absolute" | string;
+    };
   }[];
 };
 
