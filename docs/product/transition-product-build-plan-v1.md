@@ -319,8 +319,8 @@ transition cost map, and transition plan tests are green.
 **Done now, live on `main`**
 
 - Main repo/live baseline verified and deployed from `main`.
-- Landing hero and product contract centered on “A decision system for your
-  biggest investments.”
+- Landing hero and product contract centered on "The decision system for your
+  biggest investments."
 - Manual big-position activation check shipped in-app and on landing.
 - Saved manual revisit triggers classify as due/upcoming/watching.
 - Portfolio now surfaces saved triggers as a live “What Dawo is watching for

@@ -185,7 +185,7 @@ describe("the landing page stays lean", () => {
     expect(SRC).toContain("PRODUCT_CONTRACT.headline");
     expect(SRC).toContain("PRODUCT_CONTRACT.audience");
     expect(SRC).toContain("PRODUCT_CONTRACT.promise");
-    expect(CONTRACT_SRC).toContain("A decision system for your biggest investments.");
+    expect(CONTRACT_SRC).toContain("The decision system for your biggest investments.");
     expect(CONTRACT_SRC).toContain("See their health, decide what should change, understand the cost, and know what to watch next.");
     expect(CONTRACT_SRC).toContain("Dawo connects your portfolio, grants, funds, tax lots, and sourced company research");
     expect(SRC).toContain("Inputs are sourced; model outputs are labeled.");

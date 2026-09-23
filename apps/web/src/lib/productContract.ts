@@ -1,10 +1,10 @@
 export const PRODUCT_CONTRACT = {
-  headline: "A decision system for your biggest investments.",
+  headline: "The decision system for your biggest investments.",
   audience: "See their health, decide what should change, understand the cost, and know what to watch next.",
   promise:
     "Dawo connects your portfolio, grants, funds, tax lots, and sourced company research so your most important positions have a clear read, a tax-aware path, and a revisit trigger.",
   shortDescription:
-    "A decision system for your biggest investments: portfolio-aware research, tax-aware paths, and clear revisit triggers. Research, not advice.",
+    "The decision system for your biggest investments: portfolio-aware research, tax-aware paths, and clear revisit triggers. Research, not advice.",
   manifestDescription:
     "See the health of your biggest investments, what should change, what it would cost, and what to watch next.",
   researchOnly:
@@ -27,4 +27,4 @@ export const PRODUCT_CONTRACT = {
     "Historical proof is labeled point-in-time only when every source was available by the anchor date. Anything else is a retrospective replay, not validation.",
 } as const;
 
-export const SITE_TITLE = "Dawo - Decision system for your biggest investments";
+export const SITE_TITLE = "Dawo - The decision system for your biggest investments";
