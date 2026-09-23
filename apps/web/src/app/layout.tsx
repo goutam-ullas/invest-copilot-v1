@@ -32,12 +32,22 @@ const REDESIGN_ON = process.env.NEXT_PUBLIC_REDESIGN !== "0";
 
 const SITE_URL = "https://www.dawo.ai";
 const DESCRIPTION = PRODUCT_CONTRACT.shortDescription;
+const ICON_VERSION = "20260923-transparent";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: { default: SITE_TITLE, template: "%s - Dawo" },
   description: DESCRIPTION,
   robots: { index: true, follow: true },
+  icons: {
+    icon: [
+      { url: `/favicon-32.png?v=${ICON_VERSION}`, sizes: "32x32", type: "image/png" },
+      { url: `/favicon.ico?v=${ICON_VERSION}`, type: "image/x-icon" },
+    ],
+    apple: [
+      { url: `/apple-touch-icon.png?v=${ICON_VERSION}`, sizes: "180x180", type: "image/png" },
+    ],
+  },
   // NOTE: no global canonical here — a root default leaks to every child route
   // (it was making /research/*, /track-record, /pricing all canonical to "/").
   // Each page sets its own self-referential canonical; the homepage sets "/" in page.tsx.
