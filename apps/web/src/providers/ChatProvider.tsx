@@ -14,7 +14,6 @@ import { useAuth } from "@/providers/AuthProvider";
 import { usePlan, type PlanStepStatus } from "@/components/chat/PlanContext";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { trackEvent } from "@/providers/PostHogProvider";
-import { detectDeployIntent } from "@/lib/deployIntent";
 
 function genId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -504,22 +503,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         setMessages((prev) => [...prev, {
           id: genId(), type: "user", content: text.trim(), ts: Date.now(),
         }]);
-      }
-
-      // Deploy wedge — deterministic, client-side intent detection on the
-      // OUTGOING user message: "I have $X to deploy…". On a match, surface a
-      // non-intrusive affordance (rendered rd-gated in CopilotPanel) that
-      // OFFERS to route into the Deploy planner pre-filled with the amount.
-      // We do NOT auto-navigate — the user may just want to chat. Cheap + pure;
-      // no LLM. Suppressed for hidden / greeting turns.
-      if (!opts?.hidden && !opts?.greeting) {
-        const deployAmount = detectDeployIntent(text);
-        if (deployAmount != null) {
-          setMessages((prev) => [...prev, {
-            id: genId(), type: "deploy_intent", amount: deployAmount, ts: Date.now(),
-          }]);
-          trackEvent("deploy_intent_detected", { amount: deployAmount });
-        }
       }
 
       // Auto-open tax summary card when user asks about tax topics

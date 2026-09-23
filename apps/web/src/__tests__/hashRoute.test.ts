@@ -50,6 +50,7 @@ describe('parseHash', () => {
     expect(parseHash('#strategy')).toMatchObject({ screen: 'strategy', symbol: null })
     expect(parseHash('#plan')).toMatchObject({ screen: 'strategy', symbol: null })
     expect(parseHash('#tax-cost-map')).toMatchObject({ screen: 'strategy', symbol: null })
+    expect(parseHash('#deploy')).toMatchObject({ screen: 'strategy', symbol: null })
   })
 
   it('extracts a ticker from #symbol/AAPL and uppercases it', () => {
@@ -94,6 +95,7 @@ describe('screenFromHash', () => {
     expect(screenFromHash('opportunities')).toBe('opportunities')
     expect(screenFromHash('markets')).toBe('opportunities')
     expect(screenFromHash('portfolio')).toBe('portfolio')
+    expect(screenFromHash('deploy')).toBe('strategy')
   })
 
   it('unroutable hashes still fall back to portfolio via the ?? default', () => {

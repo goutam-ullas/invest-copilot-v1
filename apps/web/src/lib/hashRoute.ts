@@ -8,6 +8,7 @@
  *   `#research/stocks`      → { screen: "opportunities", researchTab: "stocks" }
  *   `#strategy`             → { screen: "strategy" }
  *   `#tax-cost-map`         → { screen: "strategy" }  (Plan opens focused map)
+ *   `#deploy`               → { screen: "strategy" }  (legacy alias; deploy planner hidden)
  *   `#symbol/AAPL`          → { symbol: "AAPL" }
  *   `` (empty) / anything   → { screen: "portfolio" }
  *
@@ -98,21 +99,18 @@ export function parseHash(raw?: string): HashState {
   // to break a URL somebody may already have open — and this one has now been
   // renamed twice, which is the argument for accepting both rather than
   // chasing whichever is current.
-  if (h === "strategy" || h === "plan" || h === TAX_COST_MAP_HASH) {
+  if (h === "strategy" || h === "plan" || h === TAX_COST_MAP_HASH || h === "deploy") {
     return { screen: "strategy", symbol: null, researchTab: null };
   }
   if (h === "markets") {
     return { screen: "opportunities", symbol: null, researchTab: "macro" };
   }
-  if (h === "portfolio" || h === "opportunities" || h === "updates" || h === "deploy") {
+  if (h === "portfolio" || h === "opportunities" || h === "updates") {
     // 2026-06-14 — `#updates` restored as a real route (the de-gamified
     // "Today" surface). It was aliased to #portfolio while the streak/
     // movers framing was being reworked.
-    // 2026-06-27 — `#deploy` = the Macro Desk Track B "Macro View → Deploy"
-    // top-down surface (freed-up-capital → captured allocation conviction).
     // 2026-06-27 — `#markets` = the Macro Desk READ front page (house macro
-    // view + regime sector playbook + sectors + collapsed indicators); Deploy
-    // is folded in (reached via the "Ready to deploy →" CTA).
+    // view + regime sector playbook + sectors + collapsed indicators).
     return { screen: h as Screen, symbol: null, researchTab: null };
   }
   // 2026-05-31 — Research tab retired. `#research` aliases to Opportunities

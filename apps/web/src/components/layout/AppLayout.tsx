@@ -806,18 +806,17 @@ export function AppLayout() {
     } else if (targetScreen === "opportunities") {
       setScreen("opportunities");
     } else if (targetScreen === "deploy") {
-      // Deploy wedge chat trigger — stash the amount so the DeployScreen mounts
-      // open pre-filled, then route to #deploy. rd-gated end-to-end: the deploy
-      // route/mounts only exist under the redesign, so flag-off never lands here.
-      // Inlined nav (mirrors navigate("deploy")) — `navigate` is declared below
-      // this effect, so we can't reference it here without a TDZ error.
-      setDeployInitialAmount(typeof amount === "number" && amount > 0 ? amount : undefined);
+      // The old new-capital deploy surface is isolated from the current product.
+      // Legacy commands land in Plan instead of opening a recommendation-like path.
+      void amount;
+      setDeployInitialAmount(undefined);
       setSlideOver(null);
       setSelectedSymbol(null);
       setCompareSyms(null);
-      setScreen("deploy");
+      setScreen("strategy");
+      setRightView("plan");
       suppressHashSyncRef.current = true;
-      window.location.hash = "deploy";
+      window.location.hash = "plan";
     }
   }, [lastNavigate]);
 

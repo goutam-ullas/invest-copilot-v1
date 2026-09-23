@@ -1472,7 +1472,7 @@ def _cost_to_reduce_from_state(
     current_weight: float,
     lots: list[dict],
     unconvertible: list[dict],
-    recent_purchases: list[dict] | None,
+    recent_purchases: dict | None,
     account_type: str | None,
     residence: str | None,
     cost_bps: float,
@@ -1523,7 +1523,7 @@ def _cost_to_reduce_from_state(
             "tax_year": _today().year,
             "sales": drawn["selected"],
         }]}],
-        recent_purchases or [],
+        recent_purchases or {},
         residence,
     )
 

@@ -30,6 +30,11 @@ const usd = (v: number | null | undefined, ccy = "$") =>
   v == null ? "—" : `${ccy}${Math.abs(v).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
 const pct = (v: number | null | undefined) =>
   v == null ? "—" : `${(v * 100).toFixed(1)}%`;
+const hasWashSaleRisk = (cost: ReduceCost) => {
+  const wash = cost.wash_sale_risks;
+  if (!wash?.applies) return false;
+  return (wash.already_disallowed?.length ?? 0) > 0 || (wash.losses_to_protect?.length ?? 0) > 0;
+};
 
 export type CallConsequenceProps = {
   symbol: string;
@@ -108,7 +113,7 @@ export function CallConsequence({
         {cost.trading_cost != null ? <> plus {usd(cost.trading_cost, ccy)} in costs</> : null}.
         {/* A wash-sale risk is the kind of thing a person finds out about in
             April. It belongs next to the decision, not in a footnote. */}
-        {cost.wash_sale_risks && (cost.wash_sale_risks as unknown[]).length ? (
+        {hasWashSaleRisk(cost) ? (
           <> <span style={{ color: "var(--tone-warn)" }}>
             Some lots carry a wash-sale risk.
           </span></>

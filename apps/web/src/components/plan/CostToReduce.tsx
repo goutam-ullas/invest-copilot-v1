@@ -117,6 +117,60 @@ function confidenceFor(map: TaxCostMap | null): {
   };
 }
 
+function hasWashSaleNotice(wash: ReduceCost["wash_sale_risks"] | null | undefined): boolean {
+  if (!wash?.applies) return false;
+  return (wash.already_disallowed?.length ?? 0) > 0 || (wash.losses_to_protect?.length ?? 0) > 0;
+}
+
+function WashSaleNotice({
+  wash,
+  currency,
+}: {
+  wash: NonNullable<ReduceCost["wash_sale_risks"]>;
+  currency: string;
+}) {
+  const disallowed = wash.already_disallowed ?? [];
+  const atRisk = wash.losses_to_protect ?? [];
+  return (
+    <div
+      data-wash-sale-notice
+      style={{
+        display: "grid",
+        gap: SPACE.sm,
+        border: "1px solid color-mix(in srgb, var(--tone-warn) 35%, var(--border))",
+        borderLeft: "3px solid var(--tone-warn)",
+        borderRadius: 8,
+        padding: "10px 12px",
+        background: "color-mix(in srgb, var(--tone-warn) 8%, transparent)",
+      }}
+    >
+      <div style={{ display: "grid", gap: 2 }}>
+        <div style={TYPE.microLabel}>Loss-sale guard</div>
+        <div style={{ ...TYPE.bodyStrong, lineHeight: 1.35 }}>
+          {wash.rule ?? "30-day repurchase rule"} affects this row.
+        </div>
+      </div>
+      {disallowed.length > 0 && (
+        <div style={{ display: "grid", gap: 4 }}>
+          {disallowed.map((item) => (
+            <div key={`${item.symbol}-${item.loss_at_stake}`} style={{ ...TYPE.caption, color: "var(--text)" }}>
+              {item.symbol}: {money(Math.abs(item.loss_at_stake), currency)} loss may be deferred because of a recent purchase.
+            </div>
+          ))}
+        </div>
+      )}
+      {atRisk.length > 0 && (
+        <div style={{ ...TYPE.caption, lineHeight: 1.5 }}>
+          This row uses {atRisk.map((item) => `${item.symbol} ${money(Math.abs(item.loss_at_stake), currency)}`).join(", ")}
+          {" "}of losses that need a clean {wash.window_days ?? 30}-day window after sale.
+        </div>
+      )}
+      {wash.constraint && <div style={{ ...TYPE.caption, lineHeight: 1.5 }}>{wash.constraint}</div>}
+      {wash.not_checked && <Caveat>{wash.not_checked}</Caveat>}
+    </div>
+  );
+}
+
 export function CostToReduce({
   concentration,
   onSetLimit,
@@ -488,6 +542,10 @@ export function CostToReduce({
                       hint={`${money(selectedFrontier.cost_per_weight_point, map.currency)} per portfolio point`}
                     />
                   </div>
+
+                  {hasWashSaleNotice(selected.wash_sale_risks) && (
+                    <WashSaleNotice wash={selected.wash_sale_risks!} currency={map.currency ?? selected.currency ?? "USD"} />
+                  )}
 
                   {(selected.lots?.length ?? 0) > 0 && (
                     <div style={{ overflowX: "auto" }}>

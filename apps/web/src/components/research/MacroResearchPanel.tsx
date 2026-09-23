@@ -34,7 +34,6 @@ import { RegionalRotationMatrix } from "@/components/macro/RegionalRotationMatri
 import { PolicyStanceCard } from "@/components/macro/PolicyStanceCard";
 import type { NewsEvent } from "@/lib/types";
 import { Card } from "@/components/ds/Card";
-import { useRedesign } from "@/lib/useRedesign";
 
 const CATEGORY_ORDER = [
   "rates",
@@ -56,7 +55,6 @@ const DEFAULT_MOBILE_EXPANDED = new Set(["rates", "credit", "cycle"]);
 
 export function MacroResearchPanel() {
   const isMobile = useIsMobile();
-  const rd = useRedesign();
   const [snapshot, setSnapshot] = useState<MacroSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -211,55 +209,6 @@ export function MacroResearchPanel() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <RegionSelector value={region} onChange={handleRegionChange} />
-
-      {/* Macro Desk Track B entry — a contextual deep-link into the dedicated
-          Macro View → Deploy surface. rd-gated so flag-off is byte-identical. */}
-      {rd && (
-        <button
-          type="button"
-          onClick={() => { window.location.hash = "#deploy"; }}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 12,
-            width: "100%",
-            textAlign: "left",
-            padding: "13px 15px",
-            background: "var(--accent-bg, var(--card2))",
-            border: "1px solid var(--accent-border, var(--border-strong, var(--border)))",
-            borderRadius: 12,
-            cursor: "pointer",
-            fontFamily: "inherit",
-            color: "var(--text)",
-          }}
-        >
-          <span
-            aria-hidden
-            style={{
-              flexShrink: 0,
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 34,
-              height: 34,
-              borderRadius: 9,
-              background: "var(--accent)",
-              color: "#fff",
-              fontSize: "1.1rem",
-            }}
-          >
-            ↗
-          </span>
-          <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-            <span style={{ fontSize: "0.9rem", fontWeight: 700, color: "var(--text)" }}>
-              Freed up capital? See where to lean →
-            </span>
-            <span style={{ fontSize: "0.76rem", color: "var(--muted)", lineHeight: 1.45 }}>
-              Start from the house view, build a deployment plan, and author your allocation call.
-            </span>
-          </span>
-        </button>
-      )}
 
       {/* Sectors (regime-specific reads + macro elasticity) and the portfolio's
           macro exposure are pulled to the top so they sit with the sector

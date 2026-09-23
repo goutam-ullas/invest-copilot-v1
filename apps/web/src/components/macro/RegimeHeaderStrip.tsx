@@ -11,6 +11,7 @@
 import React from "react";
 import type { MacroRegime, MacroIndicator } from "@/lib/types";
 import { Jargon } from "@/components/shared/Jargon";
+import { episodesForRegime } from "@/lib/regimeEpisodes";
 
 type Props = {
   regime: MacroRegime | null;
@@ -63,6 +64,7 @@ function formatAsof(panel: string | null, regime: string | null): string {
 
 export function RegimeHeaderStrip({ regime, indicators, asof, region = "US" }: Props) {
   const tone = REGIME_TONE[String(regime?.regime || "expansion").toLowerCase()] || REGIME_TONE.expansion;
+  const episodes = episodesForRegime(regime?.regime);
   const longRate = LONG_RATE_BY_REGION[region] ?? LONG_RATE_BY_REGION.US;
   const ind10y =
     indicators.find((i) => i.indicator === longRate.key) ??
@@ -179,6 +181,39 @@ export function RegimeHeaderStrip({ regime, indicators, asof, region = "US" }: P
               {SIGNAL_LABEL[s] || s.replace(/_/g, " ")}
             </span>
           ))}
+        </div>
+      )}
+
+      {episodes.length > 0 && (
+        <div
+          aria-label="historical regime episodes"
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 6,
+            paddingTop: 2,
+          }}
+        >
+          <span style={{ fontSize: "0.7rem", color: "var(--muted)" }}>Periods to inspect:</span>
+          {episodes.slice(0, 3).map((episode) => (
+            <span
+              key={`${episode.window}-${episode.label}`}
+              title={episode.why}
+              style={{
+                padding: "3px 8px",
+                fontSize: "0.7rem",
+                background: "var(--surface, rgba(255,255,255,0.04))",
+                border: "1px solid var(--border-soft, rgba(255,255,255,0.10))",
+                borderRadius: 999,
+                color: "var(--text)",
+                fontWeight: 600,
+              }}
+            >
+              <span className="rd-num">{episode.window}</span> {episode.label}
+            </span>
+          ))}
+          <span style={{ fontSize: "0.68rem", color: "var(--muted)" }}>analogues, not forecasts</span>
         </div>
       )}
     </div>

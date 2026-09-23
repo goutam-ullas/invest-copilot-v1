@@ -254,24 +254,25 @@ coherent.
 ## 6b. Where this actually got to
 
 Executed 2026-08-24. Six commits on `claude/transition-product`.
-Updated 2026-09-22 from the live `main` baseline through `cc34d1f4e`.
+Updated 2026-09-23 from the live `main` baseline.
 
 | | Status | Evidence |
 |---|---|---|
 | **B0** century ingestion | Built | 9,557 rows, 18 countries, 1870–2020 |
 | **B1/B3** ladder + comparison | Built | Computed live; country and basis are controls |
-| **B2** regime → episode mapping | Open | Unblocked by B0; not built |
+| **B2** regime -> episode mapping | Built v1 | Macro header now maps the current regime to named historical periods to inspect, explicitly framed as analogues rather than forecasts |
 | **A1** plan object | Built | `transition_plan`, frozen snapshot, no default target |
 | **A2** position view | Built | Holdings, concentration band, currency exposure |
 | **A3** the shell | Built | `/plan`, six stages, one object |
-| **C1–C3** tax-aware path | Built | Depleting lot pool, staged routes, residence regime flags |
-| **C4** professional review | Open | The path is computed; nobody qualified has checked it |
-| **D1** copilot re-scope | Built for visible product; cleanup remains | Command palette, empty states, suggestion chips, workflow labels and `/screen` fallback now point to holdings, policy, cost, evidence and revisit work. Product gate `copilot_entry_points_scoped_to_holdings` prevents the old stock-discovery prompts returning. Underlying legacy engines can still be removed later. |
+| **C1-C3** tax-aware path | Built v2 | Depleting lot pool, staged routes, US wash-sale/UK 30-day guard, UK Section 104 pooling, assumed trading costs, and tax-currency conversion for mapped lots |
+| **C4** professional review | Open | Rule shapes were checked against public IRS/HMRC guidance; no qualified tax professional has signed off |
+| **D1** copilot re-scope | Built for visible product; cleanup remains | Command palette, empty states, suggestion chips, workflow labels and `/screen` fallback now point to holdings, policy, cost, evidence and revisit work. Product gate `copilot_entry_points_scoped_to_holdings` prevents the old stock-discovery prompts returning. The visible macro deploy CTA and chat deploy affordance are now isolated back to Plan; underlying legacy engines can still be removed later. |
 | **D2** conviction capture | Built | Required rationale on the target, shown back at tracking |
-| **D3** revisit triggers | Built v1; automation remains | Saved manual triggers classify as due/upcoming/watching, surface in Portfolio as “What Dawo is watching for you,” and appear in Plan Tracking. Product gate `revisit_triggers_fire_in_product` guards this. Full broker/event notification automation is not yet built. |
+| **D3** revisit triggers | Built v1; automation remains | Saved manual triggers classify as due/upcoming/watching, surface in Portfolio as "What Dawo is watching for you," and appear in Plan Tracking. Product gate `revisit_triggers_fire_in_product` guards this. Full broker/event notification automation is not yet built. |
 | **The cut** | Built | 6,854 lines removed, production build green |
 
-**243 tests** across the new surface; 598 across the whole new-product suite.
+Current focused verification: tax-cost map UI, regime episodes, hash routing,
+transition cost map, and transition plan tests are green.
 
 ### Four bugs the build found that reading would not have
 
@@ -289,28 +290,29 @@ Updated 2026-09-22 from the live `main` baseline through `cc34d1f4e`.
    bodies to strings, so actionable guidance reached the screen as a 409 blob.
 4. **The path stage was unreachable with a target saved.** The rail allowed the
    furthest stage visited but not the next one.
+5. **The standalone tax-cost map could pass recent purchases in the wrong
+   shape.** The route path used the grouped mapping the wash-sale guard expects;
+   one map path could fall through with an empty list and crash only for US/UK
+   loss-sale rows. This is now covered.
 
 ### What is genuinely not done
 
 - **C4, the professional review.** The path computes holding periods, lot
-  ordering and staged gains. Nobody qualified has checked it, and a transition
-  plan that miscounts a holding period or misses a wash sale is worse than none.
-  This gates any external user, not just launch.
-- **Wash sales.** `tax_engine.detect_wash_sales` exists and the path does not
-  call it. A route that sells at a loss and rebuys the exposure is exactly the
-  shape that triggers it.
-- **Section 104 for UK residents.** Flagged in the path output, not applied.
-  Pooled average cost means lot-level selection does not work the same way, so
-  a UK route is currently indicative rather than computed.
-- **Fees and costs.** Every figure is gross. All of them subtract.
-- **Currency.** Multi-currency portfolios are flagged, not converted.
+  ordering, staged gains, US/UK 30-day loss-sale constraints, UK pooled cost,
+  assumed trading costs, and mapped lot currency conversion. Nobody qualified
+  has checked it, and a transition plan that miscounts a holding period or tax
+  rule is worse than none. This gates external reliance, not internal beta use.
+- **Jurisdiction depth beyond the modeled cases.** US and UK rule shapes are
+  covered for the core transition problem. Other residences, account-specific
+  rules, spouse/IRA/dividend reinvestment edge cases, and user-specific tax
+  facts remain outside the current computation.
 - **Automated trigger engine.** Saved manual revisit triggers now fire in the
   live UI, but broker-driven vest calendars, engine-driven regime changes and
   notification delivery are not yet automated.
 - **Copilot deep cleanup.** Visible assistant entry points are scoped to the new
-  product and guarded by the release gate. The lower-level legacy discovery
-  tools and routes still exist for compatibility and should be removed or
-  isolated in a separate cleanup pass.
+  product and guarded by the release gate. Legacy deploy entry points are now
+  isolated from normal routing; lower-level old discovery engines still exist
+  for compatibility and should be removed in a separate cleanup pass.
 
 ### Updated done / to do / not doing now
 
@@ -326,25 +328,29 @@ Updated 2026-09-22 from the live `main` baseline through `cc34d1f4e`.
 - Plan Tracking now shows saved quick-check triggers as active watch items.
 - Visible copilot entry points are scoped away from stock discovery and toward
   holdings, policy, tax-cost, evidence, and revisit work.
+- Visible macro/new-capital deploy entry points are isolated back to Plan so
+  the product does not invite a stock-picking or portfolio-construction flow.
 - Research surface copy now frames broader names as research candidates to
   examine, not ranked opportunities or recommendations.
+- Tax-aware path now models US/UK 30-day loss-sale constraints, UK Section 104
+  pooling, assumed trading costs, tax-currency conversion for mapped lots, and
+  a row-level warning in the standalone tax-cost map.
+- Macro regime view now maps each regime to named historical periods to inspect,
+  with "analogues, not forecasts" in the UI.
 - Product release gate passes with guards for manual activation, revisit-loop
   firing, and copilot scope.
 
 **To do next, excluding pricing**
 
 - Professional tax/path review before external users rely on transition routes.
-- Wire wash-sale detection into the path/cost route.
-- Apply UK Section 104 pooled-cost rules for UK residents instead of only
-  flagging them.
-- Add fees, spreads, and trading costs consistently to path figures.
-- Convert multi-currency portfolios rather than only flagging them.
 - Build automated revisit firing from broker events, vest calendars, regime
   changes and driver prints, with notification delivery.
-- Remove or isolate lower-level legacy discovery tools/routes that are no
-  longer visible in the product.
-- Add B2 regime-to-episode mapping so users can inspect named periods like 2008,
-  the 1970s, 2020 and 2022.
+- Add account-specific and household-level tax edge cases after professional
+  review names the priority order.
+- Remove lower-level legacy discovery/deploy engines once no retained surface
+  depends on their data.
+- Add user-adjustable trading-cost assumptions after observing whether the
+  current stated default creates confusion.
 
 **Not doing now**
 

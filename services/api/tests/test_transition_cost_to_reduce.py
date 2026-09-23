@@ -197,7 +197,7 @@ def test_tax_cost_map_reuses_snapshot_lots_and_recent_purchases_across_grid(monk
 
     def _recent(*_a, **_k):
         calls["recent"] += 1
-        return []
+        return {}
 
     monkeypatch.setattr(plan_engine, "build_position_snapshot", _snapshot)
     monkeypatch.setattr(path_engine, "_open_lots", _open)
@@ -206,6 +206,23 @@ def test_tax_cost_map_reuses_snapshot_lots_and_recent_purchases_across_grid(monk
     assert result["ok"] is True
     assert len(result["frontier"]) >= 4
     assert calls == {"snapshot": 1, "lots": 1, "recent": 1}
+
+
+def test_cost_to_reduce_passes_recent_purchases_as_symbol_mapping(wired, monkeypatch):
+    """The forward-looking loss-sale guard expects purchases grouped by symbol.
+    An empty list works in most stubs and then crashes in the live US/UK branch,
+    which is exactly the wrong place to fail."""
+    seen: dict[str, bool] = {}
+
+    def _wash(_routes, recent, _residence):
+        seen["mapping"] = isinstance(recent, dict)
+        return {"applies": True, "losses_to_protect": []}
+
+    monkeypatch.setattr(path_engine, "_wash_sale_risks", _wash)
+    result = path_engine.cost_to_reduce("u1", "ACME", 0.20, residence="us")
+
+    assert result["ok"] is True
+    assert seen == {"mapping": True}
 
 
 def test_tax_cost_map_reuses_tax_config_across_grid(monkeypatch):

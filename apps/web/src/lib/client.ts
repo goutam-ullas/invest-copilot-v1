@@ -5837,9 +5837,27 @@ export type ReduceCost = {
   lots?: ReduceLot[];
   /** The same sale costed after its near-term lots turn long-term; null when none do. */
   if_waited?: ReduceIfWaited | null;
-  wash_sale_risks?: any;
+  wash_sale_risks?: WashSaleRisks | null;
   unconvertible_lots?: any[];
   basis?: string;
+};
+
+export type WashSaleRisks = {
+  applies: boolean;
+  reason?: string;
+  regime?: "wash_sale" | "bed_and_breakfasting" | string;
+  rule?: string;
+  window_days?: number;
+  already_disallowed?: Array<{
+    symbol: string;
+    loss_at_stake: number;
+    purchases_in_window?: Array<{ trade_date: string; quantity: number; price: number }>;
+    consequence?: string;
+    earliest_clean_sale_date?: string;
+  }>;
+  losses_to_protect?: Array<{ symbol: string; loss_at_stake: number; tax_year: number }>;
+  constraint?: string | null;
+  not_checked?: string;
 };
 
 export type ReduceLot = {

@@ -90,4 +90,33 @@ describe("CostToReduce", () => {
     await waitFor(() => expect(screen.getByText(/would not change this figure/)).toBeTruthy());
     expect(screen.queryByRole("img", { name: /All-in cost/ })).toBeNull();
   });
+
+  it("surfaces loss-sale constraints from the selected map row", async () => {
+    const client = await import("@/lib/client");
+    (client.getTaxCostMap as any).mockResolvedValue(mapResponse({
+      sell_value: 14000,
+      realised_gain: -2200,
+      estimated_tax: 0,
+      trading_cost: 14,
+      total_cost: 14,
+      wash_sale_risks: {
+        applies: true,
+        rule: "US wash-sale rule (IRC §1091)",
+        window_days: 30,
+        already_disallowed: [
+          { symbol: "NVDA", loss_at_stake: -2200, purchases_in_window: [], consequence: "recent purchase" },
+        ],
+        losses_to_protect: [],
+        constraint: "Do not reacquire substantially identical shares inside the 30-day window if you need this loss.",
+        not_checked: "Dividend reinvestments and spouse accounts are not checked.",
+      },
+    }));
+
+    render(<CostToReduce concentration={conc} />);
+
+    await waitFor(() => expect(screen.getByText("Loss-sale guard")).toBeTruthy());
+    expect(screen.getByText(/US wash-sale rule/)).toBeTruthy();
+    expect(screen.getByText(/NVDA: \$2.2k loss may be deferred/)).toBeTruthy();
+    expect(screen.getByText(/Dividend reinvestments/)).toBeTruthy();
+  });
 });
