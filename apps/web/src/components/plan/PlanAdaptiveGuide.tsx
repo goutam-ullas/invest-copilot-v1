@@ -5,7 +5,7 @@ import type { TransitionPath, TransitionPlan, TransitionRoute, TrueConcentration
 import { SPACE, TYPE } from "@/components/ds/tokens";
 import type { StageKey } from "./StageRail";
 import { Card, money, pct } from "./shared";
-import type { WorkspacePlanRead } from "@/lib/workspaceOrganizer";
+import type { WorkspacePlanRead, WorkspaceRead } from "@/lib/workspaceOrganizer";
 
 export type TaxCostSignal = {
   status?: string | null;
@@ -186,9 +186,11 @@ export function PlanAdaptiveGuide({
   secondaryAction,
   routeChoice,
   workspacePlan,
+  workspaceRead,
   workspaceReasonHidden = false,
   onHideWorkspaceReason,
   onShowWorkspaceReason,
+  onAskWorkspaceRead,
 }: {
   stage: StageKey;
   plan: TransitionPlan;
@@ -201,9 +203,11 @@ export function PlanAdaptiveGuide({
   secondaryAction?: PlanGuideAction | null;
   routeChoice?: { years: number; label: string; totalCost?: number | null } | null;
   workspacePlan?: WorkspacePlanRead | null;
+  workspaceRead?: WorkspaceRead | null;
   workspaceReasonHidden?: boolean;
   onHideWorkspaceReason?: () => void;
   onShowWorkspaceReason?: () => void;
+  onAskWorkspaceRead?: () => void;
 }) {
   const frame = exposureFrame(concentration);
   const route = routeSummary(routePath, plan.base_currency);
@@ -284,6 +288,52 @@ export function PlanAdaptiveGuide({
             )}
           </div>
         )}
+        {workspaceRead && (
+          <div style={{
+            border: "1px solid var(--border-soft)",
+            borderRadius: 8,
+            background: "var(--card2)",
+            padding: "10px",
+            display: "grid",
+            gap: 9,
+          }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start", flexWrap: "wrap" }}>
+              <div style={{ display: "grid", gap: 4, flex: "1 1 360px", minWidth: 240 }}>
+                <div style={{ ...TYPE.bodyStrong, fontSize: "0.88rem", lineHeight: 1.35 }}>
+                  {workspaceRead.headline}
+                </div>
+                <div style={{ ...TYPE.caption, lineHeight: 1.5, maxWidth: "76ch" }}>
+                  {workspaceRead.summary}
+                </div>
+                <div style={{ ...TYPE.caption, lineHeight: 1.45, color: "var(--muted)" }}>
+                  {workspaceRead.next}
+                </div>
+              </div>
+              {onAskWorkspaceRead && (
+                <button
+                  type="button"
+                  onClick={onAskWorkspaceRead}
+                  style={{
+                    ...guideActionSecondary,
+                    borderColor: "var(--accent-border, rgba(26,143,212,0.32))",
+                    color: "var(--accent-text)",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Ask Dawo
+                </button>
+              )}
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {workspaceRead.insights.slice(0, 3).map((insight) => (
+                <div key={`${insight.label}:${insight.value}`} title={insight.detail} style={workspaceInsightPill(insight.tone)}>
+                  <span>{insight.label}</span>
+                  <b>{insight.value}</b>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {facts.map((fact) => (
             <div key={fact.label} style={factPill(fact.state)}>
@@ -323,6 +373,32 @@ export function PlanAdaptiveGuide({
       </div>
     </Card>
   );
+}
+
+function workspaceInsightPill(tone: WorkspaceRead["insights"][number]["tone"]): React.CSSProperties {
+  const color =
+    tone === "good" ? "var(--tone-good)"
+      : tone === "warn" ? "var(--tone-warn)"
+        : tone === "bad" ? "var(--tone-bad)"
+          : tone === "focus" ? "var(--accent-text)"
+            : "var(--text-2)";
+  const background =
+    tone === "good" ? "var(--tone-good-bg-1)"
+      : tone === "warn" ? "var(--tone-warn-bg)"
+        : tone === "bad" ? "var(--tone-bad-bg)"
+          : tone === "focus" ? "var(--accent-bg, rgba(26,143,212,0.12))"
+            : "var(--card)";
+  return {
+    display: "flex",
+    gap: 6,
+    alignItems: "baseline",
+    border: "1px solid var(--border)",
+    borderRadius: 999,
+    padding: "5px 9px",
+    background,
+    color,
+    fontSize: "0.72rem",
+  };
 }
 
 function factPill(state?: GuideFact["state"]): React.CSSProperties {

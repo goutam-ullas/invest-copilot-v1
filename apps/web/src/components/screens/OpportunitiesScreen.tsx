@@ -33,7 +33,7 @@ import { SectorScorecard } from "@/components/sectors/SectorScorecard";
 import { SectorDetailPage } from "@/components/sectors/SectorDetailPage";
 import { ThemesSection } from "@/components/themes/ThemesSection";
 import { fmtFilterChip, SCREEN_PRESETS } from "@/lib/screenerFilters";
-import { buildWorkspaceOrganization, researchReasonForSymbol } from "@/lib/workspaceOrganizer";
+import { buildWorkspaceOrganization, researchReasonForSymbol, type WorkspaceRead } from "@/lib/workspaceOrganizer";
 import { applyResearchPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
 
 export type OppView = "ideas" | "themes" | "saved" | "sectors" | "macro" | "ipo";
@@ -543,6 +543,7 @@ function PortfolioResearchStarter({ onOpenResearch }: {
       <PortfolioResearchHeader
         count={orderedHoldings.length}
         leadReason={leadReason}
+        read={workspace.read}
         hiddenCount={hiddenCount}
         onShowAll={showAllResearchSymbols}
       />
@@ -574,11 +575,13 @@ function PortfolioResearchStarter({ onOpenResearch }: {
 function PortfolioResearchHeader({
   count,
   leadReason,
+  read,
   hiddenCount = 0,
   onShowAll,
 }: {
   count: number | null;
   leadReason: string | null;
+  read?: WorkspaceRead;
   hiddenCount?: number;
   onShowAll?: () => void;
 }) {
@@ -590,6 +593,11 @@ function PortfolioResearchHeader({
           {leadReason
             ? `Dawo is starting here because ${leadReason}`
             : "Start with the holdings in this portfolio, then open the read that shows what the price assumes."}
+          {read?.question ? (
+            <span style={{ display: "block", marginTop: 4, color: "var(--muted)" }}>
+              Sorting these names to answer: {read.question}
+            </span>
+          ) : null}
         </p>
       </div>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>

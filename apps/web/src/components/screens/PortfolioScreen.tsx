@@ -38,7 +38,7 @@ import { AnalysisTerminal, PortfolioSectionAsk } from "@/components/screens/Anal
 import { PerformanceSection } from "@/components/portfolio/PerformanceSection";
 import { concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
 import { requestTaxCostMapFocus, TAX_COST_MAP_HASH } from "@/lib/taxCostFocus";
-import { buildWorkspaceOrganization, rankByWorkspacePriority, type WorkspaceHealthMetricId } from "@/lib/workspaceOrganizer";
+import { buildWorkspaceOrganization, rankByWorkspacePriority, type WorkspaceHealthMetricId, type WorkspaceRead } from "@/lib/workspaceOrganizer";
 import { applyHealthPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
 
 type Props = {
@@ -2181,6 +2181,10 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           ══════════════════════════════════════════ */}
       <section className="strategySection portfolioScrollAnchor" ref={healthRef}>
         <h2 className="strategySectionTitle rd-display">What matters</h2>
+        <WorkspaceReadPanel
+          read={workspace.read}
+          onAsk={() => askDawo(`${workspace.read.question}\n\nUse my portfolio, current research coverage, risk metrics, and planning context to explain what I should understand next. Research only, not advice.`)}
+        />
         <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", flexWrap: "wrap", margin: "0 0 10px" }}>
           <p style={{ margin: 0, color: "var(--text-2)", fontSize: "var(--fs-app-small, 0.82rem)", lineHeight: 1.5, maxWidth: "76ch" }}>
             Dawo is leading with {leadHealthMetric.id.replace("_", " ")} because {leadHealthMetric.reason}
@@ -2486,6 +2490,96 @@ function MiniMetric({ label, value }: { label: string; value: string }) {
       <span className="rd-num" style={{ fontSize: "0.76rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "var(--text)" }}>{value}</span>
     </div>
   );
+}
+
+function WorkspaceReadPanel({ read, onAsk }: { read: WorkspaceRead; onAsk: () => void }) {
+  return (
+    <div
+      style={{
+        border: "1px solid var(--border-soft)",
+        borderRadius: 8,
+        background: "var(--card2)",
+        padding: "12px",
+        display: "grid",
+        gap: 10,
+        margin: "0 0 12px",
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+        <div style={{ display: "grid", gap: 5, minWidth: 260, flex: "1 1 420px" }}>
+          <h3 style={{ margin: 0, fontSize: "1rem", lineHeight: 1.35, color: "var(--text)", fontWeight: 760 }}>
+            {read.headline}
+          </h3>
+          <p style={{ margin: 0, color: "var(--text-2)", fontSize: "var(--fs-app-small, 0.84rem)", lineHeight: 1.55, maxWidth: "78ch" }}>
+            {read.summary}
+          </p>
+          <p style={{ margin: 0, color: "var(--muted)", fontSize: "var(--fs-app-small, 0.78rem)", lineHeight: 1.45 }}>
+            {read.next}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onAsk}
+          style={{
+            appearance: "none",
+            border: "1px solid var(--accent-border, rgba(26,143,212,0.32))",
+            background: "var(--accent-bg, rgba(26,143,212,0.12))",
+            color: "var(--accent-text)",
+            borderRadius: 999,
+            padding: "7px 12px",
+            fontSize: "0.76rem",
+            fontWeight: 740,
+            cursor: "pointer",
+            whiteSpace: "nowrap",
+          }}
+        >
+          Ask Dawo
+        </button>
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        {read.insights.slice(0, 3).map((insight) => (
+          <div
+            key={`${insight.label}:${insight.value}`}
+            title={insight.detail}
+            style={{
+              display: "grid",
+              gap: 2,
+              border: "1px solid var(--border-soft)",
+              borderRadius: 8,
+              background: workspaceInsightBackground(insight.tone),
+              color: workspaceInsightColor(insight.tone),
+              padding: "7px 9px",
+              minWidth: 150,
+              flex: "1 1 150px",
+            }}
+          >
+            <span style={{ fontSize: "0.62rem", fontWeight: 740, textTransform: "uppercase", letterSpacing: "0.04em" }}>
+              {insight.label}
+            </span>
+            <span className="rd-num" style={{ fontSize: "0.86rem", fontWeight: 760 }}>
+              {insight.value}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function workspaceInsightBackground(tone: WorkspaceRead["insights"][number]["tone"]): string {
+  if (tone === "good") return "var(--tone-good-bg-1)";
+  if (tone === "warn") return "var(--tone-warn-bg)";
+  if (tone === "bad") return "var(--tone-bad-bg)";
+  if (tone === "focus") return "var(--accent-bg, rgba(26,143,212,0.12))";
+  return "var(--card)";
+}
+
+function workspaceInsightColor(tone: WorkspaceRead["insights"][number]["tone"]): string {
+  if (tone === "good") return "var(--tone-good)";
+  if (tone === "warn") return "var(--tone-warn)";
+  if (tone === "bad") return "var(--tone-bad)";
+  if (tone === "focus") return "var(--accent-text)";
+  return "var(--text-2)";
 }
 
 // ── ConvictionLens — the per-holding STATUS chip (ACC / wedge, Batch 1) ────

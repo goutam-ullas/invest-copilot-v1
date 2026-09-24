@@ -37,6 +37,22 @@ export type WorkspaceResearchCandidate = {
   reason: string;
 };
 
+export type WorkspaceReadInsight = {
+  label: string;
+  value: string;
+  detail: string;
+  tone: "neutral" | "focus" | "good" | "warn" | "bad";
+};
+
+export type WorkspaceRead = {
+  headline: string;
+  summary: string;
+  question: string;
+  reason: string;
+  next: string;
+  insights: WorkspaceReadInsight[];
+};
+
 export type WorkspacePlanRead = {
   mode: WorkspacePlanMode;
   title: string;
@@ -49,6 +65,7 @@ export type WorkspaceOrganization = {
   userState: WorkspaceUserState;
   primaryQuestion: string;
   primaryReason: string;
+  read: WorkspaceRead;
   portfolio: {
     healthMetrics: Array<WorkspacePriority<WorkspaceHealthMetricId>>;
     lead: WorkspacePriority<WorkspaceHealthMetricId>;
@@ -104,12 +121,22 @@ export function buildWorkspaceOrganization(input: WorkspaceOrganizerInput): Work
   });
   const userState = classifyState({ holdings, concentration, coverage: coverageRead, risk: riskRead });
   const primary = primaryQuestionFor({ userState, concentration, coverage: coverageRead, risk: riskRead });
+  const read = workspaceReadFor({
+    userState,
+    concentration,
+    coverage: coverageRead,
+    risk: riskRead,
+    researchCandidates,
+    totalValue,
+    plan: input.plan,
+  });
   const plan = planRead(input.plan, concentration, coverageRead);
 
   return {
     userState,
     primaryQuestion: primary.question,
     primaryReason: primary.reason,
+    read,
     portfolio: {
       healthMetrics,
       lead: healthMetrics[0],
@@ -402,6 +429,186 @@ function primaryQuestionFor({
   };
 }
 
+function workspaceReadFor({
+  userState,
+  concentration,
+  coverage,
+  risk,
+  researchCandidates,
+  totalValue,
+  plan,
+}: {
+  userState: WorkspaceUserState;
+  concentration: NormalizedConcentration;
+  coverage: NormalizedCoverage;
+  risk: NormalizedRisk;
+  researchCandidates: WorkspaceResearchCandidate[];
+  totalValue: number;
+  plan?: WorkspaceOrganizerInput["plan"];
+}): WorkspaceRead {
+  const primary = primaryQuestionFor({ userState, concentration, coverage, risk });
+  const topCandidate = researchCandidates[0];
+  const portfolioValue = totalValue > 0 ? compactMoney(totalValue) : "portfolio";
+  const planSymbol = plan?.symbol ?? concentration.symbol ?? "the largest position";
+  const planCurrentWeight = finite(plan?.currentWeight) != null ? normalizeWeightToPct(plan?.currentWeight) : concentration.weightPct;
+  const planTargetWeight = finite(plan?.targetWeight) != null ? normalizeWeightToPct(plan?.targetWeight) : null;
+  const planChangePct = finite(plan?.changeWeight) != null
+    ? normalizeSignedWeightToPct(plan?.changeWeight)
+    : planTargetWeight != null
+      ? planTargetWeight - planCurrentWeight
+      : 0;
+  const concentrationValue = concentration.symbol
+    ? `${concentration.symbol} ${formatPct(concentration.weightPct)}`
+    : "No dominant name";
+  const baseInsights: WorkspaceReadInsight[] = [
+    {
+      label: "Largest exposure",
+      value: concentrationValue,
+      detail: concentration.symbol
+        ? "This is the first place Dawo checks because it can dominate the outcome."
+        : "No single holding is large enough to lead the workspace by itself.",
+      tone: concentration.weightPct >= 20 ? "focus" : concentration.weightPct >= 12 ? "warn" : "neutral",
+    },
+    {
+      label: "Research coverage",
+      value: `${formatPct(coverage.moneyPct * 100)} of dollars`,
+      detail: coverage.moneyPct >= 0.75
+        ? "Enough held dollars have a current read to support a portfolio decision."
+        : "More of the portfolio needs a current read before the decision is fully trusted.",
+      tone: coverage.moneyPct >= 0.75 ? "good" : coverage.moneyPct >= 0.5 ? "warn" : "bad",
+    },
+  ];
+
+  if (plan?.targetSelected && planTargetWeight != null && Math.abs(planChangePct) > 0.05) {
+    const adding = planChangePct > 0;
+    const dollars = totalValue > 0 ? compactMoney(Math.abs(planChangePct / 100) * totalValue) : null;
+    return {
+      headline: adding
+        ? `You are testing a larger ${planSymbol} position.`
+        : `You are testing a smaller ${planSymbol} position.`,
+      summary: adding
+        ? `Dawo is treating this as a funding and conviction question: what pays for the add, which related exposure rises, and whether the research still clears the bar at ${formatPct(planTargetWeight)}.`
+        : `Dawo is treating this as a destination question: what replaces the ${dollars ? `${dollars} of ` : ""}exposure, what tax cost follows, and whether the portfolio is healthier at ${formatPct(planTargetWeight)}.`,
+      question: adding
+        ? `Should ${planSymbol} become larger than ${formatPct(planCurrentWeight)} of this portfolio?`
+        : `Should ${planSymbol} come down from ${formatPct(planCurrentWeight)} to ${formatPct(planTargetWeight)}?`,
+      reason: `${planSymbol} would move by ${formatSignedPct(planChangePct)} of the portfolio under the current target.`,
+      next: adding
+        ? "Choose the funding source in the target mix, then check whether the read still justifies the larger size."
+        : "Choose what replaces the exposure, then price the route so tax and timing are part of the decision.",
+      insights: [
+        {
+          label: adding ? "Add being tested" : "Trim being tested",
+          value: formatSignedPct(planChangePct),
+          detail: dollars ? `Rough portfolio dollars affected: ${dollars}.` : "The target changes the position size enough to drive the workflow.",
+          tone: "focus",
+        },
+        {
+          label: "Target size",
+          value: `${planSymbol} ${formatPct(planTargetWeight)}`,
+          detail: `Current size is ${formatPct(planCurrentWeight)}.`,
+          tone: adding ? "warn" : "focus",
+        },
+        ...baseInsights.slice(1, 2),
+      ],
+    };
+  }
+
+  if (userState === "empty") {
+    return {
+      headline: "Start with a portfolio Dawo can organize.",
+      summary: "Once holdings are connected or imported, Dawo can decide whether the workspace should lead with exposure, research, route pricing, or watch conditions.",
+      question: primary.question,
+      reason: primary.reason,
+      next: "Import or connect holdings, then Dawo will build the first workspace read.",
+      insights: [
+        {
+          label: "Portfolio",
+          value: "Not connected",
+          detail: "The system needs holdings before it can rank metrics or research candidates.",
+          tone: "warn",
+        },
+      ],
+    };
+  }
+
+  if (userState === "concentrated_position" && concentration.symbol) {
+    return {
+      headline: `${concentration.symbol} is the organizing question.`,
+      summary: `Dawo is treating this as a ${portfolioValue} decision about intentional size, evidence support, replacement exposure, and route cost rather than a generic portfolio review.`,
+      question: primary.question,
+      reason: primary.reason,
+      next: `Use Plan to test keep, add, or trim scenarios for ${concentration.symbol}, then save the rule Dawo should watch.`,
+      insights: [
+        ...baseInsights,
+        {
+          label: "Next research name",
+          value: topCandidate?.symbol ?? concentration.symbol,
+          detail: topCandidate?.reason ?? "The largest exposure should have the freshest read before the route is priced.",
+          tone: "focus",
+        },
+      ],
+    };
+  }
+
+  if (userState === "research_gap") {
+    return {
+      headline: "The workspace should close research gaps first.",
+      summary: "Dawo is holding back from a precise route until more of the portfolio has a current view. The research order should start with the dollars that can change the portfolio decision.",
+      question: primary.question,
+      reason: primary.reason,
+      next: topCandidate
+        ? `Start with ${topCandidate.symbol}, then return to Plan once the major holdings have a current read.`
+        : "Start with the largest holdings, then return to Plan when the read is current.",
+      insights: [
+        ...baseInsights,
+        {
+          label: "First candidate",
+          value: topCandidate?.symbol ?? "No candidate",
+          detail: topCandidate?.reason ?? "No portfolio-backed research priority is available yet.",
+          tone: topCandidate ? "focus" : "neutral",
+        },
+      ],
+    };
+  }
+
+  if (userState === "portfolio_health") {
+    return {
+      headline: "Risk is leading the workspace right now.",
+      summary: "The next useful work is not picking another name. It is understanding whether the current portfolio behavior still fits the user’s intended risk.",
+      question: primary.question,
+      reason: primary.reason,
+      next: "Review the leading health metric, then use Plan only if the portfolio needs a new destination.",
+      insights: [
+        ...baseInsights,
+        {
+          label: "Risk read",
+          value: risk.beta != null ? `${risk.beta.toFixed(2)}x beta` : "Elevated",
+          detail: risk.reason,
+          tone: "warn",
+        },
+      ],
+    };
+  }
+
+  return {
+    headline: "Nothing is forcing a trade yet.",
+    summary: "Dawo is organizing the workspace around monitoring: what would make the portfolio worth changing, and which evidence should reopen the decision.",
+    question: primary.question,
+    reason: primary.reason,
+    next: "Save a watch condition if the current mix is acceptable; otherwise use Plan to define the change explicitly.",
+    insights: [
+      ...baseInsights,
+      {
+        label: "Workspace mode",
+        value: "Watch",
+        detail: "No single constraint is strong enough to dominate the workspace.",
+        tone: "good",
+      },
+    ],
+  };
+}
+
 type NormalizedConcentration = {
   symbol: string | null;
   weightPct: number;
@@ -522,6 +729,20 @@ function finite(value: unknown): number | null {
 function formatPct(value: number): string {
   if (!Number.isFinite(value)) return "0%";
   return `${value.toFixed(Math.abs(value) >= 10 ? 0 : 1)}%`;
+}
+
+function formatSignedPct(value: number): string {
+  if (!Number.isFinite(value)) return "0%";
+  const sign = value > 0 ? "+" : "";
+  return `${sign}${formatPct(value)}`;
+}
+
+function compactMoney(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return "$0";
+  if (value >= 1_000_000_000) return `$${(value / 1_000_000_000).toFixed(value >= 10_000_000_000 ? 0 : 1)}B`;
+  if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(value >= 10_000_000 ? 0 : 1)}M`;
+  if (value >= 1_000) return `$${(value / 1_000).toFixed(value >= 10_000 ? 0 : 1)}k`;
+  return `$${Math.round(value).toLocaleString("en-US")}`;
 }
 
 function sentence(parts: string[]): string {

@@ -914,9 +914,11 @@ export function PlanScreen({
           decisionRecord={decisionRecordSignal}
           routeChoice={selectedRouteChoice}
           workspacePlan={workspace.plan}
+          workspaceRead={workspace.read}
           workspaceReasonHidden={preferences.hiddenPlanReasons.includes(workspace.plan.mode)}
           onHideWorkspaceReason={() => hidePlanReason(workspace.plan.mode)}
           onShowWorkspaceReason={() => showPlanReason(workspace.plan.mode)}
+          onAskWorkspaceRead={onAskDawo ? () => onAskDawo(`${workspace.read.question}\n\nExplain this Plan decision using my portfolio, research coverage, tax-lot visibility, target size, and route context. Research only, not advice.`) : undefined}
           primaryAction={guidePrimaryAction}
           secondaryAction={guideSecondaryAction}
         />
