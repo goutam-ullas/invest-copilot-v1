@@ -25,11 +25,14 @@ import {
   getIps,
   setTransitionTarget,
   type IpsVersion,
+  type TransitionPath,
   type TransitionPlan,
+  type TrueConcentration,
 } from "@/lib/client";
 import { TYPE, SPACE } from "@/components/ds/tokens";
+import type { TaxCostSignal } from "./PlanAdaptiveGuide";
 import { PolicyDocument } from "./PolicyDocument";
-import { Card, Caveat, ErrorNote, SectionHeading, pct } from "./shared";
+import { Card, Caveat, ErrorNote, SectionHeading, money, pct } from "./shared";
 import { primaryButton } from "./shared";
 
 const CADENCES: [string, string][] = [
@@ -56,6 +59,9 @@ export function PolicyStage({
   onNext,
   onBuild,
   onPolicySaved,
+  concentration,
+  taxCost,
+  route,
 }: {
   plan: TransitionPlan;
   pendingMix?: { weights: Record<string, number>; label?: string } | null;
@@ -64,6 +70,9 @@ export function PolicyStage({
   onNext?: () => void;
   onBuild?: () => void;
   onPolicySaved?: () => void;
+  concentration?: TrueConcentration | null;
+  taxCost?: TaxCostSignal | null;
+  route?: TransitionPath | null;
 }) {
   const [rationale, setRationale] = React.useState(plan.rationale ?? "");
   const [drift, setDrift] = React.useState(5);
@@ -210,6 +219,7 @@ export function PolicyStage({
         <SectionHeading
           lede="Confirm what Dawo should price. This saves the target and any single-company limit as route inputs; the final reason and watch rules come after the route."
         />
+        <PolicyContextCard mode="target" concentration={concentration} taxCost={taxCost} route={route} currency={plan.base_currency} />
 
         <div style={{ display: "grid", gap: SPACE.xl, gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))" }}>
           <Card>
@@ -290,6 +300,7 @@ export function PolicyStage({
       <SectionHeading
         lede="Now that the route has shown the tax, timing and concentration trade-off, write the decision you want to come back to. This is the record Dawo can watch."
       />
+      <PolicyContextCard mode="final" concentration={concentration} taxCost={taxCost} route={route} currency={plan.base_currency} />
 
       <div style={{ display: "grid", gap: SPACE.xl, gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))" }}>
         <div style={{ display: "grid", gap: SPACE.md, alignContent: "start" }}>
@@ -512,3 +523,87 @@ const selectStyle: React.CSSProperties = {
   padding: "5px 9px",
   fontSize: "0.76rem",
 };
+
+function PolicyContextCard({
+  mode,
+  concentration,
+  taxCost,
+  route,
+  currency,
+}: {
+  mode: "target" | "final";
+  concentration?: TrueConcentration | null;
+  taxCost?: TaxCostSignal | null;
+  route?: TransitionPath | null;
+  currency: string;
+}) {
+  const facts: { label: string; body: string; tone?: "warn" | "good" | "accent" }[] = [];
+  if (concentration?.ok && concentration.symbol) {
+    facts.push({
+      label: concentration.notable ? "Concentration" : "Largest name",
+      body: `${concentration.symbol} is ${pct(concentration.combined_weight ?? concentration.broker_weight, 1)} all in${concentration.understated_by ? ", including hidden exposure" : ""}.`,
+      tone: concentration.notable ? "warn" : "good",
+    });
+  } else {
+    facts.push({
+      label: "Decision frame",
+      body: "No single company is driving the screen, so the target can stay focused on asset mix or a hold/watch record.",
+      tone: "good",
+    });
+  }
+  if (taxCost?.status) {
+    facts.push({
+      label: "Tax data",
+      body: taxCost.status === "pass"
+        ? `${pct(taxCost.lotCoverage, 0)} of tax lots are mapped for route pricing.`
+        : `${pct(taxCost.lotCoverage, 0)} of tax lots are mapped; ${money(taxCost.unmappedValue ?? null, taxCost.currency ?? currency)} is outside the precise sale math.`,
+      tone: taxCost.status === "pass" ? "good" : "warn",
+    });
+  }
+  if (route) {
+    const priced = route.routes
+      .map((r) => r.total_cost_of_route ?? r.total_estimated_tax)
+      .filter((n): n is number => typeof n === "number" && Number.isFinite(n));
+    const low = priced.length ? Math.min(...priced) : null;
+    const high = priced.length ? Math.max(...priced) : null;
+    facts.push({
+      label: "Route facts",
+      body: route.already_at_target
+        ? "The current book is already close enough to the saved target."
+        : low != null && high != null
+          ? `Route costs span ${money(low, currency)} to ${money(high, currency)} before the final decision is saved.`
+          : "Route pricing is available, but some costs could not be fully estimated.",
+      tone: route.already_at_target ? "good" : "accent",
+    });
+    if (route.lots_approaching_long_term.length > 0) {
+      facts.push({
+        label: "Date to respect",
+        body: `${route.lots_approaching_long_term.length} lot${route.lots_approaching_long_term.length === 1 ? "" : "s"} change tax treatment soon.`,
+        tone: "warn",
+      });
+    }
+  }
+
+  return (
+    <Card>
+      <div style={{ display: "grid", gap: SPACE.md }}>
+        <div style={{ display: "grid", gap: 3 }}>
+          <div style={TYPE.microLabel}>{mode === "target" ? "Inputs to this target" : "Facts to write into the record"}</div>
+          <div style={{ ...TYPE.caption, lineHeight: 1.55, maxWidth: "70ch" }}>
+            {mode === "target"
+              ? "These are the portfolio facts the target should respect before Dawo prices the route."
+              : "These are the route and portfolio facts the saved decision should explain, so the watch list is not generic."}
+          </div>
+        </div>
+        <div style={{ display: "grid", gap: 8 }}>
+          {facts.map((fact) => (
+            <div key={fact.label} style={{ display: "grid", gap: 3, borderLeft: `3px solid ${fact.tone === "good" ? "var(--tone-good)" : fact.tone === "warn" ? "var(--tone-warn)" : "var(--accent)"}`, paddingLeft: 10 }}>
+              <div style={{ ...TYPE.microLabel, fontSize: "0.62rem" }}>{fact.label}</div>
+              <div style={{ ...TYPE.caption, color: "var(--text-2)", lineHeight: 1.55 }}>{fact.body}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </Card>
+  );
+}

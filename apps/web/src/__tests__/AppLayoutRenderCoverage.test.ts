@@ -56,6 +56,10 @@ const PLAN_SCREEN_SRC = readFileSync(
   join(__dirname, "..", "components", "screens", "PlanScreen.tsx"),
   "utf8",
 );
+const PLAN_ADAPTIVE_GUIDE_SRC = readFileSync(
+  join(__dirname, "..", "components", "plan", "PlanAdaptiveGuide.tsx"),
+  "utf8",
+);
 const POLICY_STAGE_SRC = readFileSync(
   join(__dirname, "..", "components", "plan", "PolicyStage.tsx"),
   "utf8",
@@ -526,6 +530,11 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(SRC).toContain("Math.min(copilotWidth, 420)");
     expect(PLAN_SCREEN_SRC).toContain("onAssistantContextChange?.");
     expect(PLAN_SCREEN_SRC).toContain("PlanWorkflowHeader");
+    expect(PLAN_SCREEN_SRC).toContain("PlanAdaptiveGuide");
+    expect(PLAN_SCREEN_SRC).toContain("getTrueConcentration");
+    expect(PLAN_SCREEN_SRC).toContain("getTransitionPath");
+    expect(PLAN_ADAPTIVE_GUIDE_SRC).toContain("Portfolio-aware workflow");
+    expect(PLAN_ADAPTIVE_GUIDE_SRC).toContain("Start from the actual concentration");
     expect(EMPTY_STATE_SRC).toContain("planAssistantContext");
     expect(COPILOT_PANEL_SRC).toContain('rightView === "plan" ? "strategy"');
     expect(COPILOT_PANEL_SRC).toContain("planPlaceholder(planAssistantContext)");
@@ -544,14 +553,20 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
 
   it("keeps Plan route copy, empty-policy reads, and mobile containment from regressing", () => {
     expect(PATH_STAGE_SRC).toContain("routeNarrativeFor");
+    expect(PATH_STAGE_SRC).toContain("RouteDecisionSummary");
+    expect(PATH_STAGE_SRC).toContain("Binding trade-off");
     expect(PATH_STAGE_SRC).toContain("fastest route is also the lowest explicit cost");
     expect(PATH_STAGE_SRC).not.toContain("They differ only in how fast you take the tax");
     expect(PATH_STAGE_SRC).toContain("isGenericRouteTradeoffNote");
     expect(CLIENT_SRC).toContain("soft404: true");
     expect(POLICY_STAGE_SRC).toContain("if (cancelled || !res) return");
+    expect(POLICY_STAGE_SRC).toContain("PolicyContextCard");
+    expect(POLICY_STAGE_SRC).toContain("Inputs to this target");
     expect(POLICY_STAGE_SRC).toContain('aria-label="Policy rationale"');
     expect(TRACKING_STAGE_SRC).toContain('plan.target?.risk_point?.trim() || "Target mix"');
     expect(TRACKING_STAGE_SRC).toContain("Written into this plan");
+    expect(TRACKING_STAGE_SRC).toContain("From this portfolio and route");
+    expect(COST_TO_REDUCE_SRC).toContain("onMapLoaded?.(loaded)");
     expect(TRACKING_STAGE_SRC).not.toContain('plan.target?.risk_point ?? "—"');
     expect(PLAN_SCREEN_SRC).toContain("Reset sample plan");
     expect(GLOBALS_SRC).toContain(".mobileContentZone [data-plan-screen]");

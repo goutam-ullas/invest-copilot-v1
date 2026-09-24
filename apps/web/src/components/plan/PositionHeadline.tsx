@@ -21,7 +21,7 @@
  */
 
 import React from "react";
-import { getNextStep, getTrueConcentration, type NextStep, type TrueConcentration } from "@/lib/client";
+import { getNextStep, getTrueConcentration, type NextStep, type TaxCostMap, type TrueConcentration } from "@/lib/client";
 import { SPACE, TYPE } from "@/components/ds/tokens";
 import { CostToReduce } from "./CostToReduce";
 import { Card, pct } from "./shared";
@@ -31,11 +31,13 @@ export function PositionHeadline({
   onAct,
   onSetLimit,
   onTaxMapReady,
+  onTaxMapLoaded,
   taxMapOnly = false,
 }: {
   onAct?: (step: NextStep["step"]) => void;
   onSetLimit?: (weight: number) => void;
   onTaxMapReady?: () => void;
+  onTaxMapLoaded?: (map: TaxCostMap) => void;
   taxMapOnly?: boolean;
 }) {
   const [conc, setConc] = React.useState<TrueConcentration | null>(null);
@@ -147,7 +149,7 @@ export function PositionHeadline({
           asks "so what would it cost to fix that" immediately — and the answer
           is the deepest thing this product has. */}
       {conc?.ok && conc.notable && conc.symbol && (
-        <CostToReduce concentration={conc} onSetLimit={onSetLimit} onReady={onTaxMapReady} />
+        <CostToReduce concentration={conc} onSetLimit={onSetLimit} onReady={onTaxMapReady} onMapLoaded={onTaxMapLoaded} />
       )}
 
       {step?.ok && step.step !== "hold" && !taxMapOnly && (

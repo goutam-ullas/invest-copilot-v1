@@ -19,11 +19,16 @@
 import React from "react";
 import {
   createTransitionPlan,
+  getIps,
   getSymbolFit,
+  getTransitionPath,
   getTransitionPlan,
+  getTrueConcentration,
   listTransitionPlans,
   setTransitionStage,
   type SymbolFit,
+  type TaxCostMap,
+  type TransitionPath,
   type TransitionPlan,
   type TrueConcentration,
 } from "@/lib/client";
@@ -34,6 +39,7 @@ import { CostToReduce } from "@/components/plan/CostToReduce";
 import { PolicyStage } from "@/components/plan/PolicyStage";
 import { PathStage } from "@/components/plan/PathStage";
 import { TrackingStage } from "@/components/plan/TrackingStage";
+import { PlanAdaptiveGuide, type TaxCostSignal } from "@/components/plan/PlanAdaptiveGuide";
 import { Card, ErrorNote, money, pct } from "@/components/plan/shared";
 import { SPACE, TYPE } from "@/components/ds/tokens";
 import { useAuth } from "@/providers/AuthProvider";
@@ -55,6 +61,8 @@ import {
 function intentNeedsTaxMap(intent: DecisionPathIntent | null): boolean {
   return !!intent && intent.action === "trim" && intent.held;
 }
+
+const ROUTE_INPUT_RATIONALE = "Target selected for route pricing.";
 
 function currentWeightForMap(intent: DecisionPathIntent): number {
   const weight = intent.currentWeight;
@@ -107,10 +115,12 @@ function DecisionIntentPanel({
   intent,
   onSetLimit,
   onAskDawo,
+  onTaxMapLoaded,
 }: {
   intent: DecisionPathIntent;
   onSetLimit?: (weight: number) => void;
   onAskDawo?: (prompt: string) => void;
+  onTaxMapLoaded?: (map: TaxCostMap) => void;
 }) {
   return (
     <div style={{ display: "grid", gap: 14, marginBottom: 22 }}>
@@ -150,7 +160,7 @@ function DecisionIntentPanel({
       </Card>
 
       {intent.action === "trim" && intent.held && (
-        <CostToReduce concentration={concentrationFromIntent(intent)} onSetLimit={onSetLimit} />
+        <CostToReduce concentration={concentrationFromIntent(intent)} onSetLimit={onSetLimit} onMapLoaded={onTaxMapLoaded} />
       )}
 
       {intent.action === "add" && (
@@ -417,7 +427,71 @@ export function PlanScreen({
   const [taxMapUsefulReady, setTaxMapUsefulReady] = React.useState(false);
   const [resettingSamplePlan, setResettingSamplePlan] = React.useState(false);
   const [policyRefresh, setPolicyRefresh] = React.useState(0);
+  const [concentrationContext, setConcentrationContext] = React.useState<TrueConcentration | null>(null);
+  const [taxCostSignal, setTaxCostSignal] = React.useState<TaxCostSignal | null>(null);
+  const [routeContext, setRouteContext] = React.useState<TransitionPath | null>(null);
+  const [decisionRecordSignal, setDecisionRecordSignal] = React.useState({ hasRecord: false, authoredRevisitCount: 0 });
   const rootRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    getTrueConcentration()
+      .then((res) => {
+        if (!cancelled && res?.ok) setConcentrationContext(res);
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [plan?.id]);
+
+  React.useEffect(() => {
+    if (!plan?.id || !plan.target?.weights) {
+      setRouteContext(null);
+      return;
+    }
+    let cancelled = false;
+    getTransitionPath(plan.id, "1,2,3")
+      .then((res) => {
+        if (!cancelled) setRouteContext(res);
+      })
+      .catch(() => {
+        if (!cancelled) setRouteContext(null);
+      });
+    return () => { cancelled = true; };
+  }, [plan?.id, plan?.target?.authored_at, policyRefresh]);
+
+  React.useEffect(() => {
+    if (!plan?.id) {
+      setDecisionRecordSignal({ hasRecord: false, authoredRevisitCount: 0 });
+      return;
+    }
+    let cancelled = false;
+    getIps(plan.id)
+      .then((res) => {
+        if (cancelled) return;
+        const current = res?.current;
+        const revisit = Array.isArray(current?.revisit) ? current.revisit.filter(Boolean) : [];
+        const hasRecord = Boolean(
+          current &&
+          revisit.length > 0 &&
+          current.rationale?.trim() !== ROUTE_INPUT_RATIONALE
+        );
+        setDecisionRecordSignal({ hasRecord, authoredRevisitCount: revisit.length });
+      })
+      .catch(() => {
+        if (!cancelled) setDecisionRecordSignal({ hasRecord: false, authoredRevisitCount: 0 });
+      });
+    return () => { cancelled = true; };
+  }, [plan?.id, policyRefresh]);
+
+  const handleTaxMapLoaded = React.useCallback((map: TaxCostMap) => {
+    const q = map.data_quality;
+    setTaxCostSignal({
+      status: q?.status ?? null,
+      lotCoverage: q?.lot_coverage ?? null,
+      unmappedValue: q?.unmapped_value ?? null,
+      currency: map.currency,
+    });
+  }, []);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -557,6 +631,9 @@ export function PlanScreen({
       setPendingMix(null);
       setDecisionIntent(null);
       setSeedPoint(null);
+      setTaxCostSignal(null);
+      setRouteContext(null);
+      setDecisionRecordSignal({ hasRecord: false, authoredRevisitCount: 0 });
       setFocusTaxCostMap(false);
       setTaxMapUsefulReady(false);
       clearPlanDecisionIntent();
@@ -583,9 +660,9 @@ export function PlanScreen({
       <Frame>
         <div ref={rootRef} data-plan-screen>
           {decisionIntent ? (
-            <DecisionIntentPanel intent={decisionIntent} onSetLimit={handleIntentSetLimit} onAskDawo={onAskDawo} />
+            <DecisionIntentPanel intent={decisionIntent} onSetLimit={handleIntentSetLimit} onAskDawo={onAskDawo} onTaxMapLoaded={handleTaxMapLoaded} />
           ) : (
-            <PositionHeadline taxMapOnly onSetLimit={handleIntentSetLimit} onTaxMapReady={() => setTaxMapUsefulReady(true)} />
+            <PositionHeadline taxMapOnly onSetLimit={handleIntentSetLimit} onTaxMapReady={() => setTaxMapUsefulReady(true)} onTaxMapLoaded={handleTaxMapLoaded} />
           )}
         </div>
       </Frame>
@@ -646,8 +723,17 @@ export function PlanScreen({
           onReset={isDemoSession ? resetSamplePlan : undefined}
           resetting={resettingSamplePlan}
         />
+        <PlanAdaptiveGuide
+          stage={stage}
+          plan={plan}
+          pendingMix={pendingMix}
+          concentration={concentrationContext}
+          taxCost={taxCostSignal}
+          route={routeContext}
+          decisionRecord={decisionRecordSignal}
+        />
         {decisionIntent && (
-          <DecisionIntentPanel intent={decisionIntent} onSetLimit={handleIntentSetLimit} onAskDawo={onAskDawo} />
+          <DecisionIntentPanel intent={decisionIntent} onSetLimit={handleIntentSetLimit} onAskDawo={onAskDawo} onTaxMapLoaded={handleTaxMapLoaded} />
         )}
         {/* What you own, and the one next thing — above the stages, because
             both are true regardless of which stage you are looking at, and
@@ -663,7 +749,7 @@ export function PlanScreen({
             }} onAct={(step) => {
               if (step === "policy" || step === "target") goTo("target");
               else if (step === "path" || step === "review") goTo("path");
-            }} />
+            }} onTaxMapLoaded={handleTaxMapLoaded} />
           </div>
         )}
         {stage === "lab" && (!taxMapFirstMode || taxMapUsefulReady) && (
@@ -686,6 +772,8 @@ export function PlanScreen({
             }}
             onNext={() => goTo("path")}
             onBuild={() => goTo("lab")}
+            concentration={concentrationContext}
+            taxCost={taxCostSignal}
           />
         )}
         {stage === "path" && (
@@ -694,6 +782,7 @@ export function PlanScreen({
             currency={plan.base_currency}
             onNext={() => goTo("tracking")}
             onBackToPolicy={() => goTo("target")}
+            onPathLoaded={setRouteContext}
           />
         )}
         {stage === "tracking" && (
@@ -708,8 +797,11 @@ export function PlanScreen({
               }}
               onPolicySaved={() => setPolicyRefresh((n) => n + 1)}
               onBuild={() => goTo("lab")}
+              concentration={concentrationContext}
+              taxCost={taxCostSignal}
+              route={routeContext}
             />
-            <TrackingStage plan={plan} currency={plan.base_currency} refreshKey={policyRefresh} />
+            <TrackingStage plan={plan} currency={plan.base_currency} refreshKey={policyRefresh} route={routeContext} concentration={concentrationContext} />
           </div>
         )}
       </div>

@@ -175,10 +175,12 @@ export function CostToReduce({
   concentration,
   onSetLimit,
   onReady,
+  onMapLoaded,
 }: {
   concentration: TrueConcentration;
   onSetLimit?: (weight: number) => void;
   onReady?: () => void;
+  onMapLoaded?: (map: TaxCostMap) => void;
 }) {
   const symbol = concentration.symbol;
   const current = concentration.broker_weight ?? 0;
@@ -201,6 +203,7 @@ export function CostToReduce({
         if (cancelled) return;
         setMap(loaded);
         setSelectedKey(defaultRow(loaded));
+        onMapLoaded?.(loaded);
       })
       .catch((err) => {
         if (!cancelled) setError(errorMessage(err?.detail ?? err));
@@ -209,7 +212,7 @@ export function CostToReduce({
         if (!cancelled) setBusy(false);
       });
     return () => { cancelled = true; };
-  }, [symbol, current]);
+  }, [current, onMapLoaded, symbol]);
 
   const frontierRows = map?.frontier ?? [];
 

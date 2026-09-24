@@ -11,7 +11,7 @@
  */
 
 import React, { useEffect, useState } from "react";
-import { getIps, type TransitionPlan } from "@/lib/client";
+import { getIps, type TransitionPath, type TransitionPlan, type TrueConcentration } from "@/lib/client";
 import {
   SAVED_REVISIT_TRIGGER_EVENT,
   classifySavedRevisitTriggers,
@@ -35,7 +35,19 @@ const SLEEVE_LABELS: Record<string, string> = {
   cash: "Cash",
 };
 
-export function TrackingStage({ plan, currency, refreshKey = 0 }: { plan: TransitionPlan; currency: string; refreshKey?: number }) {
+export function TrackingStage({
+  plan,
+  currency,
+  refreshKey = 0,
+  route,
+  concentration,
+}: {
+  plan: TransitionPlan;
+  currency: string;
+  refreshKey?: number;
+  route?: TransitionPath | null;
+  concentration?: TrueConcentration | null;
+}) {
   const target = plan.target?.weights ?? {};
   const position = plan.position;
   // The band the person set in the policy (register item 36): the trigger
@@ -195,6 +207,7 @@ export function TrackingStage({ plan, currency, refreshKey = 0 }: { plan: Transi
               </div>
             </Card>
           )}
+          <PortfolioWatchFacts route={route} concentration={concentration} currency={currency} />
           <Trigger
             title="Drift back past your target"
             body={
@@ -251,6 +264,75 @@ function Trigger({ title, body }: { title: string; body: string }) {
       <div style={{ padding: "16px 20px", display: "grid", gap: 6 }}>
         <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text)" }}>{title}</div>
         <div style={{ fontSize: "0.78rem", color: "var(--text-2)", lineHeight: 1.65, maxWidth: "66ch" }}>{body}</div>
+      </div>
+    </Card>
+  );
+}
+
+function PortfolioWatchFacts({
+  route,
+  concentration,
+  currency,
+}: {
+  route?: TransitionPath | null;
+  concentration?: TrueConcentration | null;
+  currency: string;
+}) {
+  const items: { title: string; body: string }[] = [];
+  if (concentration?.ok && concentration.notable && concentration.symbol) {
+    items.push({
+      title: `${concentration.symbol} concentration`,
+      body: `All-in exposure was ${pct(concentration.combined_weight ?? concentration.broker_weight, 1)} when this plan was written. Reopen the plan if grants, fund look-through, or price moves take it back above the chosen comfort level.`,
+    });
+  }
+  if (route?.lots_approaching_long_term.length) {
+    const soonest = route.lots_approaching_long_term
+      .slice()
+      .sort((a, b) => a.days_to_long_term - b.days_to_long_term)[0];
+    items.push({
+      title: "Tax-lot date",
+      body: `${soonest.symbol} has a lot crossing into long-term treatment in ${soonest.days_to_long_term} days; ${money(soonest.market_value, currency)} is tied to that timing.`,
+    });
+  }
+  const lossesToProtect = route?.wash_sales?.losses_to_protect ?? [];
+  if (lossesToProtect.length > 0) {
+    const atStake = lossesToProtect.reduce((sum, item) => sum + Math.abs(item.loss_at_stake ?? 0), 0);
+    items.push({
+      title: route?.wash_sales?.rule ?? "Loss-sale window",
+      body: `${money(atStake, currency)} of losses depend on keeping the clean window intact. Reopen the plan before any repurchase inside that window.`,
+    });
+  }
+  const excludedLots = route?.currency.excluded_lots ?? [];
+  if (excludedLots.length > 0) {
+    items.push({
+      title: "Missing currency lots",
+      body: `${excludedLots.length} lot${excludedLots.length === 1 ? "" : "s"} were excluded from currency conversion. Reprice the route when their native currency or basis is fixed.`,
+    });
+  }
+  const appliedRules = route?.cross_border_flags.filter((flag) => flag.applied !== false) ?? [];
+  if (appliedRules.length > 0) {
+    items.push({
+      title: "Personal tax rules",
+      body: `${appliedRules.length} residence or cross-border rule${appliedRules.length === 1 ? "" : "s"} applied to this route. Reopen if residence, filing status, or account location changes.`,
+    });
+  }
+
+  if (items.length === 0) return null;
+
+  return (
+    <Card>
+      <div style={{ padding: "16px 20px", display: "grid", gap: 10 }}>
+        <div style={{ fontSize: "0.62rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>
+          From this portfolio and route
+        </div>
+        <div style={{ display: "grid", gap: 10 }}>
+          {items.map((item) => (
+            <div key={item.title} style={{ display: "grid", gap: 4, paddingBottom: 8, borderBottom: "1px solid var(--border-soft, var(--border))" }}>
+              <div style={{ fontSize: "0.82rem", fontWeight: 650, color: "var(--text)" }}>{item.title}</div>
+              <div style={{ fontSize: "0.78rem", color: "var(--text-2)", lineHeight: 1.65, maxWidth: "66ch" }}>{item.body}</div>
+            </div>
+          ))}
+        </div>
       </div>
     </Card>
   );

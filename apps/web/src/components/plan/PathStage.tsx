@@ -88,16 +88,77 @@ function isGenericRouteTradeoffNote(note: string): boolean {
   return note.toLowerCase().includes("paying less tax and reaching your target sooner");
 }
 
+function RouteDecisionSummary({ path, currency }: { path: TransitionPath; currency: string }) {
+  const priced = path.routes
+    .map((route) => ({ route, cost: routeExplicitCost(route) }))
+    .filter((entry): entry is { route: TransitionRoute; cost: number } => entry.cost != null)
+    .sort((a, b) => a.cost - b.cost);
+  const cheapest = priced[0] ?? null;
+  const fastest = priced.find((entry) => entry.route.years <= 1) ?? priced[0] ?? null;
+  const hasLotDate = path.lots_approaching_long_term.length > 0;
+  const hasWash = Boolean(
+    path.wash_sales?.applies &&
+    ((path.wash_sales.already_disallowed?.length ?? 0) > 0 || (path.wash_sales.losses_to_protect?.length ?? 0) > 0)
+  );
+  const rules = path.cross_border_flags.filter((flag) => flag.applied !== false);
+  const missingCurrencyLots = path.currency.excluded_lots.length;
+  const lead =
+    cheapest && fastest && cheapest.route.years !== fastest.route.years
+      ? `${routeLabel(cheapest.route)} is lowest explicit cost, but ${routeLabel(fastest.route)} reduces exposure fastest.`
+      : cheapest
+        ? `${routeLabel(cheapest.route)} is the lowest explicit-cost route under the current lot assumptions.`
+        : "The route is priced, but some explicit costs could not be estimated from the available data.";
+
+  const facts = [
+    cheapest ? { label: "Lowest cost", value: `${routeLabel(cheapest.route)} · ${money(cheapest.cost, currency)}` } : null,
+    fastest ? { label: "Fastest de-risking", value: routeLabel(fastest.route) } : null,
+    hasLotDate ? { label: "Tax-date cliff", value: `${path.lots_approaching_long_term.length} lot${path.lots_approaching_long_term.length === 1 ? "" : "s"}` } : null,
+    hasWash ? { label: "Loss guard", value: path.wash_sales.rule ?? "wash-sale window" } : null,
+    rules.length > 0 ? { label: "Personal rules", value: `${rules.length} applies` } : null,
+    missingCurrencyLots > 0 ? { label: "Missing FX lots", value: String(missingCurrencyLots) } : null,
+  ].filter(Boolean) as { label: string; value: string }[];
+
+  return (
+    <Card>
+      <div style={{ padding: 16, display: "grid", gap: 14 }}>
+        <div style={{ display: "grid", gap: 4 }}>
+          <div style={{ fontSize: "0.62rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>
+            Binding trade-off
+          </div>
+          <div style={{ fontSize: "0.92rem", fontWeight: 680, color: "var(--text)", lineHeight: 1.45 }}>
+            {lead}
+          </div>
+        </div>
+        {facts.length > 0 && (
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {facts.map((fact) => (
+              <span key={fact.label} style={{ display: "inline-flex", gap: 6, alignItems: "baseline", border: "1px solid var(--border)", borderRadius: 999, padding: "5px 9px", fontSize: "0.72rem", color: "var(--text-2)", background: "var(--card2)" }}>
+                <span>{fact.label}</span>
+                <b style={{ color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>{fact.value}</b>
+              </span>
+            ))}
+          </div>
+        )}
+        <div style={{ fontSize: "0.76rem", color: "var(--text-2)", lineHeight: 1.55, maxWidth: "72ch" }}>
+          Save & Watch should record why this trade-off is acceptable and which fact would make you reopen it.
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 export function PathStage({
   planId,
   currency,
   onNext,
   onBackToPolicy,
+  onPathLoaded,
 }: {
   planId: number;
   currency: string;
   onNext: () => void;
   onBackToPolicy?: () => void;
+  onPathLoaded?: (path: TransitionPath) => void;
 }) {
   const [path, setPath] = React.useState<TransitionPath | null>(null);
   const [error, setError] = React.useState<any>(null);
@@ -107,13 +168,17 @@ export function PathStage({
     let cancelled = false;
     setLoading(true);
     getTransitionPath(planId, "1,2,3")
-      .then((res) => !cancelled && setPath(res))
+      .then((res) => {
+        if (cancelled) return;
+        setPath(res);
+        onPathLoaded?.(res);
+      })
       .catch((err) => !cancelled && setError(err))
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
     };
-  }, [planId]);
+  }, [onPathLoaded, planId]);
 
   if (loading) return <div style={{ color: "var(--muted)", padding: 40 }}>Working out the routes…</div>;
   if (error) return <PathBlocked error={error} />;
@@ -160,6 +225,7 @@ export function PathStage({
       <SectionHeading
         lede={routeNarrative.lede}
       />
+      <RouteDecisionSummary path={path} currency={currency} />
 
       <Card>
         <div style={{ padding: 16, display: "grid", gap: 16 }}>
