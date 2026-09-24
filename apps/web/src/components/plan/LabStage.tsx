@@ -122,6 +122,8 @@ export function LabStage({
   onFreeze,
   anonymous = false,
   currency,
+  decisionSymbol,
+  decisionTargetWeight,
 }: {
   seedPoint?: string | null;
   planId?: number | null;
@@ -137,6 +139,8 @@ export function LabStage({
    * to be remembered. In place of it, the "keep this" prompt.
    */
   anonymous?: boolean;
+  decisionSymbol?: string | null;
+  decisionTargetWeight?: number | null;
 }) {
   const [assets, setAssets] = React.useState<LabAsset[]>([]);
   const [families, setFamilies] = React.useState<string[]>([]);
@@ -251,6 +255,7 @@ export function LabStage({
     .filter((g) => g.items.length);
 
   const confidence = result ? CONFIDENCE_COPY[result.window.confidence] : null;
+  const replacementMode = Boolean(decisionSymbol && decisionTargetWeight != null);
 
   // Which family card the overlay belongs in. Read off the overlay's declared
   // base asset, so this stays correct if the catalog moves an asset between
@@ -266,16 +271,17 @@ export function LabStage({
       {!anonymous && (
       <div style={{ display: "grid", gap: SPACE.sm, maxWidth: "64ch" }}>
         <div style={{ ...TYPE.bodyStrong, fontSize: "1.02rem" }}>
-          Shape the target Dawo should price
+          {replacementMode
+            ? `Design what replaces the ${decisionSymbol} you no longer want concentrated`
+            : "Shape the target Dawo should price"}
         </div>
         <div style={{ ...TYPE.caption, lineHeight: 1.65 }}>
-          Use this when the decision is the whole portfolio mix. Move the weights
-          to choose the destination; if the problem is one company, use the
-          concentration limit above instead.
+          {replacementMode
+            ? `Use this only if the replacement itself should change the portfolio. The single-name target is already ${pct(decisionTargetWeight, 0)}; the sliders define where the freed-up capital should live instead.`
+            : "Use this when the decision is the whole portfolio mix. Move the weights to choose the destination; if the problem is one company, use the concentration limit above instead."}
         </div>
         <div style={{ ...TYPE.caption, lineHeight: 1.65 }}>
-          When the target is explicit, Dawo can price what getting there would
-          cost, lot by lot, after tax.
+          When the target is explicit, Dawo can price what getting there would cost, lot by lot, after tax.
         </div>
       </div>
       )}

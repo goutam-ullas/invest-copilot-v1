@@ -18,8 +18,8 @@ import { VIEW_TITLES } from "@/components/views/viewTitles";
 // noun that said nothing. Each of these is now a plain phrase somebody can act
 // on without being taught the vocabulary first.
 export const STAGES = [
-  { key: "lab", label: "Exposure", blurb: "See what you own and test a mix" },
-  { key: "target", label: "Target", blurb: "Choose what Dawo should price" },
+  { key: "lab", label: "Exposure", blurb: "See the real bet and choose the intentional size" },
+  { key: "target", label: "Target", blurb: "Confirm what Dawo should price" },
   { key: "path", label: "Route", blurb: "Tax and timing to get there" },
   { key: "tracking", label: "Save & watch", blurb: "Record why and what brings you back" },
 ] as const;

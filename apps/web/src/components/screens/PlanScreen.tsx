@@ -18,20 +18,30 @@
 
 import React from "react";
 import {
+  commitIps,
   createTransitionPlan,
+  getConvictionCoverage,
   getIps,
+  getPositionSeed,
   getSymbolFit,
+  getTaxCostMap,
   getTransitionPath,
   getTransitionPlan,
   getTrueConcentration,
   listTransitionPlans,
+  portfolioEnrichedHoldings,
+  portfolioRiskAnalytics,
+  portfolioXray,
+  setTransitionTarget,
   setTransitionStage,
+  type PositionSeed,
   type SymbolFit,
   type TaxCostMap,
   type TransitionPath,
   type TransitionPlan,
   type TrueConcentration,
 } from "@/lib/client";
+import type { ConvictionCoverage, EnrichedHolding, PortfolioRiskAnalyticsResponse, PortfolioXrayResponse } from "@/lib/types";
 import { StageRail, STAGES, type StageKey } from "@/components/plan/StageRail";
 import { LabStage } from "@/components/plan/LabStage";
 import { PositionHeadline } from "@/components/plan/PositionHeadline";
@@ -40,6 +50,10 @@ import { PolicyStage } from "@/components/plan/PolicyStage";
 import { PathStage, type RouteChoice } from "@/components/plan/PathStage";
 import { TrackingStage } from "@/components/plan/TrackingStage";
 import { PlanAdaptiveGuide, type PlanGuideAction, type TaxCostSignal } from "@/components/plan/PlanAdaptiveGuide";
+import { IntentionalSizeControl } from "@/components/plan/IntentionalSizeControl";
+import { DecisionImpactPanel } from "@/components/plan/DecisionImpactPanel";
+import { ReplacementChoicePanel } from "@/components/plan/ReplacementChoicePanel";
+import { buildPlanDecisionImpact, type ReplacementMode } from "@/components/plan/PlanDecisionImpact";
 import { Card, ErrorNote, money, pct } from "@/components/plan/shared";
 import { SPACE, TYPE } from "@/components/ds/tokens";
 import { useAuth } from "@/providers/AuthProvider";
@@ -310,9 +324,20 @@ export function PlanScreen({
   const [policyRefresh, setPolicyRefresh] = React.useState(0);
   const [concentrationContext, setConcentrationContext] = React.useState<TrueConcentration | null>(null);
   const [taxCostSignal, setTaxCostSignal] = React.useState<TaxCostSignal | null>(null);
+  const [taxCostMap, setTaxCostMap] = React.useState<TaxCostMap | null>(null);
   const [routeContext, setRouteContext] = React.useState<TransitionPath | null>(null);
   const [selectedRouteChoice, setSelectedRouteChoice] = React.useState<RouteChoice | null>(null);
   const [decisionRecordSignal, setDecisionRecordSignal] = React.useState({ hasRecord: false, authoredRevisitCount: 0 });
+  const [draftTargetWeight, setDraftTargetWeight] = React.useState<number | null>(null);
+  const [replacementMode, setReplacementMode] = React.useState<ReplacementMode>("de_risk");
+  const [positionSeed, setPositionSeed] = React.useState<PositionSeed | null>(null);
+  const [portfolioXrayContext, setPortfolioXrayContext] = React.useState<PortfolioXrayResponse | null>(null);
+  const [riskContext, setRiskContext] = React.useState<PortfolioRiskAnalyticsResponse | null>(null);
+  const [enrichedHoldings, setEnrichedHoldings] = React.useState<EnrichedHolding[] | null>(null);
+  const [convictionCoverage, setConvictionCoverage] = React.useState<ConvictionCoverage | null>(null);
+  const [insightsLoading, setInsightsLoading] = React.useState(false);
+  const [pricingDraftTarget, setPricingDraftTarget] = React.useState(false);
+  const [draftActionError, setDraftActionError] = React.useState<any>(null);
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   const exposureWorkRef = React.useRef<HTMLDivElement | null>(null);
   const targetBuilderRef = React.useRef<HTMLDivElement | null>(null);
@@ -329,6 +354,56 @@ export function PlanScreen({
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, [plan?.id]);
+
+  React.useEffect(() => {
+    if (!plan?.id) return;
+    let cancelled = false;
+    setInsightsLoading(true);
+    Promise.allSettled([
+      getPositionSeed(plan.account_id),
+      portfolioXray(plan.account_id ?? undefined).catch(() => null),
+      portfolioRiskAnalytics(plan.account_id ?? undefined).catch(() => null),
+      portfolioEnrichedHoldings(plan.account_id ?? undefined).catch(() => null),
+      getConvictionCoverage().catch(() => null),
+    ])
+      .then((results) => {
+        if (cancelled) return;
+        const [seed, xray, risk, enriched, coverage] = results;
+        if (seed.status === "fulfilled" && seed.value?.ok) setPositionSeed(seed.value);
+        if (xray.status === "fulfilled" && xray.value) setPortfolioXrayContext(xray.value);
+        if (risk.status === "fulfilled" && risk.value) setRiskContext(risk.value);
+        if (enriched.status === "fulfilled" && enriched.value?.ok) setEnrichedHoldings(enriched.value.holdings ?? []);
+        if (coverage.status === "fulfilled" && coverage.value?.ok) setConvictionCoverage(coverage.value);
+      })
+      .finally(() => {
+        if (!cancelled) setInsightsLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [plan?.account_id, plan?.id]);
+
+  React.useEffect(() => {
+    const symbol = concentrationContext?.symbol;
+    const weight = concentrationContext?.broker_weight ?? concentrationContext?.combined_weight ?? 0;
+    if (!symbol || !concentrationContext?.notable || weight <= 0.005) {
+      setTaxCostMap(null);
+      return;
+    }
+    let cancelled = false;
+    getTaxCostMap({ symbol })
+      .then((map) => {
+        if (cancelled) return;
+        setTaxCostMap(map);
+        const q = map.data_quality;
+        setTaxCostSignal({
+          status: q?.status ?? null,
+          lotCoverage: q?.lot_coverage ?? null,
+          unmappedValue: q?.unmapped_value ?? null,
+          currency: map.currency,
+        });
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [concentrationContext?.broker_weight, concentrationContext?.combined_weight, concentrationContext?.notable, concentrationContext?.symbol]);
 
   React.useEffect(() => {
     if (!plan?.id || !plan.target?.weights) {
@@ -375,6 +450,7 @@ export function PlanScreen({
   }, [plan?.id, policyRefresh]);
 
   const handleTaxMapLoaded = React.useCallback((map: TaxCostMap) => {
+    setTaxCostMap(map);
     const q = map.data_quality;
     setTaxCostSignal({
       status: q?.status ?? null,
@@ -567,9 +643,12 @@ export function PlanScreen({
       setDecisionIntent(null);
       setSeedPoint(null);
       setTaxCostSignal(null);
+      setTaxCostMap(null);
       setRouteContext(null);
       setSelectedRouteChoice(null);
       setDecisionRecordSignal({ hasRecord: false, authoredRevisitCount: 0 });
+      setDraftTargetWeight(null);
+      setReplacementMode("de_risk");
       setFocusTaxCostMap(false);
       setTaxMapUsefulReady(false);
       clearPlanDecisionIntent();
@@ -582,11 +661,118 @@ export function PlanScreen({
     }
   }, [isDemoSession, plan?.account_id, plan?.base_currency, plan?.residence]);
 
+  const handleDraftTargetChange = React.useCallback((weight: number) => {
+    const normalized = Math.max(0, Math.min(0.95, weight));
+    setDraftTargetWeight(normalized);
+    try { sessionStorage.setItem("dawo_pending_name_limit", String(Number((normalized * 100).toFixed(1)))); } catch { /* ignore */ }
+  }, []);
+
+  const decisionImpact = React.useMemo(() => buildPlanDecisionImpact({
+    concentration: concentrationContext,
+    targetWeight: draftTargetWeight,
+    targetSelected: draftTargetWeight != null,
+    taxMap: taxCostMap,
+    seed: positionSeed,
+    xray: portfolioXrayContext,
+    risk: riskContext,
+    holdings: enrichedHoldings,
+    coverage: convictionCoverage,
+    replacementMode,
+    currency: plan?.base_currency ?? "USD",
+  }), [
+    concentrationContext,
+    convictionCoverage,
+    draftTargetWeight,
+    enrichedHoldings,
+    plan?.base_currency,
+    portfolioXrayContext,
+    positionSeed,
+    replacementMode,
+    riskContext,
+    taxCostMap,
+  ]);
+
+  const hasConcentrationDecision = Boolean(concentrationContext?.notable && concentrationContext.symbol);
+  const hasDraftReduction = (decisionImpact.movedWeight ?? 0) > 0.0005;
+  const canPriceDraftTarget = Boolean(
+    plan &&
+    positionSeed?.ok &&
+    hasConcentrationDecision &&
+    hasDraftReduction &&
+    replacementMode !== "custom_mix"
+  );
+
+  const priceDraftTargetSize = React.useCallback(async () => {
+    if (!plan || !draftTargetWeight || !hasConcentrationDecision || !hasDraftReduction) return;
+    if (replacementMode === "custom_mix" || !positionSeed?.ok) {
+      jumpToTargetStage();
+      return;
+    }
+    setPricingDraftTarget(true);
+    setDraftActionError(null);
+    try {
+      const limitPct = Number((draftTargetWeight * 100).toFixed(1));
+      try { sessionStorage.setItem("dawo_pending_name_limit", String(limitPct)); } catch { /* ignore */ }
+      const saved = await setTransitionTarget(
+        plan.id,
+        { weights: positionSeed.weights, label: "Current mix" },
+        ROUTE_INPUT_RATIONALE,
+      );
+      setPlan(saved.plan);
+      setPendingMix(null);
+      await commitIps(plan.id, {
+        rationale: ROUTE_INPUT_RATIONALE,
+        drift_band_pct: 5,
+        single_name_limit_pct: limitPct,
+        review_cadence: "annual",
+        revisit: [],
+        evidence: {
+          source: "plan_inline_target",
+          captured_at: new Date().toISOString(),
+          target_symbol: concentrationContext?.symbol ?? null,
+          current_weight: decisionImpact.currentWeight,
+          target_weight: draftTargetWeight,
+          dollars_reduced: decisionImpact.dollarsReduced,
+          replacement_mode: replacementMode,
+          data_gaps: decisionImpact.dataGaps,
+        },
+      });
+      setPolicyRefresh((n) => n + 1);
+      await goTo("path");
+    } catch (err) {
+      setDraftActionError(err);
+    } finally {
+      setPricingDraftTarget(false);
+    }
+  }, [
+    concentrationContext?.symbol,
+    decisionImpact.currentWeight,
+    decisionImpact.dataGaps,
+    decisionImpact.dollarsReduced,
+    draftTargetWeight,
+    goTo,
+    hasConcentrationDecision,
+    hasDraftReduction,
+    jumpToTargetStage,
+    plan,
+    positionSeed?.ok,
+    positionSeed?.weights,
+    replacementMode,
+  ]);
+
+  const showReplacementLab = stage === "lab" && (
+    !hasConcentrationDecision ||
+    replacementMode === "custom_mix" ||
+    Boolean(hasTarget)
+  );
+
   const guidePrimaryAction: PlanGuideAction | null =
     stage === "lab"
       ? hasTarget
         ? { label: "Review target", onClick: jumpToTargetStage }
-        : { label: concentrationContext?.notable ? "Set target size" : "Shape target", onClick: jumpToTargetBuilder }
+        : concentrationContext?.notable
+          ? null
+          : { label: "Shape target", onClick: jumpToTargetBuilder }
       : stage === "target"
         ? hasSavedTarget
           ? { label: "Price route", onClick: jumpToRouteStage }
@@ -679,6 +865,29 @@ export function PlanScreen({
           primaryAction={guidePrimaryAction}
           secondaryAction={guideSecondaryAction}
         />
+        {stage === "lab" && !decisionIntent && hasConcentrationDecision && (
+          <div style={{ display: "grid", gap: SPACE.md }}>
+            <IntentionalSizeControl
+              concentration={concentrationContext}
+              value={draftTargetWeight}
+              onChange={handleDraftTargetChange}
+              onPrice={priceDraftTargetSize}
+              pricing={pricingDraftTarget}
+              canPrice={canPriceDraftTarget}
+            />
+            <DecisionImpactPanel
+              impact={decisionImpact}
+              loading={insightsLoading}
+              onOpenResearch={onOpenResearch}
+            />
+            <ReplacementChoicePanel
+              value={replacementMode}
+              onChange={setReplacementMode}
+              disabled={!hasDraftReduction}
+            />
+            {draftActionError && <ErrorNote detail={draftActionError} />}
+          </div>
+        )}
         {decisionIntent && (
           <DecisionIntentPanel intent={decisionIntent} onSetLimit={handleIntentSetLimit} onAskDawo={onAskDawo} onTaxMapLoaded={handleTaxMapLoaded} />
         )}
@@ -699,12 +908,14 @@ export function PlanScreen({
             }} onTaxMapLoaded={handleTaxMapLoaded} />
           </div>
         )}
-        {stage === "lab" && (!taxMapFirstMode || taxMapUsefulReady) && (
+        {showReplacementLab && (!taxMapFirstMode || taxMapUsefulReady) && (
           <div ref={targetBuilderRef} tabIndex={-1} style={{ scrollMarginTop: 24, outline: "none" }}>
             <LabStage
               seedPoint={seedPoint}
               planId={plan.id}
               currency={plan.base_currency}
+              decisionSymbol={concentrationContext?.symbol ?? null}
+              decisionTargetWeight={draftTargetWeight}
               onFreeze={setPendingMix}
               onNext={() => goTo("target")}
             />
