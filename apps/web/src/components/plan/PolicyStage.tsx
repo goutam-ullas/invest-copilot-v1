@@ -46,18 +46,24 @@ const REVISIT_SUGGESTIONS = [
   "A holding grows past a share I am comfortable with.",
 ];
 
+const ROUTE_INPUT_RATIONALE = "Target selected for route pricing.";
+
 export function PolicyStage({
   plan,
   pendingMix,
+  mode = "final",
   onSaved,
   onNext,
   onBuild,
+  onPolicySaved,
 }: {
   plan: TransitionPlan;
   pendingMix?: { weights: Record<string, number>; label?: string } | null;
+  mode?: "target" | "final";
   onSaved: (plan: TransitionPlan) => void;
-  onNext: () => void;
+  onNext?: () => void;
   onBuild?: () => void;
+  onPolicySaved?: () => void;
 }) {
   const [rationale, setRationale] = React.useState(plan.rationale ?? "");
   const [drift, setDrift] = React.useState(5);
@@ -95,6 +101,49 @@ export function PolicyStage({
   const tooShort = rationale.trim().length < 12;
   const needsRevisit = revisit.length === 0;
   const cannotRecord = tooShort || needsRevisit || saving;
+  const weights = pendingMix?.weights ?? target?.weights ?? {};
+  const hasDecisionRecord = Boolean(
+    ips?.current?.revisit?.length &&
+    ips.current.rationale.trim() !== ROUTE_INPUT_RATIONALE
+  );
+
+  const targetPayload = React.useCallback(() => {
+    if (pendingMix?.weights) return { weights: pendingMix.weights, label: pendingMix.label ?? "My mix" };
+    if (target?.risk_point) return { risk_point: target.risk_point };
+    if (target?.weights) return { weights: target.weights, label: target.name ?? "My mix" };
+    return null;
+  }, [pendingMix?.label, pendingMix?.weights, target?.name, target?.risk_point, target?.weights]);
+
+  const routeInputRationale = React.useCallback(() => (
+    rationale.trim() || plan.rationale?.trim() || ROUTE_INPUT_RATIONALE
+  ), [plan.rationale, rationale]);
+
+  const commitTargetAndPriceRoute = async () => {
+    const payload = targetPayload();
+    if (!payload) return;
+    setSaving(true);
+    setError(null);
+    try {
+      if (pendingMix?.weights) {
+        const saved = await setTransitionTarget(plan.id, payload, routeInputRationale());
+        onSaved(saved.plan);
+      }
+      if (ips || nameLimit != null) {
+        setIps(await commitIps(plan.id, {
+          rationale: routeInputRationale(),
+          drift_band_pct: drift,
+          single_name_limit_pct: nameLimit,
+          review_cadence: cadence,
+          revisit,
+        }));
+      }
+      onNext?.();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const commit = async () => {
     if (tooShort || needsRevisit) return;
@@ -103,10 +152,11 @@ export function PolicyStage({
     try {
       // A mix carried in from the lab becomes the plan's target first —
       // otherwise the statement would describe a mix the plan never recorded.
-      if (pendingMix?.weights) {
+      const payload = targetPayload();
+      if (payload) {
         const saved = await setTransitionTarget(
           plan.id,
-          { weights: pendingMix.weights, label: pendingMix.label ?? "My mix" },
+          payload,
           rationale.trim(),
         );
         onSaved(saved.plan);
@@ -119,6 +169,7 @@ export function PolicyStage({
         revisit,
       }));
       try { sessionStorage.removeItem("dawo_pending_name_limit"); } catch { /* ignore */ }
+      onPolicySaved?.();
     } catch (err) {
       setError(err);
     } finally {
@@ -130,19 +181,21 @@ export function PolicyStage({
     return (
       <div style={{ display: "grid", gap: SPACE.xl }}>
         <SectionHeading
-          lede="Policy comes after the thing you are willing to hold. Build or freeze a mix first; any single-company limit you set is kept and carried into this statement."
+          lede={mode === "target"
+            ? "Choose the destination before looking at tax. Dawo needs a target to price; the reason and watch rules come after you have seen the route."
+            : "Save the decision after there is a target. Any single-company limit you set is kept and carried into this record."}
         />
         <Card>
           <div style={{ display: "grid", gap: SPACE.md, maxWidth: 620 }}>
-            <div style={TYPE.microLabel}>No policy mix yet</div>
+            <div style={TYPE.microLabel}>No target yet</div>
             <p style={{ ...TYPE.body, color: "var(--text-2)", margin: 0, lineHeight: 1.65 }}>
               {nameLimit != null
-                ? `Your ${nameLimit}% single-company limit is saved for this draft. Build the target mix it belongs to, then record the policy and price the route.`
-                : "Use Build to choose the target mix first. Then this page can turn it into a policy with a reason, guardrails and revisit conditions."}
+                ? `Your ${nameLimit}% single-company limit is saved for this draft. Build the target mix it belongs to, then Dawo can price the route.`
+                : "Use Exposure to build the target mix first. Then Dawo can price the after-tax route and turn the decision into a record."}
             </p>
             {onBuild && (
               <button type="button" onClick={onBuild} style={{ ...primaryButton, justifySelf: "start" }}>
-                Build a mix →
+                Build target mix →
               </button>
             )}
           </div>
@@ -151,12 +204,91 @@ export function PolicyStage({
     );
   }
 
-  const weights = pendingMix?.weights ?? target?.weights ?? {};
+  if (mode === "target") {
+    return (
+      <div style={{ display: "grid", gap: SPACE.xl }}>
+        <SectionHeading
+          lede="Confirm what Dawo should price. This saves the target and any single-company limit as route inputs; the final reason and watch rules come after the route."
+        />
+
+        <div style={{ display: "grid", gap: SPACE.xl, gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))" }}>
+          <Card>
+            <div style={{ display: "grid", gap: SPACE.md }}>
+              <div style={TYPE.microLabel}>Target to price</div>
+              <div style={{ display: "grid", gap: 5 }}>
+                {Object.entries(weights)
+                  .sort(([, a], [, b]) => (b as number) - (a as number))
+                  .map(([asset, weight]) => (
+                    <div key={asset} style={{ display: "flex", justifyContent: "space-between", ...TYPE.caption }}>
+                      <span style={{ color: "var(--text-2)" }}>{asset.replace(/_/g, " ")}</span>
+                      <span style={TYPE.numeric}>{pct(weight as number, 0)}</span>
+                    </div>
+                  ))}
+              </div>
+              {target?.source === "researched_point" && target.name && (
+                <Caveat>Taken from the researched point “{target.name}”.</Caveat>
+              )}
+              {(pendingMix || target?.source === "lab_mix") && (
+                <Caveat>Built by you in the lab, not taken from the research.</Caveat>
+              )}
+            </div>
+          </Card>
+
+          <Card>
+            <div style={{ display: "grid", gap: SPACE.md }}>
+              <div style={TYPE.microLabel}>Concentration limit for pricing</div>
+              <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <span style={{ ...TYPE.body, flex: 1 }}>No single company above</span>
+                <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  <input type="number" min={1} max={50} step={1} value={nameLimit ?? ""}
+                    placeholder="—"
+                    onChange={(e) => setNameLimit(e.target.value === "" ? null : Number(e.target.value))}
+                    style={numberInput} aria-label="Single-company limit in percent of the portfolio" />
+                  <span style={TYPE.caption}>%</span>
+                </span>
+              </label>
+              {nameLimit == null && (
+                <button
+                  type="button"
+                  onClick={() => setNameLimit(10)}
+                  style={{ ...chip, justifySelf: "start", borderStyle: "solid" }}
+                >
+                  Use 10% as a single-company limit
+                </button>
+              )}
+              <div style={{ ...TYPE.caption, fontSize: "0.72rem", lineHeight: 1.5 }}>
+                Optional, but useful when the problem is one company rather than the whole asset mix.
+                If set, the route prices bringing each name down to it before measuring the asset classes.
+              </div>
+              <Caveat>
+                This is not the final decision record. It is the input needed so the route
+                can show the tax and timing consequences.
+              </Caveat>
+            </div>
+          </Card>
+        </div>
+
+        {error && <ErrorNote detail={error} />}
+
+        <div style={{ display: "flex", gap: SPACE.md, alignItems: "center", flexWrap: "wrap" }}>
+          <button type="button" onClick={commitTargetAndPriceRoute} disabled={saving}
+            style={{ ...primaryButton, opacity: saving ? 0.5 : 1, cursor: saving ? "not-allowed" : "pointer" }}>
+            {saving ? "Saving target…" : "Price the route →"}
+          </button>
+          {onBuild && (
+            <button type="button" onClick={onBuild} style={{ ...chip, borderStyle: "solid", padding: "7px 13px" }}>
+              Change target mix
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div style={{ display: "grid", gap: SPACE.xl }}>
       <SectionHeading
-        lede="What you hold, why, when you rebalance, and what would change your mind. Written by you — the lab supplied the evidence and checked the arithmetic. When it is written, the path works out what getting there costs."
+        lede="Now that the route has shown the tax, timing and concentration trade-off, write the decision you want to come back to. This is the record Dawo can watch."
       />
 
       <div style={{ display: "grid", gap: SPACE.xl, gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))" }}>
@@ -336,21 +468,17 @@ export function PolicyStage({
       <div style={{ display: "flex", gap: SPACE.md, alignItems: "center", flexWrap: "wrap" }}>
         <button type="button" onClick={commit} disabled={cannotRecord}
           style={{ ...primaryButton, opacity: cannotRecord ? 0.5 : 1, cursor: cannotRecord ? "not-allowed" : "pointer" }}>
-          {saving ? "Recording…" : ips ? "Record a new version" : "Record this policy"}
+          {saving ? "Saving…" : hasDecisionRecord ? "Save a new version" : "Save decision"}
         </button>
         {tooShort && <span style={TYPE.caption}>A policy needs the reason for the target.</span>}
         {!tooShort && needsRevisit && <span style={TYPE.caption}>Add one condition that would bring you back.</span>}
-        {ips && (
-          <button type="button" onClick={onNext} style={{ ...chip, borderStyle: "solid", padding: "7px 13px" }}>
-            See what getting there costs →
-          </button>
-        )}
+        {hasDecisionRecord && <span style={TYPE.caption}>Saved. The watch list uses these conditions.</span>}
       </div>
 
       {/* The document, not a receipt. This is the artifact that gets compared
           to what an adviser hands over — which is the comparison the whole
           product wants to be measured on. */}
-      {ips && (
+      {hasDecisionRecord && ips && (
         <PolicyDocument planId={plan.id} current={ips.current} history={ips.history} />
       )}
     </div>

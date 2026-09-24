@@ -536,8 +536,8 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(STAGE_RAIL_SRC).toContain("lockedNotice");
     expect(POLICY_STAGE_SRC).toContain("const needsRevisit = revisit.length === 0");
     expect(POLICY_STAGE_SRC).toContain("Use 10% as a single-company limit");
-    expect(POLICY_STAGE_SRC).toContain("Build a mix");
-    expect(PATH_STAGE_SRC).toContain("No transition under this policy");
+    expect(POLICY_STAGE_SRC).toContain("Build target mix");
+    expect(PATH_STAGE_SRC).toContain("No transition under this target");
     expect(PATH_STAGE_SRC).toContain("onBackToPolicy");
     expect(PATH_STAGE_SRC).toContain("Add a concentration limit");
   });
@@ -551,6 +551,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(POLICY_STAGE_SRC).toContain("if (cancelled || !res) return");
     expect(POLICY_STAGE_SRC).toContain('aria-label="Policy rationale"');
     expect(TRACKING_STAGE_SRC).toContain('plan.target?.risk_point?.trim() || "Target mix"');
+    expect(TRACKING_STAGE_SRC).toContain("Written into this plan");
     expect(TRACKING_STAGE_SRC).not.toContain('plan.target?.risk_point ?? "—"');
     expect(PLAN_SCREEN_SRC).toContain("Reset sample plan");
     expect(GLOBALS_SRC).toContain(".mobileContentZone [data-plan-screen]");

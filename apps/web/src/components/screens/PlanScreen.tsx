@@ -259,31 +259,56 @@ function IntentStat({ label, value, tone }: { label: string; value: string; tone
 function PlanWorkflowHeader({
   stage,
   hasTarget,
+  hasSavedTarget,
   hasDecisionIntent,
   onBuild,
   onPolicy,
+  onRoute,
+  onWatch,
   onReset,
   resetting,
 }: {
   stage: StageKey;
   hasTarget: boolean;
+  hasSavedTarget: boolean;
   hasDecisionIntent: boolean;
   onBuild: () => void;
   onPolicy: () => void;
+  onRoute: () => void;
+  onWatch: () => void;
   onReset?: () => void;
   resetting?: boolean;
 }) {
   const step =
-    stage === "target" ? "Choose target policy"
-      : stage === "path" ? "Price the transition"
-        : stage === "tracking" ? "Set watch conditions"
-          : "Know concentration";
+    stage === "target" ? "Choose target"
+      : stage === "path" ? "Price route"
+        : stage === "tracking" ? "Save and watch"
+          : "Understand exposure";
   const title = hasDecisionIntent
     ? "Turn the read into a portfolio decision."
-    : "Know concentration, choose the rule, price the move, then set what brings you back.";
-  const body = hasTarget
-    ? "A target is on the table. The rest of Plan is about proving whether the move is worth the tax, timing and concentration trade-off."
-    : "Start by using the concentration map and mix lab together. Once a mix is frozen, Dawo can price the after-tax route and write the watch conditions against it.";
+    : "Turn a big position into a decision you can revisit.";
+  const body =
+    stage === "target"
+      ? hasSavedTarget
+        ? "The target is saved. You can price the route now, or adjust the concentration limit Dawo should use while pricing it."
+        : "Confirm the target Dawo should price. The reason and watch rules come after you have seen the route."
+      : stage === "path"
+        ? "Compare the after-tax route before writing the final record. The point is not just what to change, but what changing costs."
+        : stage === "tracking"
+          ? "Save the reason, guardrails and watch conditions while the route is still fresh."
+          : hasTarget
+            ? "A target is on the table. Review exposure if needed, or move on to the route."
+            : "Start with the concentration map and mix lab. Once there is a target, Dawo can price the after-tax route.";
+  const primary =
+    stage === "lab"
+      ? { label: hasTarget ? "Review target" : "Build target mix", onClick: hasTarget ? onPolicy : onBuild, disabled: false }
+      : stage === "target"
+        ? hasSavedTarget
+          ? { label: "Price route", onClick: onRoute, disabled: false }
+          : null
+        : stage === "path"
+          ? { label: "Save decision", onClick: onWatch, disabled: false }
+          : null;
 
   return (
     <Card>
@@ -315,14 +340,11 @@ function PlanWorkflowHeader({
           </p>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {!hasTarget && (
-            <button type="button" onClick={onBuild} style={smallAction}>
-              Build and freeze a mix
+          {primary && (
+            <button type="button" onClick={primary.onClick} disabled={primary.disabled} style={{ ...smallAction, opacity: primary.disabled ? 0.55 : 1 }}>
+              {primary.label}
             </button>
           )}
-          <button type="button" onClick={onPolicy} style={smallActionSecondary}>
-            {hasTarget ? "Review policy" : "Write the rule"}
-          </button>
           {onReset && (
             <button type="button" onClick={onReset} disabled={resetting} style={{ ...smallActionSecondary, opacity: resetting ? 0.55 : 1 }}>
               {resetting ? "Resetting…" : "Reset sample plan"}
@@ -394,6 +416,7 @@ export function PlanScreen({
   const [focusTaxCostMap, setFocusTaxCostMap] = React.useState(() => hasTaxCostMapFocus() || isTaxCostMapHash() || intentNeedsTaxMap(initialDecisionIntent));
   const [taxMapUsefulReady, setTaxMapUsefulReady] = React.useState(false);
   const [resettingSamplePlan, setResettingSamplePlan] = React.useState(false);
+  const [policyRefresh, setPolicyRefresh] = React.useState(0);
   const rootRef = React.useRef<HTMLDivElement | null>(null);
 
   React.useEffect(() => {
@@ -515,6 +538,7 @@ export function PlanScreen({
   };
 
   const hasTarget = Boolean(plan?.target?.weights || pendingMix?.weights);
+  const hasSavedTarget = Boolean(plan?.target?.weights);
   const taxMapFirstMode = stage === "lab" && !decisionIntent && (focusTaxCostMap || isTaxCostMapHash());
 
   const resetSamplePlan = React.useCallback(async () => {
@@ -613,9 +637,12 @@ export function PlanScreen({
         <PlanWorkflowHeader
           stage={stage}
           hasTarget={hasTarget}
+          hasSavedTarget={hasSavedTarget}
           hasDecisionIntent={Boolean(decisionIntent)}
           onBuild={() => goTo("lab")}
           onPolicy={() => goTo("target")}
+          onRoute={() => goTo("path")}
+          onWatch={() => goTo("tracking")}
           onReset={isDemoSession ? resetSamplePlan : undefined}
           resetting={resettingSamplePlan}
         />
@@ -650,9 +677,13 @@ export function PlanScreen({
         )}
         {stage === "target" && (
           <PolicyStage
+            mode="target"
             plan={plan}
             pendingMix={pendingMix}
-            onSaved={setPlan}
+            onSaved={(next) => {
+              setPlan(next);
+              setPendingMix(null);
+            }}
             onNext={() => goTo("path")}
             onBuild={() => goTo("lab")}
           />
@@ -665,7 +696,22 @@ export function PlanScreen({
             onBackToPolicy={() => goTo("target")}
           />
         )}
-        {stage === "tracking" && <TrackingStage plan={plan} currency={plan.base_currency} />}
+        {stage === "tracking" && (
+          <div style={{ display: "grid", gap: SPACE.xl }}>
+            <PolicyStage
+              mode="final"
+              plan={plan}
+              pendingMix={pendingMix}
+              onSaved={(next) => {
+                setPlan(next);
+                setPendingMix(null);
+              }}
+              onPolicySaved={() => setPolicyRefresh((n) => n + 1)}
+              onBuild={() => goTo("lab")}
+            />
+            <TrackingStage plan={plan} currency={plan.base_currency} refreshKey={policyRefresh} />
+          </div>
+        )}
       </div>
       </div>
     </Frame>

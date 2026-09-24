@@ -126,8 +126,8 @@ describe("every rail tab gets its own copilot opener", () => {
       />,
     );
     const text = container.textContent ?? "";
-    expect(text).toContain("Write the policy before the trade");
-    expect(text).toContain("Add watch conditions");
+    expect(text).toContain("Choose the target to price");
+    expect(text).toContain("What comes later?");
     expect(text).not.toContain("Crash-test");
   });
 

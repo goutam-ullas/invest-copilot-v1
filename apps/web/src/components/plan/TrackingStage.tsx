@@ -35,23 +35,37 @@ const SLEEVE_LABELS: Record<string, string> = {
   cash: "Cash",
 };
 
-export function TrackingStage({ plan, currency }: { plan: TransitionPlan; currency: string }) {
+export function TrackingStage({ plan, currency, refreshKey = 0 }: { plan: TransitionPlan; currency: string; refreshKey?: number }) {
   const target = plan.target?.weights ?? {};
   const position = plan.position;
   // The band the person set in the policy (register item 36): the trigger
   // quotes it rather than a number written into the copy.
   const [band, setBand] = useState<number | null>(null);
   const [nameLimit, setNameLimit] = useState<number | null>(null);
+  const [policyRationale, setPolicyRationale] = useState<string | null>(null);
+  const [policyDate, setPolicyDate] = useState<string | null>(null);
+  const [authoredRevisit, setAuthoredRevisit] = useState<string[]>([]);
   const [quickTriggers, setQuickTriggers] = useState<ClassifiedRevisitTrigger[]>([]);
   useEffect(() => {
     let alive = true;
     getIps(plan.id).then((r: any) => {
       if (!alive) return;
-      if (r?.current?.drift_band_pct != null) setBand(Number(r.current.drift_band_pct));
-      if (r?.current?.single_name_limit_pct != null) setNameLimit(Number(r.current.single_name_limit_pct));
+      if (!r?.current) {
+        setBand(null);
+        setNameLimit(null);
+        setPolicyRationale(null);
+        setPolicyDate(null);
+        setAuthoredRevisit([]);
+        return;
+      }
+      setBand(r.current.drift_band_pct != null ? Number(r.current.drift_band_pct) : null);
+      setNameLimit(r.current.single_name_limit_pct != null ? Number(r.current.single_name_limit_pct) : null);
+      setPolicyRationale(r.current.rationale ?? null);
+      setPolicyDate(r.current.created_at ?? null);
+      setAuthoredRevisit(Array.isArray(r.current.revisit) ? r.current.revisit.filter(Boolean) : []);
     }).catch(() => undefined);
     return () => { alive = false; };
-  }, [plan.id]);
+  }, [plan.id, refreshKey]);
 
   useEffect(() => {
     const load = () => {
@@ -70,6 +84,8 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
   const unpriced = position?.unpriced ?? [];
   const targetHeadline = plan.target?.risk_point?.trim() || "Target mix";
   const targetEquityShare = plan.target?.equity_share ?? target.global_equity ?? null;
+  const recordedRationale = policyRationale || plan.rationale || "No decision reason recorded yet.";
+  const recordedDate = policyDate ?? plan.updated_at;
 
   return (
     <div style={{ display: "grid", gap: 24 }}>
@@ -93,7 +109,7 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
               maxWidth: "62ch",
             }}
           >
-            {plan.rationale || "No reason recorded."}
+            {recordedRationale}
           </blockquote>
           <div style={{ display: "grid", gap: 10, maxWidth: 460 }}>
             <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
@@ -123,7 +139,7 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
             </div>
           </div>
           <div style={{ fontSize: "0.7rem", color: "var(--muted)" }}>
-            Recorded {new Date(plan.updated_at).toLocaleDateString()} against the{" "}
+            Recorded {new Date(recordedDate).toLocaleDateString()} against the{" "}
             {position?.holding_count ?? "—"} priced holdings then, {money(position?.total_value ?? null, currency)}
             {unpriced.length > 0
               ? `; ${unpriced.map((u) => u.symbol).join(", ")} had no price and ${unpriced.length === 1 ? "is" : "are"} not counted, so the header's total can differ`
@@ -134,7 +150,7 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
 
       <div>
         <div style={{ fontSize: "0.62rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 12 }}>
-          What to watch
+          Watch list
         </div>
         <div style={{ display: "grid", gap: 12 }}>
           {quickTriggers.length > 0 && (
@@ -151,6 +167,27 @@ export function TrackingStage({ plan, currency }: { plan: TransitionPlan; curren
                       </div>
                       <div style={{ fontSize: "0.76rem", color: "var(--text-2)", lineHeight: 1.55 }}>
                         {trigger.note} At save time, all-in exposure was {pct(trigger.exposurePct / 100, 1)} against a {pct(trigger.targetWeightPct / 100, 0)} target.
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </Card>
+          )}
+          {authoredRevisit.length > 0 && (
+            <Card>
+              <div style={{ padding: "16px 20px", display: "grid", gap: 10 }}>
+                <div style={{ fontSize: "0.62rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600 }}>
+                  Written into this plan
+                </div>
+                <div style={{ display: "grid", gap: 8 }}>
+                  {authoredRevisit.map((line, index) => (
+                    <div key={`${index}-${line}`} style={{ display: "grid", gap: 4, paddingBottom: 8, borderBottom: "1px solid var(--border-soft, var(--border))" }}>
+                      <div style={{ fontSize: "0.82rem", fontWeight: 650, color: "var(--text)" }}>
+                        Revisit when
+                      </div>
+                      <div style={{ fontSize: "0.78rem", color: "var(--text-2)", lineHeight: 1.65, maxWidth: "66ch" }}>
+                        {line}
                       </div>
                     </div>
                   ))}

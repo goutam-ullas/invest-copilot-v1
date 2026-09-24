@@ -18,10 +18,10 @@ import { VIEW_TITLES } from "@/components/views/viewTitles";
 // noun that said nothing. Each of these is now a plain phrase somebody can act
 // on without being taught the vocabulary first.
 export const STAGES = [
-  { key: "lab", label: "Build", blurb: "Try an asset mix and see what it did" },
-  { key: "target", label: "Your policy", blurb: "Freeze a mix and say why" },
-  { key: "path", label: "Getting there", blurb: "What the move would cost, after tax" },
-  { key: "tracking", label: "What to watch", blurb: "The conditions that bring you back" },
+  { key: "lab", label: "Exposure", blurb: "See what you own and test a mix" },
+  { key: "target", label: "Target", blurb: "Choose what Dawo should price" },
+  { key: "path", label: "Route", blurb: "Tax and timing to get there" },
+  { key: "tracking", label: "Save & watch", blurb: "Record why and what brings you back" },
 ] as const;
 
 export type StageKey = (typeof STAGES)[number]["key"];
@@ -39,7 +39,7 @@ export function StageRail({
 }) {
   const reachedIndex = STAGES.findIndex((s) => s.key === reached);
   const lockedNotice = !hasTarget
-    ? "Build and freeze a mix before Getting there can price a route or What to watch can monitor it."
+    ? "Choose a target before Route can price it or Save & watch can record it."
     : undefined;
 
   return (
@@ -60,7 +60,7 @@ export function StageRail({
           key: stage.key as StageKey,
           label: stage.label,
           disabled: gated || index > Math.max(reachedIndex + 1, 0),
-          hint: gated ? "Choose a target first — there is no path without one." : stage.blurb,
+          hint: gated ? "Choose a target first — there is no route without one." : stage.blurb,
         };
       })}
     />

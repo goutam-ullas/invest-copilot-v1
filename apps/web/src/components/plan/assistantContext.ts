@@ -8,8 +8,8 @@ export type PlanAssistantContext = {
 };
 
 export function planStageName(stage: StageKey): string {
-  if (stage === "lab") return "Build";
-  if (stage === "target") return "Your policy";
-  if (stage === "path") return "Getting there";
-  return "What to watch";
+  if (stage === "lab") return "Exposure";
+  if (stage === "target") return "Target";
+  if (stage === "path") return "Route";
+  return "Save & watch";
 }

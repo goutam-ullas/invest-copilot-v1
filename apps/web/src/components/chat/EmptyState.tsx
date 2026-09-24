@@ -264,12 +264,12 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
     const plan = props.planAssistantContext;
     if (plan?.stage === "target") {
       return {
-        heading: "Write the policy before the trade",
+        heading: "Choose the target to price",
         cards: [
-          { icon: "M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z", label: "Draft my reason", subtitle: "Turn the target into a durable rule", message: "Help me write a concise reason for this policy that will still make sense in two years. Keep it specific to concentration, risk and taxes." },
-          { icon: "M4 6h16M4 12h8m-8 6h16", label: "Use a 10% name limit", subtitle: "Price single-name concentration first", message: "Set a 10% single-company limit in my Plan policy and explain what it changes before the route is priced." },
-          { icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", label: "Add watch conditions", subtitle: "What would bring me back", message: "Suggest specific revisit conditions for this policy: concentration, tax lot timing, thesis breaks and life changes." },
-          { icon: "M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z", label: "What does policy unlock?", subtitle: "Why the next stage is gated", message: "Explain what Dawo can price after I record a policy, and what cannot be priced before that." },
+          { icon: "M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z", label: "Check this target", subtitle: "Before pricing the route", message: "Stress-test the target I chose before route pricing. What concentration, risk, or tax trade-off should I notice?" },
+          { icon: "M4 6h16M4 12h8m-8 6h16", label: "Use a 10% name limit", subtitle: "Price single-name concentration first", message: "Set a 10% single-company limit as a route input and explain what it changes before pricing." },
+          { icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", label: "What comes later?", subtitle: "Save & watch", message: "After I price the route, what should I write down in Save & watch so the decision is useful later?" },
+          { icon: "M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z", label: "Why target first?", subtitle: "Why the route is gated", message: "Explain why Dawo needs a saved target before it can price the route." },
         ],
       };
     }
@@ -277,7 +277,7 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
       return {
         heading: "Price the path",
         cards: [
-          { icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z", label: "Which route costs least?", subtitle: "Tax now vs exposure longer", message: "Compare the routes in Getting there. Which one has the lowest explicit cost, and what exposure risk does it keep?" },
+          { icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z", label: "Which route costs least?", subtitle: "Tax now vs exposure longer", message: "Compare the routes. Which one has the lowest explicit cost, and what exposure risk does it keep?" },
           { icon: "M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3", label: "What lot should wait?", subtitle: "Dates that change the math", message: "Look at the tax-aware route and tell me which lots or dates matter most before I act." },
           { icon: "M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z", label: "What creates the tax bill?", subtitle: "Gains, wash sales and currency", message: "Explain the largest sources of cost in this transition route: realized gains, wash sale constraints, currency and trading costs." },
           { icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", label: "What if I take 2 years?", subtitle: "Slower route trade-off", message: "Compare doing this over two years versus immediately. What tax relief do I get, and what concentration risk remains?" },

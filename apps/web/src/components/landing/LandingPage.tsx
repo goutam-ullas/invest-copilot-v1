@@ -420,7 +420,7 @@ export function LandingPage() {
         <h2 className="landingSectionTitle">Compare hold, trim now, and trim later.</h2>
         <p className="landingSectionSub">
           Change the target, see the lot-level tax cost, timing trade-off, concentration impact,
-          and route from today&apos;s holdings to the policy you choose to write.
+          and route from today&apos;s holdings to the target you choose to price.
         </p>
         <div className="landingDecisionPathGrid" aria-label="decision paths">
           {DECISION_PATHS.map(([title, body]) => (
@@ -433,7 +433,7 @@ export function LandingPage() {
         <div className="landingPlanGrid">
           <div>
             <div className="landingProofCard">
-              <div className="landingProofLabel">Your policy</div>
+              <div className="landingProofLabel">Target mix</div>
               {DEMO_MIX.map((m) => (
                 <div key={m.label} className="landingMixRow">
                   <div className="landingMixTop"><span>{m.label}</span><b>{m.pct}%</b></div>

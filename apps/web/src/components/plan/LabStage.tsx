@@ -270,7 +270,7 @@ export function LabStage({
           cover a shorter window than expected, and — the part that was missing
           entirely — where this leads. Somebody arriving from their own
           concentration figure above needs to see that a mix here becomes a
-          policy, and a policy becomes a costed path. */}
+          target, and a target becomes a costed route. */}
       {/* Only in the app. The public /lab page carries this same copy as its
           page heading, and rendering both put the identical sentence on screen
           twice — which is what moving it here did until somebody looked. */}
@@ -286,8 +286,8 @@ export function LabStage({
           Nothing here optimises or scores a mix.
         </div>
         <div style={{ ...TYPE.caption, lineHeight: 1.65 }}>
-          When one looks right, freeze it as your policy — then Dawo works out
-          what getting there would cost, lot by lot, after tax.
+          When one looks right, use it as the target — then Dawo works out what
+          getting there would cost, lot by lot, after tax.
         </div>
       </div>
       )}
@@ -727,7 +727,7 @@ export function LabStage({
           }}
           style={{ ...primaryButton, opacity: balanced ? 1 : 0.5, cursor: balanced ? "pointer" : "not-allowed" }}
         >
-          Freeze this as my policy →
+          Use this as my target →
         </button>
       </div>
     </div>

@@ -25,7 +25,7 @@ type CheckItem = {
 
 const ITEMS: CheckItem[] = [
   { key: "portfolio", label: "Run exposure check", description: "Manual entry, CSV, screenshot, or read-only broker", icon: "1" },
-  { key: "goal", label: "Write the rule", description: "Set a target mix or single-company limit", icon: "2" },
+  { key: "goal", label: "Choose a target", description: "Set a target mix or single-company limit", icon: "2" },
   { key: "chat", label: "Ask the decision question", description: "Try: \"What would cutting my largest position cost?\"", icon: "3" },
 ];
 

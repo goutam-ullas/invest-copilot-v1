@@ -232,15 +232,15 @@ function planChips(holdings: Holding[], context?: PlanAssistantContext | null): 
   const largest = holdings[0]?.symbol;
   if (context?.stage === "target") {
     return [
-      { label: "Draft my reason", message: "Help me write a concise reason for this policy that will still make sense in two years. Keep it specific to concentration, risk and taxes." },
-      { label: "Add a revisit trigger", message: "Suggest specific conditions that would bring me back to this Plan: concentration drift, thesis breaks, tax dates and life changes." },
-      { label: "Use 10% name limit", message: "Set a 10% single-company limit in my Plan policy and explain what that changes before route pricing." },
-      { label: "Why is policy gated?", message: "Explain why Getting there needs a recorded target policy before Dawo can price the route." },
+      { label: "Check this target", message: "Stress-test the target I chose before route pricing. What concentration, risk, or tax trade-off should I notice?" },
+      { label: "Use 10% name limit", message: "Set a 10% single-company limit as a route input and explain what that changes before pricing." },
+      { label: "Why target first?", message: "Explain why Dawo needs a saved target before it can price the route." },
+      { label: "What comes after route?", message: "After I price the route, what should I write down in Save & watch so the decision is useful later?" },
     ];
   }
   if (context?.stage === "path") {
     return [
-      { label: "Which route costs least?", message: "Compare the routes in Getting there. Which one has the lowest explicit cost, and what exposure risk does it keep?" },
+      { label: "Which route costs least?", message: "Compare the routes. Which one has the lowest explicit cost, and what exposure risk does it keep?" },
       { label: "What lot should wait?", message: "Look at the tax-aware route and tell me which lots or dates matter most before I act." },
       { label: "Why this tax bill?", message: "Explain the largest sources of cost in this transition route: realized gains, wash sale constraints, currency and trading costs." },
       { label: "Try 2 years", message: "Compare doing this over two years versus immediately. What tax relief do I get, and what concentration risk remains?" },
@@ -256,7 +256,7 @@ function planChips(holdings: Holding[], context?: PlanAssistantContext | null): 
   }
   if (context?.stage === "lab") {
     const chips: SuggestionChip[] = [
-      { label: "Set 10% name limit", message: "Use the tax-cost map to set a 10% single-company limit, then show what that would cost before I record a policy." },
+      { label: "Set 10% name limit", message: "Use the tax-cost map to set a 10% single-company limit, then show what that would cost before I save the decision." },
       { label: "Add 10% gold", message: "In the strategy lab, add 10% gold to the current mix and take it from equity. What changes?" },
       { label: "What happened in 2022?", message: "What did this mix do through the 2022 inflation and rate shock, and why?" },
     ];

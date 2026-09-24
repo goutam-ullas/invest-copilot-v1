@@ -123,18 +123,18 @@ export function PathStage({
     return (
       <div style={{ display: "grid", gap: 24 }}>
         <SectionHeading
-          title="No transition under this policy"
+          title="No transition under this target"
           lede="The target you recorded matches the current priced book closely enough that no sale is needed."
         />
         <Card>
           <div style={{ padding: 16, display: "grid", gap: 12, color: "var(--text-2)", fontSize: 14, lineHeight: 1.65 }}>
             <div>
               If your real concern is single-name concentration, add a single-company
-              limit in Your policy. If you meant to change the asset mix, go back to
-              Build and freeze a different target.
+              limit in Target. If you meant to change the asset mix, go back to
+              Exposure and choose a different target.
             </div>
             <div>
-              If this is intentionally a hold policy, continue to What to watch and
+              If this is intentionally a hold decision, continue to Save & watch and
               record the drift or thesis conditions that would bring you back.
             </div>
           </div>
@@ -146,7 +146,7 @@ export function PathStage({
             </button>
           )}
           <button type="button" onClick={onNext} style={primaryButton}>
-            Set what would change your mind →
+            Save decision →
           </button>
         </div>
       </div>
@@ -379,7 +379,7 @@ export function PathStage({
 
       <div>
         <button type="button" onClick={onNext} style={primaryButton}>
-          Set what would change your mind →
+          Save decision →
         </button>
       </div>
     </div>

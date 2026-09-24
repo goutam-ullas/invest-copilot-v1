@@ -85,4 +85,28 @@ describe("TrackingStage", () => {
     expect(screen.getByText(/ACME: Vest date · Due now ·/)).toBeTruthy();
     expect(screen.getByText(/all-in exposure was 41\.5% against a 15% target/)).toBeTruthy();
   });
+
+  it("puts the user's written revisit conditions into the watch list", async () => {
+    const client = await import("@/lib/client");
+    (client.getIps as any).mockResolvedValue({
+      ok: true,
+      current: {
+        drift_band_pct: 6,
+        single_name_limit_pct: null,
+        rationale: "I want the tax cost to be worth the lower concentration risk.",
+        created_at: "2026-09-02T00:00:00.000Z",
+        revisit: [
+          "My income no longer depends on the same company.",
+          "The position grows back above the limit I wrote down.",
+        ],
+      },
+    });
+
+    render(<TrackingStage plan={plan} currency="USD" />);
+
+    await waitFor(() => expect(screen.getByText("Written into this plan")).toBeTruthy());
+    expect(screen.getByText("I want the tax cost to be worth the lower concentration risk.")).toBeTruthy();
+    expect(screen.getByText("My income no longer depends on the same company.")).toBeTruthy();
+    expect(screen.getByText("The position grows back above the limit I wrote down.")).toBeTruthy();
+  });
 });
