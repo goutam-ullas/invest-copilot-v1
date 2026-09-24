@@ -12,6 +12,7 @@
 
 import React, { useEffect, useState } from "react";
 import { getIps, type TransitionPath, type TransitionPlan, type TrueConcentration } from "@/lib/client";
+import type { RouteChoice } from "./PathStage";
 import {
   SAVED_REVISIT_TRIGGER_EVENT,
   classifySavedRevisitTriggers,
@@ -40,12 +41,14 @@ export function TrackingStage({
   currency,
   refreshKey = 0,
   route,
+  routeChoice,
   concentration,
 }: {
   plan: TransitionPlan;
   currency: string;
   refreshKey?: number;
   route?: TransitionPath | null;
+  routeChoice?: RouteChoice | null;
   concentration?: TrueConcentration | null;
 }) {
   const target = plan.target?.weights ?? {};
@@ -57,6 +60,7 @@ export function TrackingStage({
   const [policyRationale, setPolicyRationale] = useState<string | null>(null);
   const [policyDate, setPolicyDate] = useState<string | null>(null);
   const [authoredRevisit, setAuthoredRevisit] = useState<string[]>([]);
+  const [acceptedRoute, setAcceptedRoute] = useState<RouteChoice | null>(routeChoice ?? null);
   const [quickTriggers, setQuickTriggers] = useState<ClassifiedRevisitTrigger[]>([]);
   useEffect(() => {
     let alive = true;
@@ -68,6 +72,7 @@ export function TrackingStage({
         setPolicyRationale(null);
         setPolicyDate(null);
         setAuthoredRevisit([]);
+        setAcceptedRoute(routeChoice ?? null);
         return;
       }
       setBand(r.current.drift_band_pct != null ? Number(r.current.drift_band_pct) : null);
@@ -75,9 +80,10 @@ export function TrackingStage({
       setPolicyRationale(r.current.rationale ?? null);
       setPolicyDate(r.current.created_at ?? null);
       setAuthoredRevisit(Array.isArray(r.current.revisit) ? r.current.revisit.filter(Boolean) : []);
+      setAcceptedRoute((r.current.evidence?.accepted_route as RouteChoice | undefined) ?? routeChoice ?? null);
     }).catch(() => undefined);
     return () => { alive = false; };
-  }, [plan.id, refreshKey]);
+  }, [plan.id, refreshKey, routeChoice]);
 
   useEffect(() => {
     const load = () => {
@@ -150,6 +156,31 @@ export function TrackingStage({
               ))}
             </div>
           </div>
+          {acceptedRoute && (
+            <div
+              style={{
+                display: "flex",
+                gap: 10,
+                alignItems: "baseline",
+                flexWrap: "wrap",
+                padding: "10px 12px",
+                borderRadius: 8,
+                background: "var(--accent-bg, rgba(26,143,212,0.1))",
+                border: "1px solid var(--accent-border, var(--border))",
+                maxWidth: 560,
+              }}
+            >
+              <span style={{ fontSize: "0.62rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--accent-text)", fontWeight: 700 }}>
+                Accepted route
+              </span>
+              <strong style={{ fontSize: "0.82rem", color: "var(--text)" }}>{acceptedRoute.label}</strong>
+              {acceptedRoute.totalCost != null && (
+                <span style={{ fontSize: "0.76rem", color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>
+                  {money(acceptedRoute.totalCost, currency)} estimated explicit cost
+                </span>
+              )}
+            </div>
+          )}
           <div style={{ fontSize: "0.7rem", color: "var(--muted)" }}>
             Recorded {new Date(recordedDate).toLocaleDateString()} against the{" "}
             {position?.holding_count ?? "—"} priced holdings then, {money(position?.total_value ?? null, currency)}

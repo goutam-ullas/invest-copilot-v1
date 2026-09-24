@@ -29,6 +29,16 @@ const SLEEVE_LABELS: Record<string, string> = {
 
 type RouteNarrative = { lede: string; note: string | null };
 
+export type RouteChoice = {
+  years: number;
+  label: string;
+  totalCost: number | null;
+  estimatedTax: number | null;
+  transactionCost: number;
+  exposureNote: string;
+  selectedAt: string;
+};
+
 function routeExplicitCost(route: TransitionRoute): number | null {
   const cost = route.total_cost_of_route ?? route.total_estimated_tax;
   return typeof cost === "number" && Number.isFinite(cost) ? cost : null;
@@ -86,6 +96,18 @@ export function routeNarrativeFor(path: Pick<TransitionPath, "routes">, currency
 
 function isGenericRouteTradeoffNote(note: string): boolean {
   return note.toLowerCase().includes("paying less tax and reaching your target sooner");
+}
+
+function routeChoiceFor(route: TransitionRoute): RouteChoice {
+  return {
+    years: route.years,
+    label: route.label,
+    totalCost: route.total_cost_of_route ?? null,
+    estimatedTax: route.total_estimated_tax ?? null,
+    transactionCost: route.total_transaction_cost,
+    exposureNote: route.exposure_note,
+    selectedAt: new Date().toISOString(),
+  };
 }
 
 function RouteDecisionSummary({ path, currency }: { path: TransitionPath; currency: string }) {
@@ -153,12 +175,16 @@ export function PathStage({
   onNext,
   onBackToPolicy,
   onPathLoaded,
+  selectedRouteYears,
+  onRouteSelected,
 }: {
   planId: number;
   currency: string;
   onNext: () => void;
   onBackToPolicy?: () => void;
   onPathLoaded?: (path: TransitionPath) => void;
+  selectedRouteYears?: number | null;
+  onRouteSelected?: (choice: RouteChoice) => void;
 }) {
   const [path, setPath] = React.useState<TransitionPath | null>(null);
   const [error, setError] = React.useState<any>(null);
@@ -289,7 +315,13 @@ export function PathStage({
           }}
         >
           {path.routes.map((route) => (
-            <RouteCard key={route.years} route={route} currency={currency} />
+            <RouteCard
+              key={route.years}
+              route={route}
+              currency={currency}
+              selected={selectedRouteYears === route.years}
+              onSelect={() => onRouteSelected?.(routeChoiceFor(route))}
+            />
           ))}
         </div>
       </div>
@@ -443,10 +475,20 @@ export function PathStage({
         <Caveat>{path.cost_assumption.excluded}</Caveat>
       </div>
 
-      <div>
-        <button type="button" onClick={onNext} style={primaryButton}>
-          Save decision →
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <button
+          type="button"
+          onClick={onNext}
+          disabled={!selectedRouteYears}
+          style={{ ...primaryButton, opacity: selectedRouteYears ? 1 : 0.5, cursor: selectedRouteYears ? "pointer" : "not-allowed" }}
+        >
+          {selectedRouteYears ? "Save decision →" : "Choose a route first"}
         </button>
+        {!selectedRouteYears && (
+          <span style={{ fontSize: "0.76rem", color: "var(--text-2)", lineHeight: 1.5 }}>
+            Pick the route you would accept so Save & Watch records the actual trade-off.
+          </span>
+        )}
       </div>
     </div>
   );
@@ -542,12 +584,47 @@ function WashSaleCard({
 }
 
 
-function RouteCard({ route, currency }: { route: TransitionRoute; currency: string }) {
+function RouteCard({
+  route,
+  currency,
+  selected,
+  onSelect,
+}: {
+  route: TransitionRoute;
+  currency: string;
+  selected?: boolean;
+  onSelect?: () => void;
+}) {
   return (
-    <Card>
+    <Card
+      style={{
+        borderColor: selected ? "var(--accent-border, var(--accent))" : undefined,
+        background: selected ? "var(--accent-bg, rgba(26,143,212,0.09))" : undefined,
+      }}
+    >
       <div style={{ padding: 16, display: "grid", gap: 16 }}>
         <div style={{ display: "grid", gap: 4 }}>
-          <div style={{ fontSize: "0.9rem", fontWeight: 650, color: "var(--text)" }}>{route.label}</div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+            <div style={{ fontSize: "0.9rem", fontWeight: 650, color: "var(--text)" }}>{route.label}</div>
+            <button
+              type="button"
+              onClick={onSelect}
+              data-selected-route={selected ? "true" : "false"}
+              style={{
+                appearance: "none",
+                border: `1px solid ${selected ? "var(--accent)" : "var(--border)"}`,
+                background: selected ? "var(--accent)" : "transparent",
+                color: selected ? "#fff" : "var(--accent-text)",
+                borderRadius: 999,
+                padding: "4px 9px",
+                fontSize: "0.7rem",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              {selected ? "Selected" : "Use this route"}
+            </button>
+          </div>
           <div style={{ fontSize: "0.74rem", color: "var(--muted)", lineHeight: 1.5 }}>
             {route.exposure_note}
           </div>

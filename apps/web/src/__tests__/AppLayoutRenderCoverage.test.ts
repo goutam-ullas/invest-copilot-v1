@@ -60,6 +60,10 @@ const PLAN_ADAPTIVE_GUIDE_SRC = readFileSync(
   join(__dirname, "..", "components", "plan", "PlanAdaptiveGuide.tsx"),
   "utf8",
 );
+const LAB_STAGE_SRC = readFileSync(
+  join(__dirname, "..", "components", "plan", "LabStage.tsx"),
+  "utf8",
+);
 const POLICY_STAGE_SRC = readFileSync(
   join(__dirname, "..", "components", "plan", "PolicyStage.tsx"),
   "utf8",
@@ -529,12 +533,15 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(SRC).toContain("planAssistantContext={activePlanAssistantContext}");
     expect(SRC).toContain("Math.min(copilotWidth, 420)");
     expect(PLAN_SCREEN_SRC).toContain("onAssistantContextChange?.");
-    expect(PLAN_SCREEN_SRC).toContain("PlanWorkflowHeader");
+    expect(PLAN_SCREEN_SRC).not.toContain("PlanWorkflowHeader");
     expect(PLAN_SCREEN_SRC).toContain("PlanAdaptiveGuide");
+    expect(PLAN_SCREEN_SRC).toContain("jumpToTargetBuilder");
     expect(PLAN_SCREEN_SRC).toContain("getTrueConcentration");
     expect(PLAN_SCREEN_SRC).toContain("getTransitionPath");
-    expect(PLAN_ADAPTIVE_GUIDE_SRC).toContain("Portfolio-aware workflow");
-    expect(PLAN_ADAPTIVE_GUIDE_SRC).toContain("Start from the actual concentration");
+    expect(PLAN_ADAPTIVE_GUIDE_SRC).not.toContain("Portfolio-aware workflow");
+    expect(PLAN_ADAPTIVE_GUIDE_SRC).toContain("data-plan-guide-primary");
+    expect(PLAN_ADAPTIVE_GUIDE_SRC).toContain("Decide how much of that is intentional");
+    expect(PLAN_ADAPTIVE_GUIDE_SRC).toContain("Tax data");
     expect(EMPTY_STATE_SRC).toContain("planAssistantContext");
     expect(COPILOT_PANEL_SRC).toContain('rightView === "plan" ? "strategy"');
     expect(COPILOT_PANEL_SRC).toContain("planPlaceholder(planAssistantContext)");
@@ -545,7 +552,11 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(STAGE_RAIL_SRC).toContain("lockedNotice");
     expect(POLICY_STAGE_SRC).toContain("const needsRevisit = revisit.length === 0");
     expect(POLICY_STAGE_SRC).toContain("Use 10% as a single-company limit");
-    expect(POLICY_STAGE_SRC).toContain("Build target mix");
+    expect(POLICY_STAGE_SRC).toContain("Set target in Exposure");
+    expect(POLICY_STAGE_SRC).toContain("Keep current mix and price this limit");
+    expect(POLICY_STAGE_SRC).toContain("accepted_route");
+    expect(LAB_STAGE_SRC).toContain("Shape the target Dawo should price");
+    expect(CLIENT_SRC).toContain("account_id=");
     expect(PATH_STAGE_SRC).toContain("No transition under this target");
     expect(PATH_STAGE_SRC).toContain("onBackToPolicy");
     expect(PATH_STAGE_SRC).toContain("Add a concentration limit");
@@ -555,6 +566,10 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PATH_STAGE_SRC).toContain("routeNarrativeFor");
     expect(PATH_STAGE_SRC).toContain("RouteDecisionSummary");
     expect(PATH_STAGE_SRC).toContain("Binding trade-off");
+    expect(PATH_STAGE_SRC).toContain("onRouteSelected");
+    expect(PATH_STAGE_SRC).toContain("data-selected-route");
+    expect(PATH_STAGE_SRC).toContain("Choose a route first");
+    expect(TRACKING_STAGE_SRC).toContain("Accepted route");
     expect(PATH_STAGE_SRC).toContain("fastest route is also the lowest explicit cost");
     expect(PATH_STAGE_SRC).not.toContain("They differ only in how fast you take the tax");
     expect(PATH_STAGE_SRC).toContain("isGenericRouteTradeoffNote");

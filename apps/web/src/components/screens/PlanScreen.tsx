@@ -37,9 +37,9 @@ import { LabStage } from "@/components/plan/LabStage";
 import { PositionHeadline } from "@/components/plan/PositionHeadline";
 import { CostToReduce } from "@/components/plan/CostToReduce";
 import { PolicyStage } from "@/components/plan/PolicyStage";
-import { PathStage } from "@/components/plan/PathStage";
+import { PathStage, type RouteChoice } from "@/components/plan/PathStage";
 import { TrackingStage } from "@/components/plan/TrackingStage";
-import { PlanAdaptiveGuide, type TaxCostSignal } from "@/components/plan/PlanAdaptiveGuide";
+import { PlanAdaptiveGuide, type PlanGuideAction, type TaxCostSignal } from "@/components/plan/PlanAdaptiveGuide";
 import { Card, ErrorNote, money, pct } from "@/components/plan/shared";
 import { SPACE, TYPE } from "@/components/ds/tokens";
 import { useAuth } from "@/providers/AuthProvider";
@@ -266,106 +266,6 @@ function IntentStat({ label, value, tone }: { label: string; value: string; tone
   );
 }
 
-function PlanWorkflowHeader({
-  stage,
-  hasTarget,
-  hasSavedTarget,
-  hasDecisionIntent,
-  onBuild,
-  onPolicy,
-  onRoute,
-  onWatch,
-  onReset,
-  resetting,
-}: {
-  stage: StageKey;
-  hasTarget: boolean;
-  hasSavedTarget: boolean;
-  hasDecisionIntent: boolean;
-  onBuild: () => void;
-  onPolicy: () => void;
-  onRoute: () => void;
-  onWatch: () => void;
-  onReset?: () => void;
-  resetting?: boolean;
-}) {
-  const step =
-    stage === "target" ? "Choose target"
-      : stage === "path" ? "Price route"
-        : stage === "tracking" ? "Save and watch"
-          : "Understand exposure";
-  const title = hasDecisionIntent
-    ? "Turn the read into a portfolio decision."
-    : "Turn a big position into a decision you can revisit.";
-  const body =
-    stage === "target"
-      ? hasSavedTarget
-        ? "The target is saved. You can price the route now, or adjust the concentration limit Dawo should use while pricing it."
-        : "Confirm the target Dawo should price. The reason and watch rules come after you have seen the route."
-      : stage === "path"
-        ? "Compare the after-tax route before writing the final record. The point is not just what to change, but what changing costs."
-        : stage === "tracking"
-          ? "Save the reason, guardrails and watch conditions while the route is still fresh."
-          : hasTarget
-            ? "A target is on the table. Review exposure if needed, or move on to the route."
-            : "Start with the concentration map and mix lab. Once there is a target, Dawo can price the after-tax route.";
-  const primary =
-    stage === "lab"
-      ? { label: hasTarget ? "Review target" : "Build target mix", onClick: hasTarget ? onPolicy : onBuild, disabled: false }
-      : stage === "target"
-        ? hasSavedTarget
-          ? { label: "Price route", onClick: onRoute, disabled: false }
-          : null
-        : stage === "path"
-          ? { label: "Save decision", onClick: onWatch, disabled: false }
-          : null;
-
-  return (
-    <Card>
-      <div
-        style={{
-          display: "grid",
-          gap: SPACE.md,
-          padding: "2px 0",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: SPACE.sm, flexWrap: "wrap" }}>
-          <span style={TYPE.microLabel}>Decision path</span>
-          <span
-            style={{
-              fontSize: "0.72rem",
-              color: "var(--accent-text)",
-              fontWeight: 740,
-            }}
-          >
-            {step}
-          </span>
-        </div>
-        <div style={{ display: "grid", gap: 6 }}>
-          <h2 style={{ margin: 0, color: "var(--text)", fontSize: "1.05rem", lineHeight: 1.35 }}>
-            {title}
-          </h2>
-          <p style={{ margin: 0, color: "var(--text-2)", fontSize: "0.86rem", lineHeight: 1.55, maxWidth: "78ch" }}>
-            {body}
-          </p>
-        </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {primary && (
-            <button type="button" onClick={primary.onClick} disabled={primary.disabled} style={{ ...smallAction, opacity: primary.disabled ? 0.55 : 1 }}>
-              {primary.label}
-            </button>
-          )}
-          {onReset && (
-            <button type="button" onClick={onReset} disabled={resetting} style={{ ...smallActionSecondary, opacity: resetting ? 0.55 : 1 }}>
-              {resetting ? "Resetting…" : "Reset sample plan"}
-            </button>
-          )}
-        </div>
-      </div>
-    </Card>
-  );
-}
-
 const inlineAction: React.CSSProperties = {
   appearance: "none",
   background: "transparent",
@@ -377,25 +277,6 @@ const inlineAction: React.CSSProperties = {
   fontWeight: 700,
   cursor: "pointer",
   justifySelf: "start",
-};
-
-const smallAction: React.CSSProperties = {
-  appearance: "none",
-  border: "1px solid var(--accent-border, rgba(26,143,212,0.32))",
-  background: "var(--accent-bg, rgba(26,143,212,0.12))",
-  color: "var(--accent-text)",
-  borderRadius: 999,
-  padding: "6px 11px",
-  fontSize: "0.74rem",
-  fontWeight: 740,
-  cursor: "pointer",
-};
-
-const smallActionSecondary: React.CSSProperties = {
-  ...smallAction,
-  borderColor: "var(--border)",
-  background: "transparent",
-  color: "var(--text-2)",
 };
 
 export function PlanScreen({
@@ -430,8 +311,14 @@ export function PlanScreen({
   const [concentrationContext, setConcentrationContext] = React.useState<TrueConcentration | null>(null);
   const [taxCostSignal, setTaxCostSignal] = React.useState<TaxCostSignal | null>(null);
   const [routeContext, setRouteContext] = React.useState<TransitionPath | null>(null);
+  const [selectedRouteChoice, setSelectedRouteChoice] = React.useState<RouteChoice | null>(null);
   const [decisionRecordSignal, setDecisionRecordSignal] = React.useState({ hasRecord: false, authoredRevisitCount: 0 });
   const rootRef = React.useRef<HTMLDivElement | null>(null);
+  const exposureWorkRef = React.useRef<HTMLDivElement | null>(null);
+  const targetBuilderRef = React.useRef<HTMLDivElement | null>(null);
+  const targetStageRef = React.useRef<HTMLDivElement | null>(null);
+  const routeStageRef = React.useRef<HTMLDivElement | null>(null);
+  const watchStageRef = React.useRef<HTMLDivElement | null>(null);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -454,10 +341,14 @@ export function PlanScreen({
         if (!cancelled) setRouteContext(res);
       })
       .catch(() => {
-        if (!cancelled) setRouteContext(null);
+      if (!cancelled) setRouteContext(null);
       });
     return () => { cancelled = true; };
   }, [plan?.id, plan?.target?.authored_at, policyRefresh]);
+
+  React.useEffect(() => {
+    setSelectedRouteChoice(null);
+  }, [plan?.target?.authored_at]);
 
   React.useEffect(() => {
     if (!plan?.id) {
@@ -491,6 +382,13 @@ export function PlanScreen({
       unmappedValue: q?.unmapped_value ?? null,
       currency: map.currency,
     });
+  }, []);
+
+  const handlePathLoaded = React.useCallback((path: TransitionPath) => {
+    setRouteContext(path);
+    setSelectedRouteChoice((choice) => (
+      choice && path.routes.some((route) => route.years === choice.years) ? choice : null
+    ));
   }, []);
 
   React.useEffect(() => {
@@ -606,6 +504,43 @@ export function PlanScreen({
     [plan]
   );
 
+  const scrollTo = React.useCallback((ref: React.RefObject<HTMLDivElement | null>) => {
+    const target = ref.current;
+    if (!target) return;
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
+    try {
+      target.focus({ preventScroll: true });
+    } catch {
+      /* focus is only an accessibility affordance */
+    }
+  }, []);
+
+  const deferScrollTo = React.useCallback((ref: React.RefObject<HTMLDivElement | null>, delay = 90) => {
+    if (typeof window === "undefined") return;
+    window.setTimeout(() => scrollTo(ref), delay);
+  }, [scrollTo]);
+
+  const jumpToTargetBuilder = React.useCallback(() => {
+    if (stage !== "lab") void goTo("lab");
+    const target = targetBuilderRef.current ? targetBuilderRef : exposureWorkRef;
+    deferScrollTo(target, stage === "lab" ? 0 : 120);
+  }, [deferScrollTo, goTo, stage]);
+
+  const jumpToTargetStage = React.useCallback(() => {
+    if (stage !== "target") void goTo("target");
+    deferScrollTo(targetStageRef, stage === "target" ? 0 : 120);
+  }, [deferScrollTo, goTo, stage]);
+
+  const jumpToRouteStage = React.useCallback(() => {
+    if (stage !== "path") void goTo("path");
+    deferScrollTo(routeStageRef, stage === "path" ? 0 : 120);
+  }, [deferScrollTo, goTo, stage]);
+
+  const jumpToWatchStage = React.useCallback(() => {
+    if (stage !== "tracking") void goTo("tracking");
+    deferScrollTo(watchStageRef, stage === "tracking" ? 0 : 120);
+  }, [deferScrollTo, goTo, stage]);
+
   const handleIntentSetLimit = (weight: number) => {
     try { sessionStorage.setItem("dawo_pending_name_limit", String(Math.round(weight * 100))); } catch { /* ignore */ }
     setStage("target");
@@ -633,6 +568,7 @@ export function PlanScreen({
       setSeedPoint(null);
       setTaxCostSignal(null);
       setRouteContext(null);
+      setSelectedRouteChoice(null);
       setDecisionRecordSignal({ hasRecord: false, authoredRevisitCount: 0 });
       setFocusTaxCostMap(false);
       setTaxMapUsefulReady(false);
@@ -645,6 +581,26 @@ export function PlanScreen({
       setResettingSamplePlan(false);
     }
   }, [isDemoSession, plan?.account_id, plan?.base_currency, plan?.residence]);
+
+  const guidePrimaryAction: PlanGuideAction | null =
+    stage === "lab"
+      ? hasTarget
+        ? { label: "Review target", onClick: jumpToTargetStage }
+        : { label: concentrationContext?.notable ? "Set target size" : "Shape target", onClick: jumpToTargetBuilder }
+      : stage === "target"
+        ? hasSavedTarget
+          ? { label: "Price route", onClick: jumpToRouteStage }
+          : { label: "Choose target", onClick: () => scrollTo(targetStageRef) }
+        : stage === "path"
+          ? selectedRouteChoice
+            ? { label: "Save decision", onClick: jumpToWatchStage }
+            : { label: "Choose route", onClick: () => scrollTo(routeStageRef) }
+          : decisionRecordSignal.hasRecord
+            ? null
+            : { label: "Write decision", onClick: () => scrollTo(watchStageRef) };
+  const guideSecondaryAction: PlanGuideAction | null = isDemoSession
+    ? { label: resettingSamplePlan ? "Resetting..." : "Reset sample plan", onClick: resetSamplePlan, disabled: resettingSamplePlan }
+    : null;
 
   React.useEffect(() => {
     onAssistantContextChange?.({
@@ -711,18 +667,6 @@ export function PlanScreen({
       </div>
 
       <div style={{ paddingTop: 20, paddingBottom: 64, display: "grid", gap: SPACE.lg }}>
-        <PlanWorkflowHeader
-          stage={stage}
-          hasTarget={hasTarget}
-          hasSavedTarget={hasSavedTarget}
-          hasDecisionIntent={Boolean(decisionIntent)}
-          onBuild={() => goTo("lab")}
-          onPolicy={() => goTo("target")}
-          onRoute={() => goTo("path")}
-          onWatch={() => goTo("tracking")}
-          onReset={isDemoSession ? resetSamplePlan : undefined}
-          resetting={resettingSamplePlan}
-        />
         <PlanAdaptiveGuide
           stage={stage}
           plan={plan}
@@ -731,6 +675,9 @@ export function PlanScreen({
           taxCost={taxCostSignal}
           route={routeContext}
           decisionRecord={decisionRecordSignal}
+          routeChoice={selectedRouteChoice}
+          primaryAction={guidePrimaryAction}
+          secondaryAction={guideSecondaryAction}
         />
         {decisionIntent && (
           <DecisionIntentPanel intent={decisionIntent} onSetLimit={handleIntentSetLimit} onAskDawo={onAskDawo} onTaxMapLoaded={handleTaxMapLoaded} />
@@ -740,53 +687,61 @@ export function PlanScreen({
             because the concentration sentence is the reason most of these
             people are here at all. */}
         {stage === "lab" && !decisionIntent && (
-          <div>
+          <div ref={exposureWorkRef} tabIndex={-1} style={{ scrollMarginTop: 24, outline: "none" }}>
             <PositionHeadline taxMapOnly={taxMapFirstMode} onTaxMapReady={() => setTaxMapUsefulReady(true)} onSetLimit={(weight) => {
               // The headline's figure becomes the policy's limit (register 34):
               // pending until the person records it at the policy stage.
               try { sessionStorage.setItem("dawo_pending_name_limit", String(Math.round(weight * 100))); } catch { /* ignore */ }
-              goTo("target");
+              jumpToTargetStage();
             }} onAct={(step) => {
-              if (step === "policy" || step === "target") goTo("target");
-              else if (step === "path" || step === "review") goTo("path");
+              if (step === "policy" || step === "target") jumpToTargetStage();
+              else if (step === "path" || step === "review") jumpToRouteStage();
             }} onTaxMapLoaded={handleTaxMapLoaded} />
           </div>
         )}
         {stage === "lab" && (!taxMapFirstMode || taxMapUsefulReady) && (
-          <LabStage
-            seedPoint={seedPoint}
-            planId={plan.id}
-            currency={plan.base_currency}
-            onFreeze={setPendingMix}
-            onNext={() => goTo("target")}
-          />
+          <div ref={targetBuilderRef} tabIndex={-1} style={{ scrollMarginTop: 24, outline: "none" }}>
+            <LabStage
+              seedPoint={seedPoint}
+              planId={plan.id}
+              currency={plan.base_currency}
+              onFreeze={setPendingMix}
+              onNext={() => goTo("target")}
+            />
+          </div>
         )}
         {stage === "target" && (
-          <PolicyStage
-            mode="target"
-            plan={plan}
-            pendingMix={pendingMix}
-            onSaved={(next) => {
-              setPlan(next);
-              setPendingMix(null);
-            }}
-            onNext={() => goTo("path")}
-            onBuild={() => goTo("lab")}
-            concentration={concentrationContext}
-            taxCost={taxCostSignal}
-          />
+          <div ref={targetStageRef} tabIndex={-1} style={{ scrollMarginTop: 24, outline: "none" }}>
+            <PolicyStage
+              mode="target"
+              plan={plan}
+              pendingMix={pendingMix}
+              onSaved={(next) => {
+                setPlan(next);
+                setPendingMix(null);
+              }}
+              onNext={() => goTo("path")}
+              onBuild={jumpToTargetBuilder}
+              concentration={concentrationContext}
+              taxCost={taxCostSignal}
+            />
+          </div>
         )}
         {stage === "path" && (
-          <PathStage
-            planId={plan.id}
-            currency={plan.base_currency}
-            onNext={() => goTo("tracking")}
-            onBackToPolicy={() => goTo("target")}
-            onPathLoaded={setRouteContext}
-          />
+          <div ref={routeStageRef} tabIndex={-1} style={{ scrollMarginTop: 24, outline: "none" }}>
+            <PathStage
+              planId={plan.id}
+              currency={plan.base_currency}
+              onNext={() => goTo("tracking")}
+              onBackToPolicy={jumpToTargetStage}
+              onPathLoaded={handlePathLoaded}
+              selectedRouteYears={selectedRouteChoice?.years ?? null}
+              onRouteSelected={setSelectedRouteChoice}
+            />
+          </div>
         )}
         {stage === "tracking" && (
-          <div style={{ display: "grid", gap: SPACE.xl }}>
+          <div ref={watchStageRef} tabIndex={-1} style={{ display: "grid", gap: SPACE.xl, scrollMarginTop: 24, outline: "none" }}>
             <PolicyStage
               mode="final"
               plan={plan}
@@ -796,12 +751,20 @@ export function PlanScreen({
                 setPendingMix(null);
               }}
               onPolicySaved={() => setPolicyRefresh((n) => n + 1)}
-              onBuild={() => goTo("lab")}
+              onBuild={jumpToTargetBuilder}
               concentration={concentrationContext}
               taxCost={taxCostSignal}
               route={routeContext}
+              routeChoice={selectedRouteChoice}
             />
-            <TrackingStage plan={plan} currency={plan.base_currency} refreshKey={policyRefresh} route={routeContext} concentration={concentrationContext} />
+            <TrackingStage
+              plan={plan}
+              currency={plan.base_currency}
+              refreshKey={policyRefresh}
+              route={routeContext}
+              routeChoice={selectedRouteChoice}
+              concentration={concentrationContext}
+            />
           </div>
         )}
       </div>

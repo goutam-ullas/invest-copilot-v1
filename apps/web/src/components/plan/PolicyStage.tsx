@@ -23,14 +23,17 @@ import React from "react";
 import {
   commitIps,
   getIps,
+  getPositionSeed,
   setTransitionTarget,
   type IpsVersion,
+  type PositionSeed,
   type TransitionPath,
   type TransitionPlan,
   type TrueConcentration,
 } from "@/lib/client";
 import { TYPE, SPACE } from "@/components/ds/tokens";
 import type { TaxCostSignal } from "./PlanAdaptiveGuide";
+import type { RouteChoice } from "./PathStage";
 import { PolicyDocument } from "./PolicyDocument";
 import { Card, Caveat, ErrorNote, SectionHeading, money, pct } from "./shared";
 import { primaryButton } from "./shared";
@@ -62,6 +65,7 @@ export function PolicyStage({
   concentration,
   taxCost,
   route,
+  routeChoice,
 }: {
   plan: TransitionPlan;
   pendingMix?: { weights: Record<string, number>; label?: string } | null;
@@ -73,6 +77,7 @@ export function PolicyStage({
   concentration?: TrueConcentration | null;
   taxCost?: TaxCostSignal | null;
   route?: TransitionPath | null;
+  routeChoice?: RouteChoice | null;
 }) {
   const [rationale, setRationale] = React.useState(plan.rationale ?? "");
   const [drift, setDrift] = React.useState(5);
@@ -86,6 +91,7 @@ export function PolicyStage({
   const [revisit, setRevisit] = React.useState<string[]>([]);
   const [draftLine, setDraftLine] = React.useState("");
   const [ips, setIps] = React.useState<{ current: IpsVersion; history: IpsVersion[]; note: string } | null>(null);
+  const [currentMix, setCurrentMix] = React.useState<PositionSeed | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<any>(null);
 
@@ -105,11 +111,23 @@ export function PolicyStage({
     return () => { cancelled = true; };
   }, [plan.id]);
 
+  React.useEffect(() => {
+    if (mode !== "target" || nameLimit == null || plan.target?.weights) return;
+    let cancelled = false;
+    getPositionSeed(plan.account_id)
+      .then((seed) => {
+        if (!cancelled && seed?.ok) setCurrentMix(seed);
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [mode, nameLimit, plan.account_id, plan.target?.weights]);
+
   const target = plan.target;
   const hasTarget = Boolean(target?.weights || pendingMix?.weights);
   const tooShort = rationale.trim().length < 12;
   const needsRevisit = revisit.length === 0;
-  const cannotRecord = tooShort || needsRevisit || saving;
+  const needsRouteChoice = mode === "final" && hasTarget && !routeChoice && route?.already_at_target !== true;
+  const cannotRecord = tooShort || needsRevisit || needsRouteChoice || saving;
   const weights = pendingMix?.weights ?? target?.weights ?? {};
   const hasDecisionRecord = Boolean(
     ips?.current?.revisit?.length &&
@@ -126,6 +144,39 @@ export function PolicyStage({
   const routeInputRationale = React.useCallback(() => (
     rationale.trim() || plan.rationale?.trim() || ROUTE_INPUT_RATIONALE
   ), [plan.rationale, rationale]);
+
+  const decisionEvidence = React.useCallback(() => {
+    const evidence: Record<string, any> = {
+      source: "plan_page",
+      captured_at: new Date().toISOString(),
+    };
+    if (routeChoice) {
+      evidence.accepted_route = routeChoice;
+    }
+    if (route) {
+      const priced = route.routes
+        .map((candidate) => candidate.total_cost_of_route ?? candidate.total_estimated_tax)
+        .filter((n): n is number => typeof n === "number" && Number.isFinite(n));
+      evidence.route_context = {
+        route_count: route.routes.length,
+        already_at_target: route.already_at_target,
+        lowest_cost: priced.length ? Math.min(...priced) : null,
+        highest_cost: priced.length ? Math.max(...priced) : null,
+        lots_approaching_long_term: route.lots_approaching_long_term.length,
+        wash_sale_applies: Boolean(route.wash_sales?.applies),
+        cross_border_rules: route.cross_border_flags.filter((flag) => flag.applied !== false).length,
+        excluded_currency_lots: route.currency.excluded_lots.length,
+      };
+    }
+    if (concentration?.ok && concentration.symbol) {
+      evidence.concentration = {
+        symbol: concentration.symbol,
+        combined_weight: concentration.combined_weight ?? concentration.broker_weight ?? null,
+        notable: concentration.notable,
+      };
+    }
+    return evidence;
+  }, [concentration, route, routeChoice]);
 
   const commitTargetAndPriceRoute = async () => {
     const payload = targetPayload();
@@ -146,6 +197,32 @@ export function PolicyStage({
           revisit,
         }));
       }
+      onNext?.();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const commitCurrentMixLimitAndPriceRoute = async () => {
+    if (!currentMix?.ok || nameLimit == null) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const saved = await setTransitionTarget(
+        plan.id,
+        { weights: currentMix.weights, label: "Current mix" },
+        routeInputRationale(),
+      );
+      onSaved(saved.plan);
+      setIps(await commitIps(plan.id, {
+        rationale: routeInputRationale(),
+        drift_band_pct: drift,
+        single_name_limit_pct: nameLimit,
+        review_cadence: cadence,
+        revisit,
+      }));
       onNext?.();
     } catch (err) {
       setError(err);
@@ -176,6 +253,7 @@ export function PolicyStage({
         single_name_limit_pct: nameLimit,
         review_cadence: cadence,
         revisit,
+        evidence: decisionEvidence(),
       }));
       try { sessionStorage.removeItem("dawo_pending_name_limit"); } catch { /* ignore */ }
       onPolicySaved?.();
@@ -199,12 +277,25 @@ export function PolicyStage({
             <div style={TYPE.microLabel}>No target yet</div>
             <p style={{ ...TYPE.body, color: "var(--text-2)", margin: 0, lineHeight: 1.65 }}>
               {nameLimit != null
-                ? `Your ${nameLimit}% single-company limit is saved for this draft. Build the target mix it belongs to, then Dawo can price the route.`
-                : "Use Exposure to build the target mix first. Then Dawo can price the after-tax route and turn the decision into a record."}
+                ? `Your ${nameLimit}% single-company limit is saved for this draft. You can keep the current asset mix and price only the concentration limit, or change the whole target in Exposure.`
+                : "Use Exposure to choose the destination first. Then Dawo can price the after-tax route and turn the decision into a record."}
             </p>
+            {nameLimit != null && currentMix?.ok && (
+              <div style={{ display: "grid", gap: SPACE.sm }}>
+                <button
+                  type="button"
+                  onClick={commitCurrentMixLimitAndPriceRoute}
+                  disabled={saving}
+                  style={{ ...primaryButton, justifySelf: "start", opacity: saving ? 0.5 : 1, cursor: saving ? "not-allowed" : "pointer" }}
+                >
+                  {saving ? "Saving target..." : "Keep current mix and price this limit →"}
+                </button>
+                {!currentMix.reliable && currentMix.note && <Caveat>{currentMix.note}</Caveat>}
+              </div>
+            )}
             {onBuild && (
-              <button type="button" onClick={onBuild} style={{ ...primaryButton, justifySelf: "start" }}>
-                Build target mix →
+              <button type="button" onClick={onBuild} style={{ ...chip, justifySelf: "start", borderStyle: "solid", padding: "7px 13px" }}>
+                Set target in Exposure →
               </button>
             )}
           </div>
@@ -300,7 +391,7 @@ export function PolicyStage({
       <SectionHeading
         lede="Now that the route has shown the tax, timing and concentration trade-off, write the decision you want to come back to. This is the record Dawo can watch."
       />
-      <PolicyContextCard mode="final" concentration={concentration} taxCost={taxCost} route={route} currency={plan.base_currency} />
+        <PolicyContextCard mode="final" concentration={concentration} taxCost={taxCost} route={route} routeChoice={routeChoice} currency={plan.base_currency} />
 
       <div style={{ display: "grid", gap: SPACE.xl, gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))" }}>
         <div style={{ display: "grid", gap: SPACE.md, alignContent: "start" }}>
@@ -483,6 +574,7 @@ export function PolicyStage({
         </button>
         {tooShort && <span style={TYPE.caption}>A policy needs the reason for the target.</span>}
         {!tooShort && needsRevisit && <span style={TYPE.caption}>Add one condition that would bring you back.</span>}
+        {!tooShort && !needsRevisit && needsRouteChoice && <span style={TYPE.caption}>Choose the route you are accepting before saving the decision.</span>}
         {hasDecisionRecord && <span style={TYPE.caption}>Saved. The watch list uses these conditions.</span>}
       </div>
 
@@ -529,12 +621,14 @@ function PolicyContextCard({
   concentration,
   taxCost,
   route,
+  routeChoice,
   currency,
 }: {
   mode: "target" | "final";
   concentration?: TrueConcentration | null;
   taxCost?: TaxCostSignal | null;
   route?: TransitionPath | null;
+  routeChoice?: RouteChoice | null;
   currency: string;
 }) {
   const facts: { label: string; body: string; tone?: "warn" | "good" | "accent" }[] = [];
@@ -582,6 +676,13 @@ function PolicyContextCard({
         tone: "warn",
       });
     }
+  }
+  if (routeChoice) {
+    facts.push({
+      label: "Accepted route",
+      body: `${routeChoice.label}${routeChoice.totalCost != null ? ` at ${money(routeChoice.totalCost, currency)} estimated explicit cost` : ""}. This route choice will be saved with the policy evidence.`,
+      tone: "accent",
+    });
   }
 
   return (

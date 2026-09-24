@@ -261,33 +261,21 @@ export function LabStage({
 
   return (
     <div style={{ display: "grid", gap: SPACE.xl }}>
-      {/* No title and no eyebrow. The rail directly above already says "The
-          lab", so a heading repeating it spent a line of the workspace to tell
-          somebody where they already knew they were.
-
-          What replaces it is the copy from the public /lab page, which does the
-          job this needed doing: it says what you *do* here, why a number might
-          cover a shorter window than expected, and — the part that was missing
-          entirely — where this leads. Somebody arriving from their own
-          concentration figure above needs to see that a mix here becomes a
-          target, and a target becomes a costed route. */}
-      {/* Only in the app. The public /lab page carries this same copy as its
-          page heading, and rendering both put the identical sentence on screen
-          twice — which is what moving it here did until somebody looked. */}
+      {/* Only in the app. The public /lab page can explain the tool; inside
+          Plan this has to explain where the tool fits in the decision flow. */}
       {!anonymous && (
       <div style={{ display: "grid", gap: SPACE.sm, maxWidth: "64ch" }}>
         <div style={{ ...TYPE.bodyStrong, fontSize: "1.02rem" }}>
-          Build an asset mix and test it against history
+          Shape the target Dawo should price
         </div>
         <div style={{ ...TYPE.caption, lineHeight: 1.65 }}>
-          Move the weights and watch what the mix did through the inflation of the
-          1970s, 2008 and 2022 — measured over the window its own holdings cover,
-          and told plainly when that window is shorter than you would like.
-          Nothing here optimises or scores a mix.
+          Use this when the decision is the whole portfolio mix. Move the weights
+          to choose the destination; if the problem is one company, use the
+          concentration limit above instead.
         </div>
         <div style={{ ...TYPE.caption, lineHeight: 1.65 }}>
-          When one looks right, use it as the target — then Dawo works out what
-          getting there would cost, lot by lot, after tax.
+          When the target is explicit, Dawo can price what getting there would
+          cost, lot by lot, after tax.
         </div>
       </div>
       )}

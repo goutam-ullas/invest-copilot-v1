@@ -6008,8 +6008,9 @@ export function preloadTaxCostMap(body: {
   return getTaxCostMap(body).catch(() => null);
 }
 
-export async function getPositionSeed(): Promise<PositionSeed> {
-  return fetchJson("/transition/position/seed");
+export async function getPositionSeed(accountId?: string | null): Promise<PositionSeed> {
+  const q = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
+  return fetchJson(`/transition/position/seed${q}`);
 }
 
 export async function getTrueConcentration(): Promise<TrueConcentration> {
