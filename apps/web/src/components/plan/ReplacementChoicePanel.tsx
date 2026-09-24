@@ -24,7 +24,7 @@ export function ReplacementChoicePanel({
         <div style={{ display: "grid", gap: 4 }}>
           <div style={TYPE.microLabel}>Replacement intent</div>
           <div style={{ ...TYPE.bodyStrong, lineHeight: 1.4 }}>
-            If you reduce the largest position, what should the freed-up money do?
+            If you trim the largest position, what should the freed-up capital do?
           </div>
         </div>
         <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}>

@@ -10,17 +10,18 @@ function currentWeight(concentration: TrueConcentration | null): number | null {
   return typeof weight === "number" && Number.isFinite(weight) ? weight : null;
 }
 
-function optionList(current: number): Array<{ label: string; value: number }> {
+function optionList(current: number, maxTarget: number): Array<{ label: string; value: number }> {
   const base = [
     { label: "Current", value: current },
+    { label: "+5 pts", value: current + 0.05 },
+    { label: "30%", value: 0.3 },
     { label: "20%", value: 0.2 },
     { label: "15%", value: 0.15 },
     { label: "10%", value: 0.1 },
-    { label: "5%", value: 0.05 },
   ];
   const seen = new Set<string>();
   return base
-    .filter((option) => option.value <= current + 0.002 && option.value >= 0)
+    .filter((option) => option.value <= maxTarget + 0.002 && option.value >= 0)
     .filter((option) => {
       const key = String(Math.round(option.value * 1000));
       if (seen.has(key)) return false;
@@ -47,9 +48,13 @@ export function IntentionalSizeControl({
   const current = currentWeight(concentration);
   const symbol = concentration?.symbol ?? "this holding";
   if (!concentration?.notable || !current || current <= 0) return null;
-  const selected = Math.min(current, Math.max(0, value ?? current));
-  const moved = Math.max(0, current - selected);
-  const options = optionList(current);
+  const maxTarget = Math.max(0.5, Math.ceil((current + 0.05) * 100) / 100);
+  const selected = Math.min(maxTarget, Math.max(0, value ?? current));
+  const delta = selected - current;
+  const reduction = Math.max(0, -delta);
+  const addition = Math.max(0, delta);
+  const options = optionList(current, maxTarget);
+  const actionVerb = addition > 0.0005 ? "increase" : reduction > 0.0005 ? "reduce" : "keep";
 
   return (
     <Card>
@@ -57,11 +62,11 @@ export function IntentionalSizeControl({
         <div style={{ display: "grid", gap: 4 }}>
           <div style={TYPE.microLabel}>Intentional size</div>
           <div style={{ ...TYPE.bodyStrong, fontSize: "1rem", lineHeight: 1.4 }}>
-            After this decision, I want {symbol} to be no more than {pct(selected, 1)} of the portfolio.
+            After this decision, I want {symbol} around {pct(selected, 1)} of the portfolio.
           </div>
           <div style={{ ...TYPE.caption, maxWidth: "72ch", lineHeight: 1.55 }}>
-            This is the decision input. The panels below update as you change it: dollars reduced, drawdown exposure,
-            tax cost, research support, and what similar exposure remains.
+            This can be a keep, reduce, or increase decision. The panels below update as you change it:
+            dollars affected, drawdown exposure, tax or add-path limits, research support, and related exposure.
           </div>
         </div>
 
@@ -91,7 +96,7 @@ export function IntentionalSizeControl({
           <input
             type="range"
             min={0}
-            max={Math.round(current * 100)}
+            max={Math.round(maxTarget * 100)}
             step={1}
             value={Math.round(selected * 100)}
             onChange={(event) => onChange(Number(event.target.value) / 100)}
@@ -101,17 +106,21 @@ export function IntentionalSizeControl({
           <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             <div style={{ ...TYPE.caption, ...TYPE.numeric }}>
               Current {pct(current, 1)}
-              {moved > 0.0005 ? <> · reduce by {pct(moved, 1)}</> : <> · no reduction selected</>}
+              {addition > 0.0005
+                ? <> · add {pct(addition, 1)}</>
+                : reduction > 0.0005
+                  ? <> · reduce by {pct(reduction, 1)}</>
+                  : <> · hold size</>}
             </div>
             <label style={{ display: "flex", gap: 5, alignItems: "center", ...TYPE.caption }}>
               <span>Target</span>
               <input
                 type="number"
                 min={0}
-                max={Math.round(current * 100)}
+                max={Math.round(maxTarget * 100)}
                 step={1}
                 value={Math.round(selected * 100)}
-                onChange={(event) => onChange(Math.min(current, Math.max(0, Number(event.target.value) / 100)))}
+                onChange={(event) => onChange(Math.min(maxTarget, Math.max(0, Number(event.target.value) / 100)))}
                 style={numberInput}
                 aria-label={`${symbol} target size number`}
               />
@@ -124,7 +133,7 @@ export function IntentionalSizeControl({
           <button
             type="button"
             onClick={onPrice}
-            disabled={!canPrice || pricing || moved <= 0.0005}
+            disabled={!canPrice || pricing || actionVerb === "keep"}
             style={{
               justifySelf: "start",
               appearance: "none",
@@ -135,11 +144,15 @@ export function IntentionalSizeControl({
               padding: "8px 13px",
               fontSize: "0.78rem",
               fontWeight: 760,
-              cursor: canPrice && !pricing && moved > 0.0005 ? "pointer" : "not-allowed",
-              opacity: canPrice && !pricing && moved > 0.0005 ? 1 : 0.55,
+              cursor: canPrice && !pricing && actionVerb !== "keep" ? "pointer" : "not-allowed",
+              opacity: canPrice && !pricing && actionVerb !== "keep" ? 1 : 0.55,
             }}
           >
-            {pricing ? "Pricing this target..." : `Price ${pct(selected, 0)} as the target`}
+            {pricing
+              ? "Preparing this target..."
+              : addition > 0.0005
+                ? `Model increasing to ${pct(selected, 0)}`
+                : `Price ${pct(selected, 0)} as the target`}
           </button>
         )}
       </div>

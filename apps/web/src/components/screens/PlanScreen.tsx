@@ -694,16 +694,23 @@ export function PlanScreen({
 
   const hasConcentrationDecision = Boolean(concentrationContext?.notable && concentrationContext.symbol);
   const hasDraftReduction = (decisionImpact.movedWeight ?? 0) > 0.0005;
-  const canPriceDraftTarget = Boolean(
+  const hasDraftIncrease = (decisionImpact.addWeight ?? 0) > 0.0005;
+  const canContinueDraftTarget = Boolean(
     plan &&
-    positionSeed?.ok &&
     hasConcentrationDecision &&
-    hasDraftReduction &&
-    replacementMode !== "custom_mix"
+    (
+      hasDraftIncrease ||
+      (positionSeed?.ok && hasDraftReduction && replacementMode !== "custom_mix")
+    )
   );
 
   const priceDraftTargetSize = React.useCallback(async () => {
-    if (!plan || !draftTargetWeight || !hasConcentrationDecision || !hasDraftReduction) return;
+    if (!plan || !draftTargetWeight || !hasConcentrationDecision || (!hasDraftReduction && !hasDraftIncrease)) return;
+    if (hasDraftIncrease) {
+      setReplacementMode("custom_mix");
+      deferScrollTo(targetBuilderRef, 120);
+      return;
+    }
     if (replacementMode === "custom_mix" || !positionSeed?.ok) {
       jumpToTargetStage();
       return;
@@ -732,7 +739,9 @@ export function PlanScreen({
           target_symbol: concentrationContext?.symbol ?? null,
           current_weight: decisionImpact.currentWeight,
           target_weight: draftTargetWeight,
+          change_weight: decisionImpact.changeWeight,
           dollars_reduced: decisionImpact.dollarsReduced,
+          dollars_added: decisionImpact.dollarsAdded,
           replacement_mode: replacementMode,
           data_gaps: decisionImpact.dataGaps,
         },
@@ -748,11 +757,15 @@ export function PlanScreen({
     concentrationContext?.symbol,
     decisionImpact.currentWeight,
     decisionImpact.dataGaps,
+    decisionImpact.changeWeight,
+    decisionImpact.dollarsAdded,
     decisionImpact.dollarsReduced,
     draftTargetWeight,
     goTo,
     hasConcentrationDecision,
+    hasDraftIncrease,
     hasDraftReduction,
+    deferScrollTo,
     jumpToTargetStage,
     plan,
     positionSeed?.ok,
@@ -873,19 +886,27 @@ export function PlanScreen({
               onChange={handleDraftTargetChange}
               onPrice={priceDraftTargetSize}
               pricing={pricingDraftTarget}
-              canPrice={canPriceDraftTarget}
+              canPrice={canContinueDraftTarget}
             />
             <DecisionImpactPanel
               impact={decisionImpact}
               loading={insightsLoading}
               onOpenResearch={onOpenResearch}
             />
-            <ReplacementChoicePanel
-              value={replacementMode}
-              onChange={setReplacementMode}
-              disabled={!hasDraftReduction}
-              impact={decisionImpact}
-            />
+            {hasDraftReduction && (
+              <ReplacementChoicePanel
+                value={replacementMode}
+                onChange={setReplacementMode}
+                disabled={false}
+                impact={decisionImpact}
+              />
+            )}
+            {replacementMode !== "custom_mix" && (
+              <AssetMixPrompt onOpen={() => {
+                setReplacementMode("custom_mix");
+                deferScrollTo(targetBuilderRef, 120);
+              }} />
+            )}
             {draftActionError && <ErrorNote detail={draftActionError} />}
           </div>
         )}
@@ -916,6 +937,7 @@ export function PlanScreen({
               planId={plan.id}
               currency={plan.base_currency}
               decisionSymbol={concentrationContext?.symbol ?? null}
+              decisionCurrentWeight={decisionImpact.currentWeight}
               decisionTargetWeight={draftTargetWeight}
               onFreeze={setPendingMix}
               onNext={() => goTo("target")}
@@ -984,6 +1006,43 @@ export function PlanScreen({
       </div>
       </div>
     </Frame>
+  );
+}
+
+function AssetMixPrompt({ onOpen }: { onOpen: () => void }) {
+  return (
+    <Card>
+      <div style={{ display: "grid", gap: SPACE.md }}>
+        <div style={{ display: "grid", gap: 4 }}>
+          <div style={TYPE.microLabel}>Asset composition and performance</div>
+          <div style={{ ...TYPE.bodyStrong, lineHeight: 1.4 }}>
+            Test the whole-portfolio target alongside the position-size decision.
+          </div>
+          <div style={{ ...TYPE.caption, lineHeight: 1.55, maxWidth: "72ch" }}>
+            Use the mix lab to change asset-class weights and see the historical performance, stress periods, and drawdown profile.
+            This is also the right place to model adding to the largest holding inside a broader target.
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onOpen}
+          style={{
+            justifySelf: "start",
+            appearance: "none",
+            border: "1px solid var(--accent-border, rgba(26,143,212,0.32))",
+            background: "var(--accent-bg, rgba(26,143,212,0.12))",
+            color: "var(--accent-text)",
+            borderRadius: 8,
+            padding: "8px 13px",
+            fontSize: "0.78rem",
+            fontWeight: 760,
+            cursor: "pointer",
+          }}
+        >
+          Open mix lab
+        </button>
+      </div>
+    </Card>
   );
 }
 

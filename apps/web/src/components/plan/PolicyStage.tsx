@@ -158,9 +158,12 @@ export function PolicyStage({
         symbol: decisionImpact.symbol,
         current_weight: decisionImpact.currentWeight,
         target_weight: decisionImpact.targetWeight,
+        change_weight: decisionImpact.changeWeight,
         moved_weight: decisionImpact.movedWeight,
+        add_weight: decisionImpact.addWeight,
         dollars_kept: decisionImpact.dollarsKept,
         dollars_reduced: decisionImpact.dollarsReduced,
+        dollars_added: decisionImpact.dollarsAdded,
         tax_cost_at_target: decisionImpact.taxPoint?.total_cost ?? null,
         tax_sell_value: decisionImpact.taxPoint?.sell_value ?? null,
         replacement_mode: decisionImpact.replacement.mode,
@@ -775,7 +778,8 @@ function DecisionSummaryCard({
   mode: "target" | "final";
   impact: PlanDecisionImpact;
 }) {
-  const moved = (impact.movedWeight ?? 0) > 0.0005;
+  const reduced = (impact.movedWeight ?? 0) > 0.0005;
+  const added = (impact.addWeight ?? 0) > 0.0005;
   const hiddenLine = impact.hidden.themeWeight != null
     ? `${pct(impact.hidden.themeWeight, 1)} still tied to ${impact.hidden.themeLabel ?? "the same theme"}`
     : impact.hidden.correlatedWeight != null
@@ -784,19 +788,23 @@ function DecisionSummaryCard({
   const facts = [
     {
       label: "Target size",
-      body: moved
+      body: reduced || added
         ? `${impact.symbol ?? "The largest holding"} moves from ${pct(impact.currentWeight, 1)} to ${pct(impact.targetWeight, 1)}.`
         : `${impact.symbol ?? "The largest holding"} stays at ${pct(impact.currentWeight, 1)} under this draft.`,
     },
     {
       label: "Capital affected",
-      body: moved
+      body: added
+        ? `${money(impact.dollarsAdded, impact.currency)} would be added; ${money(impact.dollarsKept, impact.currency)} would be held in the name after the add.`
+        : reduced
         ? `${money(impact.dollarsReduced, impact.currency)} would be freed up; ${money(impact.dollarsKept, impact.currency)} remains in the name.`
         : "No sale amount is implied yet.",
     },
     {
       label: "Cost read",
-      body: moved && impact.taxPoint
+      body: added
+        ? "No sale tax is created by the add, but the added size should be checked against research support, funding source, and related exposure."
+        : reduced && impact.taxPoint
         ? `${money(impact.taxPoint.total_cost, impact.currency)} estimated all-in cost at the nearest mapped row, with ${pct(impact.taxCoverage, 0)} lot coverage.`
         : "Choose a lower target size to price the tax-cost row.",
     },

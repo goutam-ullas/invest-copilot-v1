@@ -128,7 +128,7 @@ function stageCopy({
       return {
         title: `Your largest position, ${symbol}, is ${weightText} of this portfolio. Decide how much of that is intentional.`,
         body: "Start with the all-in exposure, including direct holdings, grants, and fund look-through when available. As you choose a target size, Dawo shows the dollars, tax, evidence, and hidden related exposure that change with it.",
-        next: "Next: choose the intentional size, then decide what the freed-up capital should do.",
+        next: "Next: choose the intentional size, then test whether the rest of the portfolio should stay, fund an add, or receive a trim.",
       };
     }
     return {

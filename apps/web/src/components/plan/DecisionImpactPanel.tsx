@@ -32,6 +32,7 @@ export function DecisionImpactPanel({
   onOpenResearch?: (symbol: string) => void;
 }) {
   const moved = (impact.movedWeight ?? 0) > 0.0005;
+  const added = (impact.addWeight ?? 0) > 0.0005;
   const symbol = impact.symbol ?? "this holding";
   const evidence = impact.evidence;
   const hidden = impact.hidden;
@@ -43,9 +44,9 @@ export function DecisionImpactPanel({
           <div style={{ display: "grid", gap: 4 }}>
             <div style={TYPE.microLabel}>If you do this</div>
             <div style={{ ...TYPE.bodyStrong, fontSize: "1rem" }}>
-              {moved
+              {moved || added
                 ? `${symbol} moves from ${pct(impact.currentWeight, 1)} to ${pct(impact.targetWeight, 1)}.`
-                : `${symbol} stays at ${pct(impact.currentWeight, 1)} unless you choose a lower target.`}
+                : `${symbol} stays at ${pct(impact.currentWeight, 1)} unless you choose a different target.`}
             </div>
           </div>
           {loading && <div style={{ ...TYPE.caption, color: "var(--muted)" }}>Refreshing insights...</div>}
@@ -53,9 +54,13 @@ export function DecisionImpactPanel({
 
         <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))" }}>
           <ImpactTile
-            label="Dollars kept"
-            value={money(impact.dollarsKept, impact.currency)}
-            detail={moved ? `${money(impact.dollarsReduced, impact.currency)} would be freed up` : "No sale implied yet"}
+            label={added ? "Dollars to add" : "Dollars kept"}
+            value={added ? money(impact.dollarsAdded, impact.currency) : money(impact.dollarsKept, impact.currency)}
+            detail={added
+              ? `${money(impact.dollarsKept, impact.currency)} would be held in this name after the add`
+              : moved
+                ? `${money(impact.dollarsReduced, impact.currency)} would be freed up`
+                : "No trade implied yet"}
           />
           <ImpactTile
             label="30% name drawdown"
@@ -64,18 +69,24 @@ export function DecisionImpactPanel({
             tone={moved ? "good" : "neutral"}
           />
           <ImpactTile
-            label="Tax cost at target"
-            value={moved && impact.taxPoint ? money(impact.taxPoint.total_cost, impact.currency) : "—"}
-            detail={impact.taxPoint && moved
-              ? `${money(impact.taxPoint.sell_value, impact.currency)} sale; ${pct(impact.taxCoverage, 0)} lot coverage`
-              : "Choose a lower size to price a sale"}
-            tone={impact.taxPoint && moved ? "warn" : "neutral"}
+            label={added ? "Add path" : "Tax cost at target"}
+            value={added ? money(impact.dollarsAdded, impact.currency) : moved && impact.taxPoint ? money(impact.taxPoint.total_cost, impact.currency) : "—"}
+            detail={added
+              ? "No sale tax is created, but the add should be tested against research support, cash source, and related exposure."
+              : impact.taxPoint && moved
+                ? `${money(impact.taxPoint.sell_value, impact.currency)} sale; ${pct(impact.taxCoverage, 0)} lot coverage`
+                : "Choose a lower size to price a sale"}
+            tone={added ? "warn" : impact.taxPoint && moved ? "warn" : "neutral"}
           />
           <ImpactTile
-            label="Replacement intent"
-            value={impact.replacement.label}
-            detail={impact.replacement.read}
-            tone={impact.replacement.tone}
+            label={moved ? "Replacement intent" : "Whole-mix check"}
+            value={added ? "Model the source of the add" : moved ? impact.replacement.label : "Test the portfolio shape"}
+            detail={added
+              ? `Decide where the extra ${money(impact.dollarsAdded, impact.currency)} should come from, and whether the whole portfolio still behaves the way you want.`
+              : moved
+                ? impact.replacement.read
+                : "No trade is implied yet. Use the mix lab if the decision is about the whole portfolio, not only this name."}
+            tone={added ? "warn" : moved ? impact.replacement.tone : "neutral"}
           />
         </div>
 
@@ -115,7 +126,7 @@ export function DecisionImpactPanel({
           />
         </div>
 
-        {impact.replacement.scenario && (
+        {moved && impact.replacement.scenario && (
           <ReplacementDesignBlock
             impact={impact}
             onOpenResearch={onOpenResearch}

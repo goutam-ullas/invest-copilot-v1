@@ -123,6 +123,7 @@ export function LabStage({
   anonymous = false,
   currency,
   decisionSymbol,
+  decisionCurrentWeight,
   decisionTargetWeight,
 }: {
   seedPoint?: string | null;
@@ -140,6 +141,7 @@ export function LabStage({
    */
   anonymous?: boolean;
   decisionSymbol?: string | null;
+  decisionCurrentWeight?: number | null;
   decisionTargetWeight?: number | null;
 }) {
   const [assets, setAssets] = React.useState<LabAsset[]>([]);
@@ -256,6 +258,14 @@ export function LabStage({
 
   const confidence = result ? CONFIDENCE_COPY[result.window.confidence] : null;
   const replacementMode = Boolean(decisionSymbol && decisionTargetWeight != null);
+  const decisionDelta = decisionCurrentWeight != null && decisionTargetWeight != null
+    ? decisionTargetWeight - decisionCurrentWeight
+    : null;
+  const decisionChangeKind = decisionDelta != null && decisionDelta > 0.0005
+    ? "add"
+    : decisionDelta != null && decisionDelta < -0.0005
+      ? "trim"
+      : "hold";
 
   // Which family card the overlay belongs in. Read off the overlay's declared
   // base asset, so this stays correct if the catalog moves an asset between
@@ -272,12 +282,20 @@ export function LabStage({
       <div style={{ display: "grid", gap: SPACE.sm, maxWidth: "64ch" }}>
         <div style={{ ...TYPE.bodyStrong, fontSize: "1.02rem" }}>
           {replacementMode
-            ? `Design what replaces the ${decisionSymbol} you no longer want concentrated`
+            ? decisionChangeKind === "add"
+              ? `Design the mix that makes adding to ${decisionSymbol} intentional`
+              : decisionChangeKind === "trim"
+                ? `Design what should replace the ${decisionSymbol} weight you trim`
+                : `Design the portfolio around keeping ${decisionSymbol} at this size`
             : "Shape the target Dawo should price"}
         </div>
         <div style={{ ...TYPE.caption, lineHeight: 1.65 }}>
           {replacementMode
-            ? `Use this only if the replacement itself should change the portfolio. The single-name target is already ${pct(decisionTargetWeight, 0)}; the sliders define where the freed-up capital should live instead.`
+            ? decisionChangeKind === "add"
+              ? `The single-name target is ${pct(decisionTargetWeight, 0)}, above today's ${pct(decisionCurrentWeight, 0)}. Use the sliders to show what funds the add and whether the whole portfolio still has the balance you want.`
+              : decisionChangeKind === "trim"
+                ? `The single-name target is ${pct(decisionTargetWeight, 0)}, below today's ${pct(decisionCurrentWeight, 0)}. Use the sliders to define where the freed-up capital should live instead.`
+                : `The single-name target is ${pct(decisionTargetWeight, 0)}, roughly today's size. Use the sliders if the real decision is the whole portfolio mix, not the name alone.`
             : "Use this when the decision is the whole portfolio mix. Move the weights to choose the destination; if the problem is one company, use the concentration limit above instead."}
         </div>
         <div style={{ ...TYPE.caption, lineHeight: 1.65 }}>

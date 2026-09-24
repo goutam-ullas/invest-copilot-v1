@@ -37,7 +37,7 @@ export const REPLACEMENT_CHOICES: Array<{ key: ReplacementMode; label: string; b
   {
     key: "custom_mix",
     label: "Build a custom mix",
-    body: "Use the asset-mix lab only when the replacement itself is the decision.",
+    body: "Use the asset-mix lab when the destination itself is the decision.",
   },
 ];
 
@@ -91,10 +91,13 @@ export type PlanDecisionImpact = {
   currentWeight: number | null;
   targetWeight: number | null;
   targetSelected: boolean;
+  changeWeight: number | null;
   movedWeight: number | null;
+  addWeight: number | null;
   portfolioValue: number | null;
   dollarsKept: number | null;
   dollarsReduced: number | null;
+  dollarsAdded: number | null;
   drawdownBefore: number | null;
   drawdownAfter: number | null;
   taxPoint: TaxCostMapFrontierPoint | null;
@@ -560,9 +563,11 @@ export function buildPlanDecisionImpact({
   const symbol = concentration?.symbol ?? taxMap?.symbol ?? null;
   const currentWeight = firstFinite(concentration?.combined_weight, concentration?.broker_weight, taxMap?.current_weight);
   const effectiveTarget = targetWeight ?? currentWeight;
-  const movedWeight = currentWeight != null && effectiveTarget != null ? Math.max(0, currentWeight - effectiveTarget) : null;
+  const changeWeight = currentWeight != null && effectiveTarget != null ? effectiveTarget - currentWeight : null;
+  const movedWeight = changeWeight != null ? Math.max(0, -changeWeight) : null;
+  const addWeight = changeWeight != null ? Math.max(0, changeWeight) : null;
   const portfolioValue = inferPortfolioValue({ concentration, taxMap, seed, holdings });
-  const taxPoint = nearestTaxPoint(taxMap, effectiveTarget);
+  const taxPoint = movedWeight != null && movedWeight > 0.0005 ? nearestTaxPoint(taxMap, effectiveTarget) : null;
   const hidden = hiddenExposureRead({ symbol, xray, risk, holdings, portfolioValue });
   const replacementScenarios = REPLACEMENT_CHOICES.map((choice) => replacementScenario({
     mode: choice.key,
@@ -587,10 +592,13 @@ export function buildPlanDecisionImpact({
     currentWeight,
     targetWeight: effectiveTarget,
     targetSelected,
+    changeWeight,
     movedWeight,
+    addWeight,
     portfolioValue,
     dollarsKept: portfolioValue != null && effectiveTarget != null ? portfolioValue * effectiveTarget : null,
     dollarsReduced: portfolioValue != null && movedWeight != null ? portfolioValue * movedWeight : null,
+    dollarsAdded: portfolioValue != null && addWeight != null ? portfolioValue * addWeight : null,
     drawdownBefore: currentWeight != null ? currentWeight * -0.3 : null,
     drawdownAfter: effectiveTarget != null ? effectiveTarget * -0.3 : null,
     taxPoint,
