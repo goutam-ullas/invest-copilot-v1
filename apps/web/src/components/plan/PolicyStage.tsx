@@ -34,6 +34,7 @@ import {
 import { TYPE, SPACE } from "@/components/ds/tokens";
 import type { TaxCostSignal } from "./PlanAdaptiveGuide";
 import type { RouteChoice } from "./PathStage";
+import type { PlanDecisionImpact } from "./PlanDecisionImpact";
 import { PolicyDocument } from "./PolicyDocument";
 import { Card, Caveat, ErrorNote, SectionHeading, money, pct } from "./shared";
 import { primaryButton } from "./shared";
@@ -66,6 +67,7 @@ export function PolicyStage({
   taxCost,
   route,
   routeChoice,
+  decisionImpact,
 }: {
   plan: TransitionPlan;
   pendingMix?: { weights: Record<string, number>; label?: string } | null;
@@ -78,6 +80,7 @@ export function PolicyStage({
   taxCost?: TaxCostSignal | null;
   route?: TransitionPath | null;
   routeChoice?: RouteChoice | null;
+  decisionImpact?: PlanDecisionImpact | null;
 }) {
   const [rationale, setRationale] = React.useState(plan.rationale ?? "");
   const [drift, setDrift] = React.useState(5);
@@ -150,6 +153,26 @@ export function PolicyStage({
       source: "plan_page",
       captured_at: new Date().toISOString(),
     };
+    if (decisionImpact) {
+      evidence.live_decision_impact = {
+        symbol: decisionImpact.symbol,
+        current_weight: decisionImpact.currentWeight,
+        target_weight: decisionImpact.targetWeight,
+        moved_weight: decisionImpact.movedWeight,
+        dollars_kept: decisionImpact.dollarsKept,
+        dollars_reduced: decisionImpact.dollarsReduced,
+        tax_cost_at_target: decisionImpact.taxPoint?.total_cost ?? null,
+        tax_sell_value: decisionImpact.taxPoint?.sell_value ?? null,
+        replacement_mode: decisionImpact.replacement.mode,
+        replacement_read: decisionImpact.replacement.read,
+        research_support: decisionImpact.evidence.label,
+        research_driver: decisionImpact.evidence.driverLabel ?? null,
+        hidden_theme: decisionImpact.hidden.themeLabel,
+        hidden_theme_weight: decisionImpact.hidden.themeWeight,
+        correlated_weight: decisionImpact.hidden.correlatedWeight,
+        data_gaps: decisionImpact.dataGaps,
+      };
+    }
     if (routeChoice) {
       evidence.accepted_route = routeChoice;
     }
@@ -176,7 +199,33 @@ export function PolicyStage({
       };
     }
     return evidence;
-  }, [concentration, route, routeChoice]);
+  }, [concentration, decisionImpact, route, routeChoice]);
+
+  const dynamicRevisitSuggestions = React.useMemo(() => {
+    const lines: string[] = [];
+    const symbol = concentration?.symbol ?? decisionImpact?.symbol ?? "the largest holding";
+    const limit = nameLimit ?? (decisionImpact?.targetWeight != null ? Math.round(decisionImpact.targetWeight * 100) : null);
+    if (limit != null) {
+      lines.push(`${symbol} rises above ${limit + 3}% of the portfolio.`);
+    }
+    if (decisionImpact?.evidence.driverLabel) {
+      lines.push(`${decisionImpact.evidence.driverLabel} prints below the bar Dawo says the price needs.`);
+    } else {
+      lines.push("The research reason for the remaining size stops being true.");
+    }
+    if (decisionImpact?.hidden.themeLabel && decisionImpact.hidden.themeWeight != null) {
+      lines.push(`${decisionImpact.hidden.themeLabel} exposure climbs above ${pct(decisionImpact.hidden.themeWeight + 0.03, 0)} of the portfolio.`);
+    } else if (decisionImpact?.hidden.correlatedWeight != null) {
+      lines.push(`Highly correlated exposure climbs above ${pct(decisionImpact.hidden.correlatedWeight + 0.03, 0)} of the portfolio.`);
+    }
+    if (route?.lots_approaching_long_term.length) {
+      lines.push("The near-term tax lots cross into better treatment.");
+    }
+    if (taxCost?.status && taxCost.status !== "pass") {
+      lines.push("Missing tax lots are added and the route cost changes materially.");
+    }
+    return lines;
+  }, [concentration?.symbol, decisionImpact, nameLimit, route?.lots_approaching_long_term.length, taxCost?.status]);
 
   const commitTargetAndPriceRoute = async () => {
     const payload = targetPayload();
@@ -311,6 +360,7 @@ export function PolicyStage({
           lede="Confirm what Dawo should price. This saves the target and any single-company limit as route inputs; the final reason and watch rules come after the route."
         />
         <PolicyContextCard mode="target" concentration={concentration} taxCost={taxCost} route={route} currency={plan.base_currency} />
+        {decisionImpact && <DecisionSummaryCard mode="target" impact={decisionImpact} />}
 
         <div style={{ display: "grid", gap: SPACE.xl, gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))" }}>
           <Card>
@@ -392,6 +442,7 @@ export function PolicyStage({
         lede="Now that the route has shown the tax, timing and concentration trade-off, write the decision you want to come back to. This is the record Dawo can watch."
       />
         <PolicyContextCard mode="final" concentration={concentration} taxCost={taxCost} route={route} routeChoice={routeChoice} currency={plan.base_currency} />
+        {decisionImpact && <DecisionSummaryCard mode="final" impact={decisionImpact} />}
 
       <div style={{ display: "grid", gap: SPACE.xl, gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))" }}>
         <div style={{ display: "grid", gap: SPACE.md, alignContent: "start" }}>
@@ -547,7 +598,7 @@ export function PolicyStage({
                 </button>
               </div>
               <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-                {REVISIT_SUGGESTIONS.filter((s) => !revisit.includes(s)).map((s) => (
+                {[...dynamicRevisitSuggestions, ...REVISIT_SUGGESTIONS].filter((s, index, all) => all.indexOf(s) === index && !revisit.includes(s)).map((s) => (
                   <button key={s} type="button"
                     onClick={() => setRevisit((prev) => [...prev, s])}
                     style={{ ...chip, textAlign: "left", maxWidth: 250 }}>
@@ -704,6 +755,81 @@ function PolicyContextCard({
             </div>
           ))}
         </div>
+      </div>
+    </Card>
+  );
+}
+
+function DecisionSummaryCard({
+  mode,
+  impact,
+}: {
+  mode: "target" | "final";
+  impact: PlanDecisionImpact;
+}) {
+  const moved = (impact.movedWeight ?? 0) > 0.0005;
+  const hiddenLine = impact.hidden.themeWeight != null
+    ? `${pct(impact.hidden.themeWeight, 1)} still tied to ${impact.hidden.themeLabel ?? "the same theme"}`
+    : impact.hidden.correlatedWeight != null
+      ? `${pct(impact.hidden.correlatedWeight, 1)} remains in highly correlated names`
+      : "No related exposure cluster found yet";
+  const facts = [
+    {
+      label: "Target size",
+      body: moved
+        ? `${impact.symbol ?? "The largest holding"} moves from ${pct(impact.currentWeight, 1)} to ${pct(impact.targetWeight, 1)}.`
+        : `${impact.symbol ?? "The largest holding"} stays at ${pct(impact.currentWeight, 1)} under this draft.`,
+    },
+    {
+      label: "Capital affected",
+      body: moved
+        ? `${money(impact.dollarsReduced, impact.currency)} would be freed up; ${money(impact.dollarsKept, impact.currency)} remains in the name.`
+        : "No sale amount is implied yet.",
+    },
+    {
+      label: "Cost read",
+      body: moved && impact.taxPoint
+        ? `${money(impact.taxPoint.total_cost, impact.currency)} estimated all-in cost at the nearest mapped row, with ${pct(impact.taxCoverage, 0)} lot coverage.`
+        : "Choose a lower target size to price the tax-cost row.",
+    },
+    {
+      label: "Research read",
+      body: impact.evidence.driverLabel
+        ? `${impact.evidence.label}: ${impact.evidence.driverLabel}.`
+        : impact.evidence.label,
+    },
+    {
+      label: "Related exposure",
+      body: hiddenLine,
+    },
+    {
+      label: "Replacement intent",
+      body: impact.replacement.read,
+    },
+  ];
+
+  return (
+    <Card>
+      <div style={{ display: "grid", gap: SPACE.md }}>
+        <div style={{ display: "grid", gap: 3 }}>
+          <div style={TYPE.microLabel}>{mode === "target" ? "What this target means" : "Evidence going into the record"}</div>
+          <div style={{ ...TYPE.caption, lineHeight: 1.55, maxWidth: "72ch" }}>
+            {mode === "target"
+              ? "These live facts move with the target. Price the route only when they describe the decision you actually want Dawo to calculate."
+              : "These are the facts Dawo will attach to the saved decision so the watch rules are specific, not generic."}
+          </div>
+        </div>
+        <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))" }}>
+          {facts.map((fact) => (
+            <div key={fact.label} style={{ display: "grid", gap: 4, border: "1px solid var(--border)", borderRadius: 8, padding: "9px 10px", background: "var(--card2)" }}>
+              <div style={TYPE.microLabel}>{fact.label}</div>
+              <div style={{ ...TYPE.caption, color: "var(--text-2)", lineHeight: 1.5 }}>{fact.body}</div>
+            </div>
+          ))}
+        </div>
+        {impact.dataGaps.length > 0 && (
+          <Caveat>Before finalizing, resolve or acknowledge: {impact.dataGaps.join(", ")}.</Caveat>
+        )}
       </div>
     </Card>
   );

@@ -935,6 +935,7 @@ export function PlanScreen({
               onBuild={jumpToTargetBuilder}
               concentration={concentrationContext}
               taxCost={taxCostSignal}
+              decisionImpact={hasConcentrationDecision ? decisionImpact : null}
             />
           </div>
         )}
@@ -967,6 +968,7 @@ export function PlanScreen({
               taxCost={taxCostSignal}
               route={routeContext}
               routeChoice={selectedRouteChoice}
+              decisionImpact={hasConcentrationDecision ? decisionImpact : null}
             />
             <TrackingStage
               plan={plan}
