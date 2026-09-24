@@ -71,6 +71,8 @@ import {
   PLAN_DECISION_INTENT_EVENT,
   type DecisionPathIntent,
 } from "@/lib/planDecisionIntent";
+import { buildWorkspaceOrganization } from "@/lib/workspaceOrganizer";
+import { useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
 
 function intentNeedsTaxMap(intent: DecisionPathIntent | null): boolean {
   return !!intent && intent.action === "trim" && intent.held;
@@ -307,6 +309,7 @@ export function PlanScreen({
   onAssistantContextChange?: (context: PlanAssistantContext) => void;
 }) {
   const { isDemoSession } = useAuth();
+  const { preferences, hidePlanReason, showPlanReason } = useWorkspacePreferences();
   const initialDecisionIntent = React.useMemo(() => getPlanDecisionIntent(), []);
   const [plan, setPlan] = React.useState<TransitionPlan | null>(null);
   const [stage, setStage] = React.useState<StageKey>("lab");
@@ -691,6 +694,41 @@ export function PlanScreen({
     riskContext,
     taxCostMap,
   ]);
+  const workspace = React.useMemo(() => buildWorkspaceOrganization({
+    holdings: enrichedHoldings,
+    xray: portfolioXrayContext,
+    risk: riskContext,
+    concentration: concentrationContext,
+    coverage: convictionCoverage,
+    plan: {
+      stage,
+      hasTarget,
+      taxStatus: taxCostSignal?.status ?? null,
+      targetSelected: draftTargetWeight != null,
+      symbol: decisionImpact.symbol,
+      currentWeight: decisionImpact.currentWeight,
+      targetWeight: decisionImpact.targetWeight,
+      changeWeight: decisionImpact.changeWeight,
+      dataGaps: decisionImpact.dataGaps,
+      hasDecisionRecord: decisionRecordSignal.hasRecord,
+    },
+  }), [
+    concentrationContext,
+    convictionCoverage,
+    decisionImpact.changeWeight,
+    decisionImpact.currentWeight,
+    decisionImpact.dataGaps,
+    decisionImpact.symbol,
+    decisionImpact.targetWeight,
+    decisionRecordSignal.hasRecord,
+    draftTargetWeight,
+    enrichedHoldings,
+    hasTarget,
+    portfolioXrayContext,
+    riskContext,
+    stage,
+    taxCostSignal?.status,
+  ]);
 
   const hasConcentrationDecision = Boolean(concentrationContext?.notable && concentrationContext.symbol);
   const hasDraftReduction = (decisionImpact.movedWeight ?? 0) > 0.0005;
@@ -875,6 +913,10 @@ export function PlanScreen({
           route={routeContext}
           decisionRecord={decisionRecordSignal}
           routeChoice={selectedRouteChoice}
+          workspacePlan={workspace.plan}
+          workspaceReasonHidden={preferences.hiddenPlanReasons.includes(workspace.plan.mode)}
+          onHideWorkspaceReason={() => hidePlanReason(workspace.plan.mode)}
+          onShowWorkspaceReason={() => showPlanReason(workspace.plan.mode)}
           primaryAction={guidePrimaryAction}
           secondaryAction={guideSecondaryAction}
         />

@@ -5,6 +5,7 @@ import type { TransitionPath, TransitionPlan, TransitionRoute, TrueConcentration
 import { SPACE, TYPE } from "@/components/ds/tokens";
 import type { StageKey } from "./StageRail";
 import { Card, money, pct } from "./shared";
+import type { WorkspacePlanRead } from "@/lib/workspaceOrganizer";
 
 export type TaxCostSignal = {
   status?: string | null;
@@ -184,6 +185,10 @@ export function PlanAdaptiveGuide({
   primaryAction,
   secondaryAction,
   routeChoice,
+  workspacePlan,
+  workspaceReasonHidden = false,
+  onHideWorkspaceReason,
+  onShowWorkspaceReason,
 }: {
   stage: StageKey;
   plan: TransitionPlan;
@@ -195,11 +200,15 @@ export function PlanAdaptiveGuide({
   primaryAction?: PlanGuideAction | null;
   secondaryAction?: PlanGuideAction | null;
   routeChoice?: { years: number; label: string; totalCost?: number | null } | null;
+  workspacePlan?: WorkspacePlanRead | null;
+  workspaceReasonHidden?: boolean;
+  onHideWorkspaceReason?: () => void;
+  onShowWorkspaceReason?: () => void;
 }) {
   const frame = exposureFrame(concentration);
   const route = routeSummary(routePath, plan.base_currency);
   const data = dataQualityText(taxCost, plan.base_currency);
-  const copy = stageCopy({ stage, plan, concentration, route: routePath, taxCost, decisionRecord });
+  const copy = workspacePlan ?? stageCopy({ stage, plan, concentration, route: routePath, taxCost, decisionRecord });
   const facts: GuideFact[] = [
     { label: "Frame", value: frame.value, state: frame.state },
     concentration?.ok && concentration.symbol
@@ -218,6 +227,63 @@ export function PlanAdaptiveGuide({
           <div style={{ ...TYPE.bodyStrong, fontSize: "1rem", lineHeight: 1.38 }}>{copy.title}</div>
           <div style={{ ...TYPE.caption, lineHeight: 1.6, maxWidth: "76ch" }}>{copy.body}</div>
         </div>
+        {workspacePlan?.reason && workspaceReasonHidden && (
+          <button
+            type="button"
+            onClick={onShowWorkspaceReason}
+            style={{
+              justifySelf: "start",
+              appearance: "none",
+              border: "1px solid var(--border-soft)",
+              background: "transparent",
+              color: "var(--text-2)",
+              borderRadius: 999,
+              padding: "4px 9px",
+              fontSize: "0.7rem",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            Show Dawo's reason
+          </button>
+        )}
+        {workspacePlan?.reason && !workspaceReasonHidden && (
+          <div style={{
+            border: "1px solid var(--border-soft)",
+            borderRadius: 8,
+            background: "var(--card2)",
+            color: "var(--text-2)",
+            padding: "8px 10px",
+            fontSize: "0.78rem",
+            lineHeight: 1.45,
+            display: "flex",
+            justifyContent: "space-between",
+            gap: 10,
+            alignItems: "center",
+            flexWrap: "wrap",
+          }}>
+            <span>Dawo's reason: {workspacePlan.reason}</span>
+            {onHideWorkspaceReason && (
+              <button
+                type="button"
+                onClick={onHideWorkspaceReason}
+                style={{
+                  appearance: "none",
+                  border: "1px solid var(--border-soft)",
+                  background: "transparent",
+                  color: "var(--text-2)",
+                  borderRadius: 999,
+                  padding: "2px 7px",
+                  fontSize: "0.68rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                Not now
+              </button>
+            )}
+          </div>
+        )}
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {facts.map((fact) => (
             <div key={fact.label} style={factPill(fact.state)}>

@@ -38,6 +38,8 @@ import { AnalysisTerminal, PortfolioSectionAsk } from "@/components/screens/Anal
 import { PerformanceSection } from "@/components/portfolio/PerformanceSection";
 import { concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
 import { requestTaxCostMapFocus, TAX_COST_MAP_HASH } from "@/lib/taxCostFocus";
+import { buildWorkspaceOrganization, rankByWorkspacePriority, type WorkspaceHealthMetricId } from "@/lib/workspaceOrganizer";
+import { applyHealthPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
@@ -474,6 +476,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const { planTier, isDemoSession } = useAuth();
   const { sendMessage: _chatSend, toggleChatDrawer } = useChat();
   const { isHighlighted: panelHighlighted } = usePanelCommand();
+  const { preferences, pinHealthMetric, clearHealthMetricPin } = useWorkspacePreferences();
   const askDawo = useCallback((prompt: string) => {
     toggleChatDrawer();
     _chatSend(prompt, { screen: "portfolio" });
@@ -1460,6 +1463,174 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
   const var95 = risk?.portfolio_var_95 || 0;
   const varStatus = var95 < 0.03 ? "good" as const : var95 < 0.05 ? "caution" as const : "concern" as const;
+  const workspace = useMemo(() => buildWorkspaceOrganization({
+    holdings,
+    totalValue,
+    xray,
+    risk,
+    taxLotsBySymbol: taxSplitBySymbol,
+  }), [holdings, risk, taxSplitBySymbol, totalValue, xray]);
+  const healthPriorities = useMemo(
+    () => applyHealthPreferences(workspace.portfolio.healthMetrics, preferences),
+    [preferences, workspace.portfolio.healthMetrics],
+  );
+  const leadHealthMetric = healthPriorities[0] ?? workspace.portfolio.lead;
+  const healthMetricTiles = rankByWorkspacePriority([
+    {
+      id: "concentration" as WorkspaceHealthMetricId,
+      node: (
+        <MetricTile
+          key="concentration"
+          label="Effective Concentration"
+          value={hhi ? `HHI: ${hhi.toLocaleString()}` : "—"}
+          status={hhiStatus}
+          // Phase 7.34/Bug 1 — single source of truth for the band label.
+          // Was: hhi>2500 "very concentrated" / >1500 "concentrated" / >1000 "moderate" / else "well diversified".
+          statusLabel={!hhiDataAvailable
+            ? "Pending"
+            : hhiBand.label === "very high"
+            ? "Very concentrated"
+            : hhiBand.label === "high"
+            ? "Concentrated"
+            : hhiBand.label === "moderate"
+            ? "Moderate"
+            : "Well diversified"}
+          benchmark={`S&P 500: ~50`}
+          term="hhi_lookthrough"
+          explanation={maxSingleStr
+            ? `Top underlying: ${maxSingleStr}.${ltTop?.length ? ` Top 5: ${ltTop.slice(0, 5).map((t: any) => `${t.symbol} ${t.weight_pct.toFixed(1)}%`).join(", ")}.` : ` Top 5 hold ${(concentration.top_5_weight || 0).toFixed(1)}%.`}${topSectorPct && Number(topSectorPct) > 40 ? ` ${topSector!.sector} is ${topSectorPct}% of portfolio.` : ""}`
+            : "Computing concentration metrics — refresh in a moment."}
+        />
+      ),
+    },
+    {
+      id: "sector_coverage" as WorkspaceHealthMetricId,
+      node: (
+        <MetricTile
+          key="sector_coverage"
+          label="Sector coverage"
+          value={`${sectorAgg.present}/${sectorAgg.total} sectors`}
+          // 2026-05-17 — when present===0 (e.g. xray sector_weights
+          // empty because backend enrichment hasn't run yet), the
+          // previous `missCount === 0 ? "Full coverage"` evaluated
+          // true, painting "0/11 sectors / Full coverage" (a
+          // contradiction). Treat present===0 as a pending state.
+          status={sectorAgg.present === 0 ? "caution" as const : missStatus}
+          statusLabel={sectorAgg.present === 0
+            ? "Pending"
+            : missCount === 0 ? "Full coverage" : `Missing ${missCount}`}
+          term="sector_coverage"
+          explanation={(() => {
+            if (sectorAgg.present === 0) {
+              return "Sector data is being computed — refresh in a moment.";
+            }
+            // Show which sectors ARE covered (top weights) so the tile
+            // isn't asymmetric (previously only listed what's missing).
+            const top = sectorEntries.slice(0, 4)
+              .map((s: { sector: string; weight: number }) =>
+                `${s.sector} ${(s.weight * 100).toFixed(0)}%`)
+              .join(", ");
+            const covered = top
+              ? `Covered: ${top}${sectorEntries.length > 4 ? ` +${sectorEntries.length - 4} more` : ""}.`
+              : "";
+            const missing = missCount > 0
+              ? ` Missing: ${sectorAgg.missing.slice(0, 4).join(", ")}${missCount > 4 ? ` +${missCount - 4} more` : ""}.`
+              : " Exposure across all 11 GICS sectors.";
+            return `${covered}${missing}`;
+          })()}
+        />
+      ),
+    },
+    {
+      id: "valuation" as WorkspaceHealthMetricId,
+      node: (
+        <MetricTile
+          key="valuation"
+          label="Valuation"
+          value={portfolioPe ? `P/E: ${portfolioPe.toFixed(1)}` : "—"}
+          status={peStatus}
+          statusLabel={portfolioPe ? (portfolioPe > benchmarkPe * 1.2 ? "Premium" : portfolioPe < benchmarkPe * 0.8 ? "Discount" : "Fair") : "No data"}
+          benchmark={`S&P 500: ${benchmarkPe}`}
+          term="pe_ttm"
+          explanation={portfolioPe
+            ? portfolioPe > benchmarkPe
+              ? `Paying a ${((portfolioPe / benchmarkPe - 1) * 100).toFixed(0)}% premium to the market`
+              : `Trading at a ${((1 - portfolioPe / benchmarkPe) * 100).toFixed(0)}% discount to the market`
+            : "Computing valuation — refresh in a moment."}
+        />
+      ),
+    },
+    {
+      id: "beta" as WorkspaceHealthMetricId,
+      node: (
+        <MetricTile
+          key="beta"
+          label="Beta"
+          value={betaNum ? `${betaNum.toFixed(2)}×` : "—"}
+          status={betaStatus}
+          statusLabel={betaNum ? (betaNum > 1.5 ? "High volatility" : betaNum > 1.1 ? "Above market" : betaNum >= 0.9 ? "Market-like" : betaLowButConcentrated ? "Low measured beta" : "Defensive") : "No data"}
+          benchmark="Market: 1.00×"
+          term="beta"
+          explanation={betaNum
+            ? betaLowButConcentrated
+              ? `Measured daily beta implies ~${(betaNum * 10).toFixed(0)}% for a 10% S&P move, but concentration can dominate in a stress.`
+              : `If S&P drops 10%, expect a ~${(betaNum * 10).toFixed(0)}% drop`
+            : "No data yet"}
+        />
+      ),
+    },
+    {
+      id: "quality" as WorkspaceHealthMetricId,
+      node: (
+        <MetricTile
+          key="quality"
+          label="Quality"
+          value={qualityValue}
+          status={qualityStatus}
+          statusLabel={qualityStatusLabel}
+          benchmark={roe ? "Strong: >15% ROE" : ebitdaMargin ? "Strong: >20% margin" : qualityScore ? "Strong: >60/100" : "—"}
+          term={roe ? "roe" : ebitdaMargin ? "ebitda_margin" : "quality_income_composite"}
+          explanation={roe
+            ? `Weighted avg ROE: ${roe.toFixed(1)}%`
+            : ebitdaMargin
+              ? `Weighted avg EBITDA margin: ${ebitdaMargin.toFixed(0)}%`
+              : qualityScore
+                ? `Composite score: ${qualityScore.toFixed(0)}/100`
+                : "Computing quality metrics — refresh in a moment."}
+        />
+      ),
+    },
+    {
+      id: "risk" as WorkspaceHealthMetricId,
+      node: (
+        <MetricTile
+          key="risk"
+          label="Risk"
+          value={var95
+            ? `VaR: ${(var95 * 100).toFixed(1)}%`
+            : xrayVol
+              ? `Vol: ${xrayVol.toFixed(0)}%`
+              : "—"}
+          status={var95
+            ? varStatus
+            : xrayVol
+              ? (xrayVol > 30 ? "concern" as const : xrayVol > 20 ? "caution" as const : "good" as const)
+              : "caution" as const}
+          statusLabel={var95
+            ? (var95 > 0.05 ? "Elevated" : var95 > 0.03 ? "Moderate" : "Contained")
+            : xrayVol
+              ? (xrayVol > 30 ? "High volatility" : xrayVol > 20 ? "Above average" : "Moderate")
+              : "Pending"}
+          term={var95 ? "var_95" : "volatility"}
+          explanation={var95 && totalValue
+            ? `Up to ~$${Math.round(var95 * totalValue).toLocaleString("en-US")} on a typical bad day`
+            : xrayVol
+              ? `${xrayVol.toFixed(1)}% annualized swings${xrayDD ? `; max drawdown ${xrayDD.toFixed(1)}%` : ""}`
+              : "Risk analytics require sufficient price history."}
+        />
+      ),
+    },
+  ], healthPriorities);
 
   // ── Empty state for new users with no holdings ────────────────────────
   // `auto` flag distinguishes the silent first-visit preload from the
@@ -2013,125 +2184,33 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           ══════════════════════════════════════════ */}
       <section className="strategySection portfolioScrollAnchor" ref={healthRef}>
         <h2 className="strategySectionTitle rd-display">What matters</h2>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", flexWrap: "wrap", margin: "0 0 10px" }}>
+          <p style={{ margin: 0, color: "var(--text-2)", fontSize: "var(--fs-app-small, 0.82rem)", lineHeight: 1.5, maxWidth: "76ch" }}>
+            Dawo is leading with {leadHealthMetric.id.replace("_", " ")} because {leadHealthMetric.reason}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              if (preferences.pinnedHealthMetric === leadHealthMetric.id) clearHealthMetricPin();
+              else pinHealthMetric(leadHealthMetric.id);
+            }}
+            style={{
+              appearance: "none",
+              border: "1px solid var(--border-soft)",
+              background: "transparent",
+              color: preferences.pinnedHealthMetric === leadHealthMetric.id ? "var(--accent-text)" : "var(--text-2)",
+              borderRadius: 999,
+              padding: "4px 9px",
+              fontSize: "0.7rem",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            {preferences.pinnedHealthMetric === leadHealthMetric.id ? "Let Dawo choose" : "Keep this first"}
+          </button>
+        </div>
         <div className="healthScorecard">
-          <MetricTile
-            label="Effective Concentration"
-            value={hhi ? `HHI: ${hhi.toLocaleString()}` : "—"}
-            status={hhiStatus}
-            // Phase 7.34/Bug 1 — single source of truth for the band label.
-            // Was: hhi>2500 "very concentrated" / >1500 "concentrated" / >1000 "moderate" / else "well diversified".
-            statusLabel={!hhiDataAvailable
-              ? "Pending"
-              : hhiBand.label === "very high"
-              ? "Very concentrated"
-              : hhiBand.label === "high"
-              ? "Concentrated"
-              : hhiBand.label === "moderate"
-              ? "Moderate"
-              : "Well diversified"}
-            benchmark={`S&P 500: ~50`}
-            term="hhi_lookthrough"
-            explanation={maxSingleStr
-              ? `Top underlying: ${maxSingleStr}.${ltTop?.length ? ` Top 5: ${ltTop.slice(0, 5).map((t: any) => `${t.symbol} ${t.weight_pct.toFixed(1)}%`).join(", ")}.` : ` Top 5 hold ${(concentration.top_5_weight || 0).toFixed(1)}%.`}${topSectorPct && Number(topSectorPct) > 40 ? ` ${topSector!.sector} is ${topSectorPct}% of portfolio.` : ""}`
-              : "Computing concentration metrics — refresh in a moment."}
-          />
-          <MetricTile
-            label="Sector coverage"
-            value={`${sectorAgg.present}/${sectorAgg.total} sectors`}
-            // 2026-05-17 — when present===0 (e.g. xray sector_weights
-            // empty because backend enrichment hasn't run yet), the
-            // previous `missCount === 0 ? "Full coverage"` evaluated
-            // true, painting "0/11 sectors / Full coverage" (a
-            // contradiction). Treat present===0 as a pending state.
-            status={sectorAgg.present === 0 ? "caution" as const : missStatus}
-            statusLabel={sectorAgg.present === 0
-              ? "Pending"
-              : missCount === 0 ? "Full coverage" : `Missing ${missCount}`}
-            term="sector_coverage"
-            explanation={(() => {
-              if (sectorAgg.present === 0) {
-                return "Sector data is being computed — refresh in a moment.";
-              }
-              // Show which sectors ARE covered (top weights) so the tile
-              // isn't asymmetric (previously only listed what's missing).
-              const top = sectorEntries.slice(0, 4)
-                .map((s: { sector: string; weight: number }) =>
-                  `${s.sector} ${(s.weight * 100).toFixed(0)}%`)
-                .join(", ");
-              const covered = top
-                ? `Covered: ${top}${sectorEntries.length > 4 ? ` +${sectorEntries.length - 4} more` : ""}.`
-                : "";
-              const missing = missCount > 0
-                ? ` Missing: ${sectorAgg.missing.slice(0, 4).join(", ")}${missCount > 4 ? ` +${missCount - 4} more` : ""}.`
-                : " Exposure across all 11 GICS sectors.";
-              return `${covered}${missing}`;
-            })()}
-          />
-          <MetricTile
-            label="Valuation"
-            value={portfolioPe ? `P/E: ${portfolioPe.toFixed(1)}` : "—"}
-            status={peStatus}
-            statusLabel={portfolioPe ? (portfolioPe > benchmarkPe * 1.2 ? "Premium" : portfolioPe < benchmarkPe * 0.8 ? "Discount" : "Fair") : "No data"}
-            benchmark={`S&P 500: ${benchmarkPe}`}
-            term="pe_ttm"
-            explanation={portfolioPe
-              ? portfolioPe > benchmarkPe
-                ? `Paying a ${((portfolioPe / benchmarkPe - 1) * 100).toFixed(0)}% premium to the market`
-                : `Trading at a ${((1 - portfolioPe / benchmarkPe) * 100).toFixed(0)}% discount to the market`
-              : "Computing valuation — refresh in a moment."}
-          />
-          <MetricTile
-            label="Beta"
-            value={betaNum ? `${betaNum.toFixed(2)}×` : "—"}
-            status={betaStatus}
-            statusLabel={betaNum ? (betaNum > 1.5 ? "High volatility" : betaNum > 1.1 ? "Above market" : betaNum >= 0.9 ? "Market-like" : betaLowButConcentrated ? "Low measured beta" : "Defensive") : "No data"}
-            benchmark="Market: 1.00×"
-            term="beta"
-            explanation={betaNum
-              ? betaLowButConcentrated
-                ? `Measured daily beta implies ~${(betaNum * 10).toFixed(0)}% for a 10% S&P move, but concentration can dominate in a stress.`
-                : `If S&P drops 10%, expect a ~${(betaNum * 10).toFixed(0)}% drop`
-              : "No data yet"}
-          />
-          <MetricTile
-            label="Quality"
-            value={qualityValue}
-            status={qualityStatus}
-            statusLabel={qualityStatusLabel}
-            benchmark={roe ? "Strong: >15% ROE" : ebitdaMargin ? "Strong: >20% margin" : qualityScore ? "Strong: >60/100" : "—"}
-            term={roe ? "roe" : ebitdaMargin ? "ebitda_margin" : "quality_income_composite"}
-            explanation={roe
-              ? `Weighted avg ROE: ${roe.toFixed(1)}%`
-              : ebitdaMargin
-                ? `Weighted avg EBITDA margin: ${ebitdaMargin.toFixed(0)}%`
-                : qualityScore
-                  ? `Composite score: ${qualityScore.toFixed(0)}/100`
-                  : "Computing quality metrics — refresh in a moment."}
-          />
-          <MetricTile
-            label="Risk"
-            value={var95
-              ? `VaR: ${(var95 * 100).toFixed(1)}%`
-              : xrayVol
-                ? `Vol: ${xrayVol.toFixed(0)}%`
-                : "—"}
-            status={var95
-              ? varStatus
-              : xrayVol
-                ? (xrayVol > 30 ? "concern" as const : xrayVol > 20 ? "caution" as const : "good" as const)
-                : "caution" as const}
-            statusLabel={var95
-              ? (var95 > 0.05 ? "Elevated" : var95 > 0.03 ? "Moderate" : "Contained")
-              : xrayVol
-                ? (xrayVol > 30 ? "High volatility" : xrayVol > 20 ? "Above average" : "Moderate")
-                : "Pending"}
-            term={var95 ? "var_95" : "volatility"}
-            explanation={var95 && totalValue
-              ? `Up to ~$${Math.round(var95 * totalValue).toLocaleString("en-US")} on a typical bad day`
-              : xrayVol
-                ? `${xrayVol.toFixed(1)}% annualized swings${xrayDD ? `; max drawdown ${xrayDD.toFixed(1)}%` : ""}`
-                : "Risk analytics require sufficient price history."}
-          />
+          {healthMetricTiles.map((item) => item.node)}
         </div>
         <p style={{ margin: "8px 0 0", color: "var(--muted)", fontSize: "var(--fs-app-small, 0.82rem)", lineHeight: 1.45 }}>
           Risk method: VaR and correlation use daily close history from the risk engine; when that is unavailable, Dawo falls back to one-year annualized volatility and drawdown from portfolio x-ray. Low measured beta is not treated as defensive when concentration is high.

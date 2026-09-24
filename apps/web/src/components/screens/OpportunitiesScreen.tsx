@@ -33,6 +33,8 @@ import { SectorScorecard } from "@/components/sectors/SectorScorecard";
 import { SectorDetailPage } from "@/components/sectors/SectorDetailPage";
 import { ThemesSection } from "@/components/themes/ThemesSection";
 import { fmtFilterChip, SCREEN_PRESETS } from "@/lib/screenerFilters";
+import { buildWorkspaceOrganization, researchReasonForSymbol } from "@/lib/workspaceOrganizer";
+import { applyResearchPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
 
 export type OppView = "ideas" | "themes" | "saved" | "sectors" | "macro" | "ipo";
 
@@ -419,6 +421,13 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
 function PortfolioResearchStarter({ onOpenResearch }: {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
 }) {
+  const {
+    preferences,
+    pinResearchSymbol,
+    unpinResearchSymbol,
+    hideResearchSymbol,
+    showAllResearchSymbols,
+  } = useWorkspacePreferences();
   const [holdings, setHoldings] = useState<EnrichedHolding[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -437,7 +446,7 @@ function PortfolioResearchStarter({ onOpenResearch }: {
       const next = merged.length > 0 ? merged : fallback;
       if (next.length === 0) return;
       loadedAny = true;
-      setHoldings(sortHoldings(next).slice(0, 12));
+      setHoldings(next);
       setLoading(false);
     };
 
@@ -476,11 +485,37 @@ function PortfolioResearchStarter({ onOpenResearch }: {
     () => holdings.reduce((sum, h) => sum + safeNumber(h.mkt_value), 0),
     [holdings],
   );
+  const workspace = useMemo(() => buildWorkspaceOrganization({
+    holdings,
+    totalValue,
+  }), [holdings, totalValue]);
+  const personalizedCandidates = useMemo(
+    () => applyResearchPreferences(workspace.research.candidates, preferences),
+    [preferences, workspace.research.candidates],
+  );
+  const orderedHoldings = useMemo(() => {
+    const rank = new Map(personalizedCandidates.map((candidate, index) => [candidate.symbol, index]));
+    const hidden = new Set(preferences.hiddenResearchSymbols);
+    return [...holdings]
+      .filter((holding) => !hidden.has((holding.symbol || "").toUpperCase()))
+      .sort((a, b) => {
+        const ar = rank.get((a.symbol || "").toUpperCase()) ?? 999;
+        const br = rank.get((b.symbol || "").toUpperCase()) ?? 999;
+        if (ar !== br) return ar - br;
+        return holdingWeightPct(b, totalValue) - holdingWeightPct(a, totalValue);
+      })
+      .slice(0, 12);
+  }, [holdings, personalizedCandidates, preferences.hiddenResearchSymbols, totalValue]);
+  const leadReason = personalizedCandidates[0]?.reason ?? workspace.research.leadReason;
+  const hiddenCount = useMemo(() => {
+    const holdingSymbols = new Set(holdings.map((holding) => (holding.symbol || "").toUpperCase()).filter(Boolean));
+    return preferences.hiddenResearchSymbols.filter((symbol) => holdingSymbols.has(symbol)).length;
+  }, [holdings, preferences.hiddenResearchSymbols]);
 
   if (loading && holdings.length === 0) {
     return (
       <section className="portfolioResearchStarter" aria-label="Portfolio names">
-        <PortfolioResearchHeader count={null} />
+        <PortfolioResearchHeader count={null} leadReason={null} />
         <div className="portfolioResearchCardGrid" aria-hidden="true">
           {Array.from({ length: 6 }).map((_, idx) => (
             <div key={idx} className="portfolioSymbolCard portfolioSymbolCardSkeleton" />
@@ -493,7 +528,7 @@ function PortfolioResearchStarter({ onOpenResearch }: {
   if (holdings.length === 0) {
     return (
       <section className="portfolioResearchStarter" aria-label="Portfolio names">
-        <PortfolioResearchHeader count={0} />
+        <PortfolioResearchHeader count={0} leadReason={null} />
         <div className="portfolioResearchEmpty">
           {failed
             ? "Portfolio names did not load. Search a ticker above while Dawo reconnects."
@@ -505,40 +540,80 @@ function PortfolioResearchStarter({ onOpenResearch }: {
 
   return (
     <section className="portfolioResearchStarter" aria-label="Portfolio names">
-      <PortfolioResearchHeader count={holdings.length} />
-      <div className="portfolioResearchCardGrid">
-        {holdings.map((holding) => (
-          <PortfolioSymbolCard
-            key={holding.symbol}
-            holding={holding}
-            totalValue={totalValue}
-            onOpenResearch={onOpenResearch}
-          />
-        ))}
-      </div>
+      <PortfolioResearchHeader
+        count={orderedHoldings.length}
+        leadReason={leadReason}
+        hiddenCount={hiddenCount}
+        onShowAll={showAllResearchSymbols}
+      />
+      {orderedHoldings.length > 0 ? (
+        <div className="portfolioResearchCardGrid">
+          {orderedHoldings.map((holding) => (
+            <PortfolioSymbolCard
+              key={holding.symbol}
+              holding={holding}
+              totalValue={totalValue}
+              workspaceReason={researchReasonForSymbol(personalizedCandidates, holding.symbol)}
+              pinned={preferences.pinnedResearchSymbols.includes((holding.symbol || "").toUpperCase())}
+              onPin={() => pinResearchSymbol(holding.symbol)}
+              onUnpin={() => unpinResearchSymbol(holding.symbol)}
+              onHide={() => hideResearchSymbol(holding.symbol)}
+              onOpenResearch={onOpenResearch}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="portfolioResearchEmpty">
+          All current holdings are set aside for now. Restore them when you want Dawo to reconsider the research order.
+        </div>
+      )}
     </section>
   );
 }
 
-function PortfolioResearchHeader({ count }: { count: number | null }) {
+function PortfolioResearchHeader({
+  count,
+  leadReason,
+  hiddenCount = 0,
+  onShowAll,
+}: {
+  count: number | null;
+  leadReason: string | null;
+  hiddenCount?: number;
+  onShowAll?: () => void;
+}) {
   return (
     <div className="portfolioResearchHeader">
       <div>
-        <h2 className="portfolioResearchTitle">Portfolio names</h2>
+        <h2 className="portfolioResearchTitle">Research candidates from this portfolio</h2>
         <p className="portfolioResearchCopy">
-          Start with the holdings in this portfolio, then open the read that shows what the price assumes.
+          {leadReason
+            ? `Dawo is starting here because ${leadReason}`
+            : "Start with the holdings in this portfolio, then open the read that shows what the price assumes."}
         </p>
       </div>
-      <span className="portfolioResearchCount">
-        {count == null ? "loading" : `${count} ${count === 1 ? "name" : "names"}`}
-      </span>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
+        {hiddenCount > 0 && onShowAll && (
+          <button type="button" style={candidateControlBtn} onClick={onShowAll}>
+            Restore {hiddenCount}
+          </button>
+        )}
+        <span className="portfolioResearchCount">
+          {count == null ? "loading" : `${count} ${count === 1 ? "name" : "names"}`}
+        </span>
+      </div>
     </div>
   );
 }
 
-function PortfolioSymbolCard({ holding, totalValue, onOpenResearch }: {
+function PortfolioSymbolCard({ holding, totalValue, workspaceReason, pinned, onPin, onUnpin, onHide, onOpenResearch }: {
   holding: EnrichedHolding;
   totalValue: number;
+  workspaceReason?: string | null;
+  pinned?: boolean;
+  onPin?: () => void;
+  onUnpin?: () => void;
+  onHide?: () => void;
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
 }) {
   const symbol = (holding.symbol || "").toUpperCase();
@@ -554,7 +629,7 @@ function PortfolioSymbolCard({ holding, totalValue, onOpenResearch }: {
       ? "Watching"
       : "Needs read";
   const thesis = cleanSentence(holding.why_now || holding.thesis);
-  const reason = thesis || `${symbol} is ${formatPct(weight, 1)} of the portfolio, so the read starts with real exposure.`;
+  const reason = workspaceReason || thesis || `${symbol} is ${formatPct(weight, 1)} of the portfolio, so the read starts with real exposure.`;
 
   const open = () => {
     if (!symbol) return;
@@ -610,6 +685,27 @@ function PortfolioSymbolCard({ holding, totalValue, onOpenResearch }: {
       <div className="portfolioSymbolFooter">
         <span className={`portfolioSymbolView ${view.className}`}>{view.label}</span>
         <span className="portfolioSymbolCoverage">{coverage}</span>
+        <button
+          type="button"
+          style={{ ...candidateControlBtn, color: pinned ? "var(--accent-text)" : "var(--text-2)" }}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (pinned) onUnpin?.();
+            else onPin?.();
+          }}
+        >
+          {pinned ? "Priority" : "Prioritize"}
+        </button>
+        <button
+          type="button"
+          style={candidateControlBtn}
+          onClick={(event) => {
+            event.stopPropagation();
+            onHide?.();
+          }}
+        >
+          Not now
+        </button>
         <span className="portfolioSymbolAction">Open read →</span>
       </div>
     </article>
@@ -1131,6 +1227,18 @@ const clearBtn: React.CSSProperties = {
   border: "1px solid var(--border)", borderRadius: 8, padding: "4px 10px", cursor: "pointer",
 };
 
+const candidateControlBtn: React.CSSProperties = {
+  appearance: "none",
+  border: "1px solid var(--border-soft)",
+  background: "transparent",
+  color: "var(--text-2)",
+  borderRadius: 999,
+  padding: "2px 7px",
+  fontSize: "0.68rem",
+  fontWeight: 650,
+  cursor: "pointer",
+};
+
 function portfolioPositionItems(value: any): any[] {
   return Array.isArray(value?.items) ? value.items : Array.isArray(value?.positions) ? value.positions : [];
 }
@@ -1177,16 +1285,6 @@ function mergePositionOverlay(enriched: EnrichedHolding[], fallback: EnrichedHol
       sector: h.sector ?? position.sector ?? null,
       industry: h.industry ?? position.industry ?? null,
     };
-  });
-}
-
-function sortHoldings(holdings: EnrichedHolding[]): EnrichedHolding[] {
-  const totalValue = holdings.reduce((sum, h) => sum + safeNumber(h.mkt_value), 0);
-  return [...holdings].sort((a, b) => {
-    const aw = holdingWeightPct(a, totalValue);
-    const bw = holdingWeightPct(b, totalValue);
-    if (bw !== aw) return bw - aw;
-    return (a.symbol || "").localeCompare(b.symbol || "");
   });
 }
 
