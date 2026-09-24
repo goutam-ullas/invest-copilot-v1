@@ -17,7 +17,7 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs = 12000): Promise<T
 }
 
 /** Always returns false — the four-step onboarding wizard was retired
- *  2026-05-17. New users land on `/` and get the inline WelcomeCard.
+ *  2026-05-17. New users land in the app and get the inline WelcomeCard.
  *  Kept as a no-op so existing callers don't need to change shape. */
 async function needsOnboarding(_userId: string): Promise<boolean> {
   return false;
@@ -33,9 +33,12 @@ type Mode = "signin" | "signup" | "reset";
  *  Google: enabled 2026-06-11. Apple: still pending dashboard config. */
 const OAUTH_GOOGLE_ENABLED = true;
 const OAUTH_APPLE_ENABLED = false;
+const DEFAULT_AUTH_DESTINATION = "/#portfolio";
+const DEFAULT_OAUTH_DESTINATION = "/?auth_destination=portfolio";
 
 /** A same-origin path to return to after sign-in (the connector consent page
- *  sets one so the authorization survives the login). Anything else is "/". */
+ *  sets one so the authorization survives the login). Anything else falls
+ *  back to the portfolio surface. */
 function nextPath(): string | null {
   if (typeof window === "undefined") return null;
   const n = new URLSearchParams(window.location.search).get("next");
@@ -66,7 +69,7 @@ export function AuthScreen({ initialMode = "signin" }: { initialMode?: Mode }) {
     let mounted = true;
     supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return;
-      if (data.session) router.replace(nextPath() ?? "/");
+      if (data.session) router.replace(nextPath() ?? DEFAULT_AUTH_DESTINATION);
     }).catch(() => {});
     return () => { mounted = false; };
   }, [router]);
@@ -116,7 +119,7 @@ export function AuthScreen({ initialMode = "signin" }: { initialMode?: Mode }) {
         } else if (await needsOnboarding(userId)) {
           router.replace("/onboarding");
         } else {
-          router.replace("/");
+          router.replace(DEFAULT_AUTH_DESTINATION);
         }
         return;
       }
@@ -168,10 +171,10 @@ export function AuthScreen({ initialMode = "signin" }: { initialMode?: Mode }) {
       } else if (await needsOnboarding(userId)) {
         router.replace("/onboarding");
       } else {
-        router.replace("/");
+        router.replace(DEFAULT_AUTH_DESTINATION);
         router.refresh();
         window.setTimeout(() => {
-          if (window.location.pathname === "/login") window.location.assign("/");
+          if (window.location.pathname === "/login") window.location.assign(DEFAULT_AUTH_DESTINATION);
         }, 350);
       }
     } catch (e: any) {
@@ -214,11 +217,13 @@ export function AuthScreen({ initialMode = "signin" }: { initialMode?: Mode }) {
       const { error } = await withTimeout(
         supabase.auth.signInWithOAuth({
           provider,
-          // Return to the current origin's root; the Supabase client's
+          // Return to the current origin with a query destination; the Supabase client's
           // detectSessionInUrl picks up the session and AuthProvider's
-          // onAuthStateChange signs the user in. This origin must be in the
-          // Supabase Redirect URLs allowlist (dawo.ai, localhost, preview).
-          options: { redirectTo: `${window.location.origin}${nextPath() ?? "/"}` },
+          // onAuthStateChange signs the user in. Keep the default out of the
+          // URL fragment because implicit OAuth tokens may need that space.
+          // This origin must be in the Supabase Redirect URLs allowlist
+          // (dawo.ai, localhost, preview).
+          options: { redirectTo: `${window.location.origin}${nextPath() ?? DEFAULT_OAUTH_DESTINATION}` },
         }),
         15000,
       );

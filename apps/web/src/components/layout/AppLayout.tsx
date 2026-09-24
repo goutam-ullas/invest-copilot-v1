@@ -143,9 +143,10 @@ export function AppLayout() {
   // 2026-06-14 — Default landing is the "Today" surface, not Portfolio.
   // A specific hash (#portfolio, #symbol/…) is still honoured; only a
   // bare/empty hash falls through to Today.
+  const _authDestinationPortfolio = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("auth_destination") === "portfolio";
   const _noInitialHash = typeof window !== "undefined" && (!window.location.hash || window.location.hash === "#");
   const _initialHashState = typeof window === "undefined" ? parseHash("") : parseHash();
-  const _initialScreen: Screen = _noInitialHash ? "strategy" : screenFromHash();
+  const _initialScreen: Screen = _authDestinationPortfolio ? "portfolio" : _noInitialHash ? "strategy" : screenFromHash();
   const [screen, setScreen] = useState<Screen>(_initialScreen);
 
   // "Editorial Terminal" redesign flag — gates the Idea Studio (Flow A). When
@@ -162,6 +163,24 @@ export function AppLayout() {
   // Return-source attribution (pull vs push). Reads ?src= on load, persists it
   // for the session, fires `app_return`, and cleans the URL. (2026-06-26)
   useEntrySource();
+
+  useEffect(() => {
+    if (!_authDestinationPortfolio) return;
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("auth_destination");
+      url.searchParams.delete("code");
+      url.searchParams.delete("state");
+      url.hash = "portfolio";
+      const cleaned =
+        url.pathname +
+        (url.searchParams.toString() ? `?${url.searchParams.toString()}` : "") +
+        url.hash;
+      window.history.replaceState(null, "", cleaned);
+    } catch {
+      window.history.replaceState(null, "", "/#portfolio");
+    }
+  }, [_authDestinationPortfolio]);
 
   const [slideOver, setSlideOver] = useState<SlideOverContent>(null);
   // Symbol detail — rendered as an overlay inside contentZone so chat (left)
@@ -243,7 +262,9 @@ export function AppLayout() {
     // screen→view mapper only runs on navigation, so arriving straight at the
     // hash left the content column blank while the rail and chat both knew
     // which surface they were on.
-    _noInitialHash
+    _authDestinationPortfolio
+      ? "portfolio"
+      : _noInitialHash
       ? "plan"
       : rightViewForHashState(_initialHashState, "portfolio") || "portfolio"
   );

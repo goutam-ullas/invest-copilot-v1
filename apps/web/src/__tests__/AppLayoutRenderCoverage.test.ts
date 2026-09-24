@@ -116,6 +116,10 @@ const AUTH_APP_SRC = readFileSync(
   join(__dirname, "..", "components", "AuthenticatedApp.tsx"),
   "utf8",
 );
+const AUTH_SCREEN_SRC = readFileSync(
+  join(__dirname, "..", "components", "auth", "AuthScreen.tsx"),
+  "utf8",
+);
 const CLIENT_SRC = readFileSync(
   join(__dirname, "..", "lib", "client.ts"),
   "utf8",
@@ -218,10 +222,22 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(AUTH_PROVIDER_SRC).toContain('window.location.replace("/")');
   });
 
-  it("retires the legacy /portfolio page route so exit cannot land there", () => {
-    expect(PORTFOLIO_PAGE_SRC).toContain('redirect("/")');
+  it("keeps the legacy /portfolio page route pointed at the app portfolio surface", () => {
+    expect(PORTFOLIO_PAGE_SRC).toContain('redirect("/#portfolio")');
     expect(PORTFOLIO_PAGE_SRC).not.toContain("apiFetch");
     expect(PORTFOLIO_PAGE_SRC).not.toContain("Import Holdings");
+  });
+
+  it("defaults successful auth to the portfolio surface, while preserving explicit next paths", () => {
+    expect(AUTH_SCREEN_SRC).toContain('const DEFAULT_AUTH_DESTINATION = "/#portfolio"');
+    expect(AUTH_SCREEN_SRC).toContain('const DEFAULT_OAUTH_DESTINATION = "/?auth_destination=portfolio"');
+    expect(AUTH_SCREEN_SRC).toContain("router.replace(nextPath() ?? DEFAULT_AUTH_DESTINATION)");
+    expect(AUTH_SCREEN_SRC).toContain("window.location.assign(DEFAULT_AUTH_DESTINATION)");
+    expect(AUTH_SCREEN_SRC).toContain("nextPath() ?? DEFAULT_AUTH_DESTINATION");
+    expect(AUTH_SCREEN_SRC).toContain("nextPath() ?? DEFAULT_OAUTH_DESTINATION");
+    expect(SRC).toContain('get("auth_destination") === "portfolio"');
+    expect(SRC).toContain('url.searchParams.delete("auth_destination")');
+    expect(SRC).toContain('url.hash = "portfolio"');
   });
 
   it("routes the portfolio tax-cost CTA to the actual map, not the generic plan tab", () => {
@@ -300,11 +316,15 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
 
   it("keeps the portfolio-first decision header in the real product, not just demo", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain("function PortfolioDecisionHeader");
-    expect(PORTFOLIO_SCREEN_SRC).toContain("const hasRealPortfolio = !sampleActive && !isSampleHoldings(holdings) && holdings.length > 0");
-    expect(PORTFOLIO_SCREEN_SRC).toContain("const showDecisionHeader = !holdingsOnly && (isDemoSession || hasRealPortfolio)");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("const hasPortfolioForDecisionHeader = holdings.length > 0");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("const hasRealPortfolio = !sampleActive && !isSampleHoldings(holdings) && hasPortfolioForDecisionHeader");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("const showDecisionHeader = !holdingsOnly && (isDemoSession || hasPortfolioForDecisionHeader)");
     expect(PORTFOLIO_SCREEN_SRC).toContain("isDemo={isDemoSession}");
-    expect(PORTFOLIO_SCREEN_SRC).toContain("Portfolio first");
+    expect(PORTFOLIO_SCREEN_SRC).not.toContain("See it live");
+    expect(PORTFOLIO_SCREEN_SRC).not.toContain("Portfolio first");
     expect(PORTFOLIO_SCREEN_SRC).toContain("Start with ${focusSymbol}");
+    expect(PORTFOLIO_SCREEN_SRC).toContain('holdingsCount={holdings.length}');
+    expect(PORTFOLIO_SCREEN_SRC).toContain("Today's portfolio brief is preparing from your latest holdings.");
   });
 
   it("keeps the portfolio page in investor workflow language", () => {

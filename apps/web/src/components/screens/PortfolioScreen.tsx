@@ -282,7 +282,6 @@ function PortfolioDecisionHeader({
   return (
     <section className="portfolioDecisionHeader" aria-label={isDemo ? "Demo portfolio decision path" : "Portfolio decision path"}>
       <div className="portfolioDecisionCopy">
-        <div className="portfolioDecisionEyebrow">{isDemo ? "See it live" : "Portfolio first"}</div>
         <h2 className="portfolioDecisionTitle rd-display">
           {isDemo
             ? "Start with the portfolio, then drill into the name that matters."
@@ -337,9 +336,11 @@ function PortfolioDecisionHeader({
 
 function PortfolioDailyBriefPreview({
   isDemo,
+  holdingsCount,
   onAsk,
 }: {
   isDemo: boolean;
+  holdingsCount: number;
   onAsk: (prompt: string) => void;
 }) {
   const [brief, setBrief] = useState<MorningBrief | null>(null);
@@ -362,20 +363,28 @@ function PortfolioDailyBriefPreview({
     };
   }, []);
 
-  if (!loaded || !brief?.ok || brief.empty || brief.skipped || brief.market_only) return null;
+  if (!loaded) return null;
 
-  const recap = brief.portfolio_recap;
+  const hasPortfolioBrief = Boolean(brief?.ok && !brief.empty && !brief.skipped && !brief.market_only);
+  const fallbackHeadline = holdingsCount > 0
+    ? isDemo
+      ? "The sample portfolio brief is ready to inspect."
+      : "Today's portfolio brief is preparing from your latest holdings."
+    : "Your daily brief appears after you add holdings.";
+  const recap = hasPortfolioBrief ? brief?.portfolio_recap : null;
   const mover = Array.isArray(recap?.top_movers) ? recap.top_movers[0] : null;
-  const thesis = brief.thesis_dashboard;
+  const thesis = hasPortfolioBrief ? brief?.thesis_dashboard : null;
   const atRisk = Array.isArray(thesis)
     ? thesis.filter((t) => t.status === "threatened" || t.status === "watch").length
     : 0;
-  const headline = (brief.narrative?.headline || "").trim()
-    || (atRisk
-      ? `${atRisk} ${atRisk === 1 ? "holding needs" : "holdings need"} a closer look.`
-      : "Nothing major needs your attention right now.");
+  const headline = hasPortfolioBrief
+    ? (brief?.narrative?.headline || "").trim()
+      || (atRisk
+        ? `${atRisk} ${atRisk === 1 ? "holding needs" : "holdings need"} a closer look.`
+        : "Nothing major needs your attention right now.")
+    : fallbackHeadline;
   const dayChangePct = typeof recap?.day_change_pct === "number" ? recap.day_change_pct : null;
-  const pulse = brief.pulse || "steady";
+  const pulse = hasPortfolioBrief ? (brief?.pulse || "steady") : "steady";
   const pulseLabel = pulse === "attention" ? "Needs review" : pulse === "strong" ? "Constructive" : "Steady";
   const openBrief = () => {
     try {
@@ -409,6 +418,9 @@ function PortfolioDailyBriefPreview({
         </div>
         <div className="portfolioDailyBriefHeadline rd-display">{headline}</div>
         <div className="portfolioDailyBriefMeta">
+          {!hasPortfolioBrief && holdingsCount > 0 && (
+            <span>{holdingsCount} holdings</span>
+          )}
           {dayChangePct != null && (
             <span className="rd-num">{dayChangePct >= 0 ? "+" : ""}{dayChangePct.toFixed(1)}% portfolio</span>
           )}
@@ -1816,8 +1828,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             );
   };
 
-  const hasRealPortfolio = !sampleActive && !isSampleHoldings(holdings) && holdings.length > 0;
-  const showDecisionHeader = !holdingsOnly && (isDemoSession || hasRealPortfolio);
+  const hasPortfolioForDecisionHeader = holdings.length > 0;
+  const hasRealPortfolio = !sampleActive && !isSampleHoldings(holdings) && hasPortfolioForDecisionHeader;
+  const showDecisionHeader = !holdingsOnly && (isDemoSession || hasPortfolioForDecisionHeader);
 
   return (
     <div className="portfolioScreen" ref={rootRef}>
@@ -1936,6 +1949,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           />
           <PortfolioDailyBriefPreview
             isDemo={isDemoSession}
+            holdingsCount={holdings.length}
             onAsk={askDawo}
           />
           <RevisitTriggerCenter compact />

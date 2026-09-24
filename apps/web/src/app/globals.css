@@ -9001,14 +9001,6 @@ body.dawo-app-active .landing {
   background: color-mix(in srgb, var(--card2) 82%, transparent);
 }
 .portfolioDecisionCopy { min-width: 0; }
-.portfolioDecisionEyebrow {
-  margin-bottom: 6px;
-  color: var(--accent-text, var(--accent));
-  font-size: 0.7rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
 .portfolioDecisionTitle {
   margin: 0;
   color: var(--text);
