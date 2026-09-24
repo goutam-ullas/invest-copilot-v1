@@ -1463,17 +1463,14 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
   const var95 = risk?.portfolio_var_95 || 0;
   const varStatus = var95 < 0.03 ? "good" as const : var95 < 0.05 ? "caution" as const : "concern" as const;
-  const workspace = useMemo(() => buildWorkspaceOrganization({
+  const workspace = buildWorkspaceOrganization({
     holdings,
     totalValue,
     xray,
     risk,
     taxLotsBySymbol: taxSplitBySymbol,
-  }), [holdings, risk, taxSplitBySymbol, totalValue, xray]);
-  const healthPriorities = useMemo(
-    () => applyHealthPreferences(workspace.portfolio.healthMetrics, preferences),
-    [preferences, workspace.portfolio.healthMetrics],
-  );
+  });
+  const healthPriorities = applyHealthPreferences(workspace.portfolio.healthMetrics, preferences);
   const leadHealthMetric = healthPriorities[0] ?? workspace.portfolio.lead;
   const healthMetricTiles = rankByWorkspacePriority([
     {
