@@ -884,6 +884,7 @@ export function PlanScreen({
               value={replacementMode}
               onChange={setReplacementMode}
               disabled={!hasDraftReduction}
+              impact={decisionImpact}
             />
             {draftActionError && <ErrorNote detail={draftActionError} />}
           </div>

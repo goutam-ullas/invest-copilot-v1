@@ -115,6 +115,13 @@ export function DecisionImpactPanel({
           />
         </div>
 
+        {impact.replacement.scenario && (
+          <ReplacementDesignBlock
+            impact={impact}
+            onOpenResearch={onOpenResearch}
+          />
+        )}
+
         {impact.dataGaps.length > 0 && (
           <Caveat>
             Still waiting on {impact.dataGaps.join(", ")}. The decision can be drafted now, but those data gaps should be resolved before saving the final record.
@@ -122,6 +129,107 @@ export function DecisionImpactPanel({
         )}
       </div>
     </Card>
+  );
+}
+
+function ReplacementDesignBlock({
+  impact,
+  onOpenResearch,
+}: {
+  impact: PlanDecisionImpact;
+  onOpenResearch?: (symbol: string) => void;
+}) {
+  const scenario = impact.replacement.scenario;
+  if (!scenario) return null;
+  const facts = [
+    scenario.afterThemeWeight != null ? { label: "Theme after", value: pct(scenario.afterThemeWeight, 1) } : null,
+    scenario.afterCorrelatedWeight != null ? { label: "Correlated outside name", value: pct(scenario.afterCorrelatedWeight, 1) } : null,
+    scenario.afterCashWeight != null ? { label: "Cash after", value: pct(scenario.afterCashWeight, 1) } : null,
+    scenario.afterEquityWeight != null ? { label: "Equity after", value: pct(scenario.afterEquityWeight, 1) } : null,
+    scenario.evidenceBackedDollars != null ? { label: "Evidence-backed to inspect", value: money(scenario.evidenceBackedDollars, impact.currency) } : null,
+  ].filter(Boolean) as { label: string; value: string }[];
+
+  return (
+    <div style={{
+      display: "grid",
+      gap: SPACE.md,
+      border: "1px solid var(--border)",
+      borderRadius: 8,
+      padding: "12px",
+      background: "var(--card2)",
+    }}>
+      <div style={{ display: "grid", gap: 4 }}>
+        <div style={TYPE.microLabel}>Replacement design</div>
+        <div style={{ ...TYPE.bodyStrong, color: toneColor(scenario.tone), lineHeight: 1.35 }}>{scenario.label}</div>
+        <div style={{ ...TYPE.caption, lineHeight: 1.5 }}>{scenario.summary}</div>
+      </div>
+
+      {facts.length > 0 && (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {facts.map((fact) => (
+            <span key={fact.label} style={{
+              display: "inline-flex",
+              gap: 5,
+              alignItems: "baseline",
+              border: "1px solid var(--border-soft)",
+              borderRadius: 999,
+              padding: "4px 8px",
+              fontSize: "0.7rem",
+              color: "var(--text-2)",
+              background: "var(--surface)",
+            }}>
+              <span>{fact.label}</span>
+              <b style={{ color: "var(--text)", fontVariantNumeric: "tabular-nums" }}>{fact.value}</b>
+            </span>
+          ))}
+        </div>
+      )}
+
+      {(scenario.avoid.length > 0 || scenario.candidates.length > 0) && (
+        <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
+          {scenario.avoid.length > 0 && (
+            <div style={miniPanel}>
+              <div style={TYPE.microLabel}>Avoid adding to</div>
+              <div style={{ ...TYPE.caption, lineHeight: 1.5 }}>
+                {scenario.avoid.slice(0, 6).join(", ")}
+              </div>
+            </div>
+          )}
+          {scenario.candidates.length > 0 && (
+            <div style={miniPanel}>
+              <div style={TYPE.microLabel}>Evidence-backed holdings to inspect</div>
+              <div style={{ display: "grid", gap: 5 }}>
+                {scenario.candidates.slice(0, 4).map((candidate) => (
+                  <button
+                    key={candidate.symbol}
+                    type="button"
+                    onClick={() => onOpenResearch?.(candidate.symbol)}
+                    disabled={!onOpenResearch}
+                    style={{
+                      appearance: "none",
+                      border: "none",
+                      background: "transparent",
+                      padding: 0,
+                      textAlign: "left",
+                      cursor: onOpenResearch ? "pointer" : "default",
+                      display: "grid",
+                      gap: 2,
+                    }}
+                  >
+                    <span style={{ ...TYPE.bodyStrong, fontSize: "0.78rem" }}>
+                      {candidate.symbol} <span style={{ ...TYPE.caption, fontSize: "0.72rem" }}>{candidate.weight != null ? pct(candidate.weight, 1) : ""}</span>
+                    </span>
+                    <span style={{ ...TYPE.caption, fontSize: "0.7rem", lineHeight: 1.35 }}>
+                      {candidate.support}; {candidate.reason}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -201,4 +309,13 @@ const inlineButton: React.CSSProperties = {
   fontSize: "0.76rem",
   fontWeight: 740,
   cursor: "pointer",
+};
+
+const miniPanel: React.CSSProperties = {
+  display: "grid",
+  gap: 6,
+  border: "1px solid var(--border-soft)",
+  borderRadius: 8,
+  padding: "8px 9px",
+  background: "var(--surface)",
 };

@@ -63,6 +63,28 @@ export type HiddenExposureRead = {
   sectorLabel: string | null;
 };
 
+export type ReplacementCandidate = {
+  symbol: string;
+  weight: number | null;
+  value: number | null;
+  support: string;
+  reason: string;
+};
+
+export type ReplacementScenario = {
+  mode: ReplacementMode;
+  label: string;
+  summary: string;
+  tone: "good" | "warn" | "neutral";
+  afterThemeWeight: number | null;
+  afterCorrelatedWeight: number | null;
+  afterCashWeight: number | null;
+  afterEquityWeight: number | null;
+  avoid: string[];
+  candidates: ReplacementCandidate[];
+  evidenceBackedDollars: number | null;
+};
+
 export type PlanDecisionImpact = {
   symbol: string | null;
   currency: string;
@@ -84,7 +106,9 @@ export type PlanDecisionImpact = {
     label: string;
     read: string;
     tone: "good" | "warn" | "neutral";
+    scenario: ReplacementScenario | null;
   };
+  replacementScenarios: ReplacementScenario[];
   dataGaps: string[];
 };
 
@@ -221,6 +245,26 @@ function evidenceRead(coverage: ConvictionCoverage | null, symbol: string | null
   };
 }
 
+function evidenceSupportFor(coverage: ConvictionCoverage | null, symbol: string): { support: string; cleared: boolean; hasView: boolean } {
+  const row = matchSymbol(coverage?.holdings, symbol);
+  const rests = row?.rests_on as any;
+  const view = row?.view;
+  const state = rests?.state ?? rests?.your_state ?? null;
+  if (view?.stance) {
+    return { support: `view: ${String(view.stance).toUpperCase()}`, cleared: true, hasView: true };
+  }
+  if (state === "cleared" || state === "above") {
+    return { support: "clears bar", cleared: true, hasView: false };
+  }
+  if (state === "below") {
+    return { support: "below bar", cleared: false, hasView: false };
+  }
+  if (row?.structure || row?.read || rests) {
+    return { support: "read available", cleared: false, hasView: false };
+  }
+  return { support: "no read", cleared: false, hasView: false };
+}
+
 function matrixRowFor(
   matrix: PortfolioRiskAnalyticsResponse["correlation_matrix"] | null | undefined,
   symbol: string | null,
@@ -283,16 +327,132 @@ function hiddenExposureRead({
   };
 }
 
-function replacementRead(mode: ReplacementMode, hidden: HiddenExposureRead, movedWeight: number | null) {
+function assetWeight(seed: PositionSeed | null, matcher: (key: string) => boolean): number | null {
+  if (!seed?.weights) return null;
+  const value = Object.entries(seed.weights).reduce((sum, [key, weight]) => matcher(key) ? sum + weight : sum, 0);
+  return value > 0 ? value : null;
+}
+
+function cashWeight(seed: PositionSeed | null): number | null {
+  return assetWeight(seed, (key) => key.toLowerCase().includes("cash") || key.toLowerCase().includes("bill"));
+}
+
+function equityWeight(seed: PositionSeed | null): number | null {
+  return assetWeight(seed, (key) => key.toLowerCase().includes("equity") || key.toLowerCase() === "stock");
+}
+
+function clampWeight(value: number | null | undefined): number | null {
+  if (value == null || !Number.isFinite(value)) return null;
+  return Math.max(0, Math.min(1, value));
+}
+
+function makeAvoidList(symbol: string | null, hidden: HiddenExposureRead): string[] {
+  const names = [
+    symbol ?? null,
+    ...hidden.themeTopHoldings,
+    ...hidden.correlatedNames.map((entry) => entry.symbol),
+  ]
+    .filter((value): value is string => Boolean(value))
+    .map((value) => value.toUpperCase());
+  return [...new Set(names)].slice(0, 8);
+}
+
+function replacementCandidates({
+  mode,
+  symbol,
+  holdings,
+  coverage,
+  hidden,
+  portfolioValue,
+}: {
+  mode: ReplacementMode;
+  symbol: string | null;
+  holdings: EnrichedHolding[] | null;
+  coverage: ConvictionCoverage | null;
+  hidden: HiddenExposureRead;
+  portfolioValue: number | null;
+}): ReplacementCandidate[] {
+  if (!holdings?.length) return [];
+  const avoid = new Set(makeAvoidList(symbol, hidden));
+  const correlated = new Set(hidden.correlatedNames.map((entry) => entry.symbol.toUpperCase()));
+  const growthWords = ["growth", "software", "semiconductor", "technology", "internet", "interactive media", "communication"];
+
+  return holdings
+    .map((holding) => {
+      const ticker = holding.symbol.toUpperCase();
+      if (ticker === symbol?.toUpperCase()) return null;
+      const weight = holdingWeight(holding, portfolioValue);
+      const support = evidenceSupportFor(coverage, ticker);
+      const inAvoid = avoid.has(ticker);
+      const sector = `${holding.sector ?? ""} ${holding.industry ?? ""}`.toLowerCase();
+      const looksGrowth = growthWords.some((word) => sector.includes(word)) || (holding.upside_pct ?? 0) > 0.08;
+
+      if (mode === "diversify" && (inAvoid || correlated.has(ticker))) return null;
+      if (mode === "keep_growth" && (!looksGrowth || correlated.has(ticker))) return null;
+      if (mode === "cash" || mode === "custom_mix") return null;
+      if (!support.cleared && !support.hasView) return null;
+
+      return {
+        symbol: ticker,
+        weight,
+        value: holding.mkt_value ?? (portfolioValue != null && weight != null ? portfolioValue * weight : null),
+        support: support.support,
+        reason: mode === "keep_growth"
+          ? "growth-like, but not in the high-correlation cluster"
+          : mode === "diversify"
+            ? "outside the avoid cluster and already has evidence support"
+            : "evidence-supported current holding outside the largest name",
+      };
+    })
+    .filter((entry): entry is ReplacementCandidate => Boolean(entry))
+    .sort((a, b) => (b.value ?? 0) - (a.value ?? 0))
+    .slice(0, 5);
+}
+
+function replacementScenario({
+  mode,
+  symbol,
+  hidden,
+  movedWeight,
+  seed,
+  holdings,
+  coverage,
+  portfolioValue,
+}: {
+  mode: ReplacementMode;
+  symbol: string | null;
+  hidden: HiddenExposureRead;
+  movedWeight: number | null;
+  seed: PositionSeed | null;
+  holdings: EnrichedHolding[] | null;
+  coverage: ConvictionCoverage | null;
+  portfolioValue: number | null;
+}): ReplacementScenario {
   const choice = REPLACEMENT_CHOICES.find((item) => item.key === mode) ?? REPLACEMENT_CHOICES[0];
+  const moved = movedWeight ?? 0;
+  const avoid = mode === "diversify" || mode === "keep_growth" ? makeAvoidList(symbol, hidden) : [];
+  const candidates = replacementCandidates({ mode, symbol, holdings, coverage, hidden, portfolioValue });
+  const currentCash = cashWeight(seed);
+  const currentEquity = equityWeight(seed);
+  const themeWeight = hidden.themeWeight;
+  const correlatedWeight = hidden.correlatedWeight;
+  const candidateDollars = candidates.reduce((sum, candidate) => sum + (candidate.value ?? 0), 0);
+
   if (mode === "diversify") {
     return {
       mode,
       label: choice.label,
       tone: "good" as const,
-      read: hidden.themeWeight
-        ? `Use replacements outside ${hidden.themeLabel ?? "the same theme"} so the underlying bet falls, not just the ticker weight.`
-        : "Use replacements that do not share the same driver as the largest position.",
+      summary: hidden.themeWeight
+        ? `Avoid the ${hidden.themeLabel ?? "same"} cluster; same-theme exposure can fall toward ${pctText(clampWeight(hidden.themeWeight - moved))}.`
+        : "Avoid the correlated cluster and use evidence-backed holdings outside it.",
+      afterThemeWeight: clampWeight(themeWeight != null ? themeWeight - moved : null),
+      afterCorrelatedWeight: correlatedWeight,
+      afterCashWeight: currentCash,
+      afterEquityWeight: currentEquity,
+      avoid,
+      candidates,
+      evidenceBackedDollars: candidateDollars || null,
     };
   }
   if (mode === "keep_growth") {
@@ -300,9 +460,16 @@ function replacementRead(mode: ReplacementMode, hidden: HiddenExposureRead, move
       mode,
       label: choice.label,
       tone: hidden.correlatedWeight ? "warn" as const : "neutral" as const,
-      read: hidden.correlatedWeight
-        ? `There is already ${pctText(hidden.correlatedWeight)} in holdings moving closely with this name. Growth replacements should be checked against that cluster.`
-        : "Growth can stay in the plan, but Dawo should check whether the replacement recreates the same bet.",
+      summary: hidden.correlatedWeight
+        ? `Keep upside profile, but do not add to the ${pctText(hidden.correlatedWeight)} high-correlation cluster.`
+        : "Keep growth profile while checking that the replacement is not the same bet in different clothes.",
+      afterThemeWeight: clampWeight(themeWeight != null ? themeWeight - moved * 0.5 : null),
+      afterCorrelatedWeight: correlatedWeight,
+      afterCashWeight: currentCash,
+      afterEquityWeight: currentEquity,
+      avoid,
+      candidates,
+      evidenceBackedDollars: candidateDollars || null,
     };
   }
   if (mode === "cash") {
@@ -310,9 +477,16 @@ function replacementRead(mode: ReplacementMode, hidden: HiddenExposureRead, move
       mode,
       label: choice.label,
       tone: "neutral" as const,
-      read: movedWeight && movedWeight > 0
-        ? `Cash would remove ${pctText(movedWeight)} of portfolio exposure from this name while preserving optionality.`
+      summary: movedWeight && movedWeight > 0
+        ? `Cash removes the sold exposure from market risk; cash rises toward ${pctText(clampWeight((currentCash ?? 0) + moved))}.`
         : "Cash is only relevant once you choose a reduction from today.",
+      afterThemeWeight: clampWeight(themeWeight != null ? themeWeight - moved : null),
+      afterCorrelatedWeight: correlatedWeight,
+      afterCashWeight: clampWeight((currentCash ?? 0) + moved),
+      afterEquityWeight: clampWeight(currentEquity != null ? currentEquity - moved : null),
+      avoid: [],
+      candidates: [],
+      evidenceBackedDollars: null,
     };
   }
   if (mode === "custom_mix") {
@@ -320,14 +494,41 @@ function replacementRead(mode: ReplacementMode, hidden: HiddenExposureRead, move
       mode,
       label: choice.label,
       tone: "neutral" as const,
-      read: "Use the mix lab to define the replacement; the target is no longer just a single-name limit.",
+      summary: "Use the mix lab to define the replacement; the target is no longer just a single-name limit.",
+      afterThemeWeight: null,
+      afterCorrelatedWeight: null,
+      afterCashWeight: currentCash,
+      afterEquityWeight: currentEquity,
+      avoid: makeAvoidList(symbol, hidden),
+      candidates: [],
+      evidenceBackedDollars: null,
     };
   }
   return {
     mode,
     label: choice.label,
     tone: "good" as const,
-    read: "The route will price bringing the largest name down first while preserving the current asset-class shape.",
+    summary: themeWeight != null
+      ? `Keep the current asset-class shape; same-theme exposure may only fall to about ${pctText(clampWeight(themeWeight - moved * (1 - themeWeight)))}.`
+      : "Keep the current asset-class shape after the largest name comes down.",
+    afterThemeWeight: clampWeight(themeWeight != null ? themeWeight - moved * (1 - themeWeight) : null),
+    afterCorrelatedWeight: clampWeight(correlatedWeight != null ? correlatedWeight + moved * correlatedWeight : null),
+    afterCashWeight: currentCash,
+    afterEquityWeight: currentEquity,
+    avoid: [],
+    candidates,
+    evidenceBackedDollars: candidateDollars || null,
+  };
+}
+
+function replacementRead(mode: ReplacementMode, scenario: ReplacementScenario | null) {
+  const choice = REPLACEMENT_CHOICES.find((item) => item.key === mode) ?? REPLACEMENT_CHOICES[0];
+  return {
+    mode,
+    label: choice.label,
+    tone: scenario?.tone ?? "neutral",
+    read: scenario?.summary ?? choice.body,
+    scenario,
   };
 }
 
@@ -363,6 +564,17 @@ export function buildPlanDecisionImpact({
   const portfolioValue = inferPortfolioValue({ concentration, taxMap, seed, holdings });
   const taxPoint = nearestTaxPoint(taxMap, effectiveTarget);
   const hidden = hiddenExposureRead({ symbol, xray, risk, holdings, portfolioValue });
+  const replacementScenarios = REPLACEMENT_CHOICES.map((choice) => replacementScenario({
+    mode: choice.key,
+    symbol,
+    hidden,
+    movedWeight,
+    seed,
+    holdings,
+    coverage,
+    portfolioValue,
+  }));
+  const selectedScenario = replacementScenarios.find((scenario) => scenario.mode === replacementMode) ?? null;
   const dataGaps: string[] = [];
   if (!taxMap) dataGaps.push("tax-cost map");
   if (!xray?.xray) dataGaps.push("theme and sector x-ray");
@@ -385,7 +597,8 @@ export function buildPlanDecisionImpact({
     taxCoverage: taxMap?.data_quality?.lot_coverage ?? null,
     evidence: evidenceRead(coverage, symbol),
     hidden,
-    replacement: replacementRead(replacementMode, hidden, movedWeight),
+    replacement: replacementRead(replacementMode, selectedScenario),
+    replacementScenarios,
     dataGaps,
   };
 }
