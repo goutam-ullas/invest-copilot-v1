@@ -83,9 +83,9 @@ export function PositionHeadline({
           }}
         >
           <div style={{ display: "grid", gap: SPACE.sm }}>
-            <div style={TYPE.microLabel}>Your largest position</div>
+            <div style={TYPE.microLabel}>Exposure breakdown</div>
             <div style={{ ...TYPE.bodyStrong, fontSize: "1.02rem", lineHeight: 1.5 }}>
-              {conc.headline}
+              How {conc.symbol ?? "this company"} reaches {pct(conc.combined_weight ?? conc.broker_weight, 1)} of the portfolio.
             </div>
 
             {/* The parts add up on one 0–100% track (the landing draws the same

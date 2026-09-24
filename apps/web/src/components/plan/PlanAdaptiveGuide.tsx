@@ -119,14 +119,14 @@ function stageCopy({
   if (stage === "lab") {
     if (hasConcentratedName && weakTaxData) {
       return {
-        title: `${symbol} is ${weightText} of this portfolio. Make the tax picture usable before choosing the move.`,
+        title: `Your largest position, ${symbol}, is ${weightText} of this portfolio. Make the tax picture usable before choosing the move.`,
         body: "First make sure the lots Dawo can see are enough to estimate what selling would cost. Then choose the size you would be comfortable still owning.",
         next: "Next: review mapped lots, then set the position size or target you want priced.",
       };
     }
     if (hasConcentratedName) {
       return {
-        title: `${symbol} is ${weightText} of this portfolio. Decide how much of that is intentional.`,
+        title: `Your largest position, ${symbol}, is ${weightText} of this portfolio. Decide how much of that is intentional.`,
         body: "Start with the all-in exposure, including direct holdings, grants, and fund look-through when available. Then choose the size you would be comfortable holding after this decision.",
         next: "Next: set a single-name limit, or shape the portfolio target if the whole mix should change.",
       };
