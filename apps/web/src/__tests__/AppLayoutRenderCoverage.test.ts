@@ -64,6 +64,10 @@ const PLAN_ADAPTIVE_GUIDE_SRC = readFileSync(
   join(__dirname, "..", "components", "plan", "PlanAdaptiveGuide.tsx"),
   "utf8",
 );
+const DECISION_IMPACT_PANEL_SRC = readFileSync(
+  join(__dirname, "..", "components", "plan", "DecisionImpactPanel.tsx"),
+  "utf8",
+);
 const LAB_STAGE_SRC = readFileSync(
   join(__dirname, "..", "components", "plan", "LabStage.tsx"),
   "utf8",
@@ -341,6 +345,13 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
   });
 
   it("keeps the portfolio-first decision header in the real product, not just demo", () => {
+    expect(PORTFOLIO_SCREEN_SRC).toContain("function PortfolioDecisionInbox");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("applyDecisionPreferences(rawDecisionCandidates, preferences)");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("selectDecisionCandidate(candidate.id)");
+    expect(PORTFOLIO_SCREEN_SRC).toContain('window.location.hash = "strategy"');
+    expect(PORTFOLIO_SCREEN_SRC).toContain("What should you decide about this portfolio first?");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("Plan and Research adapt around that decision.");
+    expect(GLOBALS_SRC).toContain(".portfolioDecisionInbox");
     expect(PORTFOLIO_SCREEN_SRC).toContain("function PortfolioDecisionHeader");
     expect(PORTFOLIO_SCREEN_SRC).toContain("const hasPortfolioForDecisionHeader = holdings.length > 0");
     expect(PORTFOLIO_SCREEN_SRC).toContain("const hasRealPortfolio = !sampleActive && !isSampleHoldings(holdings) && hasPortfolioForDecisionHeader");
@@ -409,6 +420,14 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(OPPORTUNITIES_SCREEN_SRC.indexOf("<PortfolioResearchStarter")).toBeLessThan(
       OPPORTUNITIES_SCREEN_SRC.indexOf("<ScreenedCandidatesSection"),
     );
+    expect(OPPORTUNITIES_SCREEN_SRC.indexOf("<PortfolioResearchStarter")).toBeLessThan(
+      OPPORTUNITIES_SCREEN_SRC.indexOf("<ResearchSearchBar"),
+    );
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("ActiveResearchDecisionPanel");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("applyDecisionPreferences(workspace.decisions.candidates, preferences)");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("selectDecisionCandidate(activeDecisionCandidate.id)");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain('channel: "research_active_decision"');
+    expect(GLOBALS_SRC).toContain(".activeResearchDecision");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("Portfolio names");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain('source: "holding"');
     expect(OPPORTUNITIES_SCREEN_SRC).toContain('portfolio_tags: ["portfolio-name", "research-tab"]');
@@ -568,6 +587,9 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PLAN_SCREEN_SRC).toContain("jumpToTargetBuilder");
     expect(PLAN_SCREEN_SRC).toContain("getTrueConcentration");
     expect(PLAN_SCREEN_SRC).toContain("getTransitionPath");
+    expect(PLAN_SCREEN_SRC).toContain("ActiveDecisionContext");
+    expect(PLAN_SCREEN_SRC).toContain("Selected decision");
+    expect(PLAN_SCREEN_SRC).toContain("data-active-plan-decision");
     expect(PLAN_ADAPTIVE_GUIDE_SRC).not.toContain("Portfolio-aware workflow");
     expect(PLAN_ADAPTIVE_GUIDE_SRC).toContain("data-plan-guide-primary");
     expect(PLAN_ADAPTIVE_GUIDE_SRC).toContain("Decide how much of that is intentional");
@@ -607,6 +629,10 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(POLICY_STAGE_SRC).toContain("if (cancelled || !res) return");
     expect(POLICY_STAGE_SRC).toContain("PolicyContextCard");
     expect(POLICY_STAGE_SRC).toContain("Inputs to this target");
+    expect(POLICY_STAGE_SRC).toContain("DecisionRecordPreview");
+    expect(POLICY_STAGE_SRC).toContain("Record preview");
+    expect(DECISION_IMPACT_PANEL_SRC).toContain("What changes if you do this");
+    expect(DECISION_IMPACT_PANEL_SRC).toContain("impactNarrative");
     expect(POLICY_STAGE_SRC).toContain('aria-label="Policy rationale"');
     expect(TRACKING_STAGE_SRC).toContain('plan.target?.risk_point?.trim() || "Target mix"');
     expect(TRACKING_STAGE_SRC).toContain("Written into this plan");

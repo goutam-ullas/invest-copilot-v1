@@ -1024,6 +1024,18 @@ export function PlanScreen({
             onAsk={onAskDawo ? (candidate) => onAskDawo(`Why is this Plan decision worth reviewing first?\n\nDecision: ${candidate.title}\nReason: ${candidate.reason}\nUse my portfolio, research coverage, risk, related exposure, and tax context. Research only, not advice.`) : undefined}
           />
         )}
+        {activeDecisionCandidate && !decisionIntent && (
+          <ActiveDecisionContext
+            candidate={activeDecisionCandidate}
+            onWork={() => handleDecisionCandidateSelect(activeDecisionCandidate)}
+            onOpenResearch={activeDecisionCandidate.symbol && onOpenResearch
+              ? () => onOpenResearch(activeDecisionCandidate.symbol!)
+              : undefined}
+            onAsk={onAskDawo
+              ? () => onAskDawo(`Work through this selected Plan decision with me.\n\nDecision: ${activeDecisionCandidate.title}\nReason: ${activeDecisionCandidate.reason}\nEvidence: ${activeDecisionCandidate.evidence.map((item) => `${item.label} ${item.value}`).join("; ")}\nUse my portfolio, research coverage, risk, related exposure, tax lots, and current target controls. Research only, not advice.`)
+              : undefined}
+          />
+        )}
         <PlanAdaptiveGuide
           stage={stage}
           plan={plan}
@@ -1173,6 +1185,148 @@ export function PlanScreen({
   );
 }
 
+function decisionContextCopy(candidate: WorkspaceDecisionCandidate): {
+  title: string;
+  body: string;
+  question: string;
+  next: string;
+  watch: string;
+  workLabel: string;
+} {
+  const symbol = candidate.symbol ?? candidate.symbols[0] ?? "this holding";
+  if (candidate.type === "single_name") {
+    return {
+      title: `${symbol} is the active sizing decision.`,
+      body: "The controls below now answer the practical question: what size would be intentional, what would it cost to get there, and what would still need watching after the move.",
+      question: "How much of this company should still be owned on purpose?",
+      next: "Set a target size, then compare dollars kept, dollars moved, tax cost, research support, and related exposure.",
+      watch: "Dawo will preserve the reason, the route you accept, and the conditions that would bring this name back.",
+      workLabel: "Work this size decision",
+    };
+  }
+  if (candidate.type === "theme_cluster") {
+    return {
+      title: "This may be one exposure across several names.",
+      body: "Treat this as a related-exposure decision first. The useful question is whether the combined theme or correlation is intentional, before deciding which ticker to change.",
+      question: "Is the cluster the risk, or is one name really the decision?",
+      next: "Use the evidence chips to identify the names to read, then shape the mix or single-name target around the cluster.",
+      watch: "Dawo should watch the combined exposure, not only the headline ticker.",
+      workLabel: "Review this cluster",
+    };
+  }
+  if (candidate.type === "research_gap") {
+    return {
+      title: `${symbol} needs a current read before the plan is trusted.`,
+      body: "The position is big enough that a stale or missing view can make the target look precise while the reason is weak.",
+      question: "What has to be true for this holding to deserve its size?",
+      next: "Open the read, refresh the view, then come back to set the size or watch trigger.",
+      watch: "Dawo will be more useful once the decision record includes the driver bar from the read.",
+      workLabel: "Open the read",
+    };
+  }
+  if (candidate.type === "risk_driver") {
+    return {
+      title: "The portfolio behavior is the decision.",
+      body: "Start from the risk read instead of a ticker. If the beta, drawdown, or correlation profile is intentional, the target can stay; if not, the route should solve for behavior.",
+      question: "Is this the risk profile you meant to own?",
+      next: "Check which names drive the behavior, then decide whether to reshape the whole mix or one concentration.",
+      watch: "Dawo should watch the portfolio signal that made this worth reviewing.",
+      workLabel: "Check the risk",
+    };
+  }
+  return {
+    title: "The whole portfolio mix is the decision.",
+    body: "Use this path when the question is not one company, but whether the asset mix itself still matches the job this money has to do.",
+    question: "What portfolio shape should Dawo price and watch?",
+    next: "Open the mix lab, choose the target composition, and compare the historical behavior before pricing the route.",
+    watch: "Dawo will watch whether the portfolio drifts away from the mix you write down.",
+    workLabel: "Open the mix lab",
+  };
+}
+
+function ActiveDecisionContext({
+  candidate,
+  onWork,
+  onOpenResearch,
+  onAsk,
+}: {
+  candidate: WorkspaceDecisionCandidate;
+  onWork: () => void;
+  onOpenResearch?: () => void;
+  onAsk?: () => void;
+}) {
+  const copy = decisionContextCopy(candidate);
+  const symbols = candidate.symbols.slice(0, 5);
+  return (
+    <Card>
+      <div data-active-plan-decision style={{ display: "grid", gap: SPACE.md }}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "start" }}>
+          <div style={{ display: "grid", gap: 5, minWidth: 260, flex: "1 1 520px" }}>
+            <div style={TYPE.microLabel}>Selected decision</div>
+            <div style={{ ...TYPE.bodyStrong, fontSize: "1.02rem", lineHeight: 1.35 }}>{copy.title}</div>
+            <div style={{ ...TYPE.caption, lineHeight: 1.55, maxWidth: "76ch" }}>{copy.body}</div>
+          </div>
+          {symbols.length > 0 && (
+            <div style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "flex-end", maxWidth: 360 }}>
+              {symbols.map((symbol) => (
+                <span key={symbol} style={{ ...queueTag, color: "var(--text)", background: "var(--card2)" }}>{symbol}</span>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))" }}>
+          <DecisionContextTile label="Question" body={copy.question} />
+          <DecisionContextTile label="Use next" body={copy.next} />
+          <DecisionContextTile label="Watch later" body={copy.watch} />
+        </div>
+
+        {candidate.evidence.length > 0 && (
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {candidate.evidence.slice(0, 4).map((item) => (
+              <span key={`${candidate.id}-active-${item.label}`} title={item.detail} style={queueEvidenceChip(item.tone)}>
+                {item.label}: <b>{item.value}</b>
+              </span>
+            ))}
+          </div>
+        )}
+
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <button type="button" onClick={onWork} style={{ ...queueButton, background: "var(--accent)", borderColor: "var(--accent)", color: "#fff" }}>
+            {copy.workLabel}
+          </button>
+          {onOpenResearch && (
+            <button type="button" onClick={onOpenResearch} style={queueButtonSecondary}>
+              Open read
+            </button>
+          )}
+          {onAsk && (
+            <button type="button" onClick={onAsk} style={queueButtonSecondary}>
+              Ask Dawo why
+            </button>
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function DecisionContextTile({ label, body }: { label: string; body: string }) {
+  return (
+    <div style={{
+      display: "grid",
+      gap: 4,
+      border: "1px solid var(--border-soft)",
+      borderRadius: 8,
+      background: "var(--card2)",
+      padding: "9px 10px",
+    }}>
+      <div style={TYPE.microLabel}>{label}</div>
+      <div style={{ ...TYPE.caption, color: "var(--text-2)", lineHeight: 1.5 }}>{body}</div>
+    </div>
+  );
+}
+
 function DecisionQueue({
   candidates,
   activeId,
@@ -1203,18 +1357,18 @@ function DecisionQueue({
       <div style={{ display: "grid", gap: SPACE.md }}>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
           <div style={{ display: "grid", gap: 5, minWidth: 260, flex: "1 1 520px" }}>
-            <div style={TYPE.microLabel}>Decision queue</div>
+            <div style={TYPE.microLabel}>Decisions worth reviewing</div>
             <div style={{ ...TYPE.bodyStrong, fontSize: "1rem", lineHeight: 1.4 }}>
-              Start with the decisions that can move this portfolio.
+              Pick the decision you want Dawo to work through.
             </div>
             <div style={{ ...TYPE.caption, lineHeight: 1.55, maxWidth: "78ch" }}>
-              Dawo ranked the places where size, evidence, tax, related exposure, or risk make a decision worth recording.
+              Dawo ranked the places where size, evidence, tax, related exposure, or risk can change the next step.
               {lead ? ` Dawo would start with ${lead.title}.` : ""}
             </div>
           </div>
           <div style={{ display: "grid", gap: 6, justifyItems: "end", maxWidth: 280 }}>
             <div style={{ ...TYPE.caption, color: "var(--muted)", lineHeight: 1.45, textAlign: "right" }}>
-              Choose a starting point. The Plan read and controls update around that decision.
+              Choose a starting point. The read and controls below update around that decision.
             </div>
             {hiddenCount > 0 && onRestore && (
               <button type="button" onClick={onRestore} style={queueButtonSecondary}>

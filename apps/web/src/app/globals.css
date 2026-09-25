@@ -8990,6 +8990,209 @@ body.dawo-app-active .landing {
 
 /* Portfolio decision header — proves the product's real wedge:
    portfolio exposure first, ticker read second, tax-cost map third. */
+.portfolioDecisionInbox {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--accent-bg, #E7F3FF) 44%, transparent), transparent 72%),
+    color-mix(in srgb, var(--card) 91%, transparent);
+}
+.portfolioDecisionInboxHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.portfolioDecisionInboxCopy {
+  min-width: 280px;
+  flex: 1 1 620px;
+  display: grid;
+  gap: 5px;
+}
+.portfolioDecisionInboxKicker,
+.portfolioDecisionCardKicker {
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+.portfolioDecisionInboxTitle {
+  margin: 0;
+  color: var(--text);
+  font-size: clamp(1.1rem, 1.7vw, 1.38rem);
+  line-height: 1.18;
+  font-weight: 760;
+}
+.portfolioDecisionInboxText {
+  margin: 0;
+  max-width: 820px;
+  color: var(--text-2, var(--muted));
+  font-size: var(--fs-app-small, 0.86rem);
+  line-height: 1.55;
+}
+.portfolioDecisionInboxAside {
+  display: grid;
+  gap: 8px;
+  justify-items: end;
+  max-width: 290px;
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.45;
+  text-align: right;
+}
+.portfolioDecisionInboxGhost,
+.portfolioDecisionActionSecondary,
+.portfolioDecisionActionQuiet {
+  appearance: none;
+  border: 1px solid var(--border-soft, var(--border));
+  background: transparent;
+  color: var(--text-2);
+  border-radius: 7px;
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 720;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.portfolioDecisionInboxGhost {
+  min-height: 28px;
+  padding: 5px 9px;
+}
+.portfolioDecisionInboxGhost:hover,
+.portfolioDecisionActionSecondary:hover,
+.portfolioDecisionActionQuiet:hover {
+  color: var(--text);
+  border-color: var(--border);
+}
+.portfolioDecisionInboxEmpty {
+  border: 1px solid var(--border-soft, var(--border));
+  border-radius: 8px;
+  padding: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-app-small, 0.84rem);
+  line-height: 1.5;
+  background: var(--card2);
+}
+.portfolioDecisionInboxGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+}
+.portfolioDecisionCard {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  padding: 12px;
+  border: 1px solid var(--border-soft, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--card2) 92%, transparent);
+}
+.portfolioDecisionCardActive {
+  border-color: var(--accent, #1A8FD4);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--accent-bg, #E7F3FF) 55%, transparent), transparent 82%),
+    var(--card2);
+}
+.portfolioDecisionCardTop {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.portfolioDecisionCardTitle {
+  margin: 3px 0 0;
+  color: var(--text);
+  font-size: 0.98rem;
+  font-weight: 760;
+  line-height: 1.28;
+}
+.portfolioDecisionCardBadge {
+  flex: 0 0 auto;
+  border: 1px solid var(--accent-border, rgba(26,143,212,0.32));
+  border-radius: 999px;
+  padding: 2px 6px;
+  color: var(--accent-text, var(--accent));
+  font-size: 0.62rem;
+  font-weight: 780;
+  line-height: 1.2;
+}
+.portfolioDecisionCardReason {
+  margin: 0;
+  color: var(--text-2, var(--muted));
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+.portfolioDecisionEvidence {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.portfolioDecisionEvidenceChip {
+  border: 1px solid var(--border-soft, var(--border));
+  border-radius: 999px;
+  padding: 3px 7px;
+  font-size: 0.66rem;
+  line-height: 1.25;
+  color: var(--text-2);
+  background: var(--card);
+}
+.portfolioDecisionEvidenceChip-focus {
+  color: var(--accent-text, var(--accent));
+  background: var(--accent-bg, rgba(26,143,212,0.12));
+}
+.portfolioDecisionEvidenceChip-good {
+  color: var(--tone-good);
+  background: var(--tone-good-bg-1);
+}
+.portfolioDecisionEvidenceChip-warn {
+  color: var(--tone-warn);
+  background: var(--tone-warn-bg);
+}
+.portfolioDecisionEvidenceChip-bad {
+  color: var(--tone-bad);
+  background: var(--tone-bad-bg);
+}
+.portfolioDecisionCardActions {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.portfolioDecisionActionPrimary {
+  appearance: none;
+  min-height: 31px;
+  padding: 6px 10px;
+  border: 1px solid var(--accent, #1A8FD4);
+  border-radius: 7px;
+  background: var(--accent-bg, rgba(26,143,212,0.12));
+  color: var(--accent-text, var(--accent));
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 780;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.portfolioDecisionCardActive .portfolioDecisionActionPrimary {
+  background: var(--accent, #1A8FD4);
+  color: #fff;
+}
+.portfolioDecisionActionSecondary,
+.portfolioDecisionActionQuiet {
+  min-height: 31px;
+  padding: 6px 9px;
+}
+.portfolioDecisionActionQuiet {
+  color: var(--muted);
+}
 .portfolioDecisionHeader {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.9fr);
@@ -9169,9 +9372,27 @@ body.dawo-app-active .landing {
   color: var(--accent-text, var(--accent));
 }
 @media (max-width: 900px) {
+  .portfolioDecisionInboxAside {
+    justify-items: start;
+    max-width: none;
+    text-align: left;
+  }
   .portfolioDecisionHeader { grid-template-columns: 1fr; }
 }
 @media (max-width: 620px) {
+  .portfolioDecisionInbox {
+    padding: 14px;
+    margin-bottom: 10px;
+    border-radius: 8px;
+  }
+  .portfolioDecisionInboxGrid { grid-template-columns: 1fr; }
+  .portfolioDecisionCardActions { display: grid; grid-template-columns: 1fr 1fr; }
+  .portfolioDecisionActionPrimary,
+  .portfolioDecisionActionSecondary,
+  .portfolioDecisionActionQuiet {
+    width: 100%;
+    min-height: 34px;
+  }
   .portfolioDecisionHeader { padding: 14px; margin-bottom: 10px; border-radius: 8px; }
   .portfolioDecisionFacts { grid-template-columns: 1fr; }
   .portfolioDecisionActions { display: grid; grid-template-columns: 1fr; }
@@ -10838,6 +11059,138 @@ body.dawo-app-active .landing {
   white-space: nowrap;
 }
 
+.activeResearchDecision {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(240px, 0.85fr);
+  gap: 14px;
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  border-radius: 8px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--card) 94%, var(--accent) 6%), var(--card)),
+    var(--card);
+}
+
+.activeResearchDecisionMain {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+  align-content: start;
+}
+
+.activeResearchDecisionKicker {
+  color: var(--accent-text);
+  font-size: 0.64rem;
+  font-weight: 780;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.activeResearchDecisionTitle {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.96rem;
+  font-weight: 780;
+  line-height: 1.32;
+}
+
+.activeResearchDecisionBody,
+.activeResearchDecisionNext {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.activeResearchDecisionNext {
+  color: var(--muted);
+}
+
+.activeResearchDecisionSide {
+  min-width: 0;
+  display: grid;
+  gap: 9px;
+  align-content: start;
+  justify-items: end;
+}
+
+.activeResearchEvidence,
+.activeResearchNames,
+.activeResearchActions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.activeResearchEvidenceChip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  max-width: 100%;
+  padding: 3px 7px;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text-2);
+  font-size: 0.66rem;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.activeResearchEvidenceChip-focus {
+  background: color-mix(in srgb, var(--accent-bg, rgba(26,143,212,0.12)) 88%, var(--card));
+  color: var(--accent-text);
+}
+
+.activeResearchEvidenceChip-good {
+  background: var(--tone-good-bg-1);
+  color: var(--tone-good);
+}
+
+.activeResearchEvidenceChip-warn {
+  background: var(--tone-warn-bg);
+  color: var(--tone-warn);
+}
+
+.activeResearchEvidenceChip-bad {
+  background: var(--tone-bad-bg);
+  color: var(--tone-bad);
+}
+
+.activeResearchNameBtn,
+.activeResearchPrimary,
+.activeResearchSecondary {
+  appearance: none;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 740;
+  cursor: pointer;
+}
+
+.activeResearchNameBtn {
+  border: 1px solid var(--border-soft);
+  background: var(--card2);
+  color: var(--text);
+  padding: 3px 8px;
+}
+
+.activeResearchPrimary {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #fff;
+  padding: 6px 11px;
+}
+
+.activeResearchSecondary {
+  border: 1px solid var(--border-soft);
+  background: transparent;
+  color: var(--text-2);
+  padding: 6px 11px;
+}
+
 .portfolioResearchCardGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
@@ -11607,6 +11960,11 @@ body.dawo-app-active .landing {
   .contentZone { overflow-x: hidden; }
   .portfolioResearchHeader { flex-direction: column; gap: 8px; }
   .portfolioResearchCount { align-self: flex-start; }
+  .activeResearchDecision { grid-template-columns: 1fr; }
+  .activeResearchDecisionSide { justify-items: stretch; }
+  .activeResearchEvidence,
+  .activeResearchNames,
+  .activeResearchActions { justify-content: flex-start; }
   .portfolioResearchCardGrid { grid-template-columns: minmax(0, 1fr); overflow: hidden; }
   .portfolioSymbolCard { min-height: 154px; }
   .portfolioSymbolSector { max-width: 220px; }

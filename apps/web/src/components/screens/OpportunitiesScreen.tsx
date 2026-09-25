@@ -13,7 +13,19 @@
  */
 
 import { useEffect, useState, useMemo, useCallback } from "react";
-import { opportunities, watchlistGet, getMarketRead, portfolioEnrichedHoldings, portfolioPositions, ideasDiscover, promoteIdea, recordIdeaFeedback } from "@/lib/client";
+import {
+  opportunities,
+  watchlistGet,
+  getMarketRead,
+  portfolioEnrichedHoldings,
+  portfolioPositions,
+  portfolioRiskAnalytics,
+  portfolioXray,
+  getConvictionCoverage,
+  ideasDiscover,
+  promoteIdea,
+  recordIdeaFeedback,
+} from "@/lib/client";
 import type { MarketRead } from "@/lib/client";
 import { MarketReadCard } from "@/components/screens/MarketReadCard";
 import type { UnifiedOpportunity, OpportunitiesResponse, WatchlistItem, EnrichedHolding, IdeaCandidate, IdeaCandidateReason } from "@/lib/types";
@@ -33,8 +45,8 @@ import { SectorScorecard } from "@/components/sectors/SectorScorecard";
 import { SectorDetailPage } from "@/components/sectors/SectorDetailPage";
 import { ThemesSection } from "@/components/themes/ThemesSection";
 import { fmtFilterChip, SCREEN_PRESETS } from "@/lib/screenerFilters";
-import { buildWorkspaceOrganization, researchReasonForSymbol, type WorkspaceRead } from "@/lib/workspaceOrganizer";
-import { applyResearchPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
+import { buildWorkspaceOrganization, researchReasonForSymbol, type WorkspaceDecisionCandidate, type WorkspaceRead } from "@/lib/workspaceOrganizer";
+import { applyDecisionPreferences, applyResearchPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
 
 export type OppView = "ideas" | "themes" | "saved" | "sectors" | "macro" | "ipo";
 
@@ -221,7 +233,11 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
         </div>
       )}
 
-      {/* Search/research a ticker OR describe a candidate filter — the prominent top entry. */}
+      {view === "ideas" && (
+        <PortfolioResearchStarter onOpenResearch={onOpenResearch} />
+      )}
+
+      {/* Search/research a ticker OR describe a candidate filter — always close by, but no longer ahead of held-name priorities. */}
       <div style={{ position: "relative", marginTop: 12, marginBottom: 4 }}>
         <ResearchSearchBar
           onSelectSymbol={(ticker) => onOpenResearch(ticker, { source: "search", portfolio_tags: ["explicit-lookup"] })}
@@ -333,7 +349,6 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
       {/* ── Research candidates (portfolio-name starters + filters + compare + grid) ── */}
       {view === "ideas" && (
         <>
-          <PortfolioResearchStarter onOpenResearch={onOpenResearch} />
           <ScreenedCandidatesSection
             onOpenResearch={onOpenResearch}
             onCountChange={setScreenedCandidateCount}
@@ -427,8 +442,14 @@ function PortfolioResearchStarter({ onOpenResearch }: {
     unpinResearchSymbol,
     hideResearchSymbol,
     showAllResearchSymbols,
+    selectDecisionCandidate,
   } = useWorkspacePreferences();
   const [holdings, setHoldings] = useState<EnrichedHolding[]>([]);
+  const [workspaceContext, setWorkspaceContext] = useState<{ xray: any; risk: any; coverage: any }>({
+    xray: null,
+    risk: null,
+    coverage: null,
+  });
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
 
@@ -481,6 +502,25 @@ function PortfolioResearchStarter({ onOpenResearch }: {
     return () => { cancelled = true; };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    Promise.allSettled([
+      portfolioXray().catch(() => null),
+      portfolioRiskAnalytics().catch(() => null),
+      getConvictionCoverage().catch(() => null),
+    ]).then(([xray, risk, coverage]) => {
+      if (cancelled) return;
+      setWorkspaceContext({
+        xray: xray.status === "fulfilled" ? xray.value : null,
+        risk: risk.status === "fulfilled" ? risk.value : null,
+        coverage: coverage.status === "fulfilled" ? coverage.value : null,
+      });
+    }).catch(() => {
+      if (!cancelled) setWorkspaceContext({ xray: null, risk: null, coverage: null });
+    });
+    return () => { cancelled = true; };
+  }, []);
+
   const totalValue = useMemo(
     () => holdings.reduce((sum, h) => sum + safeNumber(h.mkt_value), 0),
     [holdings],
@@ -488,10 +528,21 @@ function PortfolioResearchStarter({ onOpenResearch }: {
   const workspace = useMemo(() => buildWorkspaceOrganization({
     holdings,
     totalValue,
-  }), [holdings, totalValue]);
+    xray: workspaceContext.xray,
+    risk: workspaceContext.risk,
+    coverage: workspaceContext.coverage,
+  }), [holdings, totalValue, workspaceContext.coverage, workspaceContext.risk, workspaceContext.xray]);
   const personalizedCandidates = useMemo(
     () => applyResearchPreferences(workspace.research.candidates, preferences),
     [preferences, workspace.research.candidates],
+  );
+  const decisionCandidates = useMemo(
+    () => applyDecisionPreferences(workspace.decisions.candidates, preferences),
+    [preferences, workspace.decisions.candidates],
+  );
+  const activeDecisionCandidate = useMemo(
+    () => decisionCandidates.find((candidate) => candidate.id === preferences.activeDecisionCandidateId) ?? decisionCandidates[0] ?? null,
+    [decisionCandidates, preferences.activeDecisionCandidateId],
   );
   const orderedHoldings = useMemo(() => {
     const rank = new Map(personalizedCandidates.map((candidate, index) => [candidate.symbol, index]));
@@ -547,6 +598,17 @@ function PortfolioResearchStarter({ onOpenResearch }: {
         hiddenCount={hiddenCount}
         onShowAll={showAllResearchSymbols}
       />
+      {activeDecisionCandidate && (
+        <ActiveResearchDecisionPanel
+          candidate={activeDecisionCandidate}
+          selected={activeDecisionCandidate.id === preferences.activeDecisionCandidateId}
+          onOpenResearch={onOpenResearch}
+          onOpenPlan={() => {
+            selectDecisionCandidate(activeDecisionCandidate.id);
+            if (typeof window !== "undefined") window.location.hash = "strategy";
+          }}
+        />
+      )}
       {orderedHoldings.length > 0 ? (
         <div className="portfolioResearchCardGrid">
           {orderedHoldings.map((holding) => (
@@ -609,6 +671,122 @@ function PortfolioResearchHeader({
         <span className="portfolioResearchCount">
           {count == null ? "loading" : `${count} ${count === 1 ? "name" : "names"}`}
         </span>
+      </div>
+    </div>
+  );
+}
+
+function activeResearchCopy(candidate: WorkspaceDecisionCandidate, selected: boolean): {
+  kicker: string;
+  title: string;
+  body: string;
+  next: string;
+} {
+  const symbol = candidate.symbol ?? candidate.symbols[0] ?? "this holding";
+  const prefix = selected ? "Selected decision" : "Dawo's starting point";
+  if (candidate.type === "single_name") {
+    return {
+      kicker: prefix,
+      title: `Research ${symbol} before deciding the size.`,
+      body: `Plan is testing how much ${symbol} should be owned on purpose. The read should answer what has to be true for that size to deserve its place.`,
+      next: "Open the read, check the driver bar and evidence, then return to Plan with a clearer target.",
+    };
+  }
+  if (candidate.type === "research_gap") {
+    return {
+      kicker: prefix,
+      title: `${symbol} needs a current view before the plan is trusted.`,
+      body: "The portfolio decision can look precise while the reason is stale. Start with the read before writing a target or watch rule.",
+      next: "Refresh the view, then decide whether the position size is still intentional.",
+    };
+  }
+  if (candidate.type === "theme_cluster") {
+    return {
+      kicker: prefix,
+      title: "Read the names inside this exposure together.",
+      body: "This decision may be about related exposure, not one ticker. Research should compare the names that sit in the same theme or correlation cluster.",
+      next: "Open the most important names, then decide whether the target should reduce the cluster, rotate within it, or keep it.",
+    };
+  }
+  if (candidate.type === "risk_driver") {
+    return {
+      kicker: prefix,
+      title: "Find what is driving the portfolio behavior.",
+      body: "The question is whether the risk profile is intentional. Research should start with the names most tied to the risk signal, then connect that back to the target mix.",
+      next: "Inspect the driver names, then use Plan to decide whether the route should solve risk, concentration, or both.",
+    };
+  }
+  return {
+    kicker: prefix,
+    title: "Use research to shape the whole portfolio target.",
+    body: "When the decision is the mix, the reads should help decide what deserves capital inside the target, not just which ticker looks interesting.",
+    next: "Open the most important held names, then use the mix lab to test the portfolio shape and historical behavior.",
+  };
+}
+
+function ActiveResearchDecisionPanel({
+  candidate,
+  selected,
+  onOpenResearch,
+  onOpenPlan,
+}: {
+  candidate: WorkspaceDecisionCandidate;
+  selected: boolean;
+  onOpenResearch: (symbol: string, context?: ResearchContext) => void;
+  onOpenPlan: () => void;
+}) {
+  const copy = activeResearchCopy(candidate, selected);
+  const symbols = candidate.symbols.slice(0, 5);
+  const primarySymbol = candidate.symbol ?? symbols[0] ?? null;
+  const openSymbol = (symbol: string) => {
+    onOpenResearch(symbol, {
+      source: "holding",
+      channel: "research_active_decision",
+      channel_reason: candidate.reason,
+      portfolio_tags: ["active-decision", candidate.type],
+      why_now: `${candidate.title}: ${candidate.reason}`,
+    });
+  };
+
+  return (
+    <div className="activeResearchDecision">
+      <div className="activeResearchDecisionMain">
+        <div className="activeResearchDecisionKicker">{copy.kicker}</div>
+        <h3 className="activeResearchDecisionTitle">{copy.title}</h3>
+        <p className="activeResearchDecisionBody">{copy.body}</p>
+        <p className="activeResearchDecisionNext">{copy.next}</p>
+      </div>
+      <div className="activeResearchDecisionSide">
+        <div className="activeResearchEvidence">
+          {candidate.evidence.slice(0, 3).map((item) => (
+            <span
+              key={`${candidate.id}-research-${item.label}`}
+              className={`activeResearchEvidenceChip activeResearchEvidenceChip-${item.tone}`}
+              title={item.detail}
+            >
+              {item.label}: <b>{item.value}</b>
+            </span>
+          ))}
+        </div>
+        {symbols.length > 0 && (
+          <div className="activeResearchNames" aria-label="Names in selected decision">
+            {symbols.map((symbol) => (
+              <button key={symbol} type="button" className="activeResearchNameBtn" onClick={() => openSymbol(symbol)}>
+                {symbol}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="activeResearchActions">
+          {primarySymbol && candidate.type !== "whole_mix" && (
+            <button type="button" className="activeResearchPrimary" onClick={() => openSymbol(primarySymbol)}>
+              Open {primarySymbol} read
+            </button>
+          )}
+          <button type="button" className="activeResearchSecondary" onClick={onOpenPlan}>
+            Open in Plan
+          </button>
+        </div>
       </div>
     </div>
   );

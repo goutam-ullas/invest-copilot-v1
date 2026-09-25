@@ -22,6 +22,33 @@ function listNames(names: Array<{ symbol: string; weight: number; correlation?: 
   return names.slice(0, limit).map((item) => item.symbol).join(", ");
 }
 
+function impactNarrative(impact: PlanDecisionImpact): { title: string; body: string; focus: string } {
+  const moved = (impact.movedWeight ?? 0) > 0.0005;
+  const added = (impact.addWeight ?? 0) > 0.0005;
+  const symbol = impact.symbol ?? "this holding";
+  if (added) {
+    return {
+      title: `You are testing a larger ${symbol} position.`,
+      body: `The decision is not only whether you like ${symbol}. Dawo also needs to know where the extra ${money(impact.dollarsAdded, impact.currency)} comes from, whether the read supports more size, and whether related exposure is already doing the same job.`,
+      focus: "Before saving, use the mix lab or a funding route so the add has a source, not just a target.",
+    };
+  }
+  if (moved) {
+    return {
+      title: `You are testing a smaller ${symbol} position.`,
+      body: `The trade-off is the tax and timing cost now versus the concentration left behind. Dawo is comparing dollars freed, estimated tax cost, research support, related exposure, and the replacement intent at the same time.`,
+      focus: impact.taxPoint
+        ? "If the remaining size, tax cost, and replacement design feel intentional, this target is ready to price as a route."
+        : "Tax lots are not complete enough yet to trust the sale math; use the target as a draft until the route data is filled in.",
+    };
+  }
+  return {
+    title: "No trade is implied yet.",
+    body: `Move the target to see the dollars, tax row, drawdown exposure, research support, and hidden exposure update for ${symbol}.`,
+    focus: "This is the safe place to test an increase, a reduction, or no change before anything becomes a saved decision.",
+  };
+}
+
 export function DecisionImpactPanel({
   impact,
   loading = false,
@@ -36,20 +63,38 @@ export function DecisionImpactPanel({
   const symbol = impact.symbol ?? "this holding";
   const evidence = impact.evidence;
   const hidden = impact.hidden;
+  const narrative = impactNarrative(impact);
 
   return (
     <Card>
       <div style={{ display: "grid", gap: SPACE.md }}>
         <div style={{ display: "flex", justifyContent: "space-between", gap: SPACE.md, alignItems: "baseline", flexWrap: "wrap" }}>
           <div style={{ display: "grid", gap: 4 }}>
-            <div style={TYPE.microLabel}>If you do this</div>
+            <div style={TYPE.microLabel}>What changes if you do this</div>
             <div style={{ ...TYPE.bodyStrong, fontSize: "1rem" }}>
               {moved || added
                 ? `${symbol} moves from ${pct(impact.currentWeight, 1)} to ${pct(impact.targetWeight, 1)}.`
                 : `${symbol} stays at ${pct(impact.currentWeight, 1)} unless you choose a different target.`}
             </div>
+            <div style={{ ...TYPE.caption, lineHeight: 1.55, maxWidth: "72ch" }}>
+              <strong style={{ color: "var(--text)" }}>{narrative.title}</strong>{" "}
+              {narrative.body}
+            </div>
           </div>
           {loading && <div style={{ ...TYPE.caption, color: "var(--muted)" }}>Refreshing insights...</div>}
+        </div>
+
+        <div style={{
+          border: "1px solid var(--accent-border, rgba(26,143,212,0.32))",
+          borderRadius: 8,
+          background: "var(--accent-bg, rgba(26,143,212,0.1))",
+          padding: "9px 11px",
+          color: "var(--accent-text)",
+          fontSize: "0.76rem",
+          lineHeight: 1.5,
+          fontWeight: 650,
+        }}>
+          {narrative.focus}
         </div>
 
         <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))" }}>

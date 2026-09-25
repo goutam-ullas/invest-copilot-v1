@@ -38,8 +38,8 @@ import { AnalysisTerminal, PortfolioSectionAsk } from "@/components/screens/Anal
 import { PerformanceSection } from "@/components/portfolio/PerformanceSection";
 import { concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
 import { requestTaxCostMapFocus, TAX_COST_MAP_HASH } from "@/lib/taxCostFocus";
-import { buildWorkspaceOrganization, rankByWorkspacePriority, type WorkspaceHealthMetricId, type WorkspaceRead } from "@/lib/workspaceOrganizer";
-import { applyHealthPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
+import { buildWorkspaceOrganization, rankByWorkspacePriority, type WorkspaceDecisionCandidate, type WorkspaceHealthMetricId, type WorkspaceRead } from "@/lib/workspaceOrganizer";
+import { applyDecisionPreferences, applyHealthPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
@@ -476,7 +476,16 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const { planTier, isDemoSession } = useAuth();
   const { sendMessage: _chatSend, toggleChatDrawer } = useChat();
   const { isHighlighted: panelHighlighted } = usePanelCommand();
-  const { preferences, pinHealthMetric, clearHealthMetricPin } = useWorkspacePreferences();
+  const {
+    preferences,
+    pinHealthMetric,
+    clearHealthMetricPin,
+    selectDecisionCandidate,
+    pinDecisionCandidate,
+    unpinDecisionCandidate,
+    hideDecisionCandidate,
+    showAllDecisionCandidates,
+  } = useWorkspacePreferences();
   const askDawo = useCallback((prompt: string) => {
     toggleChatDrawer();
     _chatSend(prompt, { screen: "portfolio" });
@@ -1470,6 +1479,16 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     risk,
     taxLotsBySymbol: taxSplitBySymbol,
   });
+  const rawDecisionCandidates = workspace.decisions.candidates;
+  const decisionCandidates = applyDecisionPreferences(rawDecisionCandidates, preferences);
+  const hiddenDecisionCandidateCount = (() => {
+    const availableIds = new Set(rawDecisionCandidates.map((candidate) => candidate.id));
+    return preferences.hiddenDecisionCandidateIds.filter((id) => availableIds.has(id)).length;
+  })();
+  const activeDecisionCandidate =
+    decisionCandidates.find((candidate) => candidate.id === preferences.activeDecisionCandidateId)
+    ?? decisionCandidates[0]
+    ?? null;
   const healthPriorities = applyHealthPreferences(workspace.portfolio.healthMetrics, preferences);
   const leadHealthMetric = healthPriorities[0] ?? workspace.portfolio.lead;
   const healthMetricTiles = rankByWorkspacePriority([
@@ -1999,6 +2018,34 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const hasPortfolioForDecisionHeader = holdings.length > 0;
   const hasRealPortfolio = !sampleActive && !isSampleHoldings(holdings) && hasPortfolioForDecisionHeader;
   const showDecisionHeader = !holdingsOnly && (isDemoSession || hasPortfolioForDecisionHeader);
+  const handleDecisionCandidateSelect = (candidate: WorkspaceDecisionCandidate) => {
+    selectDecisionCandidate(candidate.id);
+    try {
+      trackEvent("portfolio_decision_candidate_selected", {
+        id: candidate.id,
+        type: candidate.type,
+        action: candidate.action,
+        symbol: candidate.symbol ?? null,
+        score: candidate.score,
+        mode: isDemoSession ? "demo" : "real",
+      });
+    } catch { /* ignore analytics failures */ }
+    if (candidate.type === "research_gap" && candidate.symbol) {
+      onOpenResearch(candidate.symbol, {
+        source: "holding",
+        channel: "portfolio_decision_queue",
+        channel_reason: candidate.reason,
+        portfolio_tags: ["decision-candidate", "research-gap"],
+      });
+      return;
+    }
+    if (typeof window !== "undefined") {
+      window.location.hash = "strategy";
+    }
+  };
+  const askDecisionCandidate = (candidate: WorkspaceDecisionCandidate) => {
+    askDawo(`Why is this portfolio decision worth reviewing first?\n\nDecision: ${candidate.title}\nReason: ${candidate.reason}\nUse my holdings, research coverage, risk, related exposure, and tax context. Research only, not advice.`);
+  };
 
   return (
     <div className="portfolioScreen" ref={rootRef}>
@@ -2105,6 +2152,19 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
       {showDecisionHeader && (
         <>
+          <PortfolioDecisionInbox
+            candidates={decisionCandidates}
+            activeId={activeDecisionCandidate?.id ?? null}
+            pinnedIds={preferences.pinnedDecisionCandidateIds}
+            hiddenCount={hiddenDecisionCandidateCount}
+            onSelect={handleDecisionCandidateSelect}
+            onPin={(candidate) => pinDecisionCandidate(candidate.id)}
+            onUnpin={(candidate) => unpinDecisionCandidate(candidate.id)}
+            onHide={(candidate) => hideDecisionCandidate(candidate.id)}
+            onRestore={showAllDecisionCandidates}
+            onOpenResearch={onOpenResearch}
+            onAsk={askDecisionCandidate}
+          />
           <PortfolioDecisionHeader
             holdings={holdings}
             totalValue={totalValue}
@@ -2489,6 +2549,135 @@ function MiniMetric({ label, value }: { label: string; value: string }) {
       <span className="rd-sechead" style={{ fontSize: "0.54rem", fontWeight: 600, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.04em" }}>{label}</span>
       <span className="rd-num" style={{ fontSize: "0.76rem", fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "var(--text)" }}>{value}</span>
     </div>
+  );
+}
+
+function PortfolioDecisionInbox({
+  candidates,
+  activeId,
+  pinnedIds = [],
+  hiddenCount = 0,
+  onSelect,
+  onPin,
+  onUnpin,
+  onHide,
+  onRestore,
+  onOpenResearch,
+  onAsk,
+}: {
+  candidates: WorkspaceDecisionCandidate[];
+  activeId: string | null;
+  pinnedIds?: string[];
+  hiddenCount?: number;
+  onSelect: (candidate: WorkspaceDecisionCandidate) => void;
+  onPin: (candidate: WorkspaceDecisionCandidate) => void;
+  onUnpin: (candidate: WorkspaceDecisionCandidate) => void;
+  onHide: (candidate: WorkspaceDecisionCandidate) => void;
+  onRestore: () => void;
+  onOpenResearch: (symbol: string, context?: ResearchContext) => void;
+  onAsk: (candidate: WorkspaceDecisionCandidate) => void;
+}) {
+  if (candidates.length === 0 && hiddenCount === 0) return null;
+  const pinned = new Set(pinnedIds);
+  const lead = candidates[0];
+  return (
+    <section className="portfolioDecisionInbox" aria-label="Portfolio decisions worth reviewing">
+      <div className="portfolioDecisionInboxHeader">
+        <div className="portfolioDecisionInboxCopy">
+          <div className="portfolioDecisionInboxKicker">Decisions worth reviewing</div>
+          <h2 className="portfolioDecisionInboxTitle rd-display">
+            What should you decide about this portfolio first?
+          </h2>
+          <p className="portfolioDecisionInboxText">
+            Dawo ranked the places where size, evidence, tax, related exposure, or risk can change the next step.
+            {lead ? ` It would start with ${lead.title}.` : ""}
+          </p>
+        </div>
+        <div className="portfolioDecisionInboxAside">
+          <span>Choose one. Plan and Research adapt around that decision.</span>
+          {hiddenCount > 0 && (
+            <button type="button" className="portfolioDecisionInboxGhost" onClick={onRestore}>
+              Restore {hiddenCount}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {candidates.length === 0 ? (
+        <div className="portfolioDecisionInboxEmpty">
+          All current suggestions are set aside. Restore them when you want Dawo to rebuild the starting queue.
+        </div>
+      ) : (
+        <div className="portfolioDecisionInboxGrid">
+          {candidates.slice(0, 5).map((candidate, index) => {
+            const active = activeId === candidate.id;
+            const isPinned = pinned.has(candidate.id);
+            const actionLabel = candidate.type === "research_gap" ? "Open read" : candidate.actionLabel;
+            return (
+              <article
+                key={candidate.id}
+                className={`portfolioDecisionCard${active ? " portfolioDecisionCardActive" : ""}`}
+              >
+                <div className="portfolioDecisionCardTop">
+                  <div>
+                    <div className="portfolioDecisionCardKicker">
+                      {index === 0 ? "Dawo's first" : candidate.subtitle}
+                    </div>
+                    <h3 className="portfolioDecisionCardTitle">{candidate.title}</h3>
+                  </div>
+                  {active && <span className="portfolioDecisionCardBadge">Selected</span>}
+                  {isPinned && <span className="portfolioDecisionCardBadge">Kept first</span>}
+                </div>
+                <p className="portfolioDecisionCardReason">{candidate.reason}</p>
+                <div className="portfolioDecisionEvidence">
+                  {candidate.evidence.slice(0, 3).map((item) => (
+                    <span
+                      key={`${candidate.id}-${item.label}`}
+                      className={`portfolioDecisionEvidenceChip portfolioDecisionEvidenceChip-${item.tone}`}
+                      title={item.detail}
+                    >
+                      {item.label}: <b>{item.value}</b>
+                    </span>
+                  ))}
+                </div>
+                <div className="portfolioDecisionCardActions">
+                  <button type="button" className="portfolioDecisionActionPrimary" onClick={() => onSelect(candidate)}>
+                    {active ? "Open in Plan" : actionLabel}
+                  </button>
+                  {candidate.symbol && candidate.type !== "research_gap" && (
+                    <button
+                      type="button"
+                      className="portfolioDecisionActionSecondary"
+                      onClick={() => onOpenResearch(candidate.symbol!, {
+                        source: "holding",
+                        channel: "portfolio_decision_queue",
+                        channel_reason: candidate.reason,
+                        portfolio_tags: ["decision-candidate"],
+                      })}
+                    >
+                      Open read
+                    </button>
+                  )}
+                  <button type="button" className="portfolioDecisionActionSecondary" onClick={() => onAsk(candidate)}>
+                    Ask why
+                  </button>
+                  <button
+                    type="button"
+                    className="portfolioDecisionActionSecondary"
+                    onClick={() => isPinned ? onUnpin(candidate) : onPin(candidate)}
+                  >
+                    {isPinned ? "Let Dawo choose" : "Keep first"}
+                  </button>
+                  <button type="button" className="portfolioDecisionActionQuiet" onClick={() => onHide(candidate)}>
+                    Not now
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 }
 

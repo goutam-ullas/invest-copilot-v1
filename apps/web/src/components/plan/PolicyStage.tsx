@@ -454,6 +454,15 @@ export function PolicyStage({
       />
         <PolicyContextCard mode="final" concentration={concentration} taxCost={taxCost} route={route} routeChoice={routeChoice} currency={plan.base_currency} />
         {decisionImpact && <DecisionSummaryCard mode="final" impact={decisionImpact} />}
+        <DecisionRecordPreview
+          decisionImpact={decisionImpact}
+          concentration={concentration}
+          routeChoice={routeChoice}
+          revisit={revisit}
+          suggestedRevisit={dynamicRevisitSuggestions}
+          nameLimit={nameLimit}
+          currency={plan.base_currency}
+        />
 
       <div style={{ display: "grid", gap: SPACE.xl, gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))" }}>
         <div style={{ display: "grid", gap: SPACE.md, alignContent: "start" }}>
@@ -848,5 +857,93 @@ function DecisionSummaryCard({
         )}
       </div>
     </Card>
+  );
+}
+
+function DecisionRecordPreview({
+  decisionImpact,
+  concentration,
+  routeChoice,
+  revisit,
+  suggestedRevisit,
+  nameLimit,
+  currency,
+}: {
+  decisionImpact?: PlanDecisionImpact | null;
+  concentration?: TrueConcentration | null;
+  routeChoice?: RouteChoice | null;
+  revisit: string[];
+  suggestedRevisit: string[];
+  nameLimit: number | null;
+  currency: string;
+}) {
+  const symbol = decisionImpact?.symbol ?? concentration?.symbol ?? "the selected holding";
+  const reduced = decisionImpact ? (decisionImpact.movedWeight ?? 0) > 0.0005 : false;
+  const added = decisionImpact ? (decisionImpact.addWeight ?? 0) > 0.0005 : false;
+  const watchLines = revisit.length > 0 ? revisit : suggestedRevisit;
+  const decisionLine = decisionImpact
+    ? added
+      ? `${symbol} increases from ${pct(decisionImpact.currentWeight, 1)} to ${pct(decisionImpact.targetWeight, 1)}, with ${money(decisionImpact.dollarsAdded, decisionImpact.currency)} of new exposure to fund.`
+      : reduced
+        ? `${symbol} moves from ${pct(decisionImpact.currentWeight, 1)} to ${pct(decisionImpact.targetWeight, 1)}, freeing ${money(decisionImpact.dollarsReduced, decisionImpact.currency)} while keeping ${money(decisionImpact.dollarsKept, decisionImpact.currency)} invested.`
+        : `${symbol} stays at ${pct(decisionImpact.currentWeight, 1)} unless the written watch conditions are hit.`
+    : concentration?.ok && concentration.symbol
+      ? `${concentration.symbol} is ${pct(concentration.combined_weight ?? concentration.broker_weight, 1)} of the portfolio when this record is written.`
+      : "The saved record will be anchored to the target mix rather than a single company.";
+  const routeLine = routeChoice
+    ? `${routeChoice.label}${routeChoice.totalCost != null ? `, with ${money(routeChoice.totalCost, currency)} estimated explicit cost` : ""}.`
+    : "Choose a route before saving so the record includes the accepted tax and timing trade-off.";
+  const limitLine = nameLimit != null
+    ? `No single company above ${nameLimit}% is part of the policy.`
+    : "No single-company limit is written yet; the record will rely on mix drift and authored watch rules.";
+
+  return (
+    <Card>
+      <div style={{ display: "grid", gap: SPACE.md }}>
+        <div style={{ display: "grid", gap: 3 }}>
+          <div style={TYPE.microLabel}>Record preview</div>
+          <div style={{ ...TYPE.caption, lineHeight: 1.55, maxWidth: "72ch" }}>
+            This is what Dawo can remember and watch after you save: the decision, the accepted route, and the conditions that make the decision worth reopening.
+          </div>
+        </div>
+        <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
+          <PreviewFact label="Decision" body={decisionLine} />
+          <PreviewFact label="Route" body={routeLine} />
+          <PreviewFact label="Policy line" body={limitLine} />
+        </div>
+        <div style={{ display: "grid", gap: 6 }}>
+          <div style={TYPE.microLabel}>Watch conditions</div>
+          {watchLines.length > 0 ? (
+            <div style={{ display: "grid", gap: 6 }}>
+              {watchLines.slice(0, 3).map((line) => (
+                <div key={line} style={{ ...TYPE.caption, color: "var(--text-2)", lineHeight: 1.5 }}>
+                  - {line}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div style={{ ...TYPE.caption, color: "var(--tone-warn)", lineHeight: 1.5 }}>
+              Add at least one condition below so Dawo knows what should bring this record back.
+            </div>
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function PreviewFact({ label, body }: { label: string; body: string }) {
+  return (
+    <div style={{
+      display: "grid",
+      gap: 4,
+      border: "1px solid var(--border)",
+      borderRadius: 8,
+      background: "var(--card2)",
+      padding: "9px 10px",
+    }}>
+      <div style={TYPE.microLabel}>{label}</div>
+      <div style={{ ...TYPE.caption, color: "var(--text-2)", lineHeight: 1.5 }}>{body}</div>
+    </div>
   );
 }
