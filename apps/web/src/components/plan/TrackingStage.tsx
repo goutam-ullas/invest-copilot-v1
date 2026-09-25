@@ -21,6 +21,7 @@ import {
 } from "@/lib/manualConcentration";
 import { Card, Caveat, SectionHeading, money, pct } from "./shared";
 import { SLEEVE_COLOURS } from "./FrontierStage";
+import type { PlanDecisionImpact } from "./PlanDecisionImpact";
 
 const SLEEVE_ORDER = [
   "global_equity", "nominal_bonds", "inflation_linked_bonds",
@@ -43,6 +44,7 @@ export function TrackingStage({
   route,
   routeChoice,
   concentration,
+  decisionImpact,
 }: {
   plan: TransitionPlan;
   currency: string;
@@ -50,6 +52,7 @@ export function TrackingStage({
   route?: TransitionPath | null;
   routeChoice?: RouteChoice | null;
   concentration?: TrueConcentration | null;
+  decisionImpact?: PlanDecisionImpact | null;
 }) {
   const target = plan.target?.weights ?? {};
   const position = plan.position;
@@ -191,6 +194,17 @@ export function TrackingStage({
         </div>
       </Card>
 
+      <DecisionMonitoringSummary
+        decisionImpact={decisionImpact}
+        concentration={concentration}
+        acceptedRoute={acceptedRoute}
+        route={route}
+        authoredRevisit={authoredRevisit}
+        nameLimit={nameLimit}
+        band={band}
+        currency={currency}
+      />
+
       <div>
         <div style={{ fontSize: "0.62rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 12 }}>
           Watch list
@@ -286,6 +300,213 @@ export function TrackingStage({
         re-opening this plan and reading back what you wrote, which is a different thing.
       </Caveat>
     </div>
+  );
+}
+
+type MonitoringItem = {
+  label: string;
+  status: "watching" | "needs_record" | "review";
+  title: string;
+  body: string;
+};
+
+function monitoringTone(status: MonitoringItem["status"]): string {
+  if (status === "watching") return "var(--tone-good)";
+  if (status === "needs_record") return "var(--tone-bad)";
+  return "var(--tone-warn)";
+}
+
+function monitoringStatusLabel(status: MonitoringItem["status"]): string {
+  if (status === "watching") return "Watching";
+  if (status === "needs_record") return "Needs record";
+  return "Review";
+}
+
+function decisionMonitorItems({
+  decisionImpact,
+  concentration,
+  acceptedRoute,
+  route,
+  authoredRevisit,
+  nameLimit,
+  band,
+  currency,
+}: {
+  decisionImpact?: PlanDecisionImpact | null;
+  concentration?: TrueConcentration | null;
+  acceptedRoute?: RouteChoice | null;
+  route?: TransitionPath | null;
+  authoredRevisit: string[];
+  nameLimit: number | null;
+  band: number | null;
+  currency: string;
+}): MonitoringItem[] {
+  const symbol = decisionImpact?.symbol ?? concentration?.symbol ?? "the focused holding";
+  const reduced = decisionImpact ? (decisionImpact.movedWeight ?? 0) > 0.0005 : false;
+  const added = decisionImpact ? (decisionImpact.addWeight ?? 0) > 0.0005 : false;
+  const hasChange = reduced || added;
+  const dataGaps = decisionImpact?.dataGaps ?? [];
+  const routeFacts: string[] = [];
+  if (route?.lots_approaching_long_term.length) routeFacts.push(`${route.lots_approaching_long_term.length} tax-lot date${route.lots_approaching_long_term.length === 1 ? "" : "s"}`);
+  if (route?.wash_sales?.applies) routeFacts.push("wash-sale window");
+  const appliedRules = route?.cross_border_flags.filter((flag) => flag.applied !== false).length ?? 0;
+  if (appliedRules) routeFacts.push(`${appliedRules} personal tax rule${appliedRules === 1 ? "" : "s"}`);
+
+  return [
+    {
+      label: "Decision",
+      status: decisionImpact || concentration?.ok ? "watching" : "needs_record",
+      title: decisionImpact
+        ? added
+          ? `${symbol} increased to ${pct(decisionImpact.targetWeight, 1)}`
+          : reduced
+            ? `${symbol} reduced to ${pct(decisionImpact.targetWeight, 1)}`
+            : `${symbol} kept at ${pct(decisionImpact.targetWeight, 1)}`
+        : concentration?.ok && concentration.symbol
+          ? `${concentration.symbol} starts at ${pct(concentration.combined_weight ?? concentration.broker_weight, 1)}`
+          : "No position decision attached",
+      body: decisionImpact
+        ? added
+          ? `${money(decisionImpact.dollarsAdded, decisionImpact.currency)} of new exposure is part of the record; Dawo should reopen it if funding source or research support changes.`
+          : reduced
+            ? `${money(decisionImpact.dollarsReduced, decisionImpact.currency)} was the modeled reduction; Dawo watches whether the remaining size, replacement, and route still fit.`
+            : "This is a deliberate hold/no-change record; Dawo watches the reason and thresholds rather than a trade."
+        : "The record can still watch drift and written triggers, but the position-level decision is not fully described.",
+    },
+    {
+      label: "Route",
+      status: acceptedRoute || route?.already_at_target ? "watching" : "needs_record",
+      title: acceptedRoute
+        ? acceptedRoute.label
+        : route?.already_at_target
+          ? "Already at target"
+          : "No accepted route",
+      body: acceptedRoute
+        ? `${acceptedRoute.totalCost != null ? `${money(acceptedRoute.totalCost, currency)} estimated explicit cost. ` : ""}${routeFacts.length ? `Dawo also watches ${routeFacts.join(", ")}.` : "Dawo watches whether the accepted trade-off still fits."}`
+        : route?.already_at_target
+          ? "No sale route is required unless the portfolio drifts away from the record."
+          : "Choose or save a route so the record knows which tax and timing trade-off was accepted.",
+    },
+    {
+      label: "Watch rules",
+      status: authoredRevisit.length > 0 ? "watching" : "needs_record",
+      title: authoredRevisit.length > 0
+        ? `${authoredRevisit.length} written condition${authoredRevisit.length === 1 ? "" : "s"}`
+        : "No authored condition yet",
+      body: authoredRevisit.length > 0
+        ? "These user-authored conditions are the first triggers Dawo should use to bring this decision back."
+        : "Add at least one condition that would make the decision worth reopening.",
+    },
+    {
+      label: "Policy thresholds",
+      status: nameLimit != null || band != null ? "watching" : "review",
+      title: [
+        nameLimit != null ? `${nameLimit}% name limit` : null,
+        band != null ? `${band % 1 === 0 ? band.toFixed(0) : band.toFixed(1)} point drift band` : null,
+      ].filter(Boolean).join(" · ") || "Generic policy only",
+      body: nameLimit != null || band != null
+        ? "Dawo can compare future portfolio state against explicit thresholds, not just calendar reminders."
+        : "The record has watch text, but no numeric threshold for single-name size or drift.",
+    },
+    {
+      label: "Data confidence",
+      status: dataGaps.length ? "review" : "watching",
+      title: dataGaps.length ? `${dataGaps.length} gap${dataGaps.length === 1 ? "" : "s"} to acknowledge` : "Evidence attached",
+      body: dataGaps.length
+        ? `Reopen or reprice when ${dataGaps.join(", ")} becomes available.`
+        : hasChange
+          ? "The saved record includes the decision impact, research read, route context, and replacement intent."
+          : "The saved record has enough context to monitor a deliberate hold or no-change decision.",
+    },
+  ];
+}
+
+function DecisionMonitoringSummary({
+  decisionImpact,
+  concentration,
+  acceptedRoute,
+  route,
+  authoredRevisit,
+  nameLimit,
+  band,
+  currency,
+}: {
+  decisionImpact?: PlanDecisionImpact | null;
+  concentration?: TrueConcentration | null;
+  acceptedRoute?: RouteChoice | null;
+  route?: TransitionPath | null;
+  authoredRevisit: string[];
+  nameLimit: number | null;
+  band: number | null;
+  currency: string;
+}) {
+  const items = decisionMonitorItems({
+    decisionImpact,
+    concentration,
+    acceptedRoute,
+    route,
+    authoredRevisit,
+    nameLimit,
+    band,
+    currency,
+  });
+  const needsRecord = items.find((item) => item.status === "needs_record");
+  const reviewCount = items.filter((item) => item.status === "review").length;
+
+  return (
+    <Card>
+      <div style={{ padding: "16px 20px", display: "grid", gap: 14 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
+          <div style={{ display: "grid", gap: 5, minWidth: 260, flex: "1 1 520px" }}>
+            <div style={{ fontSize: "0.62rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 700 }}>
+              What Dawo will watch
+            </div>
+            <div style={{ fontSize: "1rem", lineHeight: 1.35, color: "var(--text)", fontWeight: 700 }}>
+              The record is now a set of monitoring jobs, not a note.
+            </div>
+            <div style={{ fontSize: "0.78rem", color: "var(--text-2)", lineHeight: 1.6, maxWidth: "72ch" }}>
+              {needsRecord
+                ? `Finish the ${needsRecord.label.toLowerCase()} before treating this as fully watchable.`
+                : reviewCount
+                  ? `${reviewCount} item${reviewCount === 1 ? "" : "s"} should be reviewed as data improves, but Dawo has enough to monitor the decision.`
+                  : "Dawo has the decision, route, watch rules, thresholds, and evidence context needed to monitor this record."}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))" }}>
+          {items.map((item) => (
+            <div key={item.label} style={{
+              display: "grid",
+              gap: 6,
+              minWidth: 0,
+              border: "1px solid var(--border-soft, var(--border))",
+              borderLeft: `3px solid ${monitoringTone(item.status)}`,
+              borderRadius: 8,
+              background: "var(--card2)",
+              padding: "10px 11px",
+            }}>
+              <div style={{ display: "flex", gap: 8, justifyContent: "space-between", alignItems: "center" }}>
+                <span style={{ fontSize: "0.62rem", letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 700 }}>{item.label}</span>
+                <span style={{
+                  border: `1px solid ${monitoringTone(item.status)}`,
+                  borderRadius: 999,
+                  color: monitoringTone(item.status),
+                  padding: "2px 6px",
+                  fontSize: "0.61rem",
+                  fontWeight: 760,
+                  whiteSpace: "nowrap",
+                }}>
+                  {monitoringStatusLabel(item.status)}
+                </span>
+              </div>
+              <div style={{ color: "var(--text)", fontSize: "0.84rem", fontWeight: 700, lineHeight: 1.3 }}>{item.title}</div>
+              <div style={{ color: "var(--text-2)", fontSize: "0.74rem", lineHeight: 1.45 }}>{item.body}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </Card>
   );
 }
 

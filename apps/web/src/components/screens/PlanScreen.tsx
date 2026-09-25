@@ -1176,6 +1176,7 @@ export function PlanScreen({
               route={routeContext}
               routeChoice={selectedRouteChoice}
               concentration={focusConcentration}
+              decisionImpact={hasConcentrationDecision ? decisionImpact : null}
             />
           </div>
         )}

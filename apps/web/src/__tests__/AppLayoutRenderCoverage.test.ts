@@ -648,6 +648,10 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(DECISION_IMPACT_PANEL_SRC).toContain("nextActionFromChecklist");
     expect(POLICY_STAGE_SRC).toContain('aria-label="Policy rationale"');
     expect(TRACKING_STAGE_SRC).toContain('plan.target?.risk_point?.trim() || "Target mix"');
+    expect(TRACKING_STAGE_SRC).toContain("DecisionMonitoringSummary");
+    expect(TRACKING_STAGE_SRC).toContain("What Dawo will watch");
+    expect(TRACKING_STAGE_SRC).toContain("The record is now a set of monitoring jobs, not a note.");
+    expect(PLAN_SCREEN_SRC).toContain("decisionImpact={hasConcentrationDecision ? decisionImpact : null}");
     expect(TRACKING_STAGE_SRC).toContain("Written into this plan");
     expect(TRACKING_STAGE_SRC).toContain("From this portfolio and route");
     expect(COST_TO_REDUCE_SRC).toContain("onMapLoaded?.(loaded)");

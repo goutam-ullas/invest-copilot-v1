@@ -109,4 +109,73 @@ describe("TrackingStage", () => {
     expect(screen.getByText("My income no longer depends on the same company.")).toBeTruthy();
     expect(screen.getByText("The position grows back above the limit I wrote down.")).toBeTruthy();
   });
+
+  it("translates the saved decision into concrete monitoring jobs", async () => {
+    const client = await import("@/lib/client");
+    (client.getIps as any).mockResolvedValue({
+      ok: true,
+      current: {
+        drift_band_pct: 5,
+        single_name_limit_pct: 12,
+        rationale: "I want the META position smaller but still intentional.",
+        created_at: "2026-09-02T00:00:00.000Z",
+        revisit: ["META grows back above the policy line."],
+      },
+    });
+
+    render(
+      <TrackingStage
+        plan={plan}
+        currency="USD"
+        routeChoice={{
+          years: 2,
+          label: "2-year route",
+          totalCost: 18000,
+          estimatedTax: 16000,
+          transactionCost: 2000,
+          exposureNote: "Staged exposure reduction",
+          selectedAt: "2026-09-02T00:00:00.000Z",
+        }}
+        decisionImpact={{
+          symbol: "META",
+          currency: "USD",
+          currentWeight: 0.26,
+          targetWeight: 0.12,
+          targetSelected: true,
+          changeWeight: -0.14,
+          movedWeight: 0.14,
+          addWeight: 0,
+          portfolioValue: 1_000_000,
+          dollarsKept: 120_000,
+          dollarsReduced: 140_000,
+          dollarsAdded: 0,
+          drawdownBefore: -0.078,
+          drawdownAfter: -0.036,
+          taxPoint: null,
+          taxCoverage: 1,
+          evidence: { label: "Read clears", detail: "Driver support is intact.", tone: "good", hasUserView: false },
+          hidden: {
+            themeWeight: null,
+            themeLabel: null,
+            themeTopHoldings: [],
+            correlatedWeight: null,
+            correlatedNames: [],
+            sectorWeight: null,
+            sectorLabel: null,
+          },
+          replacement: { mode: "de_risk", label: "Reduce single-name risk", read: "Keep the current asset-class shape.", tone: "good", scenario: null },
+          replacementScenarios: [],
+          dataGaps: [],
+        } as any}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByText("What Dawo will watch")).toBeTruthy());
+    expect(screen.getByText("The record is now a set of monitoring jobs, not a note.")).toBeTruthy();
+    expect(screen.getByText("META reduced to 12.0%")).toBeTruthy();
+    expect(screen.getAllByText("2-year route").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("1 written condition")).toBeTruthy();
+    expect(screen.getByText("12% name limit · 5 point drift band")).toBeTruthy();
+    expect(screen.getByText("Evidence attached")).toBeTruthy();
+  });
 });
