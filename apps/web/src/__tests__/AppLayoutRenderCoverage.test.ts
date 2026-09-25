@@ -223,6 +223,8 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
   it("does not remount demo from a stale token without the active-tab flag", () => {
     expect(AUTH_LOADER_SRC).toContain('sessionStorage.getItem("dawo_demo_active") && localStorage.getItem("dawo_demo_token")');
     expect(AUTH_LOADER_SRC).not.toContain('if (localStorage.getItem("dawo_demo_token")) return true');
+    expect(AUTH_LOADER_SRC).not.toContain("NEXT_PUBLIC_DEV_AUTO_DEMO");
+    expect(AUTH_LOADER_SRC).not.toContain('window.location.href = "/demo"');
     expect(LEGAL_NAV_SRC).toContain('sessionStorage.getItem("dawo_demo_active")');
     expect(LEGAL_NAV_SRC).toContain('localStorage.getItem("dawo_demo_token")');
     expect(ROOT_LAYOUT_SRC).toContain('sessionStorage.getItem("dawo_demo_active")&&localStorage.getItem("dawo_demo_token")');

@@ -213,13 +213,13 @@ export function LandingPage() {
             </h1>
             <p className="landingSub">{HERO_SUBCOPY}</p>
             <div className="landingHeroProofs" aria-label="What Dawo checks">
-              <span>Finds hidden concentration</span>
-              <span>Maps lot-level tax cost</span>
-              <span>Watches the decision trigger</span>
+              <span>Finds what needs a decision</span>
+              <span>Shows the tradeoffs</span>
+              <span>Watches what should change</span>
             </div>
             <div className="landingCtas">
-              <TrackedLandingLink href="/demo#tax-cost-map" className="landingCtaPrimary" event={{ source: "hero", intent: "tax_cost_map" }}>
-                Run a sample concentration check
+              <TrackedLandingLink href="/demo" className="landingCtaPrimary" event={{ source: "hero", intent: "sample_portfolio_decision" }}>
+                See a sample portfolio decision
               </TrackedLandingLink>
               <TrackedLandingLink href="/signup" className="landingHeroSecondary" event={{ source: "hero", intent: "signup" }}>
                 or create a free account →
@@ -601,8 +601,8 @@ export function LandingPage() {
           Start from holdings, open the cost map, compare paths, and see what Dawo would watch next.
         </p>
         <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-          <TrackedLandingLink href="/demo#tax-cost-map" className="landingCtaPrimary" event={{ source: "final_cta", intent: "tax_cost_map" }}>
-            Run the sample check
+          <TrackedLandingLink href="/demo" className="landingCtaPrimary" event={{ source: "final_cta", intent: "sample_portfolio_decision" }}>
+            Open the sample portfolio
           </TrackedLandingLink>
           <TrackedLandingLink href="/signup" className="landingHeroSecondary" event={{ source: "final_cta", intent: "signup" }}>
             Create a free account →

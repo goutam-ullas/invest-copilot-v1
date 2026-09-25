@@ -65,10 +65,6 @@ export default function AuthenticatedAppLoader() {
     window.addEventListener("dawo-demo-ended", refreshAuthSignal);
     if (hasAuthSignal()) {
       setMaybeAuthed(true);
-    } else if (process.env.NEXT_PUBLIC_DEV_AUTO_DEMO === "1") {
-      // Dev convenience: auto-start a demo session so preview tools
-      // land in the logged-in app without manual login.
-      window.location.href = "/demo";
     }
     return () => window.removeEventListener("dawo-demo-ended", refreshAuthSignal);
   }, []);

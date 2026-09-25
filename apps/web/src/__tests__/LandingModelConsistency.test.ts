@@ -189,6 +189,18 @@ describe("the landing page stays lean", () => {
     expect(CONTRACT_SRC).toContain("See their health, decide what should change, understand the cost, and know what to watch next.");
     expect(CONTRACT_SRC).toContain("Dawo connects your portfolio, grants, funds, tax lots, and sourced company research");
     expect(SRC).toContain("Inputs are sourced; model outputs are labeled.");
+    expect(SRC).toContain("Finds what needs a decision");
+    expect(SRC).toContain("Shows the tradeoffs");
+    expect(SRC).toContain("Watches what should change");
+    expect(SRC).toContain("See a sample portfolio decision");
+    expect(SRC).toContain("Open the sample portfolio");
+    expect(SRC).toContain('href="/demo"');
+    expect(SRC).not.toContain("Run a sample concentration check");
+    expect(SRC).not.toContain("Run the sample check");
+    expect(SRC).not.toContain('/demo#tax-cost-map');
+    expect(SRC).not.toContain("Finds hidden concentration");
+    expect(SRC).not.toContain("Maps lot-level tax cost");
+    expect(SRC).not.toContain("Watches the decision trigger");
     expect(SRC).toContain("Should I sell my RSUs?");
     expect(SRC).toContain("What would it cost to diversify?");
     expect(SRC).toContain("Earn trust in steps.");

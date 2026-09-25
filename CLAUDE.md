@@ -134,11 +134,11 @@ PYTHONPATH=. python -c "from app.db import get_engine; from app.migrations.runne
 npm run dev
 ```
 
-### Testing in Logged-In Mode (Dev Server)
+### Testing in Demo Mode (Dev Server)
 
-`apps/web/.env.local` has `NEXT_PUBLIC_DEV_AUTO_DEMO=1`. When `npm run dev` starts and no auth session exists, the app **automatically redirects to `/demo`**, creates an ephemeral demo session against the production backend, and lands in the logged-in app with a sample portfolio. No manual login or Supabase credentials needed.
+The public landing page should stay visible for logged-out visitors. To test the logged-in sample experience, start `npm run dev` and open `/demo` manually; that creates an ephemeral demo session against the production backend and lands in the app with a sample portfolio.
 
-**Frontend-only changes** (most common): just run `npm run dev` — the auto-demo handles auth, API calls proxy to the production Fly backend via Next.js rewrites.
+**Frontend-only changes** (most common): run `npm run dev`, then use `/demo` only when you need the authenticated sample workspace. API calls proxy to the production Fly backend via Next.js rewrites.
 
 **Backend changes**: uncomment `BACKEND_URL=http://localhost:8080` in `.env.local`, then start the backend with `DEMO_MODE_ENABLED=1`:
 ```bash
