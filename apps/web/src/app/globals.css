@@ -5753,45 +5753,80 @@ body.dawo-app-active .landing {
 /* Back arrow moved inline next to the symbol ticker in IdentityRow.
    The sticky back-bar is retired; Esc keystroke still exits via the
    keyDown handler in SymbolDetailScreen. */
-/* ── NavRail (LEFT icon strip) ─────────────────────────────── */
+/* ── NavRail (LEFT product spine) ─────────────────────────────── */
 .navRail {
-  width: 48px;
+  width: 68px;
   flex-shrink: 0;
-  background: var(--card);
-  border-right: 1px solid var(--border);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--card) 96%, transparent), color-mix(in srgb, var(--bg) 88%, transparent)),
+    var(--card);
+  border-right: 1px solid color-mix(in srgb, var(--border) 86%, transparent);
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-top: 8px;
-  gap: 2px;
+  padding: 10px 6px 0;
+  gap: 4px;
 }
 .navRailTop {
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
 }
 .navRailBtn {
-  width: 40px;
-  height: 40px;
+  position: relative;
+  width: 56px;
+  min-height: 46px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 3px;
   background: none;
   border: none;
-  border-radius: 8px;
+  border-radius: 10px;
   color: var(--muted);
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s, transform 0.15s;
 }
-.navRailBtn:hover { background: var(--accent-bg); color: var(--text); }
-.navRailBtnActive { color: var(--accent); background: var(--accent-bg); }
+.navRailBtn:hover {
+  background: color-mix(in srgb, var(--card2) 78%, transparent);
+  color: var(--text);
+}
+.navRailBtn:focus-visible {
+  outline: 2px solid var(--accent-border, var(--accent));
+  outline-offset: 2px;
+}
+.navRailBtnActive {
+  color: var(--text);
+  background: var(--accent-bg, rgba(26,143,212,0.12));
+  box-shadow: inset 0 0 0 1px var(--accent-border, color-mix(in srgb, var(--accent) 26%, transparent));
+}
+.navRailBtnActive::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 11px;
+  bottom: 11px;
+  width: 2px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.navRailBtn svg {
+  flex-shrink: 0;
+  transition: color 0.15s, transform 0.15s;
+}
+.navRailBtn:hover svg { transform: translateY(-1px); }
+.navRailBtnActive svg { color: var(--accent); }
 .navRailLabel {
-  font-size: 0.6rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  max-width: 52px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.56rem;
+  font-weight: 650;
+  letter-spacing: 0;
   line-height: 1;
 }
 .navRailBadge {
@@ -5811,26 +5846,36 @@ body.dawo-app-active .landing {
 /* ── AppRail (2026-06-16): full nav rail replacing the top header ─────── */
 .navRail { height: 100%; padding-bottom: 0; }
 .navRailLogo {
-  width: 40px; height: 40px;
+  width: 56px; height: 38px;
   display: flex; align-items: center; justify-content: center;
-  background: none; border: none; padding: 0; cursor: pointer;
-  margin-bottom: 6px;
+  background: color-mix(in srgb, var(--card2) 56%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  border-radius: 10px;
+  padding: 0; cursor: pointer;
+  margin-bottom: 5px;
+  color: var(--text);
+  transition: background 0.15s, border-color 0.15s;
+}
+.navRailLogo:hover {
+  background: color-mix(in srgb, var(--card2) 86%, transparent);
+  border-color: var(--border-strong, var(--border));
 }
 .navRailWordmark {
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: -0.03em;
+  font-size: 0.74rem;
+  font-weight: 750;
+  letter-spacing: 0;
   color: var(--text);
   line-height: 1;
 }
 .navRailBottom {
   margin-top: auto;
+  width: 100%;
   display: flex; flex-direction: column; align-items: center;
-  gap: 5px; padding-bottom: 10px;
+  gap: 4px; padding-bottom: 10px;
 }
 .navRailAvatar {
   position: relative;
-  width: 32px; height: 32px; border-radius: 50%;
+  width: 34px; height: 34px; border-radius: 50%;
   background: var(--accent); color: #fff;
   font-size: 0.7rem; font-weight: 700;
   display: flex; align-items: center; justify-content: center;
@@ -5842,9 +5887,9 @@ body.dawo-app-active .landing {
   background: var(--tone-good); border: 1.5px solid var(--card);
 }
 /* Rail menus open as fixed panels from the bottom-left — escapes the
-   .appLayoutBody overflow:hidden clip and the narrow 48px column. */
+   .appLayoutBody overflow:hidden clip and the narrow rail column. */
 .navRailPopover {
-  position: fixed; left: 56px; bottom: 12px; z-index: 100;
+  position: fixed; left: 76px; bottom: 12px; z-index: 100;
   min-width: 184px;
   background: var(--card); border: 1px solid var(--border);
   border-radius: 10px; box-shadow: var(--elev-3, 0 10px 32px rgba(0,0,0,0.32));
@@ -5864,7 +5909,7 @@ body.dawo-app-active .landing {
 }
 .navRailPopoverItem:hover { background: var(--accent-bg); }
 .navRailPopoverItem svg { color: var(--muted); flex-shrink: 0; }
-.navRailGroup { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.navRailGroup { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 3px; }
 .navRailGroupLabel {
   width: 100%;
   text-align: center;
@@ -5876,7 +5921,13 @@ body.dawo-app-active .landing {
   line-height: 1;
   margin-bottom: 1px;
 }
-.navRailDivider { width: 24px; height: 1px; background: var(--border); margin: 5px 0; flex-shrink: 0; }
+.navRailDivider {
+  width: 42px;
+  height: 1px;
+  background: color-mix(in srgb, var(--border) 78%, transparent);
+  margin: 6px 0;
+  flex-shrink: 0;
+}
 
 /* Always-on portfolio metrics atop the chat panel (replaces the header strip). */
 .copilotMetricsStrip {
@@ -8942,9 +8993,7 @@ body.dawo-app-active .landing {
   }
 }
 
-/* ── Product tab sticky header: shared by Portfolio, Plan and Research. ─────
-   The menu itself is transparent; stickiness comes from its position, not from
-   an opaque strip painted over the canvas. */
+/* ── Product tab sticky header: shared by Portfolio, Decisions and Research. */
 .tabStickyHeader {
   position: sticky;
   top: 0;
@@ -8960,13 +9009,9 @@ body.dawo-app-active .landing {
 }
 .tabStickyHeader,
 .tabStickyHeader .portfolioTabRow,
-.tabStickyHeader .sectionNav,
 .tabStickyHeader .portfolioSectionTabs,
 .tabStickyHeader .portfolioSectionTabsScroller {
   background: transparent !important;
-}
-.tabStickyHeader .sectionNav {
-  border-bottom-color: color-mix(in srgb, var(--border) 72%, transparent);
 }
 .tabMenusHidden .tabStickyHeader,
 .tabMenusHidden .viewHeader {
@@ -9711,12 +9756,25 @@ body.dawo-app-active .landing {
   color: var(--accent); background: none; border: none; cursor: pointer;
   text-decoration: underline; padding: 0;
 }
-/* ── SectionNav — the one section control, shared by Portfolio, Plan and
-   Research. Replaces three separate visual languages for the same idea. ── */
+/* ── SectionNav — contextual toolbar shared by Portfolio, Decisions and
+   Research. Replaces the old numbered strip with workspace-style modes. ── */
 .sectionNav {
-  display: flex; align-items: center; gap: 14px;
-  flex-wrap: wrap; padding: 2px 0 8px;
-  border-bottom: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: minmax(150px, 0.7fr) minmax(0, 1.6fr);
+  align-items: center;
+  gap: 10px 16px;
+  padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border-radius: 10px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--card) 94%, transparent), color-mix(in srgb, var(--card2) 82%, transparent)),
+    var(--card);
+  box-shadow: 0 10px 28px -24px rgba(var(--overlay-rgb), 0.35);
+}
+.sectionNavContext {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
 }
 .sectionNavTitle {
   /* Same treatment as `.viewHeaderTitle`, which is what Today uses — 0.95rem,
@@ -9725,35 +9783,89 @@ body.dawo-app-active .landing {
      heading it is, and made these tabs look unlike Today for no reason. */
   color: var(--text); font-weight: 700; font-size: 0.95rem; white-space: nowrap;
 }
-.sectionNavItems { display: flex; gap: 2px; flex-wrap: wrap; min-width: 0; }
-.sectionNavItem {
-  display: inline-flex; align-items: baseline; gap: 6px;
-  appearance: none; background: none; border: none;
-  border-bottom: 2px solid transparent;
-  padding: 6px 10px; margin-bottom: -9px;
-  font-size: 0.8rem; font-weight: 500; color: var(--muted);
-  cursor: pointer; white-space: nowrap; transition: color .15s, border-color .15s;
+.sectionNavActiveHint {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.sectionNavItem:hover:not(:disabled) { color: var(--text-2); }
+.sectionNavItems {
+  min-width: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.sectionNavItem {
+  appearance: none;
+  min-height: 31px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  padding: 5px 9px;
+  font-size: 0.79rem;
+  font-weight: 650;
+  color: var(--text-2, var(--muted));
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color .15s, border-color .15s, background .15s;
+}
+.sectionNavItem:hover:not(:disabled) {
+  color: var(--text);
+  background: color-mix(in srgb, var(--card2) 78%, transparent);
+  border-color: var(--border-soft, var(--border));
+}
 .sectionNavItem:disabled { opacity: 0.4; cursor: not-allowed; }
 .sectionNavItemActive {
-  color: var(--text); font-weight: 600; border-bottom-color: var(--accent);
+  color: var(--text);
+  background: var(--accent-bg, rgba(26,143,212,0.12));
+  border-color: var(--accent-border, color-mix(in srgb, var(--accent) 30%, var(--border)));
+  box-shadow: 0 1px 0 rgba(255,255,255,0.05) inset;
 }
-.sectionNavNum {
-  font-size: 0.68rem; font-variant-numeric: tabular-nums;
-  color: var(--muted); opacity: 0.75;
+.sectionNavDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.34;
+  flex: 0 0 auto;
 }
-.sectionNavItemActive .sectionNavNum { color: var(--accent); opacity: 1; }
+.sectionNavItemActive .sectionNavDot { color: var(--accent); opacity: 1; }
+.sectionNavItemLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sectionNavNotice {
-  flex-basis: 100%;
+  grid-column: 1 / -1;
   color: var(--text-2, var(--muted));
   font-size: 0.78rem;
   line-height: 1.45;
   padding-top: 2px;
 }
 @media (max-width: 768px) {
-  .sectionNav { gap: 8px; }
-  .sectionNavItem { padding: 6px 7px; font-size: 0.76rem; }
+  .sectionNav {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    padding: 7px 8px;
+    border-radius: 8px;
+  }
+  .sectionNavItems {
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .sectionNavItems::-webkit-scrollbar { display: none; }
+  .sectionNavItem {
+    flex: 0 0 auto;
+    min-height: 30px;
+    padding: 5px 8px;
+    font-size: 0.76rem;
+  }
+  .sectionNavActiveHint { white-space: normal; }
 }
 
 .portfolioSectionTab {
@@ -11125,14 +11237,11 @@ body.dawo-app-active .landing {
     max-width: none !important;
   }
   .mobileContentZone .sectionNav {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
+    overflow: visible;
   }
-  .mobileContentZone .sectionNav::-webkit-scrollbar { display: none; }
   .mobileContentZone .sectionNavItems {
     flex-wrap: nowrap;
-    min-width: max-content;
+    min-width: 0;
   }
   .mobileContentZone .sectionNavItem {
     flex: 0 0 auto;

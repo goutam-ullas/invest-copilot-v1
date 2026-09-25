@@ -249,9 +249,9 @@ function planChips(holdings: Holding[], context?: PlanAssistantContext | null): 
   if (context?.stage === "tracking") {
     return [
       { label: "What should I watch?", message: "Turn this policy into watch conditions: what portfolio drift, thesis change, tax date or life change should make me revisit it?" },
-      { label: "Which dates matter?", message: "Which lot dates and review dates matter most for this plan, and what should I check when they arrive?" },
+      { label: "Which dates matter?", message: "Which lot dates and review dates matter most for this decision, and what should I check when they arrive?" },
       { label: "What makes this wrong?", message: "Stress-test my written policy. What facts would make it wrong or outdated?" },
-      { label: "Summarize policy", message: "Summarize my Plan policy, route and watch conditions as a concise decision record." },
+      { label: "Summarize policy", message: "Summarize my decision policy, route and watch conditions as a concise decision record." },
     ];
   }
   if (context?.stage === "lab") {

@@ -44,8 +44,8 @@ export function StageRail({
 
   return (
     <SectionNav
-      /* From the canonical map, not a literal. The rail said "Strategy" while
-         this said "Plan" — exactly the drift VIEW_TITLES exists to prevent,
+      /* From the canonical map, not a literal. The rail said one thing while
+         this said another — exactly the drift VIEW_TITLES exists to prevent,
          reintroduced by hardcoding one of them. */
       title={VIEW_TITLES.plan}
       active={active}

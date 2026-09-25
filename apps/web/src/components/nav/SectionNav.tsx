@@ -1,13 +1,14 @@
 "use client";
 
 /**
- * One section nav, used by every tab that has sections.
+ * One contextual section toolbar, used by every tab that has sections.
  *
- * Portfolio, Plan and Research each grew their own — a jump bar, a stage rail
- * and a row of pills — which meant three visual languages for the same idea
- * and no way to tell, from the shape of the thing, that you were looking at
- * the same kind of control. This is that control: the section name on the
- * left, the numbered items beside it.
+ * Portfolio, Decisions and Research each grew their own — a jump bar, a stage
+ * rail and a row of pills — which meant three visual languages for the same
+ * idea and no way to tell, from the shape of the thing, that you were looking
+ * at the same kind of control. This is that control: surface context on the
+ * left, section modes in the middle, and the active section's purpose
+ * underneath.
  *
  * `gate` is what makes the Plan rail different from the other two, and it is
  * the only difference that should exist. There a later step genuinely cannot
@@ -15,11 +16,9 @@
  * can render — so those items are disabled and say why. Portfolio and Research
  * gate nothing, because reading their sections in any order costs nothing.
  *
- * The numbers are a deliberate consistency choice rather than a claim that
- * every set is a sequence. Portfolio's are chapter numbers down one continuous
- * page; Plan's are genuine steps; Research's are neither, and are there so the
- * three navs read as one control. Where an order is not real, nothing else on
- * the screen implies it is.
+ * The control deliberately avoids numbering. Portfolio and Research are not
+ * ordered tasks, and Decisions/Plan is flexible enough that a literal stepper
+ * made the product feel more rigid than the user's actual workflow.
  */
 
 import React from "react";
@@ -47,11 +46,15 @@ export function SectionNav<K extends string>({
   /** Visible helper text for locked/gated groups. Tooltips do not exist on touch. */
   notice?: React.ReactNode;
 }) {
+  const activeItem = items.find((item) => item.key === active);
   return (
     <nav aria-label={`${title} sections`} className="sectionNav">
-      <span className="sectionNavTitle">{title}</span>
+      <div className="sectionNavContext">
+        <span className="sectionNavTitle">{title}</span>
+        {activeItem?.hint ? <span className="sectionNavActiveHint">{activeItem.hint}</span> : null}
+      </div>
       <div className="sectionNavItems">
-        {items.map((item, index) => {
+        {items.map((item) => {
           const isActive = item.key === active;
           return (
             <button
@@ -63,8 +66,8 @@ export function SectionNav<K extends string>({
               onClick={() => !item.disabled && onSelect(item.key)}
               className={`sectionNavItem${isActive ? " sectionNavItemActive" : ""}`}
             >
-              <span className="sectionNavNum">{index + 1}</span>
-              {item.label}
+              <span className="sectionNavDot" aria-hidden />
+              <span className="sectionNavItemLabel">{item.label}</span>
             </button>
           );
         })}

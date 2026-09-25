@@ -22,11 +22,11 @@ const COMMANDS: Command[] = [
   { cmd: "/taxcost", label: "Map cost to reduce a holding", stage: "Portfolio", action: { type: "prompt", prompt: "Map what it would cost to reduce my largest concentrated holding: lots, gains, tax timing, wash-sale risk, and trading costs." } },
   { cmd: "/risk", label: "Stress test my portfolio", stage: "Portfolio", action: { type: "prompt", prompt: "Stress test my portfolio against historical crashes, rate shocks, and a drawdown in my largest exposure. Show impact, not instructions." } },
 
-  // Plan
-  { cmd: "/plan", label: "Open the Plan", stage: "Plan", action: { type: "view", view: "plan" } },
-  { cmd: "/policy", label: "Draft target policy", stage: "Plan", action: { type: "prompt", prompt: "Help me write a target policy for this portfolio. Keep it user-authored: target ranges, reasons, limits, and what I refuse to optimize." } },
-  { cmd: "/path", label: "Compare paths to target", stage: "Plan", action: { type: "prompt", prompt: "Compare paths from my current portfolio to the target I wrote. Show cost, tax timing, exposure left behind, and what each path gives up." } },
-  { cmd: "/revisit", label: "Set revisit triggers", stage: "Plan", action: { type: "prompt", prompt: "Turn my policy into revisit triggers: concentration drift, vest dates, tax-lot dates, thesis breaks, and life changes." } },
+  // Decisions
+  { cmd: "/plan", label: "Open Decisions", stage: "Decisions", action: { type: "view", view: "plan" } },
+  { cmd: "/policy", label: "Draft target policy", stage: "Decisions", action: { type: "prompt", prompt: "Help me write a target policy for this portfolio. Keep it user-authored: target ranges, reasons, limits, and what I refuse to optimize." } },
+  { cmd: "/path", label: "Compare paths to target", stage: "Decisions", action: { type: "prompt", prompt: "Compare paths from my current portfolio to the target I wrote. Show cost, tax timing, exposure left behind, and what each path gives up." } },
+  { cmd: "/revisit", label: "Set revisit triggers", stage: "Decisions", action: { type: "prompt", prompt: "Turn my policy into revisit triggers: concentration drift, vest dates, tax-lot dates, thesis breaks, and life changes." } },
 
   // Holding research
   { cmd: "/holding", label: "Research one of my holdings", stage: "Holding Research", action: { type: "prompt", prompt: "Deep dive on one of my holdings: what the price assumes, the evidence behind the key drivers, and what would break the thesis." } },
@@ -38,7 +38,7 @@ const COMMANDS: Command[] = [
   // Views
   { cmd: "/positions", label: "Switch to Positions", stage: "Views", action: { type: "view", view: "positions" } },
   { cmd: "/research", label: "Switch to Research", stage: "Views", action: { type: "view", view: "ideas" } },
-  { cmd: "/saved", label: "Switch to Saved", stage: "Views", action: { type: "view", view: "saved" } },
+  { cmd: "/saved", label: "Switch to Watch", stage: "Views", action: { type: "view", view: "saved" } },
 ];
 
 type Props = {

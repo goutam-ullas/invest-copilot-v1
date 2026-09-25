@@ -6,10 +6,10 @@
  * The single home for all navigation + chrome, replacing the top header AND
  * the chat panel's view-tab row + new-chat/history strip:
  *   • TOP    — brand mark, chat controls (New chat / History), then the full
- *              primary nav (Portfolio / Plan / Research).
- *   • BOTTOM — Saved + Workspaces (the "library" pair), running analyses,
- *              notifications, a "+" actions popover (Goal/Import/Connect), and
- *              the account avatar. In a demo session this is Sign-up / Exit.
+ *              primary nav (Portfolio / Decisions / Research / Watch).
+ *   • BOTTOM — Workspaces, running analyses, notifications, a "+" actions
+ *              popover (Goal/Import/Connect), and the account avatar. In a
+ *              demo session this is Sign-up / Exit.
  *
  * The rail lives inside `.appLayoutBody` (overflow:hidden), so every menu it
  * opens uses `position: fixed` (`.navRailPopover`, and `railMenu` on the three
@@ -56,14 +56,16 @@ const ICON = {
   themes: "themes",
   plan: "plan",
   ipo: "ipo",
+  watch: "watch",
   saved: "saved",
   deploy: "deploy",
 } satisfies Record<string, IconName>;
 
 // Labels from the canonical VIEW_TITLES map (rail owns the icons + screen wiring).
-// Ordered as the sentence this product tells: what you own, what you plan to
-// do, and the research on any name you arrived with. The daily updates route
-// still exists for notifications and deep links, but it is not a primary tab.
+// Ordered as the sentence this product tells: what you own, what decision is
+// active, what research informs it, and what Dawo is watching next. The daily
+// updates route still exists for notifications and deep links, but it is not a
+// primary tab.
 const NAV_ITEMS: NavItem[] = [
   { label: VIEW_TITLES.portfolio, view: "portfolio", screen: "portfolio", icon: ICON.portfolio },
   // Transition is the research surface: frontiers, what each has lived
@@ -72,6 +74,10 @@ const NAV_ITEMS: NavItem[] = [
   // Ideas carries themes inside it rather than beside it — "what themes are
   // running" and "what names are interesting" are one question asked twice.
   { label: VIEW_TITLES.ideas, view: "ideas", screen: "opportunities", icon: ICON.ideas },
+  // Watch is the user's saved decisions, triggers and reads — not a library
+  // drawer. It belongs in the product spine because "what to watch next" is
+  // part of the promise.
+  { label: VIEW_TITLES.saved, view: "saved", icon: ICON.watch },
 ];
 
 function RailIcon({ name }: { name: IconName }) {
@@ -84,8 +90,9 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
   const [menu, setMenu] = useState<null | "actions" | "account" | "more">(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const initials = email ? email.slice(0, 2).toUpperCase() : "?";
-  // Rail order: Portfolio · Plan · Research. Sectors, Themes, Saved, IPOs and
-  // Macro are segments inside Research rather than rail items of their own.
+  // Rail order: Portfolio · Decisions · Research · Watch. Sectors, Themes,
+  // IPOs and Macro are segments inside Research rather than rail items of
+  // their own.
   const railItems: NavItem[] = [...NAV_ITEMS];
   const moreItems: NavItem[] = [];
 
@@ -144,7 +151,7 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
         })}
 
         {/* Workspace controls live after the product spine so the rail reads
-            Portfolio / Plan / Research first, not chat-first. */}
+            Portfolio / Decisions / Research / Watch first, not chat-first. */}
         {(onNewChat || onToggleSessions) && (
           <>
             <div className="navRailDivider" />
@@ -181,18 +188,6 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
           </>
         ) : (
           <>
-            {/* Saved + Workspaces — the "library" pair */}
-            <button
-              type="button"
-              className={`navRailBtn${rightView === "saved" ? " navRailBtnActive" : ""}`}
-              onClick={() => onChangeView("saved")}
-              title={VIEW_TITLES.saved}
-              aria-current={rightView === "saved" ? "page" : undefined}
-            >
-              <RailIcon name={ICON.saved} />
-              <span className="navRailLabel rd-display">{VIEW_TITLES.saved}</span>
-            </button>
-
             {/* More — flag-off only now: under the redesign, IPOs + Markets are
                 primary and Sectors folds into Markets, so `moreItems` is empty
                 and the popover is hidden. Flag-off keeps the SIMPLE_NAV popover

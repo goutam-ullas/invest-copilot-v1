@@ -96,7 +96,7 @@ export function DeployVerificationPanel({ plan }: { plan: unknown }) {
           {reason === "pro_required"
             ? "Pressure-testing plans is a Pro feature."
             : reason === "feature_disabled"
-              ? "Plan pressure-testing isn't enabled yet."
+              ? "Decision pressure-testing isn't enabled yet."
               : `Couldn't pressure-test the plan${reason ? ` (${reason})` : ""}.`}{" "}
           {reason !== "pro_required" && reason !== "feature_disabled" && (
             <button type="button" onClick={run} style={{ background: "none", border: "none", color: "var(--accent, #1A8FD4)", cursor: "pointer", fontFamily: "inherit", padding: 0 }}>

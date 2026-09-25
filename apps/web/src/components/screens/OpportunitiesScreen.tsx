@@ -209,8 +209,8 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
          undo the responsive tightening. */
       style={{ paddingBottom: 48, maxWidth: 1280 }}
     >
-      {/* The sections sit ABOVE the search box now, and use the same control
-          Portfolio and Plan use — title on the left, numbered items beside it.
+      {/* The sections sit ABOVE the search box now, and use the same contextual
+          toolbar Portfolio and Decisions use.
           They were a row of pills underneath, which made this the one tab whose
           navigation looked like nothing else in the product.
 
@@ -226,7 +226,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
               { key: "ideas" as OppView, label: "Stocks", hint: "A company you arrived with" },
               { key: "themes" as OppView, label: "Themes", hint: "GLP-1, AI, nuclear — is it real, and do you already own it?" },
               { key: "ipo" as OppView, label: "IPOs", hint: "A listing you heard about" },
-              { key: "saved" as OppView, label: "Saved", hint: "Things you kept to come back to" },
+              { key: "saved" as OppView, label: "Watch", hint: "Saved reads and decisions to revisit" },
               { key: "macro" as OppView, label: "The market", hint: "What the backdrop is doing" },
             ]}
           />
@@ -689,8 +689,8 @@ function activeResearchCopy(candidate: WorkspaceDecisionCandidate, selected: boo
     return {
       kicker: prefix,
       title: `Research ${symbol} before deciding the size.`,
-      body: `Plan is testing how much ${symbol} should be owned on purpose. The read should answer what has to be true for that size to deserve its place.`,
-      next: "Open the read, check the driver bar and evidence, then return to Plan with a clearer target.",
+      body: `The Decisions workspace is testing how much ${symbol} should be owned on purpose. The read should answer what has to be true for that size to deserve its place.`,
+      next: "Open the read, check the driver bar and evidence, then return to Decisions with a clearer target.",
     };
   }
   if (candidate.type === "research_gap") {
@@ -714,7 +714,7 @@ function activeResearchCopy(candidate: WorkspaceDecisionCandidate, selected: boo
       kicker: prefix,
       title: "Find what is driving the portfolio behavior.",
       body: "The question is whether the risk profile is intentional. Research should start with the names most tied to the risk signal, then connect that back to the target mix.",
-      next: "Inspect the driver names, then use Plan to decide whether the route should solve risk, concentration, or both.",
+      next: "Inspect the driver names, then use Decisions to decide whether the route should solve risk, concentration, or both.",
     };
   }
   return {
@@ -785,7 +785,7 @@ function ActiveResearchDecisionPanel({
             </button>
           )}
           <button type="button" className="activeResearchSecondary" onClick={onOpenPlan}>
-            Open in Plan
+            Open in Decisions
           </button>
         </div>
       </div>

@@ -350,7 +350,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain("selectDecisionCandidate(candidate.id)");
     expect(PORTFOLIO_SCREEN_SRC).toContain('window.location.hash = "strategy"');
     expect(PORTFOLIO_SCREEN_SRC).toContain("What should you decide about this portfolio first?");
-    expect(PORTFOLIO_SCREEN_SRC).toContain("Plan and Research adapt around that decision.");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("Decisions and Research adapt around that decision.");
     expect(GLOBALS_SRC).toContain(".portfolioDecisionInbox");
     expect(PORTFOLIO_SCREEN_SRC).toContain("PortfolioActiveDecisionLens");
     expect(PORTFOLIO_SCREEN_SRC).toContain("Active decision lens");
@@ -477,8 +477,9 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(drawer).toContain('railNavigate("portfolio")');
     expect(drawer).toContain('railNavigate("strategy")');
     expect(drawer).toContain('railNavigate("opportunities")');
-    expect(drawer).toMatch(/>\s*Plan\s*<\/button>/);
-    expect(drawer).toMatch(/>\s*Research\s*<\/button>/);
+    expect(drawer).toMatch(/VIEW_TITLES\.plan/);
+    expect(drawer).toMatch(/VIEW_TITLES\.ideas/);
+    expect(drawer).toMatch(/VIEW_TITLES\.saved/);
     expect(drawer).not.toContain('railNavigate("updates")');
     expect(drawer).not.toContain('railNavigate("deploy")');
     expect(drawer).not.toMatch(/>\s*Today\s*<\/button>/);
@@ -498,13 +499,14 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
   it("keeps desktop rail product-first before chat workspace controls", () => {
     expect(APP_RAIL_SRC.indexOf("{railItems.map")).toBeGreaterThan(-1);
     expect(APP_RAIL_SRC.indexOf("navRailWorkspaceGroup")).toBeGreaterThan(APP_RAIL_SRC.indexOf("{railItems.map"));
-    expect(APP_RAIL_SRC).toContain("Portfolio / Plan / Research first");
+    expect(APP_RAIL_SRC).toContain("Portfolio / Decisions / Research / Watch first");
   });
 
   it("keeps the desktop rail icons specific to the investment decision workflow", () => {
     expect(ICON_SRC).toContain("portfolio: ChartNoAxesCombined");
     expect(ICON_SRC).toContain("ideas: ScanSearch");
     expect(ICON_SRC).toContain("plan: Waypoints");
+    expect(ICON_SRC).toContain("watch: Activity");
     expect(ICON_SRC).toContain("saved: Library");
     expect(ICON_SRC).toContain("goal: Target");
     expect(APP_RAIL_SRC).toContain('plan: "plan"');

@@ -1,11 +1,10 @@
 /**
- * The one section nav, shared by Portfolio, Plan and Research.
+ * The one section nav, shared by Portfolio, Decisions and Research.
  *
- * Three tabs grew three separate versions of the same control — a jump bar, a
- * stage rail and a row of pills — so nothing about their shape told you they
- * were the same kind of thing. This renders the shared one for real, because
- * all three screens that use it sit behind auth and the only other way to
- * check it was to read the JSX and hope.
+ * Three tabs grew three separate versions of the same control. This renders
+ * the shared contextual toolbar for real, because all three screens that use
+ * it sit behind auth and the only other way to check it was to read the JSX
+ * and hope.
  */
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -13,9 +12,9 @@ import userEvent from "@testing-library/user-event";
 import { SectionNav } from "@/components/nav/SectionNav";
 
 const ITEMS = [
-  { key: "a", label: "Performance" },
-  { key: "b", label: "Health" },
-  { key: "c", label: "Breakdown" },
+  { key: "a", label: "Performance", hint: "How the portfolio has behaved" },
+  { key: "b", label: "Health", hint: "What needs attention now" },
+  { key: "c", label: "Breakdown", hint: "Where the exposure comes from" },
 ];
 
 describe("SectionNav", () => {
@@ -25,12 +24,12 @@ describe("SectionNav", () => {
     for (const item of ITEMS) expect(screen.getByText(item.label)).toBeInTheDocument();
   });
 
-  it("numbers the items from one, in order", () => {
+  it("shows the active section purpose instead of numbering unrelated modes", () => {
     const { container } = render(
-      <SectionNav title="Portfolio" items={ITEMS} active="a" onSelect={() => {}} />,
+      <SectionNav title="Portfolio" items={ITEMS} active="b" onSelect={() => {}} />,
     );
-    const nums = [...container.querySelectorAll(".sectionNavNum")].map((n) => n.textContent);
-    expect(nums).toEqual(["1", "2", "3"]);
+    expect(screen.getByText("What needs attention now")).toBeInTheDocument();
+    expect(container.querySelector(".sectionNavNum")).toBeNull();
   });
 
   it("marks exactly one item current", () => {
@@ -56,7 +55,7 @@ describe("SectionNav", () => {
     const onSelect = vi.fn();
     render(
       <SectionNav
-        title="Plan"
+        title="Decisions"
         active="a"
         onSelect={onSelect}
         notice="Build and freeze a mix before the path can be priced."
@@ -83,7 +82,7 @@ describe("SectionNav", () => {
 
   it("is never given a hardcoded title by the screens that use it", () => {
     /* The bug this pins: the rail read "Strategy" from VIEW_TITLES while the
-       nav inside the page read "Plan" from a string literal, so one tab had
+       nav inside the page read a different string literal, so one tab had
        two names on screen at once. VIEW_TITLES exists precisely to stop that,
        and hardcoding one of them put it straight back. */
     const { readFileSync } = require("node:fs") as typeof import("node:fs");

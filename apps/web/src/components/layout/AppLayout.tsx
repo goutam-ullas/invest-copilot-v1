@@ -17,7 +17,7 @@ import { SlideOver } from "@/components/shared/SlideOver";
 import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/SymbolDetailScreen";
 import type { ViewId } from "@/components/views/ViewSelector";
 import { ViewHeader } from "@/components/views/ViewHeader";
-import { viewTitle } from "@/components/views/viewTitles";
+import { VIEW_TITLES, viewTitle } from "@/components/views/viewTitles";
 import { SavedView } from "@/components/views/SavedView";
 import { useRedesign } from "@/lib/useRedesign";
 import { useEntrySource } from "@/lib/useEntrySource";
@@ -1769,12 +1769,16 @@ export function AppLayout() {
                   Portfolio
                 </button>
                 <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); railNavigate("strategy"); if (chatDrawerOpen) toggleChatDrawer(); }}>
-                  <Icon name="goal" size={18} strokeWidth={1.5} />
-                  Plan
+                  <Icon name="plan" size={18} strokeWidth={1.5} />
+                  {VIEW_TITLES.plan}
                 </button>
                 <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); railNavigate("opportunities"); if (chatDrawerOpen) toggleChatDrawer(); }}>
                   <Icon name="ideas" size={18} strokeWidth={1.5} />
-                  Research
+                  {VIEW_TITLES.ideas}
+                </button>
+                <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); railNavigate("opportunities"); changeView("saved"); if (chatDrawerOpen) toggleChatDrawer(); }}>
+                  <Icon name="watch" size={18} strokeWidth={1.5} />
+                  {VIEW_TITLES.saved}
                 </button>
                 <div className="mobileMenuSheetDivider" />
                 <div className="mobileMenuSheetGroupLabel">Workspace</div>

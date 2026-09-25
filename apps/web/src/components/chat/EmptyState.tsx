@@ -291,7 +291,7 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
           { icon: "M15 17h5l-1.405-1.405M19 13V6a2 2 0 00-2-2H7a2 2 0 00-2 2v7m14 4l-5-5m0 0l-5 5m5-5v12", label: "What should I watch?", subtitle: "Drift, thesis and tax triggers", message: "Turn this policy into watch conditions: what portfolio drift, thesis change, tax date or life change should make me revisit it?" },
           { icon: "M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z", label: "Which dates matter?", subtitle: "Long-term lots and review cadence", message: "Which lot dates and review dates matter most for this plan, and what should I check when they arrive?" },
           { icon: "M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z", label: "What would make this wrong?", subtitle: "Pre-commitment check", message: "Stress-test my written policy. What facts would make it wrong or outdated?" },
-          { icon: "M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z", label: "Summarize my policy", subtitle: "One page I can reread", message: "Summarize my Plan policy, route and watch conditions as a concise decision record." },
+          { icon: "M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z", label: "Summarize my policy", subtitle: "One page I can reread", message: "Summarize my decision policy, route and watch conditions as a concise decision record." },
         ],
       };
     }

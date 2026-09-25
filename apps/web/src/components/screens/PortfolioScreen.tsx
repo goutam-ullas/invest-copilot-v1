@@ -2618,7 +2618,7 @@ function PortfolioDecisionInbox({
           </p>
         </div>
         <div className="portfolioDecisionInboxAside">
-          <span>Choose one. Plan and Research adapt around that decision.</span>
+          <span>Choose one. Decisions and Research adapt around that decision.</span>
           {hiddenCount > 0 && (
             <button type="button" className="portfolioDecisionInboxGhost" onClick={onRestore}>
               Restore {hiddenCount}
@@ -2666,7 +2666,7 @@ function PortfolioDecisionInbox({
                 </div>
                 <div className="portfolioDecisionCardActions">
                   <button type="button" className="portfolioDecisionActionPrimary" onClick={() => onSelect(candidate)}>
-                    {active ? "Open in Plan" : actionLabel}
+                    {active ? "Open in Decisions" : actionLabel}
                   </button>
                   {candidate.symbol && candidate.type !== "research_gap" && (
                     <button
@@ -2715,14 +2715,14 @@ function portfolioActiveDecisionCopy(candidate: WorkspaceDecisionCandidate): {
     return {
       title: `${symbol} is the portfolio decision in focus.`,
       body: "Treat the rest of this page as evidence for one question: how much of this company should still be owned on purpose?",
-      planLabel: "Size it in Plan",
+      planLabel: "Size it in Decisions",
     };
   }
   if (candidate.type === "research_gap") {
     return {
       title: `${symbol} needs a current view before the portfolio decision is trusted.`,
       body: "The position is already material enough that the read should come before a saved target, route, or watch rule.",
-      planLabel: "Carry to Plan",
+      planLabel: "Carry to Decisions",
     };
   }
   if (candidate.type === "theme_cluster") {
@@ -2741,7 +2741,7 @@ function portfolioActiveDecisionCopy(candidate: WorkspaceDecisionCandidate): {
   }
   return {
     title: "The whole portfolio mix is the active decision.",
-    body: "Use the health and exposure sections as inputs to the target mix, then test the mix and historical behavior in Plan.",
+    body: "Use the health and exposure sections as inputs to the target mix, then test the mix and historical behavior in Decisions.",
     planLabel: "Shape the mix",
   };
 }

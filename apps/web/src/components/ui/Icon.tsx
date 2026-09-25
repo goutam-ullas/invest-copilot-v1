@@ -83,6 +83,7 @@ export const ICON_MAP = {
   sectors: PieChart,
   themes: Layers,
   macro: Activity,
+  watch: Activity,
   saved: Library,
   deploy: Compass,
   // ── chat / conversation controls ──

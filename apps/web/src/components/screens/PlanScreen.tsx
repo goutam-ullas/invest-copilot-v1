@@ -1021,7 +1021,7 @@ export function PlanScreen({
             onUnpin={(candidate) => unpinDecisionCandidate(candidate.id)}
             onHide={(candidate) => hideDecisionCandidate(candidate.id)}
             onRestore={showAllDecisionCandidates}
-            onAsk={onAskDawo ? (candidate) => onAskDawo(`Why is this Plan decision worth reviewing first?\n\nDecision: ${candidate.title}\nReason: ${candidate.reason}\nUse my portfolio, research coverage, risk, related exposure, and tax context. Research only, not advice.`) : undefined}
+            onAsk={onAskDawo ? (candidate) => onAskDawo(`Why is this decision worth reviewing first?\n\nDecision: ${candidate.title}\nReason: ${candidate.reason}\nUse my portfolio, research coverage, risk, related exposure, and tax context. Research only, not advice.`) : undefined}
           />
         )}
         {activeDecisionCandidate && !decisionIntent && (
@@ -1032,7 +1032,7 @@ export function PlanScreen({
               ? () => onOpenResearch(activeDecisionCandidate.symbol!)
               : undefined}
             onAsk={onAskDawo
-              ? () => onAskDawo(`Work through this selected Plan decision with me.\n\nDecision: ${activeDecisionCandidate.title}\nReason: ${activeDecisionCandidate.reason}\nEvidence: ${activeDecisionCandidate.evidence.map((item) => `${item.label} ${item.value}`).join("; ")}\nUse my portfolio, research coverage, risk, related exposure, tax lots, and current target controls. Research only, not advice.`)
+              ? () => onAskDawo(`Work through this selected decision with me.\n\nDecision: ${activeDecisionCandidate.title}\nReason: ${activeDecisionCandidate.reason}\nEvidence: ${activeDecisionCandidate.evidence.map((item) => `${item.label} ${item.value}`).join("; ")}\nUse my portfolio, research coverage, risk, related exposure, tax lots, and current target controls. Research only, not advice.`)
               : undefined}
           />
         )}
@@ -1050,7 +1050,7 @@ export function PlanScreen({
           workspaceReasonHidden={preferences.hiddenPlanReasons.includes(workspace.plan.mode)}
           onHideWorkspaceReason={() => hidePlanReason(workspace.plan.mode)}
           onShowWorkspaceReason={() => showPlanReason(workspace.plan.mode)}
-          onAskWorkspaceRead={onAskDawo ? () => onAskDawo(`${workspace.read.question}\n\nExplain this Plan decision using my portfolio, research coverage, tax-lot visibility, target size, and route context. Research only, not advice.`) : undefined}
+          onAskWorkspaceRead={onAskDawo ? () => onAskDawo(`${workspace.read.question}\n\nExplain this decision using my portfolio, research coverage, tax-lot visibility, target size, and route context. Research only, not advice.`) : undefined}
           primaryAction={guidePrimaryAction}
           secondaryAction={guideSecondaryAction}
         />
