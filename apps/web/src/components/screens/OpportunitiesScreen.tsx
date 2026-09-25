@@ -617,6 +617,7 @@ function PortfolioResearchStarter({ onOpenResearch }: {
               holding={holding}
               totalValue={totalValue}
               workspaceReason={researchReasonForSymbol(personalizedCandidates, holding.symbol)}
+              activeDecisionCue={activeDecisionReadCue(activeDecisionCandidate, holding.symbol)}
               pinned={preferences.pinnedResearchSymbols.includes((holding.symbol || "").toUpperCase())}
               onPin={() => pinResearchSymbol(holding.symbol)}
               onUnpin={() => unpinResearchSymbol(holding.symbol)}
@@ -792,10 +793,69 @@ function ActiveResearchDecisionPanel({
   );
 }
 
-function PortfolioSymbolCard({ holding, totalValue, workspaceReason, pinned, onPin, onUnpin, onHide, onOpenResearch }: {
+type ActiveDecisionReadCue = {
+  label: string;
+  body: string;
+  channelReason: string;
+  type: WorkspaceDecisionCandidate["type"];
+};
+
+function activeDecisionReadCue(
+  candidate: WorkspaceDecisionCandidate | null,
+  symbolInput: string,
+): ActiveDecisionReadCue | null {
+  if (!candidate) return null;
+  const symbol = (symbolInput || "").toUpperCase();
+  if (!symbol) return null;
+  const symbols = new Set(candidate.symbols.map((item) => item.toUpperCase()));
+  const directlyIncluded = symbols.has(symbol);
+
+  if (candidate.type !== "whole_mix" && !directlyIncluded) return null;
+  if (candidate.type === "single_name") {
+    return {
+      label: "Active size decision",
+      body: `Use this read to decide how much ${symbol} should still be owned on purpose.`,
+      channelReason: `${candidate.title}: ${candidate.reason}`,
+      type: candidate.type,
+    };
+  }
+  if (candidate.type === "research_gap") {
+    return {
+      label: "Read needed first",
+      body: `This position needs a current view before Dawo can trust the target, route, or watch rule.`,
+      channelReason: `${candidate.title}: ${candidate.reason}`,
+      type: candidate.type,
+    };
+  }
+  if (candidate.type === "theme_cluster") {
+    return {
+      label: "Part of selected cluster",
+      body: `Compare this name with the others in the cluster before deciding what exposure is intentional.`,
+      channelReason: `${candidate.title}: ${candidate.reason}`,
+      type: candidate.type,
+    };
+  }
+  if (candidate.type === "risk_driver") {
+    return {
+      label: "Risk driver read",
+      body: `Use this read to decide whether the portfolio behavior is intentional or needs a route.`,
+      channelReason: `${candidate.title}: ${candidate.reason}`,
+      type: candidate.type,
+    };
+  }
+  return {
+    label: directlyIncluded ? "In selected mix" : "Mix context",
+    body: `This read can inform what deserves capital inside the target portfolio mix.`,
+    channelReason: `${candidate.title}: ${candidate.reason}`,
+    type: candidate.type,
+  };
+}
+
+function PortfolioSymbolCard({ holding, totalValue, workspaceReason, activeDecisionCue, pinned, onPin, onUnpin, onHide, onOpenResearch }: {
   holding: EnrichedHolding;
   totalValue: number;
   workspaceReason?: string | null;
+  activeDecisionCue?: ActiveDecisionReadCue | null;
   pinned?: boolean;
   onPin?: () => void;
   onUnpin?: () => void;
@@ -821,13 +881,17 @@ function PortfolioSymbolCard({ holding, totalValue, workspaceReason, pinned, onP
     if (!symbol) return;
     onOpenResearch(symbol, {
       source: "holding",
-      portfolio_tags: ["portfolio-name", "research-tab"],
+      channel: activeDecisionCue ? "research_active_decision_card" : undefined,
+      channel_reason: activeDecisionCue?.channelReason,
+      portfolio_tags: activeDecisionCue
+        ? ["portfolio-name", "research-tab", "active-decision", activeDecisionCue.type]
+        : ["portfolio-name", "research-tab"],
       qty: finiteOrUndefined(holding.qty),
       avg_cost: finiteOrUndefined(holding.avg_cost),
       mkt_value: finiteOrUndefined(holding.mkt_value),
       unrealized_pnl: finiteOrUndefined(holding.unrealized_pnl),
       weight_pct: Number.isFinite(weight) ? weight : undefined,
-      why_now: reason,
+      why_now: activeDecisionCue?.body ?? reason,
     });
   };
 
@@ -855,6 +919,13 @@ function PortfolioSymbolCard({ holding, totalValue, workspaceReason, pinned, onP
           <span className="portfolioSymbolWeightLabel">weight</span>
         </div>
       </div>
+
+      {activeDecisionCue && (
+        <div className="portfolioSymbolDecisionCue">
+          <span>{activeDecisionCue.label}</span>
+          <p>{activeDecisionCue.body}</p>
+        </div>
+      )}
 
       <p className="portfolioSymbolReason">{reason}</p>
 

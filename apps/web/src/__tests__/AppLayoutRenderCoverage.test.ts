@@ -432,10 +432,14 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("applyDecisionPreferences(workspace.decisions.candidates, preferences)");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("selectDecisionCandidate(activeDecisionCandidate.id)");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain('channel: "research_active_decision"');
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("activeDecisionReadCue(activeDecisionCandidate, holding.symbol)");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain('channel: activeDecisionCue ? "research_active_decision_card" : undefined');
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("portfolio_tags: activeDecisionCue");
+    expect(GLOBALS_SRC).toContain(".portfolioSymbolDecisionCue");
     expect(GLOBALS_SRC).toContain(".activeResearchDecision");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("Portfolio names");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain('source: "holding"');
-    expect(OPPORTUNITIES_SCREEN_SRC).toContain('portfolio_tags: ["portfolio-name", "research-tab"]');
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain('["portfolio-name", "research-tab"]');
     expect(GLOBALS_SRC).toContain(".portfolioResearchCardGrid");
     expect(GLOBALS_SRC).toContain(".portfolioSymbolCard");
   });
