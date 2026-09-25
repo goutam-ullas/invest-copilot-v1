@@ -1,13 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { WorkspaceHealthMetricId, WorkspacePlanMode, WorkspacePriority, WorkspaceResearchCandidate } from "./workspaceOrganizer";
+import type {
+  WorkspaceDecisionCandidate,
+  WorkspaceHealthMetricId,
+  WorkspacePlanMode,
+  WorkspacePriority,
+  WorkspaceResearchCandidate,
+} from "./workspaceOrganizer";
 
 export type WorkspacePreferences = {
   pinnedHealthMetric: WorkspaceHealthMetricId | null;
   pinnedResearchSymbols: string[];
   hiddenResearchSymbols: string[];
   hiddenPlanReasons: WorkspacePlanMode[];
+  activeDecisionCandidateId: string | null;
+  pinnedDecisionCandidateIds: string[];
+  hiddenDecisionCandidateIds: string[];
 };
 
 const EMPTY_PREFS: WorkspacePreferences = {
@@ -15,6 +24,9 @@ const EMPTY_PREFS: WorkspacePreferences = {
   pinnedResearchSymbols: [],
   hiddenResearchSymbols: [],
   hiddenPlanReasons: [],
+  activeDecisionCandidateId: null,
+  pinnedDecisionCandidateIds: [],
+  hiddenDecisionCandidateIds: [],
 };
 
 const STORAGE_KEY = "dawo_workspace_preferences_v1";
@@ -71,6 +83,27 @@ export function useWorkspacePreferences() {
       ...current,
       hiddenPlanReasons: current.hiddenPlanReasons.filter((item) => item !== mode),
     })),
+    selectDecisionCandidate: (id: string) => update((current) => ({
+      ...current,
+      activeDecisionCandidateId: id,
+    })),
+    pinDecisionCandidate: (id: string) => update((current) => ({
+      ...current,
+      activeDecisionCandidateId: id,
+      pinnedDecisionCandidateIds: uniq([id, ...current.pinnedDecisionCandidateIds]),
+      hiddenDecisionCandidateIds: current.hiddenDecisionCandidateIds.filter((item) => item !== id),
+    })),
+    unpinDecisionCandidate: (id: string) => update((current) => ({
+      ...current,
+      pinnedDecisionCandidateIds: current.pinnedDecisionCandidateIds.filter((item) => item !== id),
+    })),
+    hideDecisionCandidate: (id: string) => update((current) => ({
+      ...current,
+      activeDecisionCandidateId: current.activeDecisionCandidateId === id ? null : current.activeDecisionCandidateId,
+      hiddenDecisionCandidateIds: uniq([id, ...current.hiddenDecisionCandidateIds]),
+      pinnedDecisionCandidateIds: current.pinnedDecisionCandidateIds.filter((item) => item !== id),
+    })),
+    showAllDecisionCandidates: () => update((current) => ({ ...current, hiddenDecisionCandidateIds: [] })),
   }), [preferences, update]);
 }
 
@@ -102,12 +135,32 @@ export function applyResearchPreferences(
     });
 }
 
+export function applyDecisionPreferences(
+  candidates: WorkspaceDecisionCandidate[],
+  preferences: WorkspacePreferences,
+): WorkspaceDecisionCandidate[] {
+  const pinned = new Set(preferences.pinnedDecisionCandidateIds);
+  const hidden = new Set(preferences.hiddenDecisionCandidateIds);
+  return candidates
+    .filter((candidate) => !hidden.has(candidate.id))
+    .sort((a, b) => {
+      const ap = pinned.has(a.id);
+      const bp = pinned.has(b.id);
+      if (ap !== bp) return ap ? -1 : 1;
+      return b.score - a.score;
+    })
+    .map((candidate, index) => ({ ...candidate, default: index === 0 }));
+}
+
 function normalize(value: Partial<WorkspacePreferences> | null | undefined): WorkspacePreferences {
   return {
     pinnedHealthMetric: value?.pinnedHealthMetric ?? null,
     pinnedResearchSymbols: uniqUpper(value?.pinnedResearchSymbols ?? []),
     hiddenResearchSymbols: uniqUpper(value?.hiddenResearchSymbols ?? []),
     hiddenPlanReasons: uniq(value?.hiddenPlanReasons ?? []),
+    activeDecisionCandidateId: typeof value?.activeDecisionCandidateId === "string" ? value.activeDecisionCandidateId : null,
+    pinnedDecisionCandidateIds: uniq(value?.pinnedDecisionCandidateIds ?? []),
+    hiddenDecisionCandidateIds: uniq(value?.hiddenDecisionCandidateIds ?? []),
   };
 }
 

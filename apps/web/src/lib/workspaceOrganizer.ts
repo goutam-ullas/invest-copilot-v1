@@ -53,6 +53,36 @@ export type WorkspaceRead = {
   insights: WorkspaceReadInsight[];
 };
 
+export type WorkspaceDecisionCandidateType =
+  | "single_name"
+  | "theme_cluster"
+  | "research_gap"
+  | "risk_driver"
+  | "whole_mix";
+
+export type WorkspaceDecisionCandidateAction =
+  | "decide_size"
+  | "review_cluster"
+  | "refresh_read"
+  | "check_risk"
+  | "shape_mix";
+
+export type WorkspaceDecisionCandidate = {
+  id: string;
+  type: WorkspaceDecisionCandidateType;
+  action: WorkspaceDecisionCandidateAction;
+  actionLabel: string;
+  title: string;
+  subtitle: string;
+  symbols: string[];
+  symbol?: string | null;
+  weightPct?: number | null;
+  score: number;
+  reason: string;
+  evidence: WorkspaceReadInsight[];
+  default?: boolean;
+};
+
 export type WorkspacePlanRead = {
   mode: WorkspacePlanMode;
   title: string;
@@ -72,6 +102,10 @@ export type WorkspaceOrganization = {
   };
   research: {
     candidates: WorkspaceResearchCandidate[];
+    leadReason: string;
+  };
+  decisions: {
+    candidates: WorkspaceDecisionCandidate[];
     leadReason: string;
   };
   plan: WorkspacePlanRead;
@@ -119,6 +153,17 @@ export function buildWorkspaceOrganization(input: WorkspaceOrganizerInput): Work
     taxLotsBySymbol: input.taxLotsBySymbol,
     topSymbol: concentration.symbol,
   });
+  const decisionCandidates = decisionCandidatePriorities({
+    holdings,
+    totalValue,
+    xray: input.xray,
+    risk: riskRead,
+    rawRisk: input.risk,
+    coverage: input.coverage,
+    taxLotsBySymbol: input.taxLotsBySymbol,
+    concentration,
+    researchCandidates,
+  });
   const userState = classifyState({ holdings, concentration, coverage: coverageRead, risk: riskRead });
   const primary = primaryQuestionFor({ userState, concentration, coverage: coverageRead, risk: riskRead });
   const read = workspaceReadFor({
@@ -144,6 +189,10 @@ export function buildWorkspaceOrganization(input: WorkspaceOrganizerInput): Work
     research: {
       candidates: researchCandidates,
       leadReason: researchCandidates[0]?.reason ?? "No portfolio-backed research priority is available yet.",
+    },
+    decisions: {
+      candidates: decisionCandidates,
+      leadReason: decisionCandidates[0]?.reason ?? "No portfolio-backed decision priority is available yet.",
     },
     plan,
   };
@@ -290,6 +339,398 @@ function researchCandidatePriorities({
       };
     })
     .sort((a, b) => b.priority - a.priority);
+}
+
+function decisionCandidatePriorities({
+  holdings,
+  totalValue,
+  xray,
+  risk,
+  rawRisk,
+  coverage,
+  taxLotsBySymbol,
+  concentration,
+  researchCandidates,
+}: {
+  holdings: EnrichedHolding[];
+  totalValue: number;
+  xray: any;
+  risk: NormalizedRisk;
+  rawRisk: any;
+  coverage?: ConvictionCoverage | null;
+  taxLotsBySymbol?: Record<string, { st: number; lt: number }> | null;
+  concentration: NormalizedConcentration;
+  researchCandidates: WorkspaceResearchCandidate[];
+}): WorkspaceDecisionCandidate[] {
+  if (!holdings.length) return [];
+  const coverageBySymbol = new Map((coverage?.holdings ?? []).map((item) => [item.symbol.toUpperCase(), item]));
+  const topHoldings = holdings
+    .filter((holding) => holding.symbol)
+    .map((holding) => {
+      const symbol = holding.symbol.toUpperCase();
+      return { holding, symbol, weightPct: holdingWeightPct(holding, totalValue) };
+    })
+    .sort((a, b) => b.weightPct - a.weightPct);
+
+  const candidates: WorkspaceDecisionCandidate[] = [];
+  const topSymbol = concentration.symbol ?? topHoldings[0]?.symbol ?? null;
+
+  for (const { holding, symbol, weightPct } of topHoldings.slice(0, 6)) {
+    if (weightPct < 2 && candidates.length >= 3) continue;
+    const coverageItem = coverageBySymbol.get(symbol);
+    const hasView = Boolean(coverageItem?.view?.stance || holding.analyst_view_raw || holding.analyst_action);
+    const hasRead = Boolean(coverageItem?.read || holding.covered || holding.coverage_tier === "active_coverage");
+    const dayMove = Math.abs(finite(holding.day_change_pct) ?? 0);
+    const taxLots = taxLotsBySymbol?.[symbol];
+    const taxAvailable = Boolean(taxLots && (taxLots.st !== 0 || taxLots.lt !== 0));
+    const score =
+      weightPct * 4 +
+      (symbol === topSymbol ? 65 : 0) +
+      (!hasView ? 26 : !hasRead ? 12 : 0) +
+      (taxAvailable ? 8 : 0) +
+      (dayMove >= 3 ? 8 : 0);
+    const evidence: WorkspaceReadInsight[] = [
+      {
+        label: "Portfolio weight",
+        value: formatPct(weightPct),
+        detail: `${symbol} is ${formatPct(weightPct)} of this portfolio.`,
+        tone: weightPct >= 20 ? "focus" : weightPct >= 10 ? "warn" : "neutral",
+      },
+      {
+        label: "Research",
+        value: hasView ? "View saved" : hasRead ? "Read available" : "No current view",
+        detail: hasView
+          ? "The decision can be compared with the user's saved view."
+          : hasRead
+            ? "A read exists, but the user has not recorded the decision."
+            : "The position needs a current read before the final decision is trusted.",
+        tone: hasView ? "good" : hasRead ? "warn" : "bad",
+      },
+    ];
+    if (taxAvailable) {
+      evidence.push({
+        label: "Route data",
+        value: "Lots visible",
+        detail: "Tax lots are available if this becomes a route-pricing decision.",
+        tone: "good",
+      });
+    } else if (symbol === topSymbol || weightPct >= 10) {
+      evidence.push({
+        label: "Route data",
+        value: "Check lots",
+        detail: "Lot visibility will matter if this decision implies selling.",
+        tone: "warn",
+      });
+    }
+    const missingView = !hasView ? " and no current view is recorded" : "";
+    candidates.push({
+      id: `single:${symbol}`,
+      type: "single_name",
+      action: "decide_size",
+      actionLabel: "Decide size",
+      title: `${symbol} · ${formatPct(weightPct)}`,
+      subtitle: "Single-name decision",
+      symbols: [symbol],
+      symbol,
+      weightPct,
+      score,
+      reason: symbol === topSymbol
+        ? `${symbol} is the largest position${missingView}.`
+        : `${symbol} is large enough to deserve an intentional-size decision${missingView}.`,
+      evidence: evidence.slice(0, 3),
+      default: symbol === topSymbol,
+    });
+  }
+
+  const topResearchGap = researchCandidates.find((candidate) => {
+    const covered = coverageBySymbol.get(candidate.symbol);
+    const holding = topHoldings.find((item) => item.symbol === candidate.symbol);
+    const hasView = Boolean(covered?.view?.stance || holding?.holding.analyst_view_raw || holding?.holding.analyst_action);
+    return !hasView;
+  });
+  if (topResearchGap) {
+    const holding = topHoldings.find((item) => item.symbol === topResearchGap.symbol);
+    candidates.push({
+      id: `research:${topResearchGap.symbol}`,
+      type: "research_gap",
+      action: "refresh_read",
+      actionLabel: "Refresh read",
+      title: `${topResearchGap.symbol} · needs a view`,
+      subtitle: "Research gap",
+      symbols: [topResearchGap.symbol],
+      symbol: topResearchGap.symbol,
+      weightPct: holding?.weightPct ?? null,
+      score: topResearchGap.priority + 18,
+      reason: topResearchGap.reason,
+      evidence: [
+        {
+          label: "Held dollars",
+          value: holding ? formatPct(holding.weightPct) : "Held",
+          detail: "This is a held position, so the read affects the portfolio decision.",
+          tone: "focus",
+        },
+        {
+          label: "Research",
+          value: "No view",
+          detail: "Dawo should not treat the portfolio decision as settled without a current view.",
+          tone: "bad",
+        },
+      ],
+    });
+  }
+
+  const themeCandidate = themeClusterCandidate(xray, topHoldings);
+  if (themeCandidate) candidates.push(themeCandidate);
+  const correlationCandidate = correlationClusterCandidate(rawRisk, topHoldings, concentration.symbol);
+  if (correlationCandidate) candidates.push(correlationCandidate);
+
+  if (risk.elevated) {
+    const riskSymbols = riskDriverSymbols(rawRisk, topHoldings, concentration.symbol);
+    candidates.push({
+      id: "risk:portfolio",
+      type: "risk_driver",
+      action: "check_risk",
+      actionLabel: "Check risk",
+      title: "Risk driver",
+      subtitle: "Portfolio health decision",
+      symbols: riskSymbols.length ? riskSymbols : topHoldings.slice(0, 3).map((item) => item.symbol),
+      score: 74,
+      reason: risk.reason,
+      evidence: [
+        {
+          label: "Risk read",
+          value: risk.beta != null ? `${risk.beta.toFixed(2)}x beta` : "Elevated",
+          detail: risk.reason,
+          tone: "warn",
+        },
+        riskSymbols.length > 0
+          ? {
+            label: "Names to inspect",
+            value: riskSymbols.slice(0, 3).join(", "),
+            detail: "These names are most relevant to the current risk read.",
+            tone: "focus",
+          }
+          : {
+            label: "Next step",
+            value: "Check fit",
+            detail: "Decide whether the current portfolio behavior is still intentional.",
+            tone: "focus",
+          },
+      ],
+    });
+  }
+
+  const topWeight = topHoldings[0]?.weightPct ?? 0;
+  candidates.push({
+    id: "mix:whole",
+    type: "whole_mix",
+    action: "shape_mix",
+    actionLabel: "Shape mix",
+    title: "Whole portfolio mix",
+    subtitle: "Target decision",
+    symbols: topHoldings.slice(0, 5).map((item) => item.symbol),
+    score: topWeight < 12 ? 68 : 42,
+    reason: topWeight < 12
+      ? "No single holding dominates, so the target mix may be the real decision."
+      : "Use this when the destination is the whole portfolio, not one name.",
+    evidence: [
+      {
+        label: "Largest name",
+        value: topHoldings[0] ? `${topHoldings[0].symbol} ${formatPct(topWeight)}` : "None",
+        detail: topWeight < 12 ? "No single-name workflow clearly dominates." : "The mix decision sits behind the single-name decision.",
+        tone: topWeight < 12 ? "good" : "neutral",
+      },
+      {
+        label: "Target",
+        value: "Not chosen",
+        detail: "A route cannot be priced until the destination is explicit.",
+        tone: "warn",
+      },
+    ],
+  });
+
+  return dedupeDecisionCandidates(candidates)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 5)
+    .map((candidate, index) => ({ ...candidate, default: index === 0 || Boolean(candidate.default && index === 0) }));
+}
+
+function themeClusterCandidate(
+  xray: any,
+  topHoldings: Array<{ holding: EnrichedHolding; symbol: string; weightPct: number }>,
+): WorkspaceDecisionCandidate | null {
+  const themes = xray?.xray?.theme_weights ?? xray?.theme_weights ?? [];
+  if (!Array.isArray(themes) || themes.length === 0) return null;
+  const theme = [...themes]
+    .filter((entry) => Array.isArray(entry?.top_holdings) && entry.top_holdings.length >= 2)
+    .sort((a, b) => (finite(b?.weight_pct) ?? 0) - (finite(a?.weight_pct) ?? 0))[0];
+  const rawWeight = finite(theme?.weight_pct ?? theme?.weight);
+  const weightPct = rawWeight == null ? 0 : normalizeWeightToPct(rawWeight);
+  if (!theme || weightPct < 15) return null;
+  const symbols = (theme.top_holdings ?? [])
+    .map((symbol: string) => symbol.toUpperCase())
+    .filter(Boolean)
+    .slice(0, 5);
+  const heldSymbols = new Set(topHoldings.map((item) => item.symbol));
+  const heldInCluster = symbols.filter((symbol: string) => heldSymbols.has(symbol));
+  if (heldInCluster.length < 2) return null;
+  const label = String(theme.theme ?? theme.label ?? "Related exposure");
+  return {
+    id: `cluster:${label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "theme"}`,
+    type: "theme_cluster",
+    action: "review_cluster",
+    actionLabel: "Review cluster",
+    title: `${label} · ${formatPct(weightPct)}`,
+    subtitle: "Related-exposure decision",
+    symbols: heldInCluster,
+    weightPct,
+    score: weightPct * 2.8 + heldInCluster.length * 8,
+    reason: `${heldInCluster.slice(0, 3).join(", ")} sit in the same ${label} exposure.`,
+    evidence: [
+      {
+        label: "Theme weight",
+        value: formatPct(weightPct),
+        detail: `Dawo sees ${formatPct(weightPct)} tied to ${label}.`,
+        tone: weightPct >= 25 ? "warn" : "focus",
+      },
+      {
+        label: "Held names",
+        value: heldInCluster.slice(0, 3).join(", "),
+        detail: "The decision may be about related exposure, not only one ticker.",
+        tone: "focus",
+      },
+    ],
+  };
+}
+
+function correlationClusterCandidate(
+  rawRisk: any,
+  topHoldings: Array<{ holding: EnrichedHolding; symbol: string; weightPct: number }>,
+  focusSymbol?: string | null,
+): WorkspaceDecisionCandidate | null {
+  const held = new Map(topHoldings.map((item) => [item.symbol, item]));
+  const base = (focusSymbol ?? topHoldings[0]?.symbol ?? "").toUpperCase();
+  if (!base || !held.has(base)) return maxPairCorrelationCandidate(rawRisk, topHoldings);
+  const row = matrixRow(rawRisk?.correlation_matrix, base);
+  if (!row) return maxPairCorrelationCandidate(rawRisk, topHoldings);
+  const related = Object.entries(row)
+    .map(([symbol, value]) => {
+      const ticker = symbol.toUpperCase();
+      const holding = held.get(ticker);
+      const correlation = finite(value);
+      if (!holding || ticker === base || correlation == null || correlation < 0.65 || holding.weightPct < 1) return null;
+      return { ...holding, correlation };
+    })
+    .filter((item): item is { holding: EnrichedHolding; symbol: string; weightPct: number; correlation: number } => Boolean(item))
+    .sort((a, b) => (b.correlation * b.weightPct) - (a.correlation * a.weightPct))
+    .slice(0, 4);
+  if (!related.length) return null;
+  const symbols = [base, ...related.map((item) => item.symbol)];
+  const clusterWeight = symbols.reduce((sum, symbol) => sum + (held.get(symbol)?.weightPct ?? 0), 0);
+  if (clusterWeight < 15) return null;
+  const avgCorrelation = related.reduce((sum, item) => sum + item.correlation, 0) / related.length;
+  return {
+    id: `cluster:correlation:${base}`,
+    type: "theme_cluster",
+    action: "review_cluster",
+    actionLabel: "Review cluster",
+    title: `${base} cluster · ${formatPct(clusterWeight)}`,
+    subtitle: "Related-exposure decision",
+    symbols,
+    symbol: base,
+    weightPct: clusterWeight,
+    score: clusterWeight * 2.6 + avgCorrelation * 18,
+    reason: `${base} moves closely with ${related.slice(0, 3).map((item) => item.symbol).join(", ")}.`,
+    evidence: [
+      {
+        label: "Cluster weight",
+        value: formatPct(clusterWeight),
+        detail: "This adds the selected holding plus highly correlated held names.",
+        tone: clusterWeight >= 25 ? "warn" : "focus",
+      },
+      {
+        label: "Correlation",
+        value: `${avgCorrelation.toFixed(2)} avg`,
+        detail: "Average correlation among the related names in this cluster.",
+        tone: avgCorrelation >= 0.8 ? "warn" : "focus",
+      },
+    ],
+  };
+}
+
+function maxPairCorrelationCandidate(
+  rawRisk: any,
+  topHoldings: Array<{ holding: EnrichedHolding; symbol: string; weightPct: number }>,
+): WorkspaceDecisionCandidate | null {
+  const pair = rawRisk?.max_correlated_pair;
+  const symbols: string[] = Array.isArray(pair?.pair)
+    ? pair.pair.map((symbol: string) => symbol.toUpperCase())
+    : [];
+  const correlation = finite(pair?.correlation);
+  if (symbols.length !== 2 || correlation == null || correlation < 0.7) return null;
+  const held = new Map(topHoldings.map((item) => [item.symbol, item]));
+  if (!held.has(symbols[0]) || !held.has(symbols[1])) return null;
+  const clusterWeight = symbols.reduce((sum, symbol) => sum + (held.get(symbol)?.weightPct ?? 0), 0);
+  if (clusterWeight < 10) return null;
+  return {
+    id: `cluster:correlation:${symbols.join("-")}`,
+    type: "theme_cluster",
+    action: "review_cluster",
+    actionLabel: "Review cluster",
+    title: `${symbols.join(" + ")} · ${formatPct(clusterWeight)}`,
+    subtitle: "Related-exposure decision",
+    symbols,
+    weightPct: clusterWeight,
+    score: clusterWeight * 2.4 + correlation * 18,
+    reason: `${symbols[0]} and ${symbols[1]} are the most correlated pair Dawo sees.`,
+    evidence: [
+      {
+        label: "Pair weight",
+        value: formatPct(clusterWeight),
+        detail: "Combined portfolio weight of the correlated pair.",
+        tone: "focus",
+      },
+      {
+        label: "Correlation",
+        value: correlation.toFixed(2),
+        detail: "Measured correlation from the risk engine.",
+        tone: correlation >= 0.8 ? "warn" : "focus",
+      },
+    ],
+  };
+}
+
+function riskDriverSymbols(
+  rawRisk: any,
+  topHoldings: Array<{ holding: EnrichedHolding; symbol: string; weightPct: number }>,
+  focusSymbol?: string | null,
+): string[] {
+  const correlated = correlationClusterCandidate(rawRisk, topHoldings, focusSymbol);
+  if (correlated?.symbols.length) return correlated.symbols.slice(0, 4);
+  const pair = rawRisk?.max_correlated_pair;
+  if (Array.isArray(pair?.pair)) {
+    return (pair.pair.map((symbol: string) => symbol.toUpperCase()) as string[]).slice(0, 2);
+  }
+  return [];
+}
+
+function matrixRow(matrix: any, symbol: string): Record<string, unknown> | null {
+  if (!matrix || !symbol) return null;
+  const key = Object.keys(matrix).find((candidate) => candidate.toUpperCase() === symbol.toUpperCase());
+  const row = key ? matrix[key] : null;
+  return row && typeof row === "object" ? row : null;
+}
+
+function dedupeDecisionCandidates(candidates: WorkspaceDecisionCandidate[]): WorkspaceDecisionCandidate[] {
+  const seen = new Set<string>();
+  const result: WorkspaceDecisionCandidate[] = [];
+  for (const candidate of candidates) {
+    const key = candidate.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(candidate);
+  }
+  return result;
 }
 
 function planRead(

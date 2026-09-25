@@ -71,8 +71,8 @@ import {
   PLAN_DECISION_INTENT_EVENT,
   type DecisionPathIntent,
 } from "@/lib/planDecisionIntent";
-import { buildWorkspaceOrganization } from "@/lib/workspaceOrganizer";
-import { useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
+import { buildWorkspaceOrganization, type WorkspaceDecisionCandidate } from "@/lib/workspaceOrganizer";
+import { applyDecisionPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
 
 function intentNeedsTaxMap(intent: DecisionPathIntent | null): boolean {
   return !!intent && intent.action === "trim" && intent.held;
@@ -125,6 +125,43 @@ function actionCopy(intent: DecisionPathIntent): string {
     return "This keeps the driver bar as the trigger to revisit, so the next print can bring the name back into the workflow.";
   }
   return "This records a no-trade path: the useful work is keeping the driver bar and next check attached to the position.";
+}
+
+function fractionFromWeight(value: number | null | undefined): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  return Math.abs(value) > 1.5 ? value / 100 : value;
+}
+
+function holdingWeightForFocus(holding: EnrichedHolding | undefined, holdings: EnrichedHolding[] | null): number | null {
+  if (!holding) return null;
+  const stated = fractionFromWeight(holding.current_weight);
+  if (stated != null) return stated;
+  const total = holdings?.reduce((sum, item) => sum + Number(item.mkt_value ?? 0), 0) ?? 0;
+  return total > 0 && holding.mkt_value != null ? Number(holding.mkt_value) / total : null;
+}
+
+function concentrationFromDecisionCandidate(
+  candidate: WorkspaceDecisionCandidate | null,
+  fallback: TrueConcentration | null,
+  holdings: EnrichedHolding[] | null,
+): TrueConcentration | null {
+  if (candidate?.type === "whole_mix") return null;
+  if (candidate?.type !== "single_name" || !candidate.symbol) return fallback;
+  const symbol = candidate.symbol.toUpperCase();
+  const holding = holdings?.find((item) => item.symbol?.toUpperCase() === symbol);
+  const weight = holdingWeightForFocus(holding, holdings) ?? fractionFromWeight(candidate.weightPct == null ? null : candidate.weightPct / 100);
+  if (!weight || weight <= 0) {
+    return fallback?.symbol?.toUpperCase() === symbol ? fallback : null;
+  }
+  return {
+    ok: true,
+    symbol,
+    broker_weight: weight,
+    combined_weight: weight,
+    notable: weight >= 0.005,
+    headline: `${symbol} selected from Dawo's decision queue.`,
+    basis: "Selected from the ranked Plan decision queue; route pricing uses the selected holding where tax lots are available.",
+  };
 }
 
 function DecisionIntentPanel({
@@ -309,7 +346,16 @@ export function PlanScreen({
   onAssistantContextChange?: (context: PlanAssistantContext) => void;
 }) {
   const { isDemoSession } = useAuth();
-  const { preferences, hidePlanReason, showPlanReason } = useWorkspacePreferences();
+  const {
+    preferences,
+    hidePlanReason,
+    showPlanReason,
+    selectDecisionCandidate,
+    pinDecisionCandidate,
+    unpinDecisionCandidate,
+    hideDecisionCandidate,
+    showAllDecisionCandidates,
+  } = useWorkspacePreferences();
   const initialDecisionIntent = React.useMemo(() => getPlanDecisionIntent(), []);
   const [plan, setPlan] = React.useState<TransitionPlan | null>(null);
   const [stage, setStage] = React.useState<StageKey>("lab");
@@ -333,6 +379,7 @@ export function PlanScreen({
   const [decisionRecordSignal, setDecisionRecordSignal] = React.useState({ hasRecord: false, authoredRevisitCount: 0 });
   const [draftTargetWeight, setDraftTargetWeight] = React.useState<number | null>(null);
   const [replacementMode, setReplacementMode] = React.useState<ReplacementMode>("de_risk");
+  const [activeDecisionCandidateId, setActiveDecisionCandidateId] = React.useState<string | null>(null);
   const [positionSeed, setPositionSeed] = React.useState<PositionSeed | null>(null);
   const [portfolioXrayContext, setPortfolioXrayContext] = React.useState<PortfolioXrayResponse | null>(null);
   const [riskContext, setRiskContext] = React.useState<PortfolioRiskAnalyticsResponse | null>(null);
@@ -347,6 +394,38 @@ export function PlanScreen({
   const targetStageRef = React.useRef<HTMLDivElement | null>(null);
   const routeStageRef = React.useRef<HTMLDivElement | null>(null);
   const watchStageRef = React.useRef<HTMLDivElement | null>(null);
+
+  const queueWorkspace = React.useMemo(() => buildWorkspaceOrganization({
+    holdings: enrichedHoldings,
+    xray: portfolioXrayContext,
+    risk: riskContext,
+    concentration: concentrationContext,
+    coverage: convictionCoverage,
+  }), [
+    concentrationContext,
+    convictionCoverage,
+    enrichedHoldings,
+    portfolioXrayContext,
+    riskContext,
+  ]);
+  const rawDecisionCandidates = queueWorkspace.decisions.candidates;
+  const decisionCandidates = React.useMemo(
+    () => applyDecisionPreferences(rawDecisionCandidates, preferences),
+    [preferences, rawDecisionCandidates],
+  );
+  const hiddenDecisionCandidateCount = React.useMemo(() => {
+    const availableIds = new Set(rawDecisionCandidates.map((candidate) => candidate.id));
+    return preferences.hiddenDecisionCandidateIds.filter((id) => availableIds.has(id)).length;
+  }, [preferences.hiddenDecisionCandidateIds, rawDecisionCandidates]);
+  const selectedDecisionCandidateId = activeDecisionCandidateId ?? preferences.activeDecisionCandidateId;
+  const activeDecisionCandidate = React.useMemo(
+    () => decisionCandidates.find((candidate) => candidate.id === selectedDecisionCandidateId) ?? decisionCandidates[0] ?? null,
+    [decisionCandidates, selectedDecisionCandidateId],
+  );
+  const focusConcentration = React.useMemo(
+    () => concentrationFromDecisionCandidate(activeDecisionCandidate, concentrationContext, enrichedHoldings),
+    [activeDecisionCandidate, concentrationContext, enrichedHoldings],
+  );
 
   React.useEffect(() => {
     let cancelled = false;
@@ -385,10 +464,11 @@ export function PlanScreen({
   }, [plan?.account_id, plan?.id]);
 
   React.useEffect(() => {
-    const symbol = concentrationContext?.symbol;
-    const weight = concentrationContext?.broker_weight ?? concentrationContext?.combined_weight ?? 0;
-    if (!symbol || !concentrationContext?.notable || weight <= 0.005) {
+    const symbol = focusConcentration?.symbol;
+    const weight = focusConcentration?.broker_weight ?? focusConcentration?.combined_weight ?? 0;
+    if (!symbol || !focusConcentration?.notable || weight <= 0.005) {
       setTaxCostMap(null);
+      setTaxCostSignal(null);
       return;
     }
     let cancelled = false;
@@ -406,7 +486,7 @@ export function PlanScreen({
       })
       .catch(() => undefined);
     return () => { cancelled = true; };
-  }, [concentrationContext?.broker_weight, concentrationContext?.combined_weight, concentrationContext?.notable, concentrationContext?.symbol]);
+  }, [focusConcentration?.broker_weight, focusConcentration?.combined_weight, focusConcentration?.notable, focusConcentration?.symbol]);
 
   React.useEffect(() => {
     if (!plan?.id || !plan.target?.weights) {
@@ -671,7 +751,7 @@ export function PlanScreen({
   }, []);
 
   const decisionImpact = React.useMemo(() => buildPlanDecisionImpact({
-    concentration: concentrationContext,
+    concentration: focusConcentration,
     targetWeight: draftTargetWeight,
     targetSelected: draftTargetWeight != null,
     taxMap: taxCostMap,
@@ -683,10 +763,10 @@ export function PlanScreen({
     replacementMode,
     currency: plan?.base_currency ?? "USD",
   }), [
-    concentrationContext,
     convictionCoverage,
     draftTargetWeight,
     enrichedHoldings,
+    focusConcentration,
     plan?.base_currency,
     portfolioXrayContext,
     positionSeed,
@@ -698,7 +778,7 @@ export function PlanScreen({
     holdings: enrichedHoldings,
     xray: portfolioXrayContext,
     risk: riskContext,
-    concentration: concentrationContext,
+    concentration: focusConcentration,
     coverage: convictionCoverage,
     plan: {
       stage,
@@ -713,7 +793,6 @@ export function PlanScreen({
       hasDecisionRecord: decisionRecordSignal.hasRecord,
     },
   }), [
-    concentrationContext,
     convictionCoverage,
     decisionImpact.changeWeight,
     decisionImpact.currentWeight,
@@ -723,6 +802,7 @@ export function PlanScreen({
     decisionRecordSignal.hasRecord,
     draftTargetWeight,
     enrichedHoldings,
+    focusConcentration,
     hasTarget,
     portfolioXrayContext,
     riskContext,
@@ -730,7 +810,7 @@ export function PlanScreen({
     taxCostSignal?.status,
   ]);
 
-  const hasConcentrationDecision = Boolean(concentrationContext?.notable && concentrationContext.symbol);
+  const hasConcentrationDecision = Boolean(focusConcentration?.notable && focusConcentration.symbol);
   const hasDraftReduction = (decisionImpact.movedWeight ?? 0) > 0.0005;
   const hasDraftIncrease = (decisionImpact.addWeight ?? 0) > 0.0005;
   const canContinueDraftTarget = Boolean(
@@ -774,7 +854,7 @@ export function PlanScreen({
         evidence: {
           source: "plan_inline_target",
           captured_at: new Date().toISOString(),
-          target_symbol: concentrationContext?.symbol ?? null,
+          target_symbol: focusConcentration?.symbol ?? null,
           current_weight: decisionImpact.currentWeight,
           target_weight: draftTargetWeight,
           change_weight: decisionImpact.changeWeight,
@@ -792,7 +872,7 @@ export function PlanScreen({
       setPricingDraftTarget(false);
     }
   }, [
-    concentrationContext?.symbol,
+    focusConcentration?.symbol,
     decisionImpact.currentWeight,
     decisionImpact.dataGaps,
     decisionImpact.changeWeight,
@@ -821,7 +901,7 @@ export function PlanScreen({
     stage === "lab"
       ? hasTarget
         ? { label: "Review target", onClick: jumpToTargetStage }
-        : concentrationContext?.notable
+        : focusConcentration?.notable
           ? null
           : { label: "Shape target", onClick: jumpToTargetBuilder }
       : stage === "target"
@@ -838,6 +918,32 @@ export function PlanScreen({
   const guideSecondaryAction: PlanGuideAction | null = isDemoSession
     ? { label: resettingSamplePlan ? "Resetting..." : "Reset sample plan", onClick: resetSamplePlan, disabled: resettingSamplePlan }
     : null;
+
+  const handleDecisionCandidateSelect = React.useCallback((candidate: WorkspaceDecisionCandidate) => {
+    setActiveDecisionCandidateId(candidate.id);
+    selectDecisionCandidate(candidate.id);
+    setDraftActionError(null);
+    setSelectedRouteChoice(null);
+    if (candidate.type === "whole_mix") {
+      setDraftTargetWeight(null);
+      setReplacementMode("custom_mix");
+      if (stage !== "lab") void goTo("lab");
+      deferScrollTo(targetBuilderRef, stage === "lab" ? 80 : 160);
+      return;
+    }
+    if (candidate.type === "single_name") {
+      setDraftTargetWeight(null);
+      setReplacementMode("de_risk");
+      if (stage !== "lab") void goTo("lab");
+      deferScrollTo(exposureWorkRef, stage === "lab" ? 80 : 160);
+      return;
+    }
+    if (candidate.type === "research_gap" && candidate.symbol && onOpenResearch) {
+      onOpenResearch(candidate.symbol);
+      return;
+    }
+    if (stage !== "lab") void goTo("lab");
+  }, [deferScrollTo, goTo, onOpenResearch, selectDecisionCandidate, stage]);
 
   React.useEffect(() => {
     onAssistantContextChange?.({
@@ -904,11 +1010,25 @@ export function PlanScreen({
       </div>
 
       <div style={{ paddingTop: 20, paddingBottom: 64, display: "grid", gap: SPACE.lg }}>
+        {rawDecisionCandidates.length > 0 && !decisionIntent && (
+          <DecisionQueue
+            candidates={decisionCandidates}
+            activeId={activeDecisionCandidate?.id ?? null}
+            pinnedIds={preferences.pinnedDecisionCandidateIds}
+            hiddenCount={hiddenDecisionCandidateCount}
+            onSelect={handleDecisionCandidateSelect}
+            onPin={(candidate) => pinDecisionCandidate(candidate.id)}
+            onUnpin={(candidate) => unpinDecisionCandidate(candidate.id)}
+            onHide={(candidate) => hideDecisionCandidate(candidate.id)}
+            onRestore={showAllDecisionCandidates}
+            onAsk={onAskDawo ? (candidate) => onAskDawo(`Why is this Plan decision worth reviewing first?\n\nDecision: ${candidate.title}\nReason: ${candidate.reason}\nUse my portfolio, research coverage, risk, related exposure, and tax context. Research only, not advice.`) : undefined}
+          />
+        )}
         <PlanAdaptiveGuide
           stage={stage}
           plan={plan}
           pendingMix={pendingMix}
-          concentration={concentrationContext}
+          concentration={focusConcentration}
           taxCost={taxCostSignal}
           route={routeContext}
           decisionRecord={decisionRecordSignal}
@@ -925,7 +1045,7 @@ export function PlanScreen({
         {stage === "lab" && !decisionIntent && hasConcentrationDecision && (
           <div style={{ display: "grid", gap: SPACE.md }}>
             <IntentionalSizeControl
-              concentration={concentrationContext}
+              concentration={focusConcentration}
               value={draftTargetWeight}
               onChange={handleDraftTargetChange}
               onPrice={priceDraftTargetSize}
@@ -961,7 +1081,7 @@ export function PlanScreen({
             both are true regardless of which stage you are looking at, and
             because the concentration sentence is the reason most of these
             people are here at all. */}
-        {stage === "lab" && !decisionIntent && (
+        {stage === "lab" && !decisionIntent && decisionCandidates.length === 0 && (
           <div ref={exposureWorkRef} tabIndex={-1} style={{ scrollMarginTop: 24, outline: "none" }}>
             <PositionHeadline taxMapOnly={taxMapFirstMode} onTaxMapReady={() => setTaxMapUsefulReady(true)} onSetLimit={(weight) => {
               // The headline's figure becomes the policy's limit (register 34):
@@ -980,7 +1100,7 @@ export function PlanScreen({
               seedPoint={seedPoint}
               planId={plan.id}
               currency={plan.base_currency}
-              decisionSymbol={concentrationContext?.symbol ?? null}
+              decisionSymbol={focusConcentration?.symbol ?? null}
               decisionCurrentWeight={decisionImpact.currentWeight}
               decisionTargetWeight={draftTargetWeight}
               onFreeze={setPendingMix}
@@ -1000,7 +1120,7 @@ export function PlanScreen({
               }}
               onNext={() => goTo("path")}
               onBuild={jumpToTargetBuilder}
-              concentration={concentrationContext}
+              concentration={focusConcentration}
               taxCost={taxCostSignal}
               decisionImpact={hasConcentrationDecision ? decisionImpact : null}
             />
@@ -1031,7 +1151,7 @@ export function PlanScreen({
               }}
               onPolicySaved={() => setPolicyRefresh((n) => n + 1)}
               onBuild={jumpToTargetBuilder}
-              concentration={concentrationContext}
+              concentration={focusConcentration}
               taxCost={taxCostSignal}
               route={routeContext}
               routeChoice={selectedRouteChoice}
@@ -1043,7 +1163,7 @@ export function PlanScreen({
               refreshKey={policyRefresh}
               route={routeContext}
               routeChoice={selectedRouteChoice}
-              concentration={concentrationContext}
+              concentration={focusConcentration}
             />
           </div>
         )}
@@ -1052,6 +1172,199 @@ export function PlanScreen({
     </Frame>
   );
 }
+
+function DecisionQueue({
+  candidates,
+  activeId,
+  pinnedIds,
+  hiddenCount = 0,
+  onSelect,
+  onPin,
+  onUnpin,
+  onHide,
+  onRestore,
+  onAsk,
+}: {
+  candidates: WorkspaceDecisionCandidate[];
+  activeId: string | null;
+  pinnedIds?: string[];
+  hiddenCount?: number;
+  onSelect: (candidate: WorkspaceDecisionCandidate) => void;
+  onPin?: (candidate: WorkspaceDecisionCandidate) => void;
+  onUnpin?: (candidate: WorkspaceDecisionCandidate) => void;
+  onHide?: (candidate: WorkspaceDecisionCandidate) => void;
+  onRestore?: () => void;
+  onAsk?: (candidate: WorkspaceDecisionCandidate) => void;
+}) {
+  const lead = candidates[0];
+  const pinned = new Set(pinnedIds ?? []);
+  return (
+    <Card>
+      <div style={{ display: "grid", gap: SPACE.md }}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
+          <div style={{ display: "grid", gap: 5, minWidth: 260, flex: "1 1 520px" }}>
+            <div style={TYPE.microLabel}>Decision queue</div>
+            <div style={{ ...TYPE.bodyStrong, fontSize: "1rem", lineHeight: 1.4 }}>
+              Start with the decisions that can move this portfolio.
+            </div>
+            <div style={{ ...TYPE.caption, lineHeight: 1.55, maxWidth: "78ch" }}>
+              Dawo ranked the places where size, evidence, tax, related exposure, or risk make a decision worth recording.
+              {lead ? ` Dawo would start with ${lead.title}.` : ""}
+            </div>
+          </div>
+          <div style={{ display: "grid", gap: 6, justifyItems: "end", maxWidth: 280 }}>
+            <div style={{ ...TYPE.caption, color: "var(--muted)", lineHeight: 1.45, textAlign: "right" }}>
+              Choose a starting point. The Plan read and controls update around that decision.
+            </div>
+            {hiddenCount > 0 && onRestore && (
+              <button type="button" onClick={onRestore} style={queueButtonSecondary}>
+                Restore {hiddenCount}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {candidates.length === 0 ? (
+          <div style={{ ...TYPE.caption, color: "var(--text-2)", lineHeight: 1.5 }}>
+            All current decision candidates are set aside for now. Restore them when you want Dawo to rebuild the starting queue.
+          </div>
+        ) : (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
+          {candidates.map((candidate, index) => {
+            const active = activeId === candidate.id;
+            const isPinned = pinned.has(candidate.id);
+            return (
+              <div
+                key={candidate.id}
+                style={{
+                  border: `1px solid ${active ? "var(--accent)" : "var(--border-soft)"}`,
+                  borderRadius: 8,
+                  background: active ? "var(--accent-bg, rgba(26,143,212,0.12))" : "var(--card2)",
+                  padding: 10,
+                  display: "grid",
+                  gap: 9,
+                  minWidth: 0,
+                }}
+              >
+                <div style={{ display: "grid", gap: 3 }}>
+                  <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                    <span style={{ ...TYPE.microLabel, color: active ? "var(--accent-text)" : "var(--muted)" }}>
+                      {index === 0 ? "Dawo's first" : candidate.subtitle}
+                    </span>
+                    {active && (
+                      <span style={{ ...queueTag, color: "var(--accent-text)", borderColor: "var(--accent-border, rgba(26,143,212,0.32))" }}>
+                        Active
+                      </span>
+                    )}
+                    {isPinned && (
+                      <span style={{ ...queueTag, color: "var(--accent-text)", borderColor: "var(--accent-border, rgba(26,143,212,0.32))" }}>
+                        Kept first
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ ...TYPE.bodyStrong, lineHeight: 1.35 }}>{candidate.title}</div>
+                  <div style={{ ...TYPE.caption, lineHeight: 1.45 }}>{candidate.reason}</div>
+                </div>
+
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {candidate.evidence.slice(0, 3).map((item) => (
+                    <span key={`${candidate.id}-${item.label}`} title={item.detail} style={queueEvidenceChip(item.tone)}>
+                      {item.label}: <b>{item.value}</b>
+                    </span>
+                  ))}
+                </div>
+
+                <div style={{ display: "flex", gap: 7, flexWrap: "wrap", alignItems: "center" }}>
+                  <button
+                    type="button"
+                    onClick={() => onSelect(candidate)}
+                    style={{
+                      ...queueButton,
+                      background: active ? "var(--accent)" : "var(--accent-bg, rgba(26,143,212,0.12))",
+                      color: active ? "#fff" : "var(--accent-text)",
+                      borderColor: active ? "var(--accent)" : "var(--accent-border, rgba(26,143,212,0.32))",
+                    }}
+                  >
+                    {active ? "Selected" : candidate.actionLabel}
+                  </button>
+                  {onAsk && (
+                    <button type="button" onClick={() => onAsk(candidate)} style={queueButtonSecondary}>
+                      Ask Dawo
+                    </button>
+                  )}
+                  {onPin && onUnpin && (
+                    <button
+                      type="button"
+                      onClick={() => isPinned ? onUnpin(candidate) : onPin(candidate)}
+                      style={queueButtonSecondary}
+                    >
+                      {isPinned ? "Let Dawo choose" : "Keep first"}
+                    </button>
+                  )}
+                  {onHide && (
+                    <button type="button" onClick={() => onHide(candidate)} style={queueButtonSecondary}>
+                      Not now
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function queueEvidenceChip(tone: "neutral" | "focus" | "good" | "warn" | "bad"): React.CSSProperties {
+  const color =
+    tone === "good" ? "var(--tone-good)"
+      : tone === "warn" ? "var(--tone-warn)"
+        : tone === "bad" ? "var(--tone-bad)"
+          : tone === "focus" ? "var(--accent-text)"
+            : "var(--text-2)";
+  const background =
+    tone === "good" ? "var(--tone-good-bg-1)"
+      : tone === "warn" ? "var(--tone-warn-bg)"
+        : tone === "bad" ? "var(--tone-bad-bg)"
+          : tone === "focus" ? "var(--accent-bg, rgba(26,143,212,0.12))"
+            : "var(--card)";
+  return {
+    border: "1px solid var(--border-soft)",
+    borderRadius: 999,
+    background,
+    color,
+    padding: "3px 7px",
+    fontSize: "0.67rem",
+    lineHeight: 1.25,
+  };
+}
+
+const queueTag: React.CSSProperties = {
+  border: "1px solid var(--border-soft)",
+  borderRadius: 999,
+  padding: "2px 6px",
+  fontSize: "0.62rem",
+  fontWeight: 740,
+};
+
+const queueButton: React.CSSProperties = {
+  appearance: "none",
+  border: "1px solid var(--accent-border, rgba(26,143,212,0.32))",
+  borderRadius: 8,
+  padding: "7px 10px",
+  fontSize: "0.74rem",
+  fontWeight: 760,
+  cursor: "pointer",
+};
+
+const queueButtonSecondary: React.CSSProperties = {
+  ...queueButton,
+  background: "transparent",
+  borderColor: "var(--border-soft)",
+  color: "var(--text-2)",
+};
 
 function AssetMixPrompt({ onOpen }: { onOpen: () => void }) {
   return (
