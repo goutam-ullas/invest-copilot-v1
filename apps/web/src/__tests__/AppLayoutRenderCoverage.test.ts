@@ -642,6 +642,10 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(POLICY_STAGE_SRC).toContain("Record preview");
     expect(DECISION_IMPACT_PANEL_SRC).toContain("What changes if you do this");
     expect(DECISION_IMPACT_PANEL_SRC).toContain("impactNarrative");
+    expect(DECISION_IMPACT_PANEL_SRC).toContain("decisionChecklist");
+    expect(DECISION_IMPACT_PANEL_SRC).toContain("Decision readout");
+    expect(DECISION_IMPACT_PANEL_SRC).toContain("What Dawo can trust, and what still needs a choice.");
+    expect(DECISION_IMPACT_PANEL_SRC).toContain("nextActionFromChecklist");
     expect(POLICY_STAGE_SRC).toContain('aria-label="Policy rationale"');
     expect(TRACKING_STAGE_SRC).toContain('plan.target?.risk_point?.trim() || "Target mix"');
     expect(TRACKING_STAGE_SRC).toContain("Written into this plan");

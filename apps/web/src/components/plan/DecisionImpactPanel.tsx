@@ -49,6 +49,137 @@ function impactNarrative(impact: PlanDecisionImpact): { title: string; body: str
   };
 }
 
+type DecisionChecklistItem = {
+  label: string;
+  status: "supported" | "needs_work" | "watch" | "neutral";
+  value: string;
+  body: string;
+};
+
+function checklistTone(status: DecisionChecklistItem["status"]): "good" | "warn" | "bad" | "neutral" {
+  if (status === "supported") return "good";
+  if (status === "needs_work") return "bad";
+  if (status === "watch") return "warn";
+  return "neutral";
+}
+
+function checklistStatusLabel(status: DecisionChecklistItem["status"]): string {
+  if (status === "supported") return "Supported";
+  if (status === "needs_work") return "Needs work";
+  if (status === "watch") return "Watch";
+  return "Not active";
+}
+
+function decisionChecklist(impact: PlanDecisionImpact): DecisionChecklistItem[] {
+  const moved = (impact.movedWeight ?? 0) > 0.0005;
+  const added = (impact.addWeight ?? 0) > 0.0005;
+  const changed = moved || added;
+  const evidence = impact.evidence;
+  const hidden = impact.hidden;
+  const hasHiddenExposure = Boolean(hidden.themeWeight || hidden.correlatedWeight);
+  const researchStatus: DecisionChecklistItem["status"] =
+    evidence.tone === "good" ? "supported" : evidence.tone === "bad" ? "needs_work" : "watch";
+  const routeStatus: DecisionChecklistItem["status"] = added
+    ? "needs_work"
+    : moved
+      ? impact.taxPoint ? "watch" : "needs_work"
+      : "neutral";
+  const replacementStatus: DecisionChecklistItem["status"] = added
+    ? "needs_work"
+    : moved
+      ? impact.replacement.scenario?.mode === "custom_mix"
+        ? "watch"
+        : impact.replacement.scenario?.candidates.length || impact.replacement.scenario?.mode === "cash"
+          ? "supported"
+          : "watch"
+      : "neutral";
+  const recordStatus: DecisionChecklistItem["status"] = !changed
+    ? "neutral"
+    : impact.dataGaps.length > 0
+      ? "watch"
+      : "supported";
+
+  return [
+    {
+      label: "Research",
+      status: researchStatus,
+      value: evidence.hasUserView ? "View saved" : evidence.tone === "good" ? "Read clears" : evidence.tone === "bad" ? "Read weak" : "Read needed",
+      body: evidence.detail,
+    },
+    {
+      label: added ? "Funding source" : moved ? "Route math" : "Target",
+      status: routeStatus,
+      value: added
+        ? money(impact.dollarsAdded, impact.currency)
+        : moved && impact.taxPoint
+          ? money(impact.taxPoint.total_cost, impact.currency)
+          : moved
+            ? "Missing lots"
+            : "No trade",
+      body: added
+        ? "Choose where the added capital comes from before this can be a trusted plan."
+        : moved && impact.taxPoint
+          ? `Sale math is visible for ${money(impact.taxPoint.sell_value, impact.currency)} sold; tax coverage is ${pct(impact.taxCoverage, 0)}.`
+          : moved
+            ? "The target implies selling, but the tax-cost map is not complete enough yet."
+            : "The target equals the current size, so there is nothing to route yet.",
+    },
+    {
+      label: "Related exposure",
+      status: hasHiddenExposure ? "watch" : "supported",
+      value: hidden.themeWeight
+        ? pct(hidden.themeWeight, 1)
+        : hidden.correlatedWeight
+          ? pct(hidden.correlatedWeight, 1)
+          : "No cluster",
+      body: hidden.themeWeight
+        ? `${hidden.themeLabel ?? "The theme"} still matters; inspect ${hidden.themeTopHoldings.slice(0, 3).join(", ") || "the related names"}.`
+        : hidden.correlatedWeight
+          ? `${listNames(hidden.correlatedNames)} move closely enough that the single-name target may understate the real exposure.`
+          : "No theme or correlation cluster is currently driving this decision.",
+    },
+    {
+      label: added ? "Add discipline" : moved ? "Replacement" : "Decision record",
+      status: replacementStatus,
+      value: added
+        ? "Source first"
+        : moved
+          ? impact.replacement.label
+          : "Draft only",
+      body: added
+        ? "Increasing the largest name should be paired with a funding source and a read that supports more size."
+        : moved
+          ? impact.replacement.read
+          : "Set a target size to turn this from a review into a decision record.",
+    },
+    {
+      label: "Save readiness",
+      status: recordStatus,
+      value: !changed ? "Not ready" : impact.dataGaps.length ? `${impact.dataGaps.length} gaps` : "Ready to write",
+      body: !changed
+        ? "Choose a target or route before saving; otherwise Dawo only knows you reviewed the position."
+        : impact.dataGaps.length
+          ? `Resolve or acknowledge ${impact.dataGaps.join(", ")} before treating this as final.`
+          : "The decision has enough context to become a saved watch record.",
+    },
+  ];
+}
+
+function nextActionFromChecklist(impact: PlanDecisionImpact, items: DecisionChecklistItem[]): string {
+  const moved = (impact.movedWeight ?? 0) > 0.0005;
+  const added = (impact.addWeight ?? 0) > 0.0005;
+  const blocker = items.find((item) => item.status === "needs_work");
+  if (blocker) {
+    if (blocker.label === "Research") return "Open the read before saving this target.";
+    if (blocker.label === "Funding source") return "Use the mix lab to choose what funds the increase.";
+    if (blocker.label === "Route math") return "Load tax lots before trusting the route cost.";
+    return blocker.body;
+  }
+  if (added) return "If the read supports more size, model the funding source in the mix lab next.";
+  if (moved) return "Compare the replacement intent, then price the route.";
+  return "Move the target to test an increase, reduction, or deliberate no-change record.";
+}
+
 export function DecisionImpactPanel({
   impact,
   loading = false,
@@ -64,6 +195,8 @@ export function DecisionImpactPanel({
   const evidence = impact.evidence;
   const hidden = impact.hidden;
   const narrative = impactNarrative(impact);
+  const checklist = decisionChecklist(impact);
+  const nextAction = nextActionFromChecklist(impact, checklist);
 
   return (
     <Card>
@@ -96,6 +229,8 @@ export function DecisionImpactPanel({
         }}>
           {narrative.focus}
         </div>
+
+        <DecisionReadout items={checklist} nextAction={nextAction} />
 
         <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))" }}>
           <ImpactTile
@@ -185,6 +320,73 @@ export function DecisionImpactPanel({
         )}
       </div>
     </Card>
+  );
+}
+
+function DecisionReadout({
+  items,
+  nextAction,
+}: {
+  items: DecisionChecklistItem[];
+  nextAction: string;
+}) {
+  return (
+    <div style={{
+      display: "grid",
+      gap: 10,
+      border: "1px solid var(--border)",
+      borderRadius: 8,
+      padding: "11px",
+      background: "var(--card2)",
+    }}>
+      <div style={{ display: "flex", gap: 10, alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap" }}>
+        <div>
+          <div style={TYPE.microLabel}>Decision readout</div>
+          <div style={{ ...TYPE.bodyStrong, marginTop: 3 }}>What Dawo can trust, and what still needs a choice.</div>
+        </div>
+        <div style={{ ...TYPE.caption, color: "var(--accent-text)", fontWeight: 700, maxWidth: 520, lineHeight: 1.45 }}>
+          Next: {nextAction}
+        </div>
+      </div>
+      <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}>
+        {items.map((item) => (
+          <DecisionReadoutItem key={item.label} item={item} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function DecisionReadoutItem({ item }: { item: DecisionChecklistItem }) {
+  const tone = checklistTone(item.status);
+  return (
+    <div style={{
+      display: "grid",
+      gap: 5,
+      border: "1px solid var(--border-soft)",
+      borderRadius: 8,
+      padding: "9px 10px",
+      background: "var(--surface)",
+      minWidth: 0,
+    }}>
+      <div style={{ display: "flex", gap: 6, justifyContent: "space-between", alignItems: "center" }}>
+        <span style={TYPE.microLabel}>{item.label}</span>
+        <span style={{
+          border: `1px solid ${toneColor(tone)}`,
+          borderRadius: 999,
+          color: toneColor(tone),
+          padding: "2px 6px",
+          fontSize: "0.62rem",
+          fontWeight: 760,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+        }}>
+          {checklistStatusLabel(item.status)}
+        </span>
+      </div>
+      <div style={{ ...TYPE.bodyStrong, ...TYPE.numeric, color: toneColor(tone), lineHeight: 1.25 }}>{item.value}</div>
+      <div style={{ ...TYPE.caption, fontSize: "0.72rem", lineHeight: 1.38 }}>{item.body}</div>
+    </div>
   );
 }
 
