@@ -13,6 +13,7 @@ import { getReadLedger, type ReadLedger } from "@/lib/client";
 import { ledgerIsStale } from "@/lib/ledgerStale";
 
 type Row = ReadLedger["rows"][number];
+type LedgerFilter = "all" | "validated" | "challenged" | "inconclusive" | "waiting";
 const fmt = (v: number | null | undefined, unit: string | null | undefined) =>
   v == null ? "—" : unit === "ratio" ? `${(v * 100).toFixed(1)}%` : `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
 const pct = (v: number | null | undefined) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`);
@@ -35,17 +36,17 @@ function Outcome({ r }: { r: Row }) {
 
 const diagnosisCopy: Record<string, { label: string; tone: string; body: string }> = {
   confirmed: {
-    label: "Confirmed",
+    label: "Validated",
     tone: "var(--tone-good)",
-    body: "The driver and the market window moved in the same direction.",
+    body: "The next print and the stock window both moved as if this pressure point mattered.",
   },
   business_cleared_market_disagreed: {
-    label: "Incomplete",
+    label: "Challenged",
     tone: "var(--tone-warn)",
-    body: "The driver cleared the bar, but the stock lagged; another issue mattered more.",
+    body: "The business cleared the bar, but the stock did not confirm it; another issue mattered more.",
   },
   business_missed_market_rose: {
-    label: "Other driver won",
+    label: "Challenged",
     tone: "var(--tone-warn)",
     body: "The driver missed the bar, but the stock rose; the named pressure point was not enough.",
   },
@@ -69,6 +70,14 @@ const diagnosisCopy: Record<string, { label: string; tone: string; body: string 
 function diagnosis(r: Row) {
   const key = r.market_reaction?.classification || (r.outcome === "pending" ? "pending_print" : "no_market_data");
   return diagnosisCopy[key] || diagnosisCopy.inconclusive;
+}
+
+function proofStatus(r: Row): Exclude<LedgerFilter, "all"> {
+  const key = r.market_reaction?.classification || (r.outcome === "pending" ? "pending_print" : "no_market_data");
+  if (key === "confirmed") return "validated";
+  if (key === "business_cleared_market_disagreed" || key === "business_missed_market_rose") return "challenged";
+  if (key === "inconclusive") return "inconclusive";
+  return "waiting";
 }
 
 function MarketReaction({ r }: { r: Row }) {
@@ -106,10 +115,114 @@ function DiagnosisCell({ r }: { r: Row }) {
   );
 }
 
+function marketMovePhrase(r: Row): string {
+  const m = r.market_reaction;
+  if (!m || m.status !== "scored") return "the stock window is not scored yet";
+  const benchmark = m.benchmark_return != null
+    ? `, ${pct(m.excess_return)} versus ${m.benchmark_symbol || "SPY"}`
+    : "";
+  return `${r.symbol} moved ${pct(m.stock_return)}${benchmark}`;
+}
+
+function businessResultPhrase(r: Row): string {
+  if (r.outcome === "pending") return "the next company print is still pending";
+  const printed = `the next print was ${fmt(r.next_print, r.unit)}`;
+  if (r.outcome === "above") return `${printed}, above the bar`;
+  if (r.outcome === "below") return `${printed}, below the bar`;
+  return `${printed}, close to the bar`;
+}
+
+function proofSentence(r: Row): string {
+  const d = diagnosis(r);
+  const pressure = `${label(r)} needed ${fmt(r.price_needs, r.unit)}`;
+  if (r.outcome === "pending") {
+    return `Dawo said ${pressure}; ${businessResultPhrase(r)}, so this cannot be judged yet.`;
+  }
+  const market = marketMovePhrase(r);
+  if (proofStatus(r) === "waiting") {
+    return `Dawo said ${pressure}; ${businessResultPhrase(r)}, but ${market}. This row is waiting for enough market evidence.`;
+  }
+  if (d.label === "Validated") {
+    return `Dawo said ${pressure}; ${businessResultPhrase(r)} and ${market}. That validates this pressure point for this print.`;
+  }
+  if (d.label === "Challenged") {
+    return `Dawo said ${pressure}; ${businessResultPhrase(r)} but ${market}. That challenges whether this was the driver that mattered.`;
+  }
+  return `Dawo said ${pressure}; ${businessResultPhrase(r)} and ${market}. The result is not clean enough to score as validated or challenged.`;
+}
+
+function ProofScorecard({ counts }: { counts: ReadLedger["counts"] }) {
+  const market = counts.market;
+  const scored = market?.scored ?? 0;
+  const validated = market?.confirmed ?? 0;
+  const challenged = (market?.business_cleared_market_disagreed ?? 0) + (market?.business_missed_market_rose ?? 0);
+  const inconclusive = market?.inconclusive ?? 0;
+  const waiting = (market?.pending_print ?? counts.pending) + (market?.no_market_data ?? 0);
+  const validatedShare = scored > 0 ? validated / scored : null;
+  const challengedShare = scored > 0 ? challenged / scored : null;
+  const tile: React.CSSProperties = {
+    display: "grid",
+    gap: 5,
+    border: "1px solid var(--border-soft, var(--border))",
+    borderRadius: 10,
+    padding: "12px 13px",
+    background: "var(--card2)",
+    minWidth: 0,
+  };
+  const labelStyle: React.CSSProperties = {
+    color: "var(--muted)",
+    fontSize: "0.62rem",
+    fontWeight: 760,
+    letterSpacing: "0.08em",
+    lineHeight: 1.2,
+    textTransform: "uppercase",
+  };
+
+  return (
+    <section style={{ display: "grid", gap: 12 }} aria-label="ledger proof summary">
+      <div style={{ display: "grid", gap: 6, maxWidth: "76ch" }}>
+        <div style={labelStyle}>Performance proof</div>
+        <h2 style={{ margin: 0, color: "var(--text)", fontSize: "1.2rem", lineHeight: 1.25 }}>
+          The ledger tests the read twice: business print first, stock reaction second.
+        </h2>
+        <p style={{ margin: 0, color: "var(--text-2)", fontSize: "0.86rem", lineHeight: 1.6 }}>
+          A row is only validated when the named driver lands the way the read implied and the post-print stock window confirms that the pressure point mattered. If the business clears but the stock disagrees, or the business misses and the stock rises, the read is challenged rather than hidden.
+        </p>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
+        <div style={tile} data-testid="proof-validated">
+          <span style={labelStyle}>Validated</span>
+          <strong style={{ color: "var(--tone-good)", fontSize: "1.2rem", fontVariantNumeric: "tabular-nums" }}>{validated}</strong>
+          <span style={{ color: "var(--muted)", fontSize: "0.75rem", lineHeight: 1.4 }}>
+            {validatedShare == null ? "No market windows scored yet" : `${pct(validatedShare)} of scored market windows`}
+          </span>
+        </div>
+        <div style={tile} data-testid="proof-challenged">
+          <span style={labelStyle}>Challenged</span>
+          <strong style={{ color: "var(--tone-warn)", fontSize: "1.2rem", fontVariantNumeric: "tabular-nums" }}>{challenged}</strong>
+          <span style={{ color: "var(--muted)", fontSize: "0.75rem", lineHeight: 1.4 }}>
+            {challengedShare == null ? "Waiting for enough print + price pairs" : `${pct(challengedShare)} of scored market windows`}
+          </span>
+        </div>
+        <div style={tile} data-testid="proof-inconclusive">
+          <span style={labelStyle}>Inconclusive</span>
+          <strong style={{ color: "var(--text-2)", fontSize: "1.2rem", fontVariantNumeric: "tabular-nums" }}>{inconclusive}</strong>
+          <span style={{ color: "var(--muted)", fontSize: "0.75rem", lineHeight: 1.4 }}>driver or market window too close to call</span>
+        </div>
+        <div style={tile} data-testid="proof-waiting">
+          <span style={labelStyle}>Waiting</span>
+          <strong style={{ color: "var(--muted)", fontSize: "1.2rem", fontVariantNumeric: "tabular-nums" }}>{waiting}</strong>
+          <span style={{ color: "var(--muted)", fontSize: "0.75rem", lineHeight: 1.4 }}>pending prints or incomplete market windows</span>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function LedgerPage() {
   const [data, setData] = useState<ReadLedger | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<"all" | "scored" | "pending">("all");
+  const [filter, setFilter] = useState<LedgerFilter>("all");
   // By default one claim per name, the driver the price rests on; every priced driver on request.
   const [allDrivers, setAllDrivers] = useState(false);
   useEffect(() => {
@@ -117,8 +230,7 @@ export default function LedgerPage() {
   }, [allDrivers]);
   const rows = useMemo(() => {
     if (!data) return [];
-    if (filter === "scored") return data.rows.filter((r) => r.outcome !== "pending");
-    if (filter === "pending") return data.rows.filter((r) => r.outcome === "pending");
+    if (filter !== "all") return data.rows.filter((r) => proofStatus(r) === filter);
     return data.rows;
   }, [data, filter]);
 
@@ -176,10 +288,12 @@ export default function LedgerPage() {
                 <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
                   {(c.market?.scored ?? 0) === 0
                     ? "none with enough post-print price data yet"
-                    : `${c.market?.confirmed ?? 0} confirmed · ${(c.market?.business_cleared_market_disagreed ?? 0) + (c.market?.business_missed_market_rose ?? 0)} incomplete / other-driver`}
+                    : `${c.market?.confirmed ?? 0} validated · ${(c.market?.business_cleared_market_disagreed ?? 0) + (c.market?.business_missed_market_rose ?? 0)} challenged`}
                 </div>
               </div>
             </section>
+
+            <ProofScorecard counts={c} />
 
             <section style={card} aria-label="how a read is scored">
               <div style={th}>How a read is scored</div>
@@ -194,13 +308,13 @@ export default function LedgerPage() {
 
             <section style={card} aria-label="every read">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
-                <div style={th}>Every claim · {rows.length}</div>
+                <div style={th}>Evidence rows · {rows.length}</div>
                 <div style={{ display: "flex", gap: 6 }}>
                   <button type="button" onClick={() => setAllDrivers((v) => !v)} aria-pressed={allDrivers} data-testid="all-drivers"
                     style={{ font: "inherit", fontSize: "0.8rem", padding: "4px 10px", borderRadius: 999, border: `1px solid ${allDrivers ? "var(--accent)" : "var(--border)"}`, background: allDrivers ? "var(--accent-bg)" : "transparent", color: allDrivers ? "var(--accent-text)" : "var(--text-2)", cursor: "pointer", marginRight: 8 }}>
                     {allDrivers ? "every driver" : "one driver per name"}
                   </button>
-                  {(["all", "scored", "pending"] as const).map((f) => (
+                  {(["all", "validated", "challenged", "inconclusive", "waiting"] as const).map((f) => (
                     <button key={f} type="button" onClick={() => setFilter(f)} aria-pressed={filter === f}
                       style={{ font: "inherit", fontSize: "0.8rem", padding: "4px 10px", borderRadius: 999, border: `1px solid ${filter === f ? "var(--accent)" : "var(--border)"}`, background: filter === f ? "var(--accent-bg)" : "transparent", color: filter === f ? "var(--accent-text)" : "var(--text-2)", cursor: "pointer" }}>
                       {f}
@@ -227,6 +341,9 @@ export default function LedgerPage() {
                             price needed <strong style={{ color: "var(--accent-text)" }}>{fmt(r.price_needs, r.unit)}</strong>
                             {r.trend != null ? <> · trend {fmt(r.trend, r.unit)}</> : null}
                             {r.spot != null ? <> · spot ${r.spot.toFixed(2)}</> : null}
+                          </div>
+                          <div data-testid="ledger-proof-sentence" style={{ fontSize: "0.72rem", color: "var(--text-2)", marginTop: 6, lineHeight: 1.45 }}>
+                            {proofSentence(r)}
                           </div>
                         </td>
                         <td style={td}>

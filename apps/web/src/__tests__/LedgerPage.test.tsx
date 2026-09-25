@@ -32,19 +32,24 @@ describe("LedgerPage", () => {
     await waitFor(() => expect(screen.getByText("The rate is the claim.")).toBeTruthy());
     expect(screen.getByTestId("count-pending").textContent).toContain("1");
     expect(screen.getByTestId("count-scored").textContent).toContain("1 printed above, 0 below, 0 at");
-    expect(screen.getByTestId("count-market").textContent).toContain("1 confirmed");
+    expect(screen.getByTestId("count-market").textContent).toContain("1 validated");
     expect(screen.getByText("+24.0%")).toBeTruthy();                             // what the price needed
     expect(screen.getByText("pending the next print")).toBeTruthy();
     expect(screen.getByText(/above · printed 74.0% for 2026-10-25/)).toBeTruthy();
     expect(screen.getByText(/NVDA \+8.3%/)).toBeTruthy();
-    expect(screen.getByText("Confirmed")).toBeTruthy();
+    expect(screen.getAllByText("Validated").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("The ledger tests the read twice: business print first, stock reaction second.")).toBeTruthy();
+    expect(screen.getByTestId("proof-validated").textContent).toContain("1");
+    expect(screen.getByTestId("proof-challenged").textContent).toContain("0");
+    expect(screen.getByTestId("proof-waiting").textContent).toContain("1");
+    expect(screen.getByText(/Dawo said GAAP gross margin needed 72.0%; the next print was 74.0%, above the bar and NVDA moved \+8.3%, \+5.6% versus SPY/)).toBeTruthy();
     // Pass 3 (U3): the seal shows its first eight characters; the full digest is the cell's title.
     const seal = screen.getAllByTestId("seal-short")[0];
     expect(seal.textContent).toBe("abc123de");
     expect(seal.closest("td")?.getAttribute("title")).toBe("abc123def456abc1");
     expect(document.body.textContent).not.toMatch(/POSITIVE|NEGATIVE|hit rate|verdict to adopt|universal buy/);
-    fireEvent.click(screen.getByText("pending"));
-    await waitFor(() => expect(screen.getByText(/Every claim · 1/)).toBeTruthy());
+    fireEvent.click(screen.getByText("waiting"));
+    await waitFor(() => expect(screen.getByText(/Evidence rows · 1/)).toBeTruthy());
   });
 
   it("says so when the ledger has missed a trading day (register item 67)", async () => {
