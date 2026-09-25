@@ -352,6 +352,11 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain("What should you decide about this portfolio first?");
     expect(PORTFOLIO_SCREEN_SRC).toContain("Plan and Research adapt around that decision.");
     expect(GLOBALS_SRC).toContain(".portfolioDecisionInbox");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("PortfolioActiveDecisionLens");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("Active decision lens");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("portfolio_active_decision_lens");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("portfolio_active_decision_opened_in_plan");
+    expect(GLOBALS_SRC).toContain(".portfolioActiveDecisionLens");
     expect(PORTFOLIO_SCREEN_SRC).toContain("function PortfolioDecisionHeader");
     expect(PORTFOLIO_SCREEN_SRC).toContain("const hasPortfolioForDecisionHeader = holdings.length > 0");
     expect(PORTFOLIO_SCREEN_SRC).toContain("const hasRealPortfolio = !sampleActive && !isSampleHoldings(holdings) && hasPortfolioForDecisionHeader");

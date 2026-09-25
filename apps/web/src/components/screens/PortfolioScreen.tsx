@@ -2043,6 +2043,20 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       window.location.hash = "strategy";
     }
   };
+  const openDecisionCandidateInPlan = (candidate: WorkspaceDecisionCandidate) => {
+    selectDecisionCandidate(candidate.id);
+    try {
+      trackEvent("portfolio_active_decision_opened_in_plan", {
+        id: candidate.id,
+        type: candidate.type,
+        symbol: candidate.symbol ?? null,
+        mode: isDemoSession ? "demo" : "real",
+      });
+    } catch { /* ignore analytics failures */ }
+    if (typeof window !== "undefined") {
+      window.location.hash = "strategy";
+    }
+  };
   const askDecisionCandidate = (candidate: WorkspaceDecisionCandidate) => {
     askDawo(`Why is this portfolio decision worth reviewing first?\n\nDecision: ${candidate.title}\nReason: ${candidate.reason}\nUse my holdings, research coverage, risk, related exposure, and tax context. Research only, not advice.`);
   };
@@ -2165,6 +2179,16 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             onOpenResearch={onOpenResearch}
             onAsk={askDecisionCandidate}
           />
+          {activeDecisionCandidate && (
+            <PortfolioActiveDecisionLens
+              candidate={activeDecisionCandidate}
+              holdings={holdings}
+              totalValue={totalValue}
+              taxSplitBySymbol={taxSplitBySymbol}
+              onOpenPlan={() => openDecisionCandidateInPlan(activeDecisionCandidate)}
+              onOpenResearch={onOpenResearch}
+            />
+          )}
           <PortfolioDecisionHeader
             holdings={holdings}
             totalValue={totalValue}
@@ -2678,6 +2702,188 @@ function PortfolioDecisionInbox({
         </div>
       )}
     </section>
+  );
+}
+
+function portfolioActiveDecisionCopy(candidate: WorkspaceDecisionCandidate): {
+  title: string;
+  body: string;
+  planLabel: string;
+} {
+  const symbol = candidate.symbol ?? candidate.symbols[0] ?? "this holding";
+  if (candidate.type === "single_name") {
+    return {
+      title: `${symbol} is the portfolio decision in focus.`,
+      body: "Treat the rest of this page as evidence for one question: how much of this company should still be owned on purpose?",
+      planLabel: "Size it in Plan",
+    };
+  }
+  if (candidate.type === "research_gap") {
+    return {
+      title: `${symbol} needs a current view before the portfolio decision is trusted.`,
+      body: "The position is already material enough that the read should come before a saved target, route, or watch rule.",
+      planLabel: "Carry to Plan",
+    };
+  }
+  if (candidate.type === "theme_cluster") {
+    return {
+      title: "This decision may be about related exposure, not one ticker.",
+      body: "Read the grouped names together, then decide whether to reduce the cluster, rotate within it, or keep it as intentional exposure.",
+      planLabel: "Work the cluster",
+    };
+  }
+  if (candidate.type === "risk_driver") {
+    return {
+      title: "The risk behavior is the active decision.",
+      body: "Use the portfolio facts below to decide whether the current risk profile is intentional, then price a route only if it should change.",
+      planLabel: "Work the risk",
+    };
+  }
+  return {
+    title: "The whole portfolio mix is the active decision.",
+    body: "Use the health and exposure sections as inputs to the target mix, then test the mix and historical behavior in Plan.",
+    planLabel: "Shape the mix",
+  };
+}
+
+function PortfolioActiveDecisionLens({
+  candidate,
+  holdings,
+  totalValue,
+  taxSplitBySymbol,
+  onOpenPlan,
+  onOpenResearch,
+}: {
+  candidate: WorkspaceDecisionCandidate;
+  holdings: EnrichedHolding[];
+  totalValue: number;
+  taxSplitBySymbol?: Record<string, { st: number; lt: number }>;
+  onOpenPlan: () => void;
+  onOpenResearch: (symbol: string, context?: ResearchContext) => void;
+}) {
+  const copy = portfolioActiveDecisionCopy(candidate);
+  const symbols = candidate.symbols.map((symbol) => symbol.toUpperCase()).filter(Boolean).slice(0, 6);
+  const bySymbol = new Map(holdings.map((holding) => [(holding.symbol || "").toUpperCase(), holding]));
+  const selectedHoldings = symbols
+    .map((symbol) => bySymbol.get(symbol))
+    .filter((holding): holding is EnrichedHolding => Boolean(holding));
+  const combinedValue = selectedHoldings.reduce((sum, holding) => sum + Number(holding.mkt_value || 0), 0);
+  const combinedWeight = selectedHoldings.reduce((sum, holding) => sum + holdingWeightPct(holding, totalValue), 0);
+  const routeVisible = symbols.filter((symbol) => {
+    const split = taxSplitBySymbol?.[symbol];
+    return split && (split.st !== 0 || split.lt !== 0);
+  });
+  const primarySymbol = candidate.symbol ?? symbols[0] ?? null;
+  const weightValue = combinedWeight > 0
+    ? pct(combinedWeight, 1)
+    : candidate.weightPct != null
+      ? pct(candidate.weightPct, 1)
+      : "—";
+  const valueLabel = combinedValue > 0
+    ? compactMoney(combinedValue)
+    : selectedHoldings.length === 0 && candidate.weightPct != null && totalValue > 0
+      ? compactMoney((candidate.weightPct / 100) * totalValue)
+      : "—";
+  const routeValue = symbols.length === 0
+    ? "—"
+    : routeVisible.length > 0
+      ? `${routeVisible.length}/${symbols.length} visible`
+      : "Check lots";
+  const researchValue = candidate.type === "research_gap"
+    ? "Read first"
+    : candidate.type === "whole_mix"
+      ? `${symbols.length || holdings.length} names`
+      : symbols.length > 1
+        ? `${symbols.length} names`
+        : primarySymbol ?? "Read";
+
+  const openSymbol = (symbol: string) => {
+    onOpenResearch(symbol, {
+      source: "holding",
+      channel: "portfolio_active_decision_lens",
+      channel_reason: candidate.reason,
+      portfolio_tags: ["active-decision", candidate.type],
+      why_now: `${candidate.title}: ${candidate.reason}`,
+      weight_pct: holdingWeightPct(bySymbol.get(symbol), totalValue),
+      mkt_value: bySymbol.get(symbol)?.mkt_value ?? undefined,
+    });
+  };
+
+  return (
+    <section className="portfolioActiveDecisionLens" aria-label="Active portfolio decision">
+      <div className="portfolioActiveDecisionMain">
+        <div className="portfolioActiveDecisionKicker">Active decision lens</div>
+        <h2 className="portfolioActiveDecisionTitle rd-display">{copy.title}</h2>
+        <p className="portfolioActiveDecisionBody">{copy.body}</p>
+        <p className="portfolioActiveDecisionReason">{candidate.reason}</p>
+        {candidate.evidence.length > 0 && (
+          <div className="portfolioActiveDecisionEvidence">
+            {candidate.evidence.slice(0, 4).map((item) => (
+              <span
+                key={`${candidate.id}-lens-${item.label}`}
+                className={`portfolioDecisionEvidenceChip portfolioDecisionEvidenceChip-${item.tone}`}
+                title={item.detail}
+              >
+                {item.label}: <b>{item.value}</b>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="portfolioActiveDecisionFacts">
+        <PortfolioDecisionLensFact
+          label={candidate.type === "whole_mix" ? "Frame" : "Portfolio weight"}
+          value={candidate.type === "whole_mix" ? "Whole mix" : weightValue}
+          body={symbols.length > 1 ? `${symbols.slice(0, 4).join(", ")}${symbols.length > 4 ? "..." : ""}` : "Current portfolio share"}
+        />
+        <PortfolioDecisionLensFact
+          label="Capital at work"
+          value={valueLabel}
+          body={combinedValue > 0 ? "Held value tied to this decision" : "Estimated from current weight when available"}
+        />
+        <PortfolioDecisionLensFact
+          label="Tax route data"
+          value={routeValue}
+          body={routeVisible.length > 0 ? `${routeVisible.slice(0, 3).join(", ")} lot data visible` : "Lot visibility matters before a sell route"}
+        />
+        <PortfolioDecisionLensFact
+          label="Research next"
+          value={researchValue}
+          body={candidate.type === "whole_mix" ? "Use reads to decide what deserves capital" : "Open the read before writing the final record"}
+        />
+      </div>
+
+      <div className="portfolioActiveDecisionActions">
+        <button type="button" className="portfolioActiveDecisionPrimary" onClick={onOpenPlan}>
+          {copy.planLabel}
+        </button>
+        {primarySymbol && candidate.type !== "whole_mix" && (
+          <button type="button" className="portfolioActiveDecisionSecondary" onClick={() => openSymbol(primarySymbol)}>
+            Open {primarySymbol} read
+          </button>
+        )}
+        {symbols.length > 1 && (
+          <div className="portfolioActiveDecisionNames" aria-label="Names in this decision">
+            {symbols.slice(0, 5).map((symbol) => (
+              <button key={symbol} type="button" onClick={() => openSymbol(symbol)}>
+                {symbol}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function PortfolioDecisionLensFact({ label, value, body }: { label: string; value: string; body: string }) {
+  return (
+    <div className="portfolioActiveDecisionFact">
+      <span>{label}</span>
+      <strong className="rd-num">{value}</strong>
+      <p>{body}</p>
+    </div>
   );
 }
 
