@@ -32,6 +32,10 @@ const APP_RAIL_SRC = readFileSync(
   join(__dirname, "..", "components", "layout", "AppRail.tsx"),
   "utf8",
 );
+const ICON_SRC = readFileSync(
+  join(__dirname, "..", "components", "ui", "Icon.tsx"),
+  "utf8",
+);
 const DEMO_PAGE_SRC = readFileSync(
   join(__dirname, "..", "app", "demo", "page.tsx"),
   "utf8",
@@ -202,6 +206,18 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     // An unreferenced const is valid TypeScript and dead UI.
     const uses = SRC.match(/canvasDefaultScreen/g) ?? [];
     expect(uses.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("keeps the desktop chat/right-panel divider user-resizable", () => {
+    expect(SRC).toContain('style={{ width: copilotWidth }}');
+    expect(SRC).toContain('className="resizeHandle"');
+    expect(SRC).toContain("onMouseDown={handleResizeStart}");
+    expect(SRC).toContain('localStorage.setItem("dawo_copilot_width", String(finalW))');
+    expect(SRC).not.toContain("effectiveCopilotWidth");
+    expect(SRC).not.toContain("Math.min(copilotWidth, 420)");
+    expect(SRC).not.toContain("Math.min(copilotWidth, 380)");
+    expect(GLOBALS_SRC).toContain(".resizeHandle");
+    expect(GLOBALS_SRC).toContain("cursor: col-resize");
   });
 
   it("exits demo by clearing cached demo auth and unmounting the demo shell", () => {
@@ -457,6 +473,16 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(APP_RAIL_SRC).toContain("Portfolio / Plan / Research first");
   });
 
+  it("keeps the desktop rail icons specific to the investment decision workflow", () => {
+    expect(ICON_SRC).toContain("portfolio: ChartNoAxesCombined");
+    expect(ICON_SRC).toContain("ideas: ScanSearch");
+    expect(ICON_SRC).toContain("plan: Waypoints");
+    expect(ICON_SRC).toContain("saved: Library");
+    expect(ICON_SRC).toContain("goal: Target");
+    expect(APP_RAIL_SRC).toContain('plan: "plan"');
+    expect(APP_RAIL_SRC).not.toContain('plan: "goal"');
+  });
+
   it("does not expose Today as primary chrome after the portfolio-first nav cleanup", () => {
     const mobileBottom = SRC.slice(SRC.indexOf('className="mobileBottomBar"'));
     expect(mobileBottom).not.toContain('navigate("updates")');
@@ -524,8 +550,10 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
 
   it("keeps the demo portfolio proof-first on desktop without changing saved chat width", () => {
     expect(SRC).toContain("proofFirstDemoPortfolio");
-    expect(SRC).toContain("Math.min(copilotWidth, 380)");
-    expect(SRC).toContain("effectiveCopilotWidth");
+    expect(SRC).toContain('proofFirstDemoPortfolio ? " demoPortfolioProofFirst" : ""');
+    expect(SRC).toContain('style={{ width: copilotWidth }}');
+    expect(SRC).not.toContain("Math.min(copilotWidth, 380)");
+    expect(SRC).not.toContain("effectiveCopilotWidth");
     expect(GLOBALS_SRC).toContain(".demoPortfolioProofFirst .desktopCopilotCol");
   });
 
@@ -533,7 +561,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(SRC).toContain("const [planAssistantContext");
     expect(SRC).toContain("onAssistantContextChange={setPlanAssistantContext}");
     expect(SRC).toContain("planAssistantContext={activePlanAssistantContext}");
-    expect(SRC).toContain("Math.min(copilotWidth, 420)");
+    expect(SRC).not.toContain("Math.min(copilotWidth, 420)");
     expect(PLAN_SCREEN_SRC).toContain("onAssistantContextChange?.");
     expect(PLAN_SCREEN_SRC).not.toContain("PlanWorkflowHeader");
     expect(PLAN_SCREEN_SRC).toContain("PlanAdaptiveGuide");

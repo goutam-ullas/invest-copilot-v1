@@ -6172,9 +6172,10 @@ body.dawo-app-active .landing {
 }
 
 .resizeHandle {
-  width: 4px; flex-shrink: 0; cursor: col-resize;
+  width: 8px; flex-shrink: 0; cursor: col-resize;
   background: transparent; position: relative; z-index: 10;
   transition: background 0.15s;
+  margin: 0 -2px;
 }
 .resizeHandle:hover { background: rgba(51,136,204,0.3); }
 .resizeHandle:active { background: rgba(51,136,204,0.5); }

@@ -23,14 +23,14 @@ import React from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   CalendarDays,
-  Briefcase,
+  ChartNoAxesCombined,
   Rows3,
-  Lightbulb,
+  ScanSearch,
   Rocket,
   ChartColumn,
   PieChart,
   Activity,
-  Bookmark,
+  Library,
   Settings,
   Upload,
   Link2,
@@ -67,21 +67,23 @@ import {
   ShieldCheck,
   Compass,
   Layers,
+  Waypoints,
 } from "lucide-react";
 
 /** Semantic glyph names used across the nav/chrome. Intent-named, not icon-named. */
 export const ICON_MAP = {
   // ── primary navigation ──
   today: CalendarDays,
-  portfolio: Briefcase,
+  portfolio: ChartNoAxesCombined,
   positions: Rows3,
-  ideas: Lightbulb,
+  ideas: ScanSearch,
+  plan: Waypoints,
   ipo: Rocket,
   markets: ChartColumn,
   sectors: PieChart,
   themes: Layers,
   macro: Activity,
-  saved: Bookmark,
+  saved: Library,
   deploy: Compass,
   // ── chat / conversation controls ──
   newChat: SquarePen,

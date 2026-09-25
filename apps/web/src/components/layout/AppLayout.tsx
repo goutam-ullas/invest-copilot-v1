@@ -490,13 +490,6 @@ export function AppLayout() {
   });
   const proofFirstDemoPortfolio =
     isDemoSession && screen === "portfolio" && rightView === "portfolio" && !boardSymbol && !selectedSymbol && !compareSyms;
-  const planFocusMode =
-    rightView === "plan" && !boardSymbol && !selectedSymbol && !compareSyms;
-  const effectiveCopilotWidth = proofFirstDemoPortfolio
-    ? Math.min(copilotWidth, 380)
-    : planFocusMode
-      ? Math.min(copilotWidth, 420)
-      : copilotWidth;
   const activePlanAssistantContext =
     (rightView === "plan" || screen === "strategy") ? planAssistantContext : null;
 
@@ -528,10 +521,12 @@ export function AppLayout() {
     e.preventDefault();
     const startX = e.clientX;
     const startW = copilotWidth;
+    let finalW = startW;
     const onMove = (ev: MouseEvent) => {
       // Terminal is on the LEFT — dragging RIGHT increases width.
       const maxW = Math.round(window.innerWidth * 0.75);
       const newW = Math.max(300, Math.min(maxW, startW + (ev.clientX - startX)));
+      finalW = newW;
       setCopilotWidth(newW);
     };
     const onUp = () => {
@@ -539,7 +534,7 @@ export function AppLayout() {
       document.removeEventListener("mouseup", onUp);
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
-      localStorage.setItem("dawo_copilot_width", String(copilotWidth));
+      localStorage.setItem("dawo_copilot_width", String(finalW));
     };
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
@@ -1355,7 +1350,7 @@ export function AppLayout() {
         </div>
 
         {/* Terminal (left) — CopilotPanel, adjustable width. Hidden on mobile via CSS. */}
-        <div className="desktopCopilotCol" style={{ width: effectiveCopilotWidth }} data-testid="copilot-col">
+        <div className="desktopCopilotCol" style={{ width: copilotWidth }} data-testid="copilot-col">
           <div style={{ flex: 1, overflow: "hidden" }}>
             <CopilotPanel
             screen={screen}

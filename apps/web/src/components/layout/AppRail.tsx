@@ -54,7 +54,7 @@ const ICON = {
   positions: "positions",
   ideas: "ideas",
   themes: "themes",
-  plan: "goal",
+  plan: "plan",
   ipo: "ipo",
   saved: "saved",
   deploy: "deploy",
