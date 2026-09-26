@@ -7257,11 +7257,9 @@ textarea.input:focus {
    not marketing cards, so sections stay unboxed while the actual panels get
    the treatment. */
 [data-rd="1"] .portfolioStickyHeader {
-  background:
-    linear-gradient(180deg, rgba(var(--card-rgb), 0.76), rgba(var(--card-rgb), 0.58)),
-    color-mix(in srgb, var(--bg) 72%, transparent);
-  border-bottom: 1px solid var(--border-soft);
-  box-shadow: 0 18px 42px -36px rgba(var(--overlay-rgb), 0.34);
+  background: var(--bg);
+  border-bottom: 0;
+  box-shadow: none;
 }
 
 [data-rd="1"] .portfolioScreen .strategySectionTitle,

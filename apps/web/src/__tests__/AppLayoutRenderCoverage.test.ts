@@ -504,6 +504,41 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(APP_RAIL_SRC).toContain("Portfolio / Decisions / Research / Watch first");
   });
 
+  it("uses the Dawo wordmark instead of the retired rail image", () => {
+    expect(APP_RAIL_SRC).toContain('<span className="navRailWordmark rd-display">Dawo</span>');
+    expect(APP_RAIL_SRC).not.toContain("logo-mark.png");
+    expect(APP_RAIL_SRC).not.toContain('from "next/image"');
+  });
+
+  it("keeps sticky tab menus opaque without a lower divider", () => {
+    const stickyHeader = GLOBALS_SRC.slice(
+      GLOBALS_SRC.indexOf(".tabStickyHeader {"),
+      GLOBALS_SRC.indexOf(".tabMenusHidden .tabStickyHeader"),
+    );
+    expect(stickyHeader).toContain("background: var(--bg)");
+    expect(stickyHeader).not.toContain("background: transparent");
+
+    const sectionNav = GLOBALS_SRC.slice(
+      GLOBALS_SRC.indexOf(".sectionNav {"),
+      GLOBALS_SRC.indexOf(".sectionNavContext"),
+    );
+    expect(sectionNav).not.toContain("border-bottom");
+
+    const portfolioRow = GLOBALS_SRC.slice(
+      GLOBALS_SRC.indexOf(".portfolioTabRow {"),
+      GLOBALS_SRC.indexOf(".portfolioTabRow .accountFilter"),
+    );
+    expect(portfolioRow).toContain("border-bottom: 0");
+
+    const portfolioThemeOverride = APP_CSS_SRC.slice(
+      APP_CSS_SRC.indexOf('[data-rd="1"] .portfolioStickyHeader {'),
+      APP_CSS_SRC.indexOf('[data-rd="1"] .portfolioScreen .strategySectionTitle'),
+    );
+    expect(portfolioThemeOverride).toContain("background: var(--bg)");
+    expect(portfolioThemeOverride).toContain("border-bottom: 0");
+    expect(portfolioThemeOverride).not.toContain("rgba(var(--card-rgb)");
+  });
+
   it("keeps the desktop rail icons specific to the investment decision workflow", () => {
     expect(ICON_SRC).toContain("portfolio: ChartNoAxesCombined");
     expect(ICON_SRC).toContain("ideas: ScanSearch");

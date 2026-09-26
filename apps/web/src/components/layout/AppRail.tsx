@@ -21,7 +21,6 @@
 
 import { useAuth } from "@/providers/AuthProvider";
 import { supabase } from "@/lib/supabase";
-import Image from "next/image";
 import React, { useEffect, useRef, useState } from "react";
 import type { Screen } from "./AppLayout";
 import type { ViewId } from "@/components/views/ViewSelector";
@@ -123,9 +122,10 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
   return (
     <nav className="navRail" ref={rootRef} aria-label="Primary">
       <div className="navRailTop">
-        {/* Brand mark = the conversation home (Dawo). Clicking it goes to / focuses Dawo. */}
+        {/* Dawo wordmark = conversation home. Keep this textual: the retired
+            elephant mark is no longer part of the product identity. */}
         <button type="button" className="navRailLogo" onClick={onGoHome || (() => onNavigate("portfolio"))} title="Dawo" aria-label="Go to Dawo">
-          <Image className="navRailLogoMark" src="/logo-mark.png" alt="" width={24} height={22} />
+          <span className="navRailWordmark rd-display">Dawo</span>
         </button>
 
         <div className="navRailDivider" />

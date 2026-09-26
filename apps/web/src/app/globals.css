@@ -5867,10 +5867,12 @@ body.dawo-app-active .landing {
 .navRailLogo:hover {
   background: color-mix(in srgb, var(--text) 7%, transparent);
 }
-.navRailLogoMark {
-  width: 24px;
-  height: auto;
-  display: block;
+.navRailWordmark {
+  color: var(--text);
+  font-size: 0.72rem;
+  font-weight: 750;
+  letter-spacing: 0;
+  line-height: 1;
 }
 .navRailBottom {
   margin-top: auto;
@@ -9010,7 +9012,7 @@ body.dawo-app-active .landing {
   position: sticky;
   top: 0;
   z-index: 30;
-  background: transparent;
+  background: var(--bg);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   padding-top: 0;
@@ -9023,7 +9025,7 @@ body.dawo-app-active .landing {
 .tabStickyHeader .portfolioTabRow,
 .tabStickyHeader .portfolioSectionTabs,
 .tabStickyHeader .portfolioSectionTabsScroller {
-  background: transparent !important;
+  background-color: var(--bg) !important;
 }
 .tabMenusHidden .tabStickyHeader,
 .tabMenusHidden .viewHeader {
@@ -9777,7 +9779,6 @@ body.dawo-app-active .landing {
   gap: 8px 18px;
   padding: 7px 2px 11px;
   border: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 58%, transparent);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
@@ -10371,14 +10372,11 @@ body.dawo-app-active .landing {
   .cardKvcRowCaption { grid-area: caption; text-align: left; }
 }
 
-/* Account filter + tab row — the Portfolio/Positions sticky header bar.
-   Carries the view title + section tabs + the single bottom divider, with
-   8px vertical padding + `--border-soft` to match `.copilotMetricsStrip`
-   (the left panel's line) so the two dividers align. */
+/* Account filter + tab row — the Portfolio/Positions sticky header bar. */
 .portfolioTabRow {
   display: flex; align-items: baseline; gap: 12px;
   padding: 8px var(--view-inset);
-  border-bottom: 1px solid var(--border-soft, var(--border));
+  border-bottom: 0;
 }
 /* baseline (not center) so the title's text baseline lines up with the section
    tabs AND with the ViewHeader / left metrics-strip titles (both baseline-
