@@ -9186,10 +9186,41 @@ body.dawo-app-active .landing {
   line-height: 1.5;
   background: var(--card2);
 }
-.portfolioDecisionInboxGrid {
+.portfolioDecisionInboxGrid,
+.planDecisionQueueGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: clamp(230px, 22vw, 280px);
   gap: 10px;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scroll-snap-type: inline proximity;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted) 38%, transparent) transparent;
+  padding: 1px 1px 8px;
+}
+.portfolioDecisionInboxGrid:focus-visible,
+.planDecisionQueueGrid:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent);
+  outline-offset: 3px;
+}
+.portfolioDecisionInboxGrid > *,
+.planDecisionQueueGrid > * {
+  scroll-snap-align: start;
+}
+.portfolioDecisionInboxGrid::-webkit-scrollbar,
+.planDecisionQueueGrid::-webkit-scrollbar {
+  height: 6px;
+}
+.portfolioDecisionInboxGrid::-webkit-scrollbar-track,
+.planDecisionQueueGrid::-webkit-scrollbar-track {
+  background: transparent;
+}
+.portfolioDecisionInboxGrid::-webkit-scrollbar-thumb,
+.planDecisionQueueGrid::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 34%, transparent);
 }
 .portfolioDecisionCard {
   min-width: 0;
@@ -9712,7 +9743,7 @@ body.dawo-app-active .landing {
     margin-bottom: 10px;
     border-radius: 8px;
   }
-  .portfolioDecisionInboxGrid { grid-template-columns: 1fr; }
+  .portfolioDecisionInboxGrid { grid-auto-columns: minmax(220px, 84vw); }
   .portfolioDecisionCardActions { display: grid; grid-template-columns: 1fr 1fr; }
   .portfolioActiveDecisionLens {
     padding: 12px;
@@ -10006,6 +10037,7 @@ body.dawo-app-active .landing {
     font-size: 0.76rem;
   }
   .sectionNavActiveHint { white-space: normal; }
+  .portfolioDecisionInboxGrid,
   .planDecisionQueueGrid {
     grid-template-columns: none !important;
     grid-auto-flow: column;
@@ -10016,8 +10048,8 @@ body.dawo-app-active .landing {
     scrollbar-width: none;
     padding-bottom: 2px;
   }
+  .portfolioDecisionInboxGrid::-webkit-scrollbar,
   .planDecisionQueueGrid::-webkit-scrollbar { display: none; }
-  .planDecisionQueueGrid > * { scroll-snap-align: start; }
 }
 
 .planContinuityBar {

@@ -1594,13 +1594,19 @@ function DecisionQueue({
             All current decision candidates are set aside for now. Restore them when you want Dawo to rebuild the starting queue.
           </div>
         ) : (
-         <div className="planDecisionQueueGrid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
+         <div
+           className="planDecisionQueueGrid"
+           role="list"
+           aria-label="Ranked plan decisions"
+           tabIndex={0}
+         >
           {candidates.map((candidate, index) => {
             const active = activeId === candidate.id;
             const isPinned = pinned.has(candidate.id);
             return (
               <div
                 key={candidate.id}
+                role="listitem"
                 style={{
                   border: `1px solid ${active ? "var(--accent)" : "var(--border-soft)"}`,
                   borderRadius: 8,

@@ -2665,7 +2665,12 @@ function PortfolioDecisionInbox({
           All current suggestions are set aside. Restore them when you want Dawo to rebuild the starting queue.
         </div>
       ) : (
-        <div className="portfolioDecisionInboxGrid">
+        <div
+          className="portfolioDecisionInboxGrid"
+          role="list"
+          aria-label="Ranked portfolio decisions"
+          tabIndex={0}
+        >
           {candidates.slice(0, 5).map((candidate, index) => {
             const active = activeId === candidate.id;
             const isPinned = pinned.has(candidate.id);
@@ -2673,6 +2678,7 @@ function PortfolioDecisionInbox({
             return (
               <article
                 key={candidate.id}
+                role="listitem"
                 className={`portfolioDecisionCard${active ? " portfolioDecisionCardActive" : ""}`}
               >
                 <div className="portfolioDecisionCardTop">

@@ -357,6 +357,10 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain("Decisions and Research adapt around the question it raises.");
     expect(PORTFOLIO_SCREEN_SRC).toContain("InsightFeedback");
     expect(GLOBALS_SRC).toContain(".portfolioDecisionInbox");
+    expect(PORTFOLIO_SCREEN_SRC).toContain('aria-label="Ranked portfolio decisions"');
+    expect(PLAN_SCREEN_SRC).toContain('aria-label="Ranked plan decisions"');
+    expect(GLOBALS_SRC).toContain("grid-auto-flow: column");
+    expect(GLOBALS_SRC).toContain("scroll-snap-type: inline proximity");
     expect(PORTFOLIO_SCREEN_SRC).toContain("PortfolioActiveDecisionLens");
     expect(PORTFOLIO_SCREEN_SRC).toContain("Active decision lens");
     expect(PORTFOLIO_SCREEN_SRC).toContain("portfolio_active_decision_lens");
