@@ -1761,22 +1761,22 @@ export function AppLayout() {
               <>
                 <div className="mobileMenuSheetBrand">
                   <span className="mobileMenuSheetWordmark rd-display">Dawo</span>
-                  <span className="mobileMenuSheetTag">Research, not advice</span>
+                  <span className="mobileMenuSheetTag">Your investment workspace</span>
                 </div>
-                <div className="mobileMenuSheetGroupLabel">Product</div>
-                <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); railNavigate("portfolio"); if (chatDrawerOpen) toggleChatDrawer(); }}>
+                <div className="mobileMenuSheetGroupLabel">Navigate</div>
+                <button aria-current={rightView === "portfolio" || rightView === "positions" ? "page" : undefined} className={`mobileMenuSheetItem${rightView === "portfolio" || rightView === "positions" ? " mobileMenuSheetItemActive" : ""}`} onClick={() => { setMobileMoreOpen(false); railNavigate("portfolio"); if (chatDrawerOpen) toggleChatDrawer(); }}>
                   <Icon name="portfolio" size={18} strokeWidth={1.5} />
                   Portfolio
                 </button>
-                <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); railNavigate("strategy"); if (chatDrawerOpen) toggleChatDrawer(); }}>
+                <button aria-current={rightView === "plan" ? "page" : undefined} className={`mobileMenuSheetItem${rightView === "plan" ? " mobileMenuSheetItemActive" : ""}`} onClick={() => { setMobileMoreOpen(false); railNavigate("strategy"); if (chatDrawerOpen) toggleChatDrawer(); }}>
                   <Icon name="plan" size={18} strokeWidth={1.5} />
                   {VIEW_TITLES.plan}
                 </button>
-                <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); railNavigate("opportunities"); if (chatDrawerOpen) toggleChatDrawer(); }}>
+                <button aria-current={rightView === "ideas" || rightView === "ipo" ? "page" : undefined} className={`mobileMenuSheetItem${rightView === "ideas" || rightView === "ipo" ? " mobileMenuSheetItemActive" : ""}`} onClick={() => { setMobileMoreOpen(false); railNavigate("opportunities"); if (chatDrawerOpen) toggleChatDrawer(); }}>
                   <Icon name="ideas" size={18} strokeWidth={1.5} />
                   {VIEW_TITLES.ideas}
                 </button>
-                <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); railNavigate("opportunities"); changeView("saved"); if (chatDrawerOpen) toggleChatDrawer(); }}>
+                <button aria-current={rightView === "saved" ? "page" : undefined} className={`mobileMenuSheetItem${rightView === "saved" ? " mobileMenuSheetItemActive" : ""}`} onClick={() => { setMobileMoreOpen(false); railNavigate("opportunities"); changeView("saved"); if (chatDrawerOpen) toggleChatDrawer(); }}>
                   <Icon name="watch" size={18} strokeWidth={1.5} />
                   {VIEW_TITLES.saved}
                 </button>
@@ -1789,7 +1789,7 @@ export function AppLayout() {
                 <div className="mobileMenuSheetDivider" />
               </>
             )}
-            <div className="mobileMenuSheetGroupLabel">Setup actions</div>
+            <div className="mobileMenuSheetGroupLabel">Tools</div>
             <button className="mobileMenuSheetItem" onClick={() => { setMobileMoreOpen(false); setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) }); }}>
               <Icon name="goal" size={18} strokeWidth={1.5} />
               Set target

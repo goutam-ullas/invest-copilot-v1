@@ -30,6 +30,7 @@ describe("SectionNav", () => {
     );
     expect(screen.getByText("What needs attention now")).toBeInTheDocument();
     expect(container.querySelector(".sectionNavNum")).toBeNull();
+    expect(container.querySelector(".sectionNavDot")).toBeNull();
   });
 
   it("marks exactly one item current", () => {

@@ -56,6 +56,7 @@ export function RunningAnalysesBadge({ railMenu = false }: { railMenu?: boolean 
           className={`navRailBtn${open ? " navRailBtnActive" : ""}`}
           title={`${liveRuns.length} analysis${liveRuns.length > 1 ? "es" : ""} running`}
           aria-label={`${liveRuns.length} analyses running`}
+          data-tooltip={`${liveRuns.length} analysis${liveRuns.length > 1 ? "es" : ""} running`}
           style={{ color: "var(--accent)" }}
         >
           <span

@@ -135,6 +135,7 @@ export function WorkspaceSwitcher({ railMenu = false, hideWhenEmpty = false }: {
           className={`navRailBtn${open ? " navRailBtnActive" : ""}`}
           title={current ? `Workspace: ${current.name}` : "Research workspaces"}
           aria-label="Research workspaces"
+          data-tooltip={current ? `Workspace: ${current.name}` : "Research workspaces"}
         >
           <Icon name="spaces" size={18} />
           <span className="navRailLabel">Spaces</span>
@@ -160,7 +161,7 @@ export function WorkspaceSwitcher({ railMenu = false, hideWhenEmpty = false }: {
         <div
           style={{
             ...(railMenu
-              ? { position: "fixed" as const, left: 56, bottom: 12 }
+              ? { position: "fixed" as const, left: 64, bottom: 12 }
               : { position: "absolute" as const, top: 36, right: 0 }),
             zIndex: 60,
             width: "min(280px, calc(100vw - 24px))", maxHeight: 380, overflowY: "auto",

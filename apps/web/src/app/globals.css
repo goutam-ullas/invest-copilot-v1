@@ -5755,17 +5755,15 @@ body.dawo-app-active .landing {
    keyDown handler in SymbolDetailScreen. */
 /* ── NavRail (LEFT product spine) ─────────────────────────────── */
 .navRail {
-  width: 68px;
+  width: 56px;
   flex-shrink: 0;
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--card) 96%, transparent), color-mix(in srgb, var(--bg) 88%, transparent)),
-    var(--card);
-  border-right: 1px solid color-mix(in srgb, var(--border) 86%, transparent);
+  background: color-mix(in srgb, var(--bg) 94%, var(--card));
+  border-right: 1px solid color-mix(in srgb, var(--border) 58%, transparent);
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 10px 6px 0;
-  gap: 4px;
+  padding: 9px 7px 0;
+  gap: 3px;
 }
 .navRailTop {
   width: 100%;
@@ -5776,22 +5774,21 @@ body.dawo-app-active .landing {
 }
 .navRailBtn {
   position: relative;
-  width: 56px;
-  min-height: 46px;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
   background: none;
   border: none;
-  border-radius: 10px;
+  border-radius: 9px;
   color: var(--muted);
   cursor: pointer;
-  transition: background 0.15s, color 0.15s, box-shadow 0.15s, transform 0.15s;
+  transition: background 0.14s ease, color 0.14s ease;
 }
 .navRailBtn:hover {
-  background: color-mix(in srgb, var(--card2) 78%, transparent);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text);
 }
 .navRailBtn:focus-visible {
@@ -5800,34 +5797,45 @@ body.dawo-app-active .landing {
 }
 .navRailBtnActive {
   color: var(--text);
-  background: var(--accent-bg, rgba(26,143,212,0.12));
-  box-shadow: inset 0 0 0 1px var(--accent-border, color-mix(in srgb, var(--accent) 26%, transparent));
-}
-.navRailBtnActive::before {
-  content: "";
-  position: absolute;
-  left: -6px;
-  top: 11px;
-  bottom: 11px;
-  width: 2px;
-  border-radius: 999px;
-  background: var(--accent);
+  background: color-mix(in srgb, var(--text) 10%, transparent);
 }
 .navRailBtn svg {
   flex-shrink: 0;
-  transition: color 0.15s, transform 0.15s;
+  transition: color 0.14s ease;
 }
-.navRailBtn:hover svg { transform: translateY(-1px); }
-.navRailBtnActive svg { color: var(--accent); }
+.navRailBtnActive svg { color: currentColor; }
 .navRailLabel {
-  max-width: 52px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: none;
+}
+.navRailBtn[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  z-index: 120;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translate(3px, -50%);
+  width: max-content;
+  max-width: 220px;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--text) 94%, var(--card));
+  color: var(--bg);
+  box-shadow: 0 8px 24px rgba(var(--overlay-rgb), 0.18);
+  font-size: 0.72rem;
+  font-weight: 560;
+  line-height: 1.2;
   white-space: nowrap;
-  font-size: 0.56rem;
-  font-weight: 650;
-  letter-spacing: 0;
-  line-height: 1;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease, transform 0.12s ease;
+  transition-delay: 0s;
+}
+.navRailBtn[data-tooltip]:hover::after,
+.navRailBtn[data-tooltip]:focus-visible::after {
+  opacity: 1;
+  transform: translate(0, -50%);
+  transition-delay: 0.38s;
 }
 .navRailBadge {
   margin-top: auto;
@@ -5846,26 +5854,23 @@ body.dawo-app-active .landing {
 /* ── AppRail (2026-06-16): full nav rail replacing the top header ─────── */
 .navRail { height: 100%; padding-bottom: 0; }
 .navRailLogo {
-  width: 56px; height: 38px;
+  width: 40px; height: 40px;
   display: flex; align-items: center; justify-content: center;
-  background: color-mix(in srgb, var(--card2) 56%, transparent);
-  border: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
-  border-radius: 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
   padding: 0; cursor: pointer;
-  margin-bottom: 5px;
+  margin-bottom: 4px;
   color: var(--text);
-  transition: background 0.15s, border-color 0.15s;
+  transition: background 0.14s ease;
 }
 .navRailLogo:hover {
-  background: color-mix(in srgb, var(--card2) 86%, transparent);
-  border-color: var(--border-strong, var(--border));
+  background: color-mix(in srgb, var(--text) 7%, transparent);
 }
-.navRailWordmark {
-  font-size: 0.74rem;
-  font-weight: 750;
-  letter-spacing: 0;
-  color: var(--text);
-  line-height: 1;
+.navRailLogoMark {
+  width: 24px;
+  height: auto;
+  display: block;
 }
 .navRailBottom {
   margin-top: auto;
@@ -5889,7 +5894,7 @@ body.dawo-app-active .landing {
 /* Rail menus open as fixed panels from the bottom-left — escapes the
    .appLayoutBody overflow:hidden clip and the narrow rail column. */
 .navRailPopover {
-  position: fixed; left: 76px; bottom: 12px; z-index: 100;
+  position: fixed; left: 64px; bottom: 12px; z-index: 100;
   min-width: 184px;
   background: var(--card); border: 1px solid var(--border);
   border-radius: 10px; box-shadow: var(--elev-3, 0 10px 32px rgba(0,0,0,0.32));
@@ -5922,10 +5927,10 @@ body.dawo-app-active .landing {
   margin-bottom: 1px;
 }
 .navRailDivider {
-  width: 42px;
+  width: 24px;
   height: 1px;
-  background: color-mix(in srgb, var(--border) 78%, transparent);
-  margin: 6px 0;
+  background: color-mix(in srgb, var(--border) 52%, transparent);
+  margin: 7px 0;
   flex-shrink: 0;
 }
 
@@ -7424,20 +7429,27 @@ body.dawo-app-active .landing {
   align-items: center;
   gap: 12px;
   width: 100%;
-  padding: 14px 20px;
+  min-height: 40px;
+  padding: 9px 10px;
   background: none;
   border: none;
   color: var(--text);
-  font-size: 0.92rem;
+  font-size: 0.88rem;
   font-family: inherit;
   cursor: pointer;
-  border-radius: 10px;
-  transition: background 0.12s;
+  border-radius: 8px;
+  transition: background 0.12s ease, color 0.12s ease;
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;
 }
+.mobileMenuSheetItem:hover,
 .mobileMenuSheetItem:active {
-  background: var(--accent-bg, rgba(26,143,212,0.08));
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+.mobileMenuSheetItemActive {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text);
+  font-weight: 620;
 }
 .mobileMenuSheetItem svg {
   color: var(--muted);
@@ -7448,16 +7460,16 @@ body.dawo-app-active .landing {
 /* ── Mobile chat-home (NEXT_PUBLIC_MOBILE_CHAT_HOME) — base styles ──── */
 /* The hamburger lives in the TopNav; hidden on desktop, shown ≤768px. */
 .topNavMobileMenu { display: none; }
-.mobileMenuSheetBrand { padding: 4px 14px 10px; }
-.mobileMenuSheetWordmark { font-size: 1.2rem; font-weight: 700; color: var(--text); font-family: Georgia, "Times New Roman", serif; }
-.mobileMenuSheetTag { display: block; font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
-.mobileMenuSheetDivider { height: 1px; background: var(--border-soft, var(--border)); margin: 6px 12px; }
+.mobileMenuSheetBrand { padding: 7px 10px 11px; }
+.mobileMenuSheetWordmark { font-size: 1rem; font-weight: 680; color: var(--text); font-family: inherit; }
+.mobileMenuSheetTag { display: block; font-size: 0.68rem; color: var(--muted); margin-top: 2px; }
+.mobileMenuSheetDivider { height: 1px; background: color-mix(in srgb, var(--border) 54%, transparent); margin: 7px 10px; }
 .mobileMenuSheetGroupLabel {
-  padding: 10px 14px 4px;
-  font-size: 0.66rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  padding: 9px 10px 4px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--muted);
 }
 .mobileMenuSheetAccount {
@@ -8064,12 +8076,12 @@ body.dawo-app-active .landing {
   /* The menu = a left slide-in drawer (account pinned at the bottom via the
      base rule's display:flex column + .mobileMenuSheetAccount margin-top:auto). */
   .mobileChatHome .mobileMenuSheet {
-    top: 0; bottom: 0; left: 0; right: auto;
-    width: min(86vw, 330px);
-    border-top: none; border-right: 1px solid var(--border);
-    border-radius: 0 16px 16px 0;
-    padding: 14px 8px calc(env(safe-area-inset-bottom, 8px) + 8px);
-    box-shadow: 8px 0 30px rgba(0,0,0,0.35);
+    top: 8px; bottom: 8px; left: 8px; right: auto;
+    width: min(82vw, 304px);
+    border: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+    border-radius: 12px;
+    padding: 10px 8px calc(env(safe-area-inset-bottom, 8px) + 8px);
+    box-shadow: 0 18px 60px rgba(0,0,0,0.24);
     animation: mobileDrawerIn 0.2s ease-out;
     overflow-y: auto;
   }
@@ -9756,32 +9768,28 @@ body.dawo-app-active .landing {
   color: var(--accent); background: none; border: none; cursor: pointer;
   text-decoration: underline; padding: 0;
 }
-/* ── SectionNav — contextual toolbar shared by Portfolio, Decisions and
-   Research. Replaces the old numbered strip with workspace-style modes. ── */
+/* ── SectionNav — contextual mode switcher shared by product surfaces. ── */
 .sectionNav {
-  display: grid;
-  grid-template-columns: minmax(150px, 0.7fr) minmax(0, 1.6fr);
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px 16px;
-  padding: 7px 10px;
-  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
-  border-radius: 10px;
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--card) 94%, transparent), color-mix(in srgb, var(--card2) 82%, transparent)),
-    var(--card);
-  box-shadow: 0 10px 28px -24px rgba(var(--overlay-rgb), 0.35);
+  justify-content: space-between;
+  gap: 8px 18px;
+  padding: 7px 2px 11px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 58%, transparent);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 .sectionNavContext {
+  flex: 1 1 190px;
   min-width: 0;
   display: grid;
   gap: 2px;
 }
 .sectionNavTitle {
-  /* Same treatment as `.viewHeaderTitle`, which is what Today uses — 0.95rem,
-     700, normal case, primary ink. It was uppercase and small, which made the
-     one word naming the tab read as a category label rather than as the
-     heading it is, and made these tabs look unlike Today for no reason. */
-  color: var(--text); font-weight: 700; font-size: 0.95rem; white-space: nowrap;
+  color: var(--text); font-weight: 650; font-size: 0.91rem; white-space: nowrap;
 }
 .sectionNavActiveHint {
   overflow: hidden;
@@ -9792,53 +9800,45 @@ body.dawo-app-active .landing {
   white-space: nowrap;
 }
 .sectionNavItems {
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
-  justify-content: flex-end;
-  gap: 5px;
-  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 2px;
+  flex-wrap: nowrap;
+  padding: 3px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 4.5%, transparent);
 }
 .sectionNavItem {
   appearance: none;
   min-height: 31px;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  border: 1px solid transparent;
-  border-radius: 8px;
+  border: 0;
+  border-radius: 7px;
   background: transparent;
-  padding: 5px 9px;
-  font-size: 0.79rem;
-  font-weight: 650;
+  padding: 6px 10px;
+  font-size: 0.78rem;
+  font-weight: 560;
   color: var(--text-2, var(--muted));
   cursor: pointer;
   white-space: nowrap;
-  transition: color .15s, border-color .15s, background .15s;
+  transition: color .14s ease, background .14s ease, box-shadow .14s ease;
 }
 .sectionNavItem:hover:not(:disabled) {
   color: var(--text);
-  background: color-mix(in srgb, var(--card2) 78%, transparent);
-  border-color: var(--border-soft, var(--border));
+  background: color-mix(in srgb, var(--text) 5.5%, transparent);
 }
 .sectionNavItem:disabled { opacity: 0.4; cursor: not-allowed; }
 .sectionNavItemActive {
   color: var(--text);
-  background: var(--accent-bg, rgba(26,143,212,0.12));
-  border-color: var(--accent-border, color-mix(in srgb, var(--accent) 30%, var(--border)));
-  box-shadow: 0 1px 0 rgba(255,255,255,0.05) inset;
+  background: var(--card);
+  box-shadow: 0 1px 2px rgba(var(--overlay-rgb), 0.12), inset 0 0 0 1px color-mix(in srgb, var(--border) 45%, transparent);
 }
-.sectionNavDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: currentColor;
-  opacity: 0.34;
-  flex: 0 0 auto;
-}
-.sectionNavItemActive .sectionNavDot { color: var(--accent); opacity: 1; }
 .sectionNavItemLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sectionNavNotice {
-  grid-column: 1 / -1;
+  flex: 1 0 100%;
   color: var(--text-2, var(--muted));
   font-size: 0.78rem;
   line-height: 1.45;
@@ -9846,10 +9846,8 @@ body.dawo-app-active .landing {
 }
 @media (max-width: 768px) {
   .sectionNav {
-    grid-template-columns: 1fr;
     gap: 8px;
-    padding: 7px 8px;
-    border-radius: 8px;
+    padding: 6px 0 10px;
   }
   .sectionNavItems {
     justify-content: flex-start;
@@ -9862,7 +9860,7 @@ body.dawo-app-active .landing {
   .sectionNavItem {
     flex: 0 0 auto;
     min-height: 30px;
-    padding: 5px 8px;
+    padding: 6px 9px;
     font-size: 0.76rem;
   }
   .sectionNavActiveHint { white-space: normal; }

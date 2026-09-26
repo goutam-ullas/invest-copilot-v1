@@ -21,6 +21,7 @@
 
 import { useAuth } from "@/providers/AuthProvider";
 import { supabase } from "@/lib/supabase";
+import Image from "next/image";
 import React, { useEffect, useRef, useState } from "react";
 import type { Screen } from "./AppLayout";
 import type { ViewId } from "@/components/views/ViewSelector";
@@ -124,7 +125,7 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
       <div className="navRailTop">
         {/* Brand mark = the conversation home (Dawo). Clicking it goes to / focuses Dawo. */}
         <button type="button" className="navRailLogo" onClick={onGoHome || (() => onNavigate("portfolio"))} title="Dawo" aria-label="Go to Dawo">
-          <span className="navRailWordmark rd-display">Dawo</span>
+          <Image className="navRailLogoMark" src="/logo-mark.png" alt="" width={24} height={22} />
         </button>
 
         <div className="navRailDivider" />
@@ -134,7 +135,11 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
             flag-off omits it (byte-identical). Deploy is folded into Markets'
             CTA, so it has no rail item; the `#deploy` route still works. */}
         {railItems.map((item) => {
-          const active = rightView === item.view;
+          const active = item.view === "portfolio"
+            ? rightView === "portfolio" || rightView === "positions"
+            : item.view === "ideas"
+              ? rightView === "ideas" || rightView === "ipo"
+              : rightView === item.view;
           return (
             <button
               key={item.view}
@@ -142,6 +147,8 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
               className={`navRailBtn${active ? " navRailBtnActive" : ""}`}
               onClick={() => selectNav(item)}
               title={item.label}
+              aria-label={item.label}
+              data-tooltip={item.label}
               aria-current={active ? "page" : undefined}
             >
               <RailIcon name={item.icon} />
@@ -157,13 +164,13 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
             <div className="navRailDivider" />
             <div className="navRailGroup navRailWorkspaceGroup" aria-label="Conversation controls">
               {onNewChat && (
-                <button type="button" className="navRailBtn" onClick={onNewChat} title="New conversation" aria-label="New conversation">
+                <button type="button" className="navRailBtn" onClick={onNewChat} title="New conversation" aria-label="New conversation" data-tooltip="New conversation">
                   <RailIcon name="newChatPlus" />
                   <span className="navRailLabel rd-display">New</span>
                 </button>
               )}
               {onToggleSessions && (
-                <button type="button" className={`navRailBtn${sessionsOpen ? " navRailBtnActive" : ""}`} onClick={onToggleSessions} title={sessionsOpen ? "Back to Dawo" : "Conversation history"} aria-label="Conversation history">
+                <button type="button" className={`navRailBtn${sessionsOpen ? " navRailBtnActive" : ""}`} onClick={onToggleSessions} title={sessionsOpen ? "Back to Dawo" : "Conversation history"} aria-label="Conversation history" data-tooltip={sessionsOpen ? "Back to Dawo" : "Conversation history"}>
                   <RailIcon name="sessions" />
                   <span className="navRailLabel rd-display">History</span>
                 </button>
@@ -177,11 +184,11 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
         {isDemoSession ? (
           <>
             <RunningAnalysesBadge railMenu />
-            <a href="/signup" className="navRailBtn" title="Create a free account" aria-label="Sign up free" style={{ color: "var(--accent)", textDecoration: "none" }}>
+            <a href="/signup" className="navRailBtn" title="Create a free account" aria-label="Sign up free" data-tooltip="Sign up free" style={{ color: "var(--accent)", textDecoration: "none" }}>
               <RailIcon name="signup" />
               <span className="navRailLabel rd-display">Sign up</span>
             </a>
-            <button type="button" className="navRailBtn" onClick={handleExitDemo} title="Exit demo" aria-label="Exit demo">
+            <button type="button" className="navRailBtn" onClick={handleExitDemo} title="Exit demo" aria-label="Exit demo" data-tooltip="Exit demo">
               <RailIcon name="signout" />
               <span className="navRailLabel rd-display">Exit demo</span>
             </button>
@@ -200,6 +207,7 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
                   onClick={() => setMenu((m) => (m === "more" ? null : "more"))}
                   title="More"
                   aria-label="More"
+                  data-tooltip="More"
                   aria-expanded={menu === "more"}
                 >
                   <RailIcon name="more" />
@@ -238,6 +246,7 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
                 onClick={() => setMenu((m) => (m === "actions" ? null : "actions"))}
                 title="Quick actions"
                 aria-label="Quick actions"
+                data-tooltip="Quick actions"
                 aria-expanded={menu === "actions"}
               >
                 <RailIcon name="newChatPlus" />

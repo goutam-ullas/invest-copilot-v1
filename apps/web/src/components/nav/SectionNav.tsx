@@ -6,9 +6,8 @@
  * Portfolio, Decisions and Research each grew their own — a jump bar, a stage
  * rail and a row of pills — which meant three visual languages for the same
  * idea and no way to tell, from the shape of the thing, that you were looking
- * at the same kind of control. This is that control: surface context on the
- * left, section modes in the middle, and the active section's purpose
- * underneath.
+ * at the same kind of control. This is that control: quiet surface context on
+ * the left and one compact mode switcher on the right.
  *
  * `gate` is what makes the Plan rail different from the other two, and it is
  * the only difference that should exist. There a later step genuinely cannot
@@ -66,7 +65,6 @@ export function SectionNav<K extends string>({
               onClick={() => !item.disabled && onSelect(item.key)}
               className={`sectionNavItem${isActive ? " sectionNavItemActive" : ""}`}
             >
-              <span className="sectionNavDot" aria-hidden />
               <span className="sectionNavItemLabel">{item.label}</span>
             </button>
           );
