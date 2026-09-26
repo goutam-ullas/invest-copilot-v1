@@ -41,6 +41,7 @@ import { requestTaxCostMapFocus, TAX_COST_MAP_HASH } from "@/lib/taxCostFocus";
 import { buildWorkspaceOrganization, rankByWorkspacePriority, type WorkspaceDecisionCandidate, type WorkspaceHealthMetricId, type WorkspaceRead } from "@/lib/workspaceOrganizer";
 import { applyDecisionPreferences, applyHealthPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
 import { clearDemoHandoff, readDemoHandoff, type DemoHandoff } from "@/lib/demoHandoff";
+import { InsightFeedback } from "@/components/insights/InsightFeedback";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
@@ -2642,15 +2643,15 @@ function PortfolioDecisionInbox({
         <div className="portfolioDecisionInboxCopy">
           <div className="portfolioDecisionInboxKicker">Decisions worth reviewing</div>
           <h2 className="portfolioDecisionInboxTitle rd-display">
-            What should you decide about this portfolio first?
+            What did Dawo find that can change a decision?
           </h2>
           <p className="portfolioDecisionInboxText">
-            Dawo ranked the places where size, evidence, tax, related exposure, or risk can change the next step.
-            {lead ? ` It would start with ${lead.title}.` : ""}
+            Ranked by what is new, material, decision-relevant, and supported by the available data.
+            {lead?.insight ? ` Start here: ${lead.insight.headline}` : lead ? ` Start with ${lead.title}.` : ""}
           </p>
         </div>
         <div className="portfolioDecisionInboxAside">
-          <span>Choose one. Decisions and Research adapt around that decision.</span>
+          <span>Choose a finding. Decisions and Research adapt around the question it raises.</span>
           {hiddenCount > 0 && (
             <button type="button" className="portfolioDecisionInboxGhost" onClick={onRestore}>
               Restore {hiddenCount}
@@ -2677,14 +2678,19 @@ function PortfolioDecisionInbox({
                 <div className="portfolioDecisionCardTop">
                   <div>
                     <div className="portfolioDecisionCardKicker">
-                      {index === 0 ? "Dawo's first" : candidate.subtitle}
+                      {index === 0 ? "Most decision-changing" : candidate.subtitle}
                     </div>
                     <h3 className="portfolioDecisionCardTitle">{candidate.title}</h3>
                   </div>
                   {active && <span className="portfolioDecisionCardBadge">Selected</span>}
                   {isPinned && <span className="portfolioDecisionCardBadge">Kept first</span>}
                 </div>
-                <p className="portfolioDecisionCardReason">{candidate.reason}</p>
+                <p className="portfolioDecisionCardReason">
+                  {candidate.insight?.headline ?? candidate.reason}
+                </p>
+                {candidate.insight && (
+                  <p className="portfolioDecisionCardConsequence">{candidate.insight.whyItMatters}</p>
+                )}
                 <div className="portfolioDecisionEvidence">
                   {candidate.evidence.slice(0, 3).map((item) => (
                     <span
@@ -2696,6 +2702,13 @@ function PortfolioDecisionInbox({
                     </span>
                   ))}
                 </div>
+                {candidate.insight && (
+                  <InsightFeedback
+                    insightId={candidate.insight.id}
+                    surface="portfolio"
+                    score={candidate.insight.score}
+                  />
+                )}
                 <div className="portfolioDecisionCardActions">
                   <button type="button" className="portfolioDecisionActionPrimary" onClick={() => onSelect(candidate)}>
                     {active ? "Open in Decisions" : actionLabel}
@@ -2747,6 +2760,13 @@ function portfolioActiveDecisionCopy(candidate: WorkspaceDecisionCandidate): {
   planLabel: string;
 } {
   const symbol = candidate.symbol ?? candidate.symbols[0] ?? "this holding";
+  if (candidate.insight) {
+    return {
+      title: candidate.insight.headline,
+      body: candidate.insight.whyItMatters,
+      planLabel: candidate.type === "theme_cluster" ? "Work the cluster" : candidate.type === "whole_mix" ? "Shape the mix" : "Test the decision",
+    };
+  }
   if (candidate.type === "single_name") {
     return {
       title: `${symbol} is the portfolio decision in focus.`,

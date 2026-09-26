@@ -61,10 +61,11 @@ describe("ConsultationPage states", () => {
     expect(screen.getByTestId("decision-paths")).toBeTruthy();
     expect(screen.getByText("What matters first")).toBeTruthy();
     expect(screen.getByText("Decision paths")).toBeTruthy();
-    expect(screen.getByText("Market bar")).toBeTruthy();
     expect(screen.getByText("Read quality")).toBeTruthy();
-    expect(screen.getByText("Plausibility")).toBeTruthy();
-    expect(screen.getByText(/Revenue growth is near the recent regime/)).toBeTruthy();
+    expect(screen.getAllByText("Evidence").length).toBeGreaterThan(0);
+    expect(screen.getByText(/ACME's price needs Revenue growth/)).toBeTruthy();
+    expect(screen.getByText(/That gap is the assumption the position must earn/)).toBeTruthy();
+    expect(screen.getByLabelText("Rate this insight")).toBeTruthy();
     expect(screen.getByText(/ACME is not currently held here/)).toBeTruthy();
     expect(screen.getByText("Watch it")).toBeTruthy();
     expect(screen.getByText("Set the trigger")).toBeTruthy();
@@ -307,6 +308,36 @@ describe("what will tell us", () => {
     expect(screen.getByText(/last print 2026-07 \(25100\)/)).toBeTruthy();
     expect(screen.getByText(/unsourced/)).toBeTruthy();
     expect(screen.getByText("source ↗").getAttribute("href")).toContain("A34SNO");
+  });
+
+  it("does not present a materially stale saved threshold as a current holding condition", async () => {
+    const { WatchPanel } = await import("@/components/symbol/consult/blocks");
+    const c = {
+      symbol: "META",
+      drivers: {
+        apps: {
+          label: "Family of Apps revenue",
+          price_implied: { value: 0.328 },
+          reported: { n_observations: 8 },
+        },
+      },
+      watches: [{
+        id: 1,
+        driver_id: "apps",
+        label: "Next growth print",
+        conditions: [{
+          id: "stale",
+          kind: "series",
+          note: "Next print clears the read's bar",
+          fired: false,
+          detail: "holding: 14.0%; fires >= 78.9%",
+        }],
+      }],
+    } as unknown as import("@/lib/types").DriverConsultation;
+
+    render(<WatchPanel c={c} />);
+    expect(screen.getByText(/refresh needed/)).toBeTruthy();
+    expect(screen.getByText(/current read uses \+32\.8%/)).toBeTruthy();
   });
 
   it("does not turn a single tagged claim into a directional evidence lean", async () => {

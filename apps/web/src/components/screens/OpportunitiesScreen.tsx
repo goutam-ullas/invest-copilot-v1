@@ -50,6 +50,8 @@ import { fmtFilterChip, SCREEN_PRESETS } from "@/lib/screenerFilters";
 import { buildWorkspaceOrganization, researchReasonForSymbol, type WorkspaceDecisionCandidate, type WorkspaceRead } from "@/lib/workspaceOrganizer";
 import { applyDecisionPreferences, applyResearchPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
 import { trackEvent } from "@/providers/PostHogProvider";
+import { makeRankedInsight } from "@/lib/insightPolicy";
+import { InsightFeedback } from "@/components/insights/InsightFeedback";
 
 export type OppView = "ideas" | "themes" | "saved" | "sectors" | "macro" | "ipo";
 
@@ -1501,6 +1503,35 @@ function WatchSurface({
     companyViews.length > 0 ? `${companyViews.length} company view${companyViews.length === 1 ? "" : "s"}` : null,
     savedReads.length > 0 ? `${savedReads.length} supporting read${savedReads.length === 1 ? "" : "s"}` : null,
   ].filter(Boolean).join(", ");
+  const scheduledCompanyViews = [...quietCompanyViews]
+    .filter((decision) => Boolean(decision.revisit_by))
+    .sort((a, b) => new Date(a.revisit_by!).getTime() - new Date(b.revisit_by!).getTime());
+  const nextScheduled = [...decisions]
+    .filter((decision) => Boolean(decision.revisit_by))
+    .sort((a, b) => new Date(a.revisit_by!).getTime() - new Date(b.revisit_by!).getTime())[0] ?? null;
+  const priorityCompanyViews = scheduledCompanyViews.slice(0, 3);
+  const priorityIds = new Set(priorityCompanyViews.map((decision) => String(decision.id)));
+  const remainingCompanyViews = quietCompanyViews.filter((decision) => !priorityIds.has(String(decision.id)));
+  const watchInsight = due.length > 0
+    ? makeRankedInsight({
+      id: `watch:due:${due[0]?.id ?? "record"}`,
+      headline: `${due[0]?.symbol === "PORTFOLIO" ? "A portfolio decision" : due[0]?.symbol ?? "A saved decision"} crossed a condition and needs review.`,
+      whyItMatters: due[0]?.revisit_conditions?.[0] ?? due[0]?.revisit_condition ?? "The saved reason or target may no longer fit the latest evidence.",
+      dimensions: { novelty: 0.96, materiality: 0.9, decisionLeverage: 1, confidence: 0.92, obviousness: 0 },
+    })
+    : nextScheduled
+      ? makeRankedInsight({
+        id: `watch:next:${nextScheduled.id}`,
+        headline: `No condition crossed. ${nextScheduled.symbol === "PORTFOLIO" ? "The portfolio decision" : nextScheduled.symbol} is the next scheduled review on ${formatWatchDate(nextScheduled.revisit_by!)}.`,
+        whyItMatters: nextScheduled.revisit_conditions?.[0] ?? nextScheduled.revisit_condition ?? "The record remains valid until that review or an observable condition changes.",
+        dimensions: { novelty: 0.72, materiality: 0.68, decisionLeverage: 0.78, confidence: 0.94, obviousness: 0.08 },
+      })
+      : makeRankedInsight({
+        id: "watch:no-scheduled-review",
+        headline: `No condition crossed, but none of the ${openCount} open records has a scheduled review date.`,
+        whyItMatters: "The monitors can catch observable conditions, but time-based decisions may remain quiet indefinitely unless a review date is recorded.",
+        dimensions: { novelty: 0.78, materiality: 0.7, decisionLeverage: 0.86, confidence: 0.96, obviousness: 0.04 },
+      });
 
   if (loading && !hasAnything) {
     return <div style={{ padding: "28px 4px", color: "var(--muted)", fontSize: "0.85rem" }}>Loading what Dawo is watching…</div>;
@@ -1513,17 +1544,14 @@ function WatchSurface({
           {standalone ? "Watch" : "Decision watch"}
         </div>
         <h1 style={{ margin: 0, color: "var(--text)", fontSize: standalone ? "1.35rem" : "1.1rem", lineHeight: 1.25, letterSpacing: 0 }}>
-          {due.length > 0
-            ? `${due.length} decision${due.length === 1 ? " needs" : "s need"} attention.`
-            : userDecisions.length > 0
-              ? `Dawo checked ${userDecisions.length} decision${userDecisions.length === 1 ? "" : "s"}. No condition needs attention.`
-              : companyViews.length > 0
-                ? `Dawo checked ${companyViews.length} saved company view${companyViews.length === 1 ? "" : "s"}. No condition needs attention.`
-              : "Turn a decision into something Dawo can watch."}
+          {hasAnything ? watchInsight.headline : "Turn a decision into something Dawo can watch."}
         </h1>
         <p style={{ margin: 0, color: "var(--text-2)", fontSize: "0.84rem", lineHeight: 1.6 }}>
-          Saved decisions keep the reason, target, accepted route, and conditions that should bring the decision back. When nothing needs attention, this page should still tell you what Dawo checked and what remains on watch.
+          {hasAnything
+            ? watchInsight.whyItMatters
+            : "Saved decisions keep the reason, target, accepted route, and conditions that should bring the decision back."}
         </p>
+        {hasAnything && <InsightFeedback insightId={watchInsight.id} surface="watch" score={watchInsight.score} />}
       </header>
 
       {!hasAnything ? (
@@ -1557,8 +1585,21 @@ function WatchSurface({
           {quietUserDecisions.length > 0 && <DecisionWatchGroup title="Quiet decisions" items={quietUserDecisions} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />}
           {resolvedUserDecisions.length > 0 && <DecisionWatchGroup title="Resolved decisions" items={resolvedUserDecisions} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />}
 
-          {quietCompanyViews.length > 0 && (
-            <DecisionWatchGroup title="Watched company views" items={quietCompanyViews} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />
+          {priorityCompanyViews.length > 0 && (
+            <DecisionWatchGroup title="Next company checks" items={priorityCompanyViews} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />
+          )}
+
+          {remainingCompanyViews.length > 0 && (
+            <details style={{ borderTop: "1px solid var(--border)", paddingTop: 10 }}>
+              <summary style={{ cursor: "pointer", color: "var(--text-2)", fontSize: "0.8rem", fontWeight: 700 }}>
+                Watched company views ({remainingCompanyViews.length})
+              </summary>
+              <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
+                {remainingCompanyViews.map((decision) => (
+                  <DecisionWatchRow key={String(decision.id)} decision={decision} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />
+                ))}
+              </div>
+            </details>
           )}
 
           <details style={{ borderTop: "1px solid var(--border)", paddingTop: 10 }}>

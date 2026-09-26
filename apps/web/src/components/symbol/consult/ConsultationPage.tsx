@@ -14,6 +14,8 @@ import { LoadingState } from "@/components/shared/LoadingState";
 import { useAuth } from "@/providers/AuthProvider";
 import type { DecisionPathAction, DecisionPathIntent } from "@/lib/planDecisionIntent";
 import { fmtLevel, fmtPct, humanize } from "./format";
+import { makeRankedInsight, type RankedInsight } from "@/lib/insightPolicy";
+import { InsightFeedback } from "@/components/insights/InsightFeedback";
 
 /** Rates typed into the landing page's hero table, carried into the You
  *  column when the visitor follows "record it in the demo". */
@@ -63,40 +65,6 @@ function marketBarCopy(c: DriverConsultation, driverId: string | null): string {
     : blocked
       ? `${row.label || humanize(driverId || "")}: this line is not admitted as a standalone price solve until its reported line is mapped.`
       : `${row.label || humanize(driverId || "")}: this line cannot reproduce today's price on its own.`;
-}
-
-function plausibilityCopy(row: DriverRow | null | undefined, driverId: string | null): string {
-  if (!row || !driverId) return "No dominant priced driver is available yet, so the read should be treated as incomplete.";
-  const blocked = !!row.analysis_admission?.status && row.analysis_admission.status !== "admitted";
-  const need = blocked ? null : finite(row.price_implied?.value);
-  const trend = finite(row.trend?.path?.[0]);
-  const last = finite(row.reported?.value);
-  const label = row.label || humanize(driverId);
-  if (blocked) return `${label} has computed sensitivity, but Dawo is holding back the standalone solve until the reported line is mapped cleanly.`;
-  if (need == null) return `${label} cannot carry today's price alone; the useful question is which combination of drivers would.`;
-  const refs = [trend, last].filter((v): v is number => v != null);
-  if (!refs.length) return `${label} has a price-implied bar, but not enough observed history to judge whether that bar is demanding.`;
-  const high = Math.max(...refs);
-  const low = Math.min(...refs);
-  const isRate = row.unit === "pct" || row.unit === "ratio";
-  const tight = isRate ? 0.03 : Math.abs(high || 1) * 0.08;
-  const stretch = isRate ? (row.unit === "ratio" ? 0.1 : 0.2) : Math.abs(high || 1) * 0.25;
-  const needText = fmtLevel(need, row.unit);
-  const trendText = fmtLevel(trend, row.unit);
-  const lastText = fmtLevel(last, row.unit);
-  if (need < low - tight) {
-    return `${label} is not being asked to accelerate: the bar is ${needText}, below trend (${trendText}) and last print (${lastText}).`;
-  }
-  if (need <= high + tight) {
-    return `${label} is near the recent regime: the bar is ${needText} versus trend ${trendText} and last print ${lastText}.`;
-  }
-  if (need > high + stretch) {
-    return `${label} is the stretch: the bar is ${needText}, well above both trend (${trendText}) and last print (${lastText}).`;
-  }
-  if (need > high + tight) {
-    return `${label} has to beat the recent regime: ${needText} versus trend ${trendText} and last print ${lastText}.`;
-  }
-  return `${label} sits inside the recent regime: ${needText} versus trend ${trendText} and last print ${lastText}.`;
 }
 
 function driverLabels(c: DriverConsultation): Array<[string, string]> {
@@ -183,14 +151,67 @@ function positionCopy(symbol: string, holding?: HoldingSnapshot | null, isDemo =
   return `${symbol} is ${weight}${pnl}; use your own driver values below to decide whether the position still matches the plan.`;
 }
 
+function researchLeadInsight(c: DriverConsultation, symbol: string): RankedInsight {
+  const driverId = executiveDriverId(c);
+  const row = driverId ? c.drivers?.[driverId] : null;
+  const label = row?.label || (driverId ? humanize(driverId) : "The lead driver");
+  const blocked = Boolean(row?.analysis_admission?.status && row.analysis_admission.status !== "admitted");
+  const need = blocked ? null : finite(row?.price_implied?.value);
+  const trend = finite(row?.trend?.path?.[0]);
+  const last = finite(row?.reported?.value);
+  const reference = [trend, last].filter((value): value is number => value != null);
+  const strongestReference = reference.length ? Math.max(...reference) : null;
+  const gap = need != null && strongestReference != null ? need - strongestReference : null;
+  const evidence = row?.evidence_implied;
+  const evidenceReady = Boolean(evidence && !evidence.pending && ((evidence.for ?? 0) + (evidence.against ?? 0) > 0));
+  const integrityPass = c.audit?.gate?.status !== "blocked" && c.audit?.gate?.status !== "degraded";
+
+  if (need != null) {
+    return makeRankedInsight({
+      id: `research:${symbol}:${driverId ?? "lead"}`,
+      headline: gap != null && gap > 0.005
+        ? `${symbol}'s price needs ${label} at ${fmtLevel(need, row?.unit ?? "growth")}, ${Math.abs(gap * 100).toFixed(0)} points above the stronger of trend and the last print.`
+        : `${symbol}'s price is carried most by ${label} at ${fmtLevel(need, row?.unit ?? "growth")}.`,
+      whyItMatters: gap != null && gap > 0.005
+        ? "That gap is the assumption the position must earn; the rest of the read should test it rather than retell the company story."
+        : "This is the operating line most capable of changing whether today's price and the portfolio position still make sense together.",
+      context: `${label}: trend ${fmtLevel(trend, row?.unit ?? "growth")} · last print ${fmtLevel(last, row?.unit ?? "growth")}.`,
+      dimensions: {
+        novelty: 0.96,
+        materiality: 0.9,
+        decisionLeverage: 0.95,
+        confidence: integrityPass ? (evidenceReady ? 0.9 : 0.7) : 0.42,
+        obviousness: 0.01,
+      },
+    });
+  }
+
+  return makeRankedInsight({
+    id: `research:${symbol}:${driverId ?? "lead"}`,
+    headline: blocked
+      ? `${symbol}'s lead driver is not mapped cleanly enough for a standalone price test.`
+      : `No single operating driver in this read can justify ${symbol}'s current price on its own.`,
+    whyItMatters: blocked
+      ? "A precise conclusion would create false confidence; the driver mapping should be repaired first."
+      : "The decision depends on a combination of assumptions, so a one-line bull or bear claim is not sufficient.",
+    context: marketBarCopy(c, driverId),
+    dimensions: {
+      novelty: 0.85,
+      materiality: 0.82,
+      decisionLeverage: 0.88,
+      confidence: blocked ? 0.45 : 0.76,
+      obviousness: 0.02,
+    },
+  });
+}
+
 function ExecutiveReadSummary({ c, holding, symbol, isDemo = false }: { c: DriverConsultation; holding?: HoldingSnapshot | null; symbol: string; isDemo?: boolean }) {
   const driverId = executiveDriverId(c);
   const row = driverId ? c.drivers?.[driverId] : null;
   const quality = qualityCopy(c);
+  const insight = researchLeadInsight(c, symbol);
   const items = [
-    { label: "Market bar", text: marketBarCopy(c, driverId) },
     ...(quality ? [{ label: "Read quality", text: quality }] : []),
-    { label: "Plausibility", text: plausibilityCopy(row, driverId) },
     { label: "Evidence", text: evidenceCopy(row) },
     { label: "Next check", text: watchCopy(c, driverId, row) },
     { label: "Position", text: positionCopy(symbol, holding, isDemo) },
@@ -200,6 +221,12 @@ function ExecutiveReadSummary({ c, holding, symbol, isDemo = false }: { c: Drive
              style={{ padding: "4px 0 2px", display: "grid", gap: 8 }}>
       <div style={{ fontSize: "0.7rem", letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--text-2, var(--muted))", fontWeight: 700 }}>
         What matters first
+      </div>
+      <div style={{ border: "1px solid var(--accent-border, var(--border))", borderRadius: 8, padding: "12px", background: "var(--accent-bg, var(--card2))", display: "grid", gap: 6 }}>
+        <strong style={{ color: "var(--text)", fontSize: "0.96rem", lineHeight: 1.4 }}>{insight.headline}</strong>
+        <span style={{ color: "var(--text-2)", fontSize: "0.8rem", lineHeight: 1.5 }}>{insight.whyItMatters}</span>
+        {insight.context && <span style={{ color: "var(--muted)", fontSize: "0.72rem", lineHeight: 1.4 }}>{insight.context}</span>}
+        <InsightFeedback insightId={insight.id} surface="research" score={insight.score} />
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 8 }}>
         {items.map((item) => (

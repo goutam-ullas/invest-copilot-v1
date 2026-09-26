@@ -353,8 +353,9 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain("applyDecisionPreferences(rawDecisionCandidates, preferences)");
     expect(PORTFOLIO_SCREEN_SRC).toContain("selectDecisionCandidate(candidate.id)");
     expect(PORTFOLIO_SCREEN_SRC).toContain('window.location.hash = "strategy"');
-    expect(PORTFOLIO_SCREEN_SRC).toContain("What should you decide about this portfolio first?");
-    expect(PORTFOLIO_SCREEN_SRC).toContain("Decisions and Research adapt around that decision.");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("What did Dawo find that can change a decision?");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("Decisions and Research adapt around the question it raises.");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("InsightFeedback");
     expect(GLOBALS_SRC).toContain(".portfolioDecisionInbox");
     expect(PORTFOLIO_SCREEN_SRC).toContain("PortfolioActiveDecisionLens");
     expect(PORTFOLIO_SCREEN_SRC).toContain("Active decision lens");
@@ -700,8 +701,9 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(POLICY_STAGE_SRC).toContain("Inputs to this target");
     expect(POLICY_STAGE_SRC).toContain("DecisionRecordPreview");
     expect(POLICY_STAGE_SRC).toContain("Record preview");
-    expect(DECISION_IMPACT_PANEL_SRC).toContain("What changes if you do this");
-    expect(DECISION_IMPACT_PANEL_SRC).toContain("impactNarrative");
+    expect(DECISION_IMPACT_PANEL_SRC).toContain("What Dawo found");
+    expect(DECISION_IMPACT_PANEL_SRC).toContain("decisionDeltaInsight");
+    expect(DECISION_IMPACT_PANEL_SRC).toContain("InsightFeedback");
     expect(DECISION_IMPACT_PANEL_SRC).toContain("decisionChecklist");
     expect(DECISION_IMPACT_PANEL_SRC).toContain("Decision readout");
     expect(DECISION_IMPACT_PANEL_SRC).toContain("What Dawo can trust, and what still needs a choice.");

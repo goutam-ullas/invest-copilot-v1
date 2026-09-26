@@ -4,6 +4,8 @@ import React from "react";
 import { SPACE, TYPE } from "@/components/ds/tokens";
 import { Card, Caveat, money, pct, signedPct } from "./shared";
 import type { PlanDecisionImpact } from "./PlanDecisionImpact";
+import { makeRankedInsight, type RankedInsight } from "@/lib/insightPolicy";
+import { InsightFeedback } from "@/components/insights/InsightFeedback";
 
 function toneColor(tone: "good" | "warn" | "bad" | "neutral" | undefined): string {
   if (tone === "good") return "var(--tone-good)";
@@ -22,31 +24,68 @@ function listNames(names: Array<{ symbol: string; weight: number; correlation?: 
   return names.slice(0, limit).map((item) => item.symbol).join(", ");
 }
 
-function impactNarrative(impact: PlanDecisionImpact): { title: string; body: string; focus: string } {
+function decisionDeltaInsight(impact: PlanDecisionImpact): RankedInsight {
   const moved = (impact.movedWeight ?? 0) > 0.0005;
   const added = (impact.addWeight ?? 0) > 0.0005;
   const symbol = impact.symbol ?? "this holding";
+  const riskReduction = impact.drawdownBefore != null && impact.drawdownAfter != null
+    ? Math.max(0, Math.abs(impact.drawdownBefore) - Math.abs(impact.drawdownAfter))
+    : null;
+  const relatedExposure = impact.hidden.themeWeight ?? impact.hidden.correlatedWeight;
+
   if (added) {
-    return {
-      title: `You are testing a larger ${symbol} position.`,
-      body: `The decision is not only whether you like ${symbol}. Dawo also needs to know where the extra ${money(impact.dollarsAdded, impact.currency)} comes from, whether the read supports more size, and whether related exposure is already doing the same job.`,
-      focus: "Before saving, use the mix lab or a funding route so the add has a source, not just a target.",
-    };
+    return makeRankedInsight({
+      id: `decision:${symbol}:add:${impact.targetWeight ?? "draft"}`,
+      headline: relatedExposure
+        ? `Adding ${money(impact.dollarsAdded, impact.currency)} to ${symbol} also adds to a ${pct(relatedExposure, 1)} related-exposure cluster.`
+        : `Adding ${money(impact.dollarsAdded, impact.currency)} to ${symbol} has no funding source yet.`,
+      whyItMatters: relatedExposure
+        ? "The position may look like one company, but the portfolio is already carrying the same underlying bet elsewhere."
+        : "The target is not a complete decision until Dawo can show what is sold, diluted, or replaced to fund it.",
+      context: `${symbol} would move from ${pct(impact.currentWeight, 1)} to ${pct(impact.targetWeight, 1)}.`,
+      dimensions: {
+        novelty: relatedExposure ? 0.88 : 0.6,
+        materiality: Math.min(1, (impact.addWeight ?? 0) / 0.15),
+        decisionLeverage: 0.94,
+        confidence: relatedExposure ? 0.76 : 0.9,
+        obviousness: relatedExposure ? 0.05 : 0.2,
+      },
+    });
   }
   if (moved) {
-    return {
-      title: `You are testing a smaller ${symbol} position.`,
-      body: `The trade-off is the tax and timing cost now versus the concentration left behind. Dawo is comparing dollars freed, estimated tax cost, research support, related exposure, and the replacement intent at the same time.`,
-      focus: impact.taxPoint
-        ? "If the remaining size, tax cost, and replacement design feel intentional, this target is ready to price as a route."
-        : "Tax lots are not complete enough yet to trust the sale math; use the target as a draft until the route data is filled in.",
-    };
+    return makeRankedInsight({
+      id: `decision:${symbol}:trim:${impact.targetWeight ?? "draft"}`,
+      headline: impact.taxPoint
+        ? riskReduction != null
+          ? `An estimated ${money(impact.taxPoint.total_cost, impact.currency)} frees ${money(impact.dollarsReduced, impact.currency)} and removes ${pct(riskReduction, 1)} of a 30% ${symbol} shock.`
+          : `An estimated ${money(impact.taxPoint.total_cost, impact.currency)} frees ${money(impact.dollarsReduced, impact.currency)} from ${symbol}.`
+        : `This target frees ${money(impact.dollarsReduced, impact.currency)}, but the cost cannot be trusted until the tax lots are complete.`,
+      whyItMatters: relatedExposure
+        ? `${pct(relatedExposure, 1)} remains tied to related exposure, so trimming ${symbol} alone may not remove the portfolio's underlying bet.`
+        : `The remaining question is whether ${impact.replacement.label.toLowerCase()} is the right destination for the released capital.`,
+      context: `${symbol} would move from ${pct(impact.currentWeight, 1)} to ${pct(impact.targetWeight, 1)}.`,
+      dimensions: {
+        novelty: impact.taxPoint ? 0.93 : 0.72,
+        materiality: Math.min(1, (impact.movedWeight ?? 0) / 0.15),
+        decisionLeverage: 0.98,
+        confidence: impact.taxPoint ? Math.max(0.55, impact.taxCoverage ?? 0.7) : 0.48,
+        obviousness: 0.02,
+      },
+    });
   }
-  return {
-    title: "No trade is implied yet.",
-    body: `Move the target to see the dollars, tax row, drawdown exposure, research support, and hidden exposure update for ${symbol}.`,
-    focus: "This is the safe place to test an increase, a reduction, or no change before anything becomes a saved decision.",
-  };
+  return makeRankedInsight({
+    id: `decision:${symbol}:unchanged`,
+    headline: `The current target changes neither capital nor portfolio risk from ${symbol}.`,
+    whyItMatters: "Move the target to compare a real decision; otherwise this remains a review of the existing position.",
+    context: `${symbol} remains ${pct(impact.currentWeight, 1)} of the portfolio.`,
+    dimensions: {
+      novelty: 0.22,
+      materiality: 0.18,
+      decisionLeverage: 0.58,
+      confidence: 0.98,
+      obviousness: 0.72,
+    },
+  });
 }
 
 type DecisionChecklistItem = {
@@ -194,7 +233,7 @@ export function DecisionImpactPanel({
   const symbol = impact.symbol ?? "this holding";
   const evidence = impact.evidence;
   const hidden = impact.hidden;
-  const narrative = impactNarrative(impact);
+  const insight = decisionDeltaInsight(impact);
   const checklist = decisionChecklist(impact);
   const nextAction = nextActionFromChecklist(impact, checklist);
 
@@ -203,31 +242,17 @@ export function DecisionImpactPanel({
       <div style={{ display: "grid", gap: SPACE.md }}>
         <div style={{ display: "flex", justifyContent: "space-between", gap: SPACE.md, alignItems: "baseline", flexWrap: "wrap" }}>
           <div style={{ display: "grid", gap: 4 }}>
-            <div style={TYPE.microLabel}>What changes if you do this</div>
+            <div style={TYPE.microLabel}>What Dawo found</div>
             <div style={{ ...TYPE.bodyStrong, fontSize: "1rem" }}>
-              {moved || added
-                ? `${symbol} moves from ${pct(impact.currentWeight, 1)} to ${pct(impact.targetWeight, 1)}.`
-                : `${symbol} stays at ${pct(impact.currentWeight, 1)} unless you choose a different target.`}
+              {insight.headline}
             </div>
             <div style={{ ...TYPE.caption, lineHeight: 1.55, maxWidth: "72ch" }}>
-              <strong style={{ color: "var(--text)" }}>{narrative.title}</strong>{" "}
-              {narrative.body}
+              {insight.whyItMatters}
             </div>
+            {insight.context && <div style={{ ...TYPE.caption, color: "var(--muted)" }}>{insight.context}</div>}
+            <InsightFeedback insightId={insight.id} surface="decisions" score={insight.score} />
           </div>
           {loading && <div style={{ ...TYPE.caption, color: "var(--muted)" }}>Refreshing insights...</div>}
-        </div>
-
-        <div style={{
-          border: "1px solid var(--accent-border, rgba(26,143,212,0.32))",
-          borderRadius: 8,
-          background: "var(--accent-bg, rgba(26,143,212,0.1))",
-          padding: "9px 11px",
-          color: "var(--accent-text)",
-          fontSize: "0.76rem",
-          lineHeight: 1.5,
-          fontWeight: 650,
-        }}>
-          {narrative.focus}
         </div>
 
         <DecisionReadout items={checklist} nextAction={nextAction} />

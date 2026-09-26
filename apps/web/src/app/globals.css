@@ -9233,9 +9233,16 @@ body.dawo-app-active .landing {
 }
 .portfolioDecisionCardReason {
   margin: 0;
-  color: var(--text-2, var(--muted));
-  font-size: 0.78rem;
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 690;
   line-height: 1.45;
+}
+.portfolioDecisionCardConsequence {
+  margin: -4px 0 0;
+  color: var(--text-2, var(--muted));
+  font-size: 0.74rem;
+  line-height: 1.48;
 }
 .portfolioDecisionEvidence {
   display: flex;
@@ -15745,6 +15752,32 @@ summary:hover { color: var(--text); }
 }
 .landingClosingCta > p { margin: 0 auto 22px; max-width: 620px; color: var(--text-2); line-height: 1.6; }
 .landingClosingCta .landingCtas { justify-content: center; }
+
+.insightFeedback {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 0.68rem;
+}
+.insightFeedback > span { margin-right: 2px; }
+.insightFeedback button {
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  padding: 3px 7px;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.insightFeedback button:hover,
+.insightFeedback button[aria-pressed="true"] {
+  border-color: var(--accent-border, var(--border));
+  background: var(--accent-bg);
+  color: var(--accent-text);
+}
 
 @media (max-width: 900px) {
   .landingHeroGridFocused,

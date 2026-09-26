@@ -1,5 +1,6 @@
 import type { ConvictionCoverage, EnrichedHolding, PortfolioRiskAnalyticsResponse, PortfolioXrayResponse } from "./types";
 import type { TrueConcentration } from "./client";
+import { makeRankedInsight, rankInsights, type RankedInsight } from "./insightPolicy";
 
 export type WorkspaceUserState =
   | "concentrated_position"
@@ -80,6 +81,7 @@ export type WorkspaceDecisionCandidate = {
   score: number;
   reason: string;
   evidence: WorkspaceReadInsight[];
+  insight?: RankedInsight;
   default?: boolean;
 };
 
@@ -165,7 +167,10 @@ export function buildWorkspaceOrganization(input: WorkspaceOrganizerInput): Work
     researchCandidates,
   });
   const userState = classifyState({ holdings, concentration, coverage: coverageRead, risk: riskRead });
-  const primary = primaryQuestionFor({ userState, concentration, coverage: coverageRead, risk: riskRead });
+  const primary = primaryQuestionFromDecision(
+    decisionCandidates[0] ?? null,
+    primaryQuestionFor({ userState, concentration, coverage: coverageRead, risk: riskRead }),
+  );
   const read = workspaceReadFor({
     userState,
     concentration,
@@ -174,6 +179,7 @@ export function buildWorkspaceOrganization(input: WorkspaceOrganizerInput): Work
     researchCandidates,
     totalValue,
     plan: input.plan,
+    decisionCandidates,
   });
   const plan = planRead(input.plan, concentration, coverageRead);
 
@@ -195,6 +201,41 @@ export function buildWorkspaceOrganization(input: WorkspaceOrganizerInput): Work
       leadReason: decisionCandidates[0]?.reason ?? "No portfolio-backed decision priority is available yet.",
     },
     plan,
+  };
+}
+
+function primaryQuestionFromDecision(
+  candidate: WorkspaceDecisionCandidate | null,
+  fallback: { question: string; reason: string },
+): { question: string; reason: string } {
+  if (!candidate?.insight || candidate.insight.score < 62) return fallback;
+  if (candidate.type === "theme_cluster") {
+    return {
+      question: `How much related exposure should this portfolio own across ${candidate.symbols.slice(0, 3).join(", ")}?`,
+      reason: candidate.insight.headline,
+    };
+  }
+  if (candidate.type === "research_gap") {
+    return {
+      question: `What has to be true before a target for ${candidate.symbol ?? "this holding"} can be trusted?`,
+      reason: candidate.insight.headline,
+    };
+  }
+  if (candidate.type === "risk_driver") {
+    return {
+      question: "Which holdings are actually driving the portfolio's risk?",
+      reason: candidate.insight.headline,
+    };
+  }
+  if (candidate.type === "whole_mix") {
+    return {
+      question: "What should the portfolio own instead of simply preserving today's weights?",
+      reason: candidate.insight.headline,
+    };
+  }
+  return {
+    question: `What portfolio consequence makes ${candidate.symbol ?? "this holding"} worth changing?`,
+    reason: candidate.insight.headline,
   };
 }
 
@@ -549,10 +590,111 @@ function decisionCandidatePriorities({
     ],
   });
 
-  return dedupeDecisionCandidates(candidates)
-    .sort((a, b) => b.score - a.score)
+  const ranked = rankInsights(
+    dedupeDecisionCandidates(candidates).map((candidate) => {
+      const insight = decisionCandidateInsight(candidate);
+      return { ...candidate, score: insight.score, insight };
+    }),
+  );
+  return ranked
     .slice(0, 5)
     .map((candidate, index) => ({ ...candidate, default: index === 0 || Boolean(candidate.default && index === 0) }));
+}
+
+function decisionCandidateInsight(candidate: WorkspaceDecisionCandidate): RankedInsight {
+  const weight = candidate.weightPct ?? 0;
+  const materiality = Math.min(1, weight / 35);
+  const symbol = candidate.symbol ?? candidate.symbols[0] ?? "This holding";
+
+  if (candidate.type === "theme_cluster") {
+    const label = candidate.title.split("·")[0]?.trim() || "Related exposure";
+    return makeRankedInsight({
+      id: `portfolio:${candidate.id}`,
+      headline: `${formatPct(weight)} of the portfolio behaves like one ${label} bet across ${candidate.symbols.slice(0, 3).join(", ")}.`,
+      whyItMatters: "Changing one ticker may leave the same underlying exposure largely intact, so the portfolio decision should address the cluster first.",
+      context: candidate.reason,
+      dimensions: {
+        novelty: 0.94,
+        materiality,
+        decisionLeverage: 0.92,
+        confidence: 0.78,
+        obviousness: 0.04,
+      },
+    });
+  }
+
+  if (candidate.type === "research_gap") {
+    return makeRankedInsight({
+      id: `portfolio:${candidate.id}`,
+      headline: `${formatPct(weight)} of the portfolio cannot yet be tested against a current view on ${symbol}.`,
+      whyItMatters: "A target or route would be precise arithmetic built on an unresolved investment premise.",
+      context: candidate.reason,
+      dimensions: {
+        novelty: 0.66,
+        materiality,
+        decisionLeverage: 0.83,
+        confidence: 0.9,
+        obviousness: 0.18,
+      },
+    });
+  }
+
+  if (candidate.type === "risk_driver") {
+    return makeRankedInsight({
+      id: `portfolio:${candidate.id}`,
+      headline: candidate.reason,
+      whyItMatters: candidate.symbols.length > 1
+        ? `${candidate.symbols.slice(0, 3).join(", ")} are the names most likely to determine whether the portfolio's measured risk is intentional.`
+        : "The portfolio's behavior, rather than one isolated holding, is the decision that needs testing.",
+      dimensions: {
+        novelty: 0.78,
+        materiality: 0.82,
+        decisionLeverage: 0.86,
+        confidence: 0.7,
+        obviousness: 0.08,
+      },
+    });
+  }
+
+  if (candidate.type === "whole_mix") {
+    return makeRankedInsight({
+      id: `portfolio:${candidate.id}`,
+      headline: weight < 12
+        ? "No single holding explains the portfolio decision; the destination mix does."
+        : "A single-name target is incomplete until the released capital has a destination.",
+      whyItMatters: "The mix determines which risk is actually removed, retained, or recreated elsewhere.",
+      context: candidate.reason,
+      dimensions: {
+        novelty: weight < 12 ? 0.76 : 0.58,
+        materiality: weight < 12 ? 0.76 : 0.62,
+        decisionLeverage: 0.9,
+        confidence: 0.84,
+        obviousness: 0.12,
+      },
+    });
+  }
+
+  const shockContribution = weight * 0.3;
+  const hasResearchGap = candidate.evidence.some((item) => item.label === "Research" && item.tone !== "good");
+  const hasRouteGap = candidate.evidence.some((item) => item.label === "Route data" && item.tone !== "good");
+  const blockers = [hasResearchGap ? "current research" : null, hasRouteGap ? "lot data" : null].filter(Boolean);
+  return makeRankedInsight({
+    id: `portfolio:${candidate.id}`,
+    headline: blockers.length
+      ? `${symbol} can move the portfolio materially, but ${blockers.join(" and ")} still limit the decision.`
+      : `A 30% move in ${symbol} changes the portfolio by about ${formatPct(shockContribution)}.`,
+    whyItMatters: blockers.length
+      ? "Choosing a precise target before those inputs are resolved would create false confidence."
+      : "Use that portfolio-level consequence, not the holding weight alone, to decide whether the size is intentional.",
+    context: `${symbol} is ${formatPct(weight)} of the portfolio.`,
+    dimensions: {
+      novelty: blockers.length ? 0.56 : 0.34,
+      materiality,
+      decisionLeverage: blockers.length ? 0.78 : 0.64,
+      confidence: 0.94,
+      obviousness: blockers.length ? 0.28 : 0.62,
+    },
+  });
 }
 
 function themeClusterCandidate(
@@ -878,6 +1020,7 @@ function workspaceReadFor({
   researchCandidates,
   totalValue,
   plan,
+  decisionCandidates,
 }: {
   userState: WorkspaceUserState;
   concentration: NormalizedConcentration;
@@ -886,8 +1029,13 @@ function workspaceReadFor({
   researchCandidates: WorkspaceResearchCandidate[];
   totalValue: number;
   plan?: WorkspaceOrganizerInput["plan"];
+  decisionCandidates: WorkspaceDecisionCandidate[];
 }): WorkspaceRead {
-  const primary = primaryQuestionFor({ userState, concentration, coverage, risk });
+  const leadDecision = decisionCandidates[0] ?? null;
+  const primary = primaryQuestionFromDecision(
+    leadDecision,
+    primaryQuestionFor({ userState, concentration, coverage, risk }),
+  );
   const topCandidate = researchCandidates[0];
   const portfolioValue = totalValue > 0 ? compactMoney(totalValue) : "portfolio";
   const planSymbol = plan?.symbol ?? concentration.symbol ?? "the largest position";
@@ -975,13 +1123,21 @@ function workspaceReadFor({
 
   if (userState === "concentrated_position" && concentration.symbol) {
     return {
-      headline: `${concentration.symbol} is the organizing question.`,
-      summary: `Dawo is treating this as a ${portfolioValue} decision about intentional size, evidence support, replacement exposure, and route cost rather than a generic portfolio review.`,
+      headline: leadDecision?.insight?.headline ?? `${concentration.symbol} is the organizing question.`,
+      summary: leadDecision?.insight?.whyItMatters ?? `Dawo is treating this as a ${portfolioValue} decision about intentional size, evidence support, replacement exposure, and route cost rather than a generic portfolio review.`,
       question: primary.question,
       reason: primary.reason,
-      next: `Use Plan to test keep, add, or trim scenarios for ${concentration.symbol}, then save the rule Dawo should watch.`,
+      next: leadDecision?.type === "theme_cluster"
+        ? "Review the grouped exposure first, then test whether changing one name actually changes the portfolio bet."
+        : `Use Decisions to test keep, add, or trim scenarios for ${concentration.symbol}, then save the rule Dawo should watch.`,
       insights: [
-        ...baseInsights,
+        ...(leadDecision?.insight ? [{
+          label: "Decision-changing finding",
+          value: leadDecision.title,
+          detail: leadDecision.insight.headline,
+          tone: "focus" as const,
+        }] : baseInsights.slice(0, 1)),
+        baseInsights[1],
         {
           label: "Next research name",
           value: topCandidate?.symbol ?? concentration.symbol,

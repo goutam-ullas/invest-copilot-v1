@@ -17,6 +17,7 @@ import { EvidenceBar } from "@/components/charts/Bars";
 import type { BarHistory, DriverConsultation, DriverRow, DriverSensitivity, DriverReprice, ExaminedConvictionRow } from "@/lib/types";
 import { getDriverClaims, overrideDriverTag, reviewDriverStructure, getWatchSeries, recordWatchPrint, recordVendorClaim } from "@/lib/client";
 import type { HoldingSnapshot } from "@/lib/signals";
+import { compareThresholdFreshness, extractPercentThreshold, formatInsightPercent } from "@/lib/insightPolicy";
 
 // ── formatting ──────────────────────────────────────────────────────────────
 // The formatters and the You input live in their own modules so the public
@@ -765,15 +766,24 @@ export function WatchPanel({ c, capture }: { c: DriverConsultation; capture?: Ex
           </div>
           <ul style={{ margin: 0, paddingLeft: 18, ...muted }}>
             {(w.conditions || []).map((k) => {
-              const tone = k.fired ? "var(--tone-bad, #f87171)" : k.fired === false ? "var(--tone-good, #4ade80)" : "var(--muted)";
-              const mark = k.fired ? "●" : k.fired === false ? "○" : "·";
-              const status = k.fired ? "fired" : k.fired === false ? "holding" : (k.status || "no print");
+              const currentBar = c.drivers?.[w.driver_id]?.price_implied?.value;
+              const savedThreshold = extractPercentThreshold(k.detail) ?? extractPercentThreshold(k.note);
+              const freshness = compareThresholdFreshness({ saved: savedThreshold, current: currentBar });
+              const stale = freshness.status === "stale";
+              const tone = stale ? "var(--tone-warn)" : k.fired ? "var(--tone-bad, #f87171)" : k.fired === false ? "var(--tone-good, #4ade80)" : "var(--muted)";
+              const mark = stale ? "!" : k.fired ? "●" : k.fired === false ? "○" : "·";
+              const status = stale ? "refresh needed" : k.fired ? "fired" : k.fired === false ? "holding" : (k.status || "no print");
               return (
                 <li key={k.id} style={{ marginBottom: 3 }}>
                   <span style={{ color: tone }}>{mark}</span> {k.note}
                   <span style={{ opacity: 0.85 }}> — {status}{k.detail ? `: ${k.detail}` : ""}</span>
                   {k.last_print?.period ? <span style={{ opacity: 0.7 }}> · last print {k.last_print.period}{k.last_print.value != null && k.kind === "series" ? ` (${k.last_print.value})` : ""}</span> : null}
                   {k.source_url ? <> <a href={k.source_url} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent)" }}>source ↗</a></> : null}
+                  {stale && (
+                    <div style={{ marginTop: 3, color: "var(--tone-warn)", fontWeight: 650 }}>
+                      This monitor uses {formatInsightPercent(freshness.saved, 1)}; the current read uses {formatInsightPercent(freshness.current, 1)}. Refresh it before relying on the status.
+                    </div>
+                  )}
                 </li>
               );
             })}

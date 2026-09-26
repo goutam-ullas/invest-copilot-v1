@@ -54,11 +54,11 @@ const FAQS = [
 
 function HeroDecisionPreview() {
   return (
-    <div className="landingDecisionPreview" aria-label="Illustrative NVDA portfolio decision">
+    <div className="landingDecisionPreview" aria-label="Illustrative Dawo analysis of an NVDA portfolio decision">
       <div className="landingDecisionPreviewTop">
         <div>
-          <span className="landingProofLabel">Sample decision</span>
-          <h2>NVDA is 31.2% of this portfolio.</h2>
+          <span className="landingProofLabel">Dawo found</span>
+          <h2>NVDA is larger than it looks. Waiting 47 days could save about $1k.</h2>
         </div>
         <span className="landingDecisionBadge">Demo portfolio</span>
       </div>
@@ -66,8 +66,8 @@ function HeroDecisionPreview() {
       <div className="landingDecisionPreviewRow landingDecisionExposure">
         <div className="landingDecisionPreviewRowHead">
           <div>
-            <span>What you really own</span>
-            <strong>Direct holding plus fund look-through</strong>
+            <span>Hidden exposure</span>
+            <strong>3.1% more NVDA through funds</strong>
           </div>
           <b className="rd-num">31.2%</b>
         </div>
@@ -80,24 +80,24 @@ function HeroDecisionPreview() {
 
       <div className="landingDecisionPreviewGrid">
         <div className="landingDecisionPreviewFact">
-          <span>What the price assumes</span>
-          <strong>Data-center revenue +46%</strong>
+          <span>What the thesis needs</span>
+          <strong>Price needs +46% data-center growth</strong>
           <small>Last print +117% · trend +40%</small>
         </div>
         <div className="landingDecisionPreviewFact">
-          <span>What the path costs</span>
-          <strong>$4.2k today</strong>
-          <small>$3.2k in 47 days · estimated</small>
+          <span>What timing changes</span>
+          <strong>About $1k less in 47 days</strong>
+          <small>$4.2k today · $3.2k then · estimated</small>
         </div>
       </div>
 
       <div className="landingDecisionWatch">
         <span className="landingDecisionWatchDot" aria-hidden />
         <div>
-          <span>What to watch next</span>
+          <span>What could change the view</span>
           <strong>Next data-center revenue print</strong>
         </div>
-        <small>Revisit the view when the reported driver changes.</small>
+        <small>Revisit only when the reported driver changes.</small>
       </div>
 
       <p className="landingDecisionPreviewNote">Illustrative figures. Dawo supplies the record; you choose the path.</p>
