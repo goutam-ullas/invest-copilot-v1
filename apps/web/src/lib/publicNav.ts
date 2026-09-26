@@ -10,7 +10,6 @@ export const PUBLIC_NAV_LINKS: PublicNavLink[] = [
   { href: "/methodology", label: "Methodology", page: "methodology" },
   { href: "/ledger", label: "Ledger", page: "ledger" },
   { href: "/trust", label: "Data & access", page: "trust" },
-  { href: "/blog", label: "Blog", page: "blog" },
 ];
 
 export const PUBLIC_SECONDARY_LINKS: PublicNavLink[] = [
@@ -20,7 +19,7 @@ export const PUBLIC_SECONDARY_LINKS: PublicNavLink[] = [
 
 export const PUBLIC_PRIMARY_CTA: PublicNavLink = {
   href: "/demo",
-  label: "See it live",
+  label: "Explore sample",
 };
 
 export const PUBLIC_FOOTER_LINKS: PublicNavLink[] = [

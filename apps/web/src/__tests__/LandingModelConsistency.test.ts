@@ -119,7 +119,7 @@ describe("the public site has one nav", () => {
     expect(PUBLIC_NAV).not.toContain('label: "Trust"');
     expect(SRC).toContain("PUBLIC_FOOTER_LINKS.map");
     expect(INTERACTIVE).toContain("PUBLIC_NAV_LINKS.map");
-    expect(INTERACTIVE).toContain("PUBLIC_SECONDARY_LINKS.map");
+    expect(INTERACTIVE).toContain("PUBLIC_SECONDARY_LINKS[0]");
     expect(INTERACTIVE).not.toContain('href="#faq"');
     expect(LEGAL_NAV).toContain("PUBLIC_NAV_LINKS.map");
     expect(LEGAL_NAV).not.toContain('/#sample');
@@ -161,10 +161,12 @@ describe("the landing page stays lean", () => {
     // The three arrivals are a lens for building the product, not three cards
     // for a visitor to pick between.
     expect(SRC).not.toContain("landingDoors");
+    expect(SRC).not.toContain("landingDoorGrid");
+    expect(SRC).not.toContain("DECISION_DOORS");
     // One in the hero, one closing the page, one to the methodology. More
     // than that and the page is asking a visitor to choose again.
     const primaries = betaBranchOnly(SRC).match(/className="landingCtaPrimary"/g) ?? [];
-    expect(primaries.length).toBeLessThanOrEqual(3);
+    expect(primaries.length).toBeLessThanOrEqual(2);
   });
 
   it("has no anchor pointing at a section that was removed", () => {
@@ -186,14 +188,14 @@ describe("the landing page stays lean", () => {
     expect(SRC).toContain("PRODUCT_CONTRACT.audience");
     expect(SRC).toContain("PRODUCT_CONTRACT.promise");
     expect(CONTRACT_SRC).toContain("The decision system for your investments.");
-    expect(CONTRACT_SRC).toContain("See their health, decide what should change, understand the cost, and know what to watch next.");
-    expect(CONTRACT_SRC).toContain("Dawo connects your portfolio, grants, funds, tax lots, and sourced company research");
-    expect(SRC).toContain("Inputs are sourced; model outputs are labeled.");
-    expect(SRC).toContain("Finds what needs a decision");
-    expect(SRC).toContain("Shows the tradeoffs");
-    expect(SRC).toContain("Watches what should change");
-    expect(SRC).toContain("See a sample portfolio decision");
-    expect(SRC).toContain("Open the sample portfolio");
+    expect(CONTRACT_SRC).toContain("Know which positions deserve a decision, compare what each path costs, and return when the facts change.");
+    expect(CONTRACT_SRC).toContain("Dawo connects portfolio health, company evidence, tax lots, and your own decisions in one record");
+    expect(SRC).toContain("Inputs are sourced; outputs are labeled.");
+    expect(SRC).toContain("Find the holdings and ideas that need a closer look");
+    expect(SRC).toContain("Compare hold, trim, and wait after tax");
+    expect(SRC).toContain("Revisit only when the evidence changes");
+    expect(SRC).toContain("Explore a sample portfolio");
+    expect(SRC).toContain("Start with my portfolio");
     expect(SRC).toContain('href="/demo"');
     expect(SRC).not.toContain("Run a sample concentration check");
     expect(SRC).not.toContain("Run the sample check");
@@ -201,14 +203,14 @@ describe("the landing page stays lean", () => {
     expect(SRC).not.toContain("Finds hidden concentration");
     expect(SRC).not.toContain("Maps lot-level tax cost");
     expect(SRC).not.toContain("Watches the decision trigger");
-    expect(SRC).toContain("Should I sell my RSUs?");
-    expect(SRC).toContain("What would it cost to diversify?");
-    expect(SRC).toContain("Earn trust in steps.");
+    expect(SRC).toContain("From portfolio signal to decision record.");
+    expect(SRC).toContain("Exposure, performance, health, correlations, themes, and open questions.");
+    expect(SRC).toContain("A read should be testable later.");
+    expect(SRC).toContain("Start with as little data as you want.");
     expect(SRC).toContain("ManualConcentrationCheck");
-    expect(SRC).toContain('href: "#manual-check"');
     expect(betaBranchOnly(SRC)).not.toContain("Every number is a print.");
     expect(SRC).toContain("landingHeroHeadlinePrimary");
-    expect(SRC).toContain("landingHeroHeadlineSecondary");
+    expect(SRC).toContain("landingHeroLead");
     expect(SRC).not.toContain("landingHeroEyebrow");
     const headline = CONTRACT_SRC.match(/headline:\s*"([^"]+)"/)?.[1] ?? "";
     expect(headline.length).toBeLessThan(90);

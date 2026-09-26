@@ -250,15 +250,50 @@ export function ManualConcentrationCheck({
     }
   };
 
+  const triggerEditor = (
+    <>
+      <div className="manualCheckTriggerControls" data-private>
+        <label className="manualCheckField">
+          <span>Trigger</span>
+          <select value={form.triggerKind} onChange={(event) => update("triggerKind", event.target.value as TriggerKind)}>
+            {TRIGGER_KINDS.map((kind) => (
+              <option key={kind} value={kind}>{triggerLabel(kind)}</option>
+            ))}
+          </select>
+        </label>
+        <Field label="Date or deadline" type="date" value={form.triggerDate} onChange={(value) => update("triggerDate", value)} />
+        <label className="manualCheckField manualCheckNote">
+          <span>Condition</span>
+          <input value={form.triggerNote} onChange={(event) => update("triggerNote", event.target.value)} />
+        </label>
+        <button type="button" className="manualCheckSave" onClick={saveTrigger} disabled={!canSaveTrigger}>
+          <Icon name="bell" size={16} />
+          Save trigger
+        </button>
+      </div>
+      {(saveStatus || savedTriggers.length > 0) && (
+        <div className="manualCheckSaved" aria-live="polite">
+          {saveStatus && <strong>{saveStatus}</strong>}
+          {savedTriggers.slice(0, 3).map((trigger) => (
+            <span key={trigger.id}>
+              {trigger.symbol}: {trigger.label}
+              {trigger.date ? ` on ${trigger.date}` : ""}
+            </span>
+          ))}
+        </div>
+      )}
+    </>
+  );
+
   return (
     <section id="manual-check" className={`manualCheck manualCheck-${variant}`} aria-label="manual concentration check">
       <div className="manualCheckHeader">
         <div>
           <div className="landingProofLabel">Manual quick check</div>
-          <h3>Before you sell or hold a big position, run the quick check.</h3>
+          <h3>See the full position before you choose a path.</h3>
           <p>
-            Enter rough values for the position, grants, funds and target. Dawo turns that into the exposure,
-            estimated tax drag and a saved reason to revisit.
+            Start with rough values. Change the target and Dawo immediately shows the exposure,
+            amount above target, and estimated tax drag.
           </p>
         </div>
         <div className="manualCheckMode" role="radiogroup" aria-label="position type">
@@ -294,10 +329,6 @@ export function ManualConcentrationCheck({
           {form.mode === "rsu" && (
             <Field label="Unvested grants" value={form.unvestedGrantValue} onChange={(value) => update("unvestedGrantValue", value)} inputMode="decimal" />
           )}
-          <Field label="Through funds" value={form.fundLookthroughValue} onChange={(value) => update("fundLookthroughValue", value)} inputMode="decimal" />
-          <Field label="Cost basis" value={form.costBasis} onChange={(value) => update("costBasis", value)} inputMode="decimal" />
-          <Field label="Short-term lot value" value={form.shortTermValue} onChange={(value) => update("shortTermValue", value)} inputMode="decimal" />
-          <Field label="Estimated tax rate %" value={form.estimatedTaxRatePct} onChange={(value) => update("estimatedTaxRatePct", value)} inputMode="decimal" />
           <label className="manualCheckField manualCheckRange">
             <span>Target max weight</span>
             <input
@@ -310,6 +341,24 @@ export function ManualConcentrationCheck({
             />
             <strong className="rd-num">{asNumber(form.targetWeightPct).toFixed(0)}%</strong>
           </label>
+          {variant === "landing" ? (
+            <details className="manualCheckAdvanced">
+              <summary>Refine fund and tax assumptions</summary>
+              <div className="manualCheckAdvancedGrid">
+                <Field label="Through funds" value={form.fundLookthroughValue} onChange={(value) => update("fundLookthroughValue", value)} inputMode="decimal" />
+                <Field label="Cost basis" value={form.costBasis} onChange={(value) => update("costBasis", value)} inputMode="decimal" />
+                <Field label="Short-term lot value" value={form.shortTermValue} onChange={(value) => update("shortTermValue", value)} inputMode="decimal" />
+                <Field label="Estimated tax rate %" value={form.estimatedTaxRatePct} onChange={(value) => update("estimatedTaxRatePct", value)} inputMode="decimal" />
+              </div>
+            </details>
+          ) : (
+            <>
+              <Field label="Through funds" value={form.fundLookthroughValue} onChange={(value) => update("fundLookthroughValue", value)} inputMode="decimal" />
+              <Field label="Cost basis" value={form.costBasis} onChange={(value) => update("costBasis", value)} inputMode="decimal" />
+              <Field label="Short-term lot value" value={form.shortTermValue} onChange={(value) => update("shortTermValue", value)} inputMode="decimal" />
+              <Field label="Estimated tax rate %" value={form.estimatedTaxRatePct} onChange={(value) => update("estimatedTaxRatePct", value)} inputMode="decimal" />
+            </>
+          )}
         </div>
 
         <div className="manualCheckResultPanel">
@@ -348,11 +397,11 @@ export function ManualConcentrationCheck({
               <>
                 <a href="/demo#tax-cost-map" className="manualCheckPrimary" onClick={markCompleted}>
                   <Icon name="goal" size={16} />
-                  Open tax-cost sample
+                  Explore full sample
                 </a>
                 <a href="/signup" className="manualCheckSecondary" onClick={markCompleted}>
                   <Icon name="import" size={16} />
-                  Use my data
+                  Start with my portfolio
                 </a>
               </>
             )}
@@ -360,42 +409,21 @@ export function ManualConcentrationCheck({
         </div>
       </div>
 
-      <div className="manualCheckTrigger">
-        <div>
-          <div className="landingProofLabel">Revisit trigger</div>
-          <p>Save the event that should bring this decision back later.</p>
-        </div>
-        <div className="manualCheckTriggerControls" data-private>
-          <label className="manualCheckField">
-            <span>Trigger</span>
-            <select value={form.triggerKind} onChange={(event) => update("triggerKind", event.target.value as TriggerKind)}>
-              {TRIGGER_KINDS.map((kind) => (
-                <option key={kind} value={kind}>{triggerLabel(kind)}</option>
-              ))}
-            </select>
-          </label>
-          <Field label="Date or deadline" type="date" value={form.triggerDate} onChange={(value) => update("triggerDate", value)} />
-          <label className="manualCheckField manualCheckNote">
-            <span>Condition</span>
-            <input value={form.triggerNote} onChange={(event) => update("triggerNote", event.target.value)} />
-          </label>
-          <button type="button" className="manualCheckSave" onClick={saveTrigger} disabled={!canSaveTrigger}>
-            <Icon name="bell" size={16} />
-            Save trigger
-          </button>
-        </div>
-        {(saveStatus || savedTriggers.length > 0) && (
-          <div className="manualCheckSaved" aria-live="polite">
-            {saveStatus && <strong>{saveStatus}</strong>}
-            {savedTriggers.slice(0, 3).map((trigger) => (
-              <span key={trigger.id}>
-                {trigger.symbol}: {trigger.label}
-                {trigger.date ? ` on ${trigger.date}` : ""}
-              </span>
-            ))}
+      {variant === "landing" ? (
+        <details className="manualCheckTrigger manualCheckTriggerDisclosure">
+          <summary>Add what should bring this decision back</summary>
+          <p>Save the event, date, or reported driver that should make this position worth reviewing again.</p>
+          {triggerEditor}
+        </details>
+      ) : (
+        <div className="manualCheckTrigger">
+          <div>
+            <div className="landingProofLabel">Revisit trigger</div>
+            <p>Save the event that should bring this decision back later.</p>
           </div>
-        )}
-      </div>
+          {triggerEditor}
+        </div>
+      )}
     </section>
   );
 }

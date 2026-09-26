@@ -16,11 +16,9 @@ import { PUBLIC_NAV_LINKS, PUBLIC_PRIMARY_CTA, PUBLIC_SECONDARY_LINKS, type Publ
 export type NavPage = PublicNavPage;
 
 const SIGN_IN_LINK = PUBLIC_SECONDARY_LINKS[0]!;
-const CONTACT_LINK = PUBLIC_SECONDARY_LINKS[1]!;
 const LINKS = [
   ...PUBLIC_NAV_LINKS.map((link) => ({ ...link, cls: "landingNavLink" })),
   { ...SIGN_IN_LINK, cls: "landingNavLink" },
-  { ...CONTACT_LINK, cls: "landingNavGhost" },
   { ...PUBLIC_PRIMARY_CTA, cls: "landingNavCta" },
 ];
 

@@ -67,6 +67,7 @@ describe("manual concentration check", () => {
     const user = userEvent.setup();
     render(<ManualConcentrationCheck />);
 
+    await user.click(screen.getByText("Add what should bring this decision back"));
     await user.click(screen.getByRole("button", { name: /save trigger/i }));
 
     const saved = readSavedRevisitTriggers(window.localStorage);

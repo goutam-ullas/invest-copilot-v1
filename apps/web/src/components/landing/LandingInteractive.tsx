@@ -414,9 +414,7 @@ export function MobileMenuToggle() {
           {PUBLIC_NAV_LINKS.map((link) => (
             <a key={link.href} href={link.href}>{link.label}</a>
           ))}
-          {PUBLIC_SECONDARY_LINKS.map((link) => (
-            <a key={link.href} href={link.href}>{link.label}</a>
-          ))}
+          <a href={PUBLIC_SECONDARY_LINKS[0]!.href}>{PUBLIC_SECONDARY_LINKS[0]!.label}</a>
           <a href={PUBLIC_PRIMARY_CTA.href} className="landingNavCta" style={{ marginTop: 8, textAlign: "center" }}>{PUBLIC_PRIMARY_CTA.label}</a>
         </div>
       )}

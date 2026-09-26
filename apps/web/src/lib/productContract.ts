@@ -1,12 +1,12 @@
 export const PRODUCT_CONTRACT = {
   headline: "The decision system for your investments.",
-  audience: "See their health, decide what should change, understand the cost, and know what to watch next.",
+  audience: "Know which positions deserve a decision, compare what each path costs, and return when the facts change.",
   promise:
-    "Dawo connects your portfolio, grants, funds, tax lots, and sourced company research so your most important positions have a clear read, a tax-cost comparison, and a revisit trigger.",
+    "Dawo connects portfolio health, company evidence, tax lots, and your own decisions in one record, from what you own to what to watch next.",
   shortDescription:
-    "The decision system for your investments: portfolio-aware research, tax-cost comparisons, and clear revisit triggers. Research, not advice.",
+    "The decision system for your investments: know which positions deserve a decision, compare the paths, and return when the facts change. Research, not advice.",
   manifestDescription:
-    "See the health of your investments, what should change, what it would cost, and what to watch next.",
+    "Find the positions that deserve a decision, compare what each path costs, and revisit them when the facts change.",
   researchOnly:
     "Dawo computes, sources and compares. It does not tell you what to buy, sell or hold, and it does not execute anything.",
   proofPrinciples: [
