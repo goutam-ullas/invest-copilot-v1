@@ -3921,11 +3921,7 @@ export async function opsEvalPredictiveAccuracy(region = "us") {
 }
 
 /** Public track record — no auth required. */
-export type ReadLedger = {
-  ok: boolean;
-  region: string;
-  generated_at: string;
-  counts: {
+export type ReadLedgerCounts = {
     reads: number; names: number; read_days: number; pending: number; above: number; below: number; at: number; first_read: string | null; last_read: string | null;
     market?: {
       scored: number;
@@ -3936,12 +3932,21 @@ export type ReadLedger = {
       no_market_data: number;
       pending_print: number;
     };
-  };
+};
+
+export type ReadLedger = {
+  ok: boolean;
+  region: string;
+  generated_at: string;
+  counts: ReadLedgerCounts;
+  historical_counts?: ReadLedgerCounts;
   rule: { claim: string; score: string; seal: string; not_a_call: string; tolerance: string };
   rows: {
     symbol: string; read_at: string; structure_version: number | null; driver_id: string; driver_label: string | null; unit: string | null; kind: string | null;
     price_needs: number; trend: number | null; last_print: number | null; last_print_period: string | null; spot: number | null; digest: string;
     next_print: number | null; next_print_period: string | null; next_print_source: string | null; outcome: "pending" | "above" | "below" | "at"; scored_at: string | null;
+    claim_mode?: "forward" | "historical_replay";
+    next_print_published_at?: string | null;
     market_reaction?: {
       status: "pending_print" | "scored" | "pending_market_window" | "no_market_data" | "no_event_date" | string;
       classification: "pending_print" | "confirmed" | "business_cleared_market_disagreed" | "business_missed_market_rose" | "inconclusive" | "no_market_data" | string;
@@ -5280,6 +5285,7 @@ export type TransitionPlan = {
     risk_point: string | null;
     name: string | null;
     weights: Record<string, number>;
+    position_targets?: Record<string, number>;
     equity_share: number;
     vocabulary: "sleeves" | "lab_assets";
     source: "researched_point" | "lab_mix";
@@ -5378,6 +5384,7 @@ export type TransitionPath = {
     reduce: any[];
     name_reductions?: any[];
     single_name_limit?: number | null;
+    position_targets?: Record<string, number>;
     increase: any[];
   };
   routes: TransitionRoute[];
@@ -5711,7 +5718,9 @@ export type NextStep = {
 };
 
 export type Decision = {
-  id: number;
+  id: number | string;
+  plan_id?: number | null;
+  decision_kind?: "holding" | "portfolio_policy" | string;
   symbol: string;
   stance: string | null;
   action: string | null;
@@ -5723,6 +5732,12 @@ export type Decision = {
   resolved_at: string | null;
   decided_on: string | null;
   state: "resolved" | "due" | "open";
+  revisit_conditions?: string[];
+  target?: TransitionPlan["target"] | null;
+  evidence?: Record<string, any> | null;
+  drift_band_pct?: number | null;
+  single_name_limit_pct?: number | null;
+  review_cadence?: string | null;
 };
 
 export type DecisionRecord = {
@@ -6442,7 +6457,7 @@ export async function getTransitionPlan(planId: number): Promise<{ plan: Transit
 
 export async function setTransitionTarget(
   planId: number,
-  target: { risk_point?: string | null; weights?: Record<string, number> | null; label?: string | null },
+  target: { risk_point?: string | null; weights?: Record<string, number> | null; position_targets?: Record<string, number> | null; label?: string | null },
   rationale: string
 ): Promise<{ plan: TransitionPlan }> {
   return fetchJson(`/transition/plans/${planId}/target`, {

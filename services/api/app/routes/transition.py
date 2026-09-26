@@ -758,6 +758,10 @@ class TargetRequest(BaseModel):
 
     risk_point: str | None = Field(None, max_length=4)
     weights: dict[str, float] | None = None
+    position_targets: dict[str, float] | None = Field(
+        None,
+        description="Exact all-in portfolio weights for named holdings; distinct from a portfolio-wide company limit.",
+    )
     label: str | None = Field(None, max_length=80)
     rationale: str = Field(..., min_length=1, max_length=4000)
 
@@ -774,6 +778,7 @@ async def set_target(
         {
             "risk_point": payload.risk_point,
             "weights": payload.weights,
+            "position_targets": payload.position_targets,
             "label": payload.label,
         },
         payload.rationale,

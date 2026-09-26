@@ -3550,6 +3550,19 @@ body.dawo-app-active .landing {
   margin: 0 0 24px 0;
   text-transform: none;
 }
+.authDemoHandoff {
+  display: grid;
+  gap: 3px;
+  margin: -10px 0 18px;
+  padding: 11px 12px;
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  background: var(--accent-bg);
+  color: var(--text);
+  font-size: 0.83rem;
+  line-height: 1.4;
+}
+.authDemoHandoff span { color: var(--text-2, var(--muted)); }
 .authLogo {
   display: flex;
   align-items: flex-end;
@@ -3691,6 +3704,22 @@ body.dawo-app-active .landing {
 
 /* ── Portfolio & ledger tables on mobile */
 @media (max-width: 640px) {
+  .ledgerMain {
+    width: 100%;
+    min-width: 0;
+    padding: 28px 16px 48px !important;
+    gap: 22px !important;
+    box-sizing: border-box;
+  }
+  .ledgerMain > * { min-width: 0; max-width: 100%; }
+  .ledgerHeroTitle { font-size: 1.65rem !important; overflow-wrap: anywhere; }
+  .ledgerStatsGrid,
+  .ledgerProofGrid { grid-template-columns: minmax(0, 1fr) !important; }
+  .ledgerCardSection { padding: 14px !important; }
+  .ledgerFilterRow { width: 100%; }
+  .ledgerTableScroll { width: 100%; max-width: 100%; }
+  .ledgerDataTable { min-width: 880px; }
+
   .pfTable th, .pfTable td { padding: 8px 6px !important; font-size: 12px !important; }
   .pfTable th:nth-child(n+5) { display: none; } /* Hide VALUE, P&L, RETURN, WEIGHT columns — keep SYMBOL SHARES AVGCOST PRICE */
   .pfTable td:nth-child(n+5) { display: none; }
@@ -9386,6 +9415,38 @@ body.dawo-app-active .landing {
   border: 1px solid var(--border);
   border-radius: 10px;
   background: color-mix(in srgb, var(--card2) 82%, transparent);
+}
+.portfolioDemoHandoff {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 14px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent-bg) 68%, var(--card));
+}
+.portfolioDemoHandoff > div:first-child { display: grid; gap: 3px; min-width: 0; }
+.portfolioDemoHandoff strong { color: var(--text); font-size: 0.94rem; }
+.portfolioDemoHandoff span { color: var(--text-2, var(--muted)); font-size: 0.84rem; line-height: 1.45; }
+.portfolioDemoHandoffActions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.portfolioDemoHandoffActions button {
+  min-height: 34px;
+  padding: 7px 11px;
+  border: 1px solid var(--accent);
+  border-radius: 7px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.portfolioDemoHandoffActions .portfolioDemoHandoffDismiss { background: transparent; color: var(--text-2, var(--muted)); border-color: transparent; }
+@media (max-width: 640px) {
+  .portfolioDemoHandoff { align-items: flex-start; flex-direction: column; }
+  .portfolioDemoHandoffActions { width: 100%; }
 }
 .portfolioDecisionCopy { min-width: 0; }
 .portfolioDecisionTitle {

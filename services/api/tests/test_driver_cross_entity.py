@@ -90,11 +90,19 @@ def test_pairs_come_from_the_filings_with_the_seed_as_override(db_engine):
         c.execute(text("CREATE TABLE IF NOT EXISTS company_profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT, region TEXT, name TEXT, sector TEXT, industry TEXT)"))
         for sym, name in (("MU", "Micron Technology, Inc."), ("DELL", "Dell Technologies Inc."), ("ACME", "Acme Chips Corp")):
             c.execute(text("INSERT INTO company_profiles (symbol, region, name) VALUES (:s, 'us', :n)"), {"s": sym, "n": name})
-        for sym, cp, rel in (("ACME", "Hyperscalers", "customer"), ("ACME", "Micron", "supplier"), ("ACME", "Unnamed distributors", "customer"), ("DELL", "Acme Chips", "supplier")):
+        for sym, cp, rel in (("ACME", "Hyperscalers", "customer"), ("ACME", "Micron", "supplier"), ("ACME", "Unnamed distributors", "customer"),
+                             ("ACME", "Dell", "strategic partner"), ("DELL", "Acme Chips", "supplier")):
             c.execute(text("""INSERT INTO supply_chain_edges (symbol, as_of, accession_no, counterparty_name, relation_type, confidence, model_version)
                               VALUES (:s, '2026-06-17', 'acc', :c, :r, 0.9, 'test')"""), {"s": sym, "c": cp, "r": rel})
     with db_engine.connect() as c:
         pairs = XE.counterparties_of("ACME", c)
-    assert {k for k, v in pairs.items() if v["role"] == "customer"} == {"MSFT", "GOOGL", "AMZN", "META", "ORCL", "DELL"}   # category members + the filer that names ACME
+    assert {k for k, v in pairs.items() if v["role"] == "customer"} == {"MSFT", "GOOGL", "AMZN", "META", "ORCL"}
     assert pairs["MU"]["role"] == "supplier" and pairs["MU"]["via"].startswith("edge")
+    assert pairs["DELL"]["role"] == "partner"                           # a partner is not silently relabelled as a supplier
     assert XE.counterparties_of("NVDA", c if False else None)["MSFT"]["via"] == "seeded"                             # without a connection, the seed alone
+
+
+def test_unfamiliar_relationships_stay_neutral():
+    assert XE._canonical_role("licensing relationship") == "related_company"
+    assert XE._canonical_role("supplier", reverse=True) == "customer"
+    assert XE._canonical_role("platform partner", reverse=True) == "platform"

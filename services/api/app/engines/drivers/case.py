@@ -26,6 +26,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -214,6 +215,14 @@ def guard(raw: dict, pack: dict) -> tuple[dict[str, Any], list[dict]]:
             else:
                 glog.append({"field": side, "kind": "reference", "why": f"driver outside the vocabulary: {d[:40]}"})
         kept[side] = ids
+    bear = re.sub(r"[^a-z0-9]+", " ", str(kept.get("bear_weighting") or "").lower()).strip()
+    bull = re.sub(r"[^a-z0-9]+", " ", str(kept.get("bull_weighting") or "").lower()).strip()
+    if bear and bear == bull:
+        kept.pop("bear_weighting", None)
+        kept.pop("bull_weighting", None)
+        kept["bear_drivers"] = []
+        kept["bull_drivers"] = []
+        glog.append({"field": "case_balance", "kind": "symmetry", "why": "bear and bull cases repeat the same mechanism"})
     watch = []
     for i, item in enumerate(raw.get("watch") or []):
         if not isinstance(item, dict):

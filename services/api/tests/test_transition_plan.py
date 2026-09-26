@@ -191,6 +191,18 @@ def test_an_authored_target_is_recorded_as_the_users(db_engine):
     assert "one employer" in result["plan"]["rationale"]
 
 
+def test_a_named_position_target_is_persisted_separately_from_portfolio_policy(db_engine):
+    plan_id = plan_engine.create_plan(USER, ACCOUNT)["plan"]["id"]
+    result = plan_engine.set_target(
+        USER,
+        plan_id,
+        {"weights": {"global_equity": 0.8, "nominal_bonds": 0.2}, "position_targets": {"EMPLOYER": 0.15}},
+        "Keep the overall mix while reducing employer dependence.",
+    )
+    assert result["ok"] is True
+    assert result["plan"]["target"]["position_targets"] == {"EMPLOYER": 0.15}
+
+
 def test_there_is_no_path_stage_without_a_target(db_engine):
     plan_id = plan_engine.create_plan(USER, ACCOUNT)["plan"]["id"]
     result = plan_engine.advance_stage(USER, plan_id, "path")

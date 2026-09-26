@@ -8,6 +8,7 @@ import { RunningAnalysesBadge } from "@/components/notifications/RunningAnalyses
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { Icon } from "@/components/ui/Icon";
+import { captureDemoHandoff } from "@/lib/demoHandoff";
 
 import type { ViewId } from "@/components/views/ViewSelector";
 
@@ -141,7 +142,8 @@ export function TopNav({ screen, onNavigate, copilotOpen, onToggleCopilot, onImp
             <RunningAnalysesBadge />
             {/* Easy conversion path out of the demo — the primary action. */}
             <a
-              href="/signup"
+              href="/signup?from=demo&next=%2F%23portfolio"
+              onClick={() => captureDemoHandoff("top_nav")}
               className="topNavExitDemoBtn"
               style={{ background: "var(--accent)", color: "#fff", borderColor: "var(--accent)", textDecoration: "none", fontWeight: 600 }}
               title="Create a free account"

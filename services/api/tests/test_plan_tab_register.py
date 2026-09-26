@@ -25,7 +25,7 @@ def test_snapshot_names_unpriced_holdings_instead_of_dropping_them_silently(db_e
     with db_engine.begin() as c:
         c.execute(text("CREATE TABLE IF NOT EXISTS portfolio_positions (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, account_id TEXT, symbol TEXT, qty REAL, avg_cost REAL, mkt_price REAL, mkt_value REAL, currency TEXT)"))
         c.execute(text("INSERT INTO portfolio_positions (user_id, account_id, symbol, qty, avg_cost, mkt_price, mkt_value, currency) VALUES ('u', 'a', 'NVDA', 10, 100, 230, 2300, 'USD')"))
-        c.execute(text("INSERT INTO portfolio_positions (user_id, account_id, symbol, qty, avg_cost, mkt_price, mkt_value, currency) VALUES ('u', 'a', 'RYCEY', 50, 3, NULL, NULL, 'USD')"))
+        c.execute(text("INSERT INTO portfolio_positions (user_id, account_id, symbol, qty, avg_cost, mkt_price, mkt_value, currency) VALUES ('u', 'a', 'RYCEY', 50, NULL, NULL, NULL, 'USD')"))
     snap = P.build_position_snapshot("u")
     assert snap["ok"] and snap["total_value"] == 2300 and snap["holding_count"] == 1
     assert snap["unpriced"] == [{"symbol": "RYCEY", "quantity": 50.0}]
@@ -78,6 +78,28 @@ def test_gap_with_a_single_name_limit_reduces_the_name_first_then_measures_the_c
     assert [r["symbol"] for r in gap["reduce"]] == ["NVDA", "META"]        # names first, no class reduce
 
 
+def test_exact_position_target_changes_only_the_named_holding():
+    from app.engines.transition import path as PATH
+    position = {"total_value": 100_000.0, "holdings": [
+        {"symbol": "META", "market_value": 26_000.0},
+        {"symbol": "TSM", "market_value": 18_000.0},
+        {"symbol": "AAPL", "market_value": 17_000.0},
+        {"symbol": "VTI", "market_value": 39_000.0},
+    ]}
+    classification = {"classified": {s: "global_equity" for s in ("META", "TSM", "AAPL", "VTI")}, "unclassified": []}
+    gap = PATH.compute_gap(
+        position,
+        {"global_equity": 1.0},
+        classification,
+        position_targets={"META": 0.15},
+        pooled_symbols={"VTI"},
+    )
+    assert [leg["symbol"] for leg in gap["name_reductions"]] == ["META"]
+    assert gap["name_reductions"][0]["kind"] == "position_target"
+    assert gap["name_reductions"][0]["delta_value"] == pytest.approx(-11_000.0)
+    assert gap["position_targets"] == {"META": 0.15}
+
+
 def test_a_lot_sits_in_exactly_one_pool_so_a_name_is_never_sold_twice():
     from app.engines.transition import path as PATH
     lots = [{"symbol": "NVDA", "lot_id": 1}, {"symbol": "NVDA", "lot_id": 2}, {"symbol": "META", "lot_id": 3}, {"symbol": "VTI", "lot_id": 4}]
@@ -112,8 +134,9 @@ def test_seed_lists_what_each_class_is_made_of_and_names_over_the_limit(db_engin
     from app.engines.transition import position as POS, today as T
     with db_engine.begin() as c:
         c.execute(text("CREATE TABLE IF NOT EXISTS portfolio_positions (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, account_id TEXT, symbol TEXT, qty REAL, avg_cost REAL, mkt_price REAL, mkt_value REAL, currency TEXT)"))
+        c.execute(text("DELETE FROM market_price_daily WHERE symbol IN ('NVDA', 'META', 'VTI')"))
         for sym, val in (("NVDA", 29000), ("META", 23000), ("VTI", 48000)):
-            c.execute(text("INSERT INTO portfolio_positions (user_id, account_id, symbol, qty, avg_cost, mkt_price, mkt_value, currency) VALUES ('u', 'a', :s, 1, 1, 1, :v, 'USD')"), {"s": sym, "v": val})
+            c.execute(text("INSERT INTO portfolio_positions (user_id, account_id, symbol, qty, avg_cost, mkt_price, mkt_value, currency) VALUES ('u', 'a', :s, :v, 1, 1, :v, 'USD')"), {"s": sym, "v": val})
     monkeypatch.setattr(POS.path_engine, "classify_holdings", lambda syms: {"classified": {s: "global_equity" for s in syms}, "unclassified": []})
     monkeypatch.setattr(POS, "_pooled_lookup", lambda syms: {"VTI"})
     seed = POS.seed_weights("u")

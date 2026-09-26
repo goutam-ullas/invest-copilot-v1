@@ -659,7 +659,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(CLIENT_SRC).toContain("account_id=");
     expect(PATH_STAGE_SRC).toContain("No transition under this target");
     expect(PATH_STAGE_SRC).toContain("onBackToPolicy");
-    expect(PATH_STAGE_SRC).toContain("Add a concentration limit");
+    expect(PATH_STAGE_SRC).toContain("Adjust target");
   });
 
   it("keeps Plan route copy, empty-policy reads, and mobile containment from regressing", () => {

@@ -14,6 +14,7 @@ import { ledgerIsStale } from "@/lib/ledgerStale";
 
 type Row = ReadLedger["rows"][number];
 type LedgerFilter = "all" | "validated" | "challenged" | "inconclusive" | "waiting";
+type LedgerMode = "forward" | "historical_replay";
 const fmt = (v: number | null | undefined, unit: string | null | undefined) =>
   v == null ? "—" : unit === "ratio" ? `${(v * 100).toFixed(1)}%` : `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
 const pct = (v: number | null | undefined) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`);
@@ -189,7 +190,7 @@ function ProofScorecard({ counts }: { counts: ReadLedger["counts"] }) {
           A row is only validated when the named driver lands the way the read implied and the post-print stock window confirms that the pressure point mattered. If the business clears but the stock disagrees, or the business misses and the stock rises, the read is challenged rather than hidden.
         </p>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
+      <div className="ledgerProofGrid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
         <div style={tile} data-testid="proof-validated">
           <span style={labelStyle}>Validated</span>
           <strong style={{ color: "var(--tone-good)", fontSize: "1.2rem", fontVariantNumeric: "tabular-nums" }}>{validated}</strong>
@@ -223,6 +224,7 @@ export default function LedgerPage() {
   const [data, setData] = useState<ReadLedger | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<LedgerFilter>("all");
+  const [mode, setMode] = useState<LedgerMode>("forward");
   // By default one claim per name, the driver the price rests on; every priced driver on request.
   const [allDrivers, setAllDrivers] = useState(false);
   useEffect(() => {
@@ -230,23 +232,24 @@ export default function LedgerPage() {
   }, [allDrivers]);
   const rows = useMemo(() => {
     if (!data) return [];
-    if (filter !== "all") return data.rows.filter((r) => proofStatus(r) === filter);
-    return data.rows;
-  }, [data, filter]);
+    const inMode = data.rows.filter((r) => (r.claim_mode || "forward") === mode);
+    if (filter !== "all") return inMode.filter((r) => proofStatus(r) === filter);
+    return inMode;
+  }, [data, filter, mode]);
 
   const th: React.CSSProperties = { textAlign: "left", fontSize: "0.62rem", letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 700, padding: "8px 10px", borderBottom: "1px solid var(--border)", whiteSpace: "nowrap" };
   const td: React.CSSProperties = { padding: "8px 10px", borderBottom: "1px solid var(--border-soft)", fontSize: "0.82rem", verticalAlign: "top" };
   const num: React.CSSProperties = { ...td, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
-  const card: React.CSSProperties = { background: "var(--card)", border: "1px solid var(--border)", borderRadius: 12, padding: "16px 18px" };
-  const c = data?.counts;
+  const card: React.CSSProperties = { background: "var(--card)", border: "1px solid var(--border)", borderRadius: 12, padding: "16px 18px", minWidth: 0, boxSizing: "border-box" };
+  const c = mode === "forward" ? data?.counts : data?.historical_counts;
 
   return (
     <div className="landing">
       <LandingNav current="ledger" />
-      <main style={{ maxWidth: 1180, margin: "0 auto", padding: "40px 24px 64px", display: "grid", gap: 28 }}>
-        <header style={{ display: "grid", gap: 10, maxWidth: "70ch" }}>
+      <main className="ledgerMain" style={{ maxWidth: 1180, margin: "0 auto", padding: "40px 24px 64px", display: "grid", gap: 28 }}>
+        <header style={{ display: "grid", gap: 10, maxWidth: "70ch", minWidth: 0 }}>
           <div style={{ fontSize: "0.66rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--accent-text)", fontWeight: 700 }}>Building in public</div>
-          <h1 style={{ fontSize: "1.9rem", lineHeight: 1.15, margin: 0, letterSpacing: "-0.02em" }}>The ledger: did Dawo name the pressure point?</h1>
+          <h1 className="ledgerHeroTitle" style={{ fontSize: "1.9rem", lineHeight: 1.15, margin: 0, letterSpacing: 0 }}>The ledger: did Dawo name the pressure point?</h1>
           <p style={{ margin: 0, color: "var(--text-2)", lineHeight: 1.6 }}>
             Each read records the driver Dawo said the stock price depended on, the rate that price required, and a digest that
             cannot be edited later. When the next company print arrives, the ledger adds two public checks: did the business clear
@@ -264,9 +267,24 @@ export default function LedgerPage() {
         )}
         {data && c && (
           <>
-            <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }} aria-label="the count">
+            <section style={{ display: "grid", gap: 8 }} aria-label="ledger record type">
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {(["forward", "historical_replay"] as const).map((item) => (
+                  <button key={item} type="button" onClick={() => { setMode(item); setFilter("all"); }} aria-pressed={mode === item}
+                    style={{ font: "inherit", fontSize: "0.82rem", fontWeight: 700, padding: "7px 12px", borderRadius: 8, border: `1px solid ${mode === item ? "var(--accent)" : "var(--border)"}`, background: mode === item ? "var(--accent-bg)" : "var(--card)", color: mode === item ? "var(--accent-text)" : "var(--text-2)", cursor: "pointer" }}>
+                    {item === "forward" ? "Forward record" : "Historical replay"}
+                  </button>
+                ))}
+              </div>
+              <p style={{ margin: 0, color: "var(--muted)", fontSize: "0.78rem", lineHeight: 1.5 }}>
+                {mode === "forward"
+                  ? "Only claims sealed before the scoring company print appear here."
+                  : "Replays test the method on information already in the historical record. They are never counted as forward performance."}
+              </p>
+            </section>
+            <section className="ledgerStatsGrid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }} aria-label="the count">
               <div style={card}>
-                <div style={th}>Claims on file</div>
+                <div style={th}>{mode === "forward" ? "Forward claims" : "Historical replays"}</div>
                 <div style={{ fontSize: "1.6rem", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{c.reads}</div>
                 <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>{c.names} names · {c.read_days} read {c.read_days === 1 ? "day" : "days"}{c.first_read ? ` · since ${day(c.first_read)}` : ""}</div>
               </div>
@@ -295,7 +313,7 @@ export default function LedgerPage() {
 
             <ProofScorecard counts={c} />
 
-            <section style={card} aria-label="how a read is scored">
+            <section className="ledgerCardSection" style={card} aria-label="how a read is scored">
               <div style={th}>How a read is scored</div>
               <ul style={{ margin: "8px 0 0", paddingLeft: 18, fontSize: "0.84rem", lineHeight: 1.6, color: "var(--text-2)", display: "grid", gap: 4 }}>
                 <li>{data.rule.claim}</li>
@@ -306,10 +324,10 @@ export default function LedgerPage() {
               </ul>
             </section>
 
-            <section style={card} aria-label="every read">
+            <section className="ledgerCardSection" style={card} aria-label="every read">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
-                <div style={th}>Evidence rows · {rows.length}</div>
-                <div style={{ display: "flex", gap: 6 }}>
+                <div style={th}>{mode === "forward" ? "Forward evidence" : "Replay evidence"} · {rows.length}</div>
+                <div className="ledgerFilterRow" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                   <button type="button" onClick={() => setAllDrivers((v) => !v)} aria-pressed={allDrivers} data-testid="all-drivers"
                     style={{ font: "inherit", fontSize: "0.8rem", padding: "4px 10px", borderRadius: 999, border: `1px solid ${allDrivers ? "var(--accent)" : "var(--border)"}`, background: allDrivers ? "var(--accent-bg)" : "transparent", color: allDrivers ? "var(--accent-text)" : "var(--text-2)", cursor: "pointer", marginRight: 8 }}>
                     {allDrivers ? "every driver" : "one driver per name"}
@@ -322,8 +340,8 @@ export default function LedgerPage() {
                   ))}
                 </div>
               </div>
-              <div style={{ overflowX: "auto" }}>
-                <table style={{ borderCollapse: "collapse", width: "100%", marginTop: 6 }}>
+              <div className="ledgerTableScroll" style={{ overflowX: "auto", maxWidth: "100%", minWidth: 0 }}>
+                <table className="ledgerDataTable" style={{ borderCollapse: "collapse", width: "100%", marginTop: 6 }}>
                   <thead>
                     <tr>
                       <th style={th}>Read on</th><th style={th}>Name</th><th style={th}>Pressure point</th><th style={th}>Business test</th>

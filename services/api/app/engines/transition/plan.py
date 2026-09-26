@@ -303,6 +303,18 @@ def set_target(user_id: str, plan_id: int, target: dict, rationale: str) -> dict
         target = target or {}
         point_code = str(target.get("risk_point") or "").upper()
         raw_weights = target.get("weights") or {}
+        raw_position_targets = target.get("position_targets") or {}
+
+        position_targets: dict[str, float] = {}
+        for raw_symbol, raw_weight in raw_position_targets.items():
+            symbol = str(raw_symbol or "").strip().upper()
+            try:
+                weight = float(raw_weight)
+            except (TypeError, ValueError):
+                return {"ok": False, "error": "bad_position_target", "symbol": symbol or None}
+            if not symbol or len(symbol) > 16 or weight < 0 or weight >= 1:
+                return {"ok": False, "error": "bad_position_target", "symbol": symbol or None}
+            position_targets[symbol] = weight
 
         if point_code:
             loaded_point = frontier_spine.get_point(point_code)
@@ -370,6 +382,7 @@ def set_target(user_id: str, plan_id: int, target: dict, rationale: str) -> dict
                         "risk_point": point_code or None,
                         "name": display_name,
                         "weights": {k: float(v) for k, v in weights.items()},
+                        "position_targets": position_targets,
                         "equity_share": equity_share,
                         "vocabulary": vocabulary,
                         "source": source,

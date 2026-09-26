@@ -31,7 +31,7 @@ KINDS = ("capex", "commitment", "backlog", "capacity", "demand")
 DIRECTIONS = ("up", "down", "flat", "none")
 
 # supplier -> {counterparty: {"hint": the supplier's segment the counterparty's
-# spend bears on, "role": customer | supplier}}. Seeded by hand for the names
+# spend bears on, "role": a canonical relationship}}. Seeded by hand for the names
 # with a driver structure; the gated supply-chain engine can propose more.
 PAIRS: dict[str, dict[str, dict]] = {
     "NVDA": {"MSFT": {"hint": "Data Center", "role": "customer"}, "GOOGL": {"hint": "Data Center", "role": "customer"},
@@ -73,6 +73,30 @@ CATEGORY_MEMBERS: dict[str, list[str]] = {
 _SUFFIX = ("inc", "incorporated", "corp", "corporation", "co", "company", "plc", "ltd", "limited", "llc", "holdings", "group", "the")
 
 
+def _canonical_role(relation: str | None, *, reverse: bool = False) -> str:
+    """Keep relationship labels honest instead of treating every unknown edge
+    as a supplier. Only customer/supplier edges are directional enough to
+    invert when the relationship was found in the other company's filing."""
+    value = str(relation or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if any(token in value for token in ("customer", "buyer", "client")):
+        role = "customer"
+    elif any(token in value for token in ("supplier", "vendor", "foundry", "manufacturer")):
+        role = "supplier"
+    elif any(token in value for token in ("distributor", "reseller")):
+        role = "distributor"
+    elif any(token in value for token in ("platform", "marketplace")):
+        role = "platform"
+    elif "partner" in value:
+        role = "partner"
+    elif any(token in value for token in ("peer", "competitor")):
+        role = "peer"
+    else:
+        role = "related_company"
+    if reverse and role in ("customer", "supplier"):
+        return "supplier" if role == "customer" else "customer"
+    return role
+
+
 def _clean_name(name: str) -> str:
     import re as _re
     words = [w for w in _re.findall(r"[a-z0-9&]+", (name or "").lower()) if w not in _SUFFIX]
@@ -108,7 +132,7 @@ def counterparties_from_filings(conn, supplier: str) -> dict[str, dict]:
         conn.rollback()
         rows = []
     for name, rel, sym in rows:
-        role = "customer" if str(rel or "").lower().startswith("cust") else "supplier"
+        role = _canonical_role(rel)
         low = str(name or "").lower()
         members = [m for cat, m in CATEGORY_MEMBERS.items() if cat in low]
         tickers = [t for ms in members for t in ms]
@@ -134,8 +158,7 @@ def counterparties_from_filings(conn, supplier: str) -> dict[str, dict]:
                 conn.rollback()
                 rows = []
             for sym, rel in rows:
-                # they call us a supplier -> they are our customer, and vice versa
-                role = "customer" if str(rel or "").lower().startswith("supp") else "supplier"
+                role = _canonical_role(rel, reverse=True)
                 out.setdefault(str(sym).upper(), {"hint": None, "role": role, "via": "named in their filing"})
     return out
 

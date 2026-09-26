@@ -18,7 +18,6 @@ import { SymbolDetailScreen, type SymbolSelection } from "@/components/symbol/Sy
 import type { ViewId } from "@/components/views/ViewSelector";
 import { ViewHeader } from "@/components/views/ViewHeader";
 import { VIEW_TITLES, viewTitle } from "@/components/views/viewTitles";
-import { SavedView } from "@/components/views/SavedView";
 import { useRedesign } from "@/lib/useRedesign";
 import { useEntrySource } from "@/lib/useEntrySource";
 import { MacroResearchPanel } from "@/components/research/MacroResearchPanel";
@@ -140,13 +139,12 @@ function opportunitiesInitialView(view: ViewId): OppView {
 }
 
 export function AppLayout() {
-  // 2026-06-14 — Default landing is the "Today" surface, not Portfolio.
-  // A specific hash (#portfolio, #symbol/…) is still honoured; only a
-  // bare/empty hash falls through to Today.
+  // Portfolio is the authenticated home. Explicit hashes still win, but a
+  // bare app URL must not drop a returning user into the middle of Plan.
   const _authDestinationPortfolio = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("auth_destination") === "portfolio";
   const _noInitialHash = typeof window !== "undefined" && (!window.location.hash || window.location.hash === "#");
   const _initialHashState = typeof window === "undefined" ? parseHash("") : parseHash();
-  const _initialScreen: Screen = _authDestinationPortfolio ? "portfolio" : _noInitialHash ? "strategy" : screenFromHash();
+  const _initialScreen: Screen = _authDestinationPortfolio ? "portfolio" : _noInitialHash ? "portfolio" : screenFromHash();
   const [screen, setScreen] = useState<Screen>(_initialScreen);
 
   // "Editorial Terminal" redesign flag — gates the Idea Studio (Flow A). When
@@ -257,15 +255,11 @@ export function AppLayout() {
   const [actionsOpen, setActionsOpen] = useState(false);
   const [copilotExpanded, setCopilotExpanded] = useState(false);
   const [rightView, setRightView] = useState<ViewId>(
-    // The transition flow is the landing surface, so a bare address opens it
-    // rather than Today. An explicit #plan has to resolve here too: the
-    // screen→view mapper only runs on navigation, so arriving straight at the
-    // hash left the content column blank while the rail and chat both knew
-    // which surface they were on.
+    // Keep the screen and working surface aligned on first render.
     _authDestinationPortfolio
       ? "portfolio"
       : _noInitialHash
-      ? "plan"
+      ? "portfolio"
       : rightViewForHashState(_initialHashState, "portfolio") || "portfolio"
   );
   const [planAssistantContext, setPlanAssistantContext] = useState<PlanAssistantContext | null>(null);
@@ -962,32 +956,6 @@ export function AppLayout() {
     }
   }, [screen, isDemoSession, panelDispatch]);
 
-  // C1 — personalized center-stage landing. A user with NO real connected
-  // portfolio is a prosumer researcher: land them on the Research feed (the
-  // front door) instead of Today. A connected user keeps Today/Portfolio (the
-  // ACC wedge). "Connected" = has real, non-sample holdings, so a demo/sample
-  // session is treated as unconnected and also lands on Research.
-  // Guardrails: only on a BARE-hash landing (no explicit destination), only
-  // once, only before the user navigates, and only after portfolio data loads.
-  // Kill-switch: NEXT_PUBLIC_C1_RESEARCH_LANDING=0.
-  const c1LandingDoneRef = useRef(false);
-  const c1BareHashRef = useRef(_noInitialHash);
-  useEffect(() => {
-    if (c1LandingDoneRef.current) return;
-    if (process.env.NEXT_PUBLIC_C1_RESEARCH_LANDING === "0") return;
-    if (!actionsDataLoaded) return;            // wait for the portfolio load
-    if (!c1BareHashRef.current) return;        // only bare-hash landings
-    if (screen !== "strategy" || boardSymbol) return;  // user hasn't navigated
-    c1LandingDoneRef.current = true;
-    const hasReal =
-      (analysisData.positions?.length ?? 0) > 0 && !isSampleHoldings(enrichedHoldings);
-    // Landing surface is the transition flow. It used to be the ideas feed,
-    // which no longer exists and was the wrong destination anyway — the
-    // product starts from what you hold, and the demo portfolio is enough to
-    // start from.
-    if (!hasReal) navigate("strategy");
-  }, [actionsDataLoaded, analysisData.positions, enrichedHoldings, screen, boardSymbol, navigate]);
-
   // Mobile chat-home (NEXT_PUBLIC_MOBILE_CHAT_HOME): open the conversation
   // overlay as the landing surface, starting a fresh session. Used by the
   // hamburger menu's "New chat" + the brand wordmark on mobile.
@@ -1422,6 +1390,7 @@ export function AppLayout() {
               <OpportunitiesScreen
                 onOpenResearch={openBoard}
                 initialView={opportunitiesInitialView(rightView)}
+                hideTabs={rightView === "saved"}
               />
             )}
             {rightView === "plan" && (
@@ -1473,9 +1442,6 @@ export function AppLayout() {
                 Redesign-only mount: flag-off never reaches `markets` (the route
                 + rail entry are `rd`-gated), so flag-off output is byte-identical.
                 Deploy is folded in — the house view's CTA navigates to #deploy. */}
-            {rightView === "saved" && !rd && (
-              <SavedView onOpenSymbol={openBoard} />
-            )}
             {/* The brief itself. Restored 2026-08-25: this branch was removed
                 with the experimental surfaces and nothing failed, because the
                 placeholder below is guarded on `!boardSymbol` — so opening a

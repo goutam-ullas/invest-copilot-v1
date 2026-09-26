@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { trackEvent } from "@/providers/PostHogProvider";
+import { readDemoHandoff, type DemoHandoff } from "@/lib/demoHandoff";
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs = 12000): Promise<T> {
   let timeoutId: ReturnType<typeof setTimeout> | null = null;
@@ -62,8 +63,13 @@ export function AuthScreen({ initialMode = "signin" }: { initialMode?: Mode }) {
   const [msg, setMsg] = useState<string>("");
   const [msgType, setMsgType] = useState<"info" | "error" | "success">("info");
   const [busy, setBusy] = useState<null | "signin" | "signup" | "oauth-google" | "oauth-apple" | "reset">(null);
+  const [demoHandoff, setDemoHandoff] = useState<DemoHandoff | null>(null);
   const emailRef = useRef<HTMLInputElement | null>(null);
   const pwRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setDemoHandoff(readDemoHandoff());
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -110,6 +116,7 @@ export function AuthScreen({ initialMode = "signin" }: { initialMode?: Mode }) {
         has_session: !!data.session,
         needs_email_verification: !data.session,
         user_id: data.user?.id ?? null,
+        from_demo: !!demoHandoff,
       });
       if (data.session) {
         const userId = data.session.user.id;
@@ -255,6 +262,13 @@ export function AuthScreen({ initialMode = "signin" }: { initialMode?: Mode }) {
             Dawo
           </div>
           <h2 className="authFormTitle">{title}</h2>
+
+          {demoHandoff && mode === "signup" && (
+            <div className="authDemoHandoff" role="status">
+              <strong>Continue with your own portfolio</strong>
+              <span>After signup, you will return to Portfolio. The sample holdings will not be copied into your account.</span>
+            </div>
+          )}
 
           {/* OAuth buttons — each provider gated by its own flag (see top of file). */}
           {mode !== "reset" && (OAUTH_GOOGLE_ENABLED || OAUTH_APPLE_ENABLED) && (

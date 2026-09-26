@@ -415,16 +415,28 @@ function admissionStatusTitle(status?: string | null): string {
   return "this line is not admitted as a standalone price solve";
 }
 
+function supportedEvidenceLean(ev?: { lean?: string | null; for?: number; against?: number; claims?: Array<{ broadcast?: boolean }> } | null): string | null {
+  if (!ev?.lean || ev.lean === "mixed") return null;
+  const taggedClaims = ev.claims?.filter((claim) => !claim.broadcast).length;
+  const total = taggedClaims ?? ((ev.for || 0) + (ev.against || 0));
+  if (total < 2 || (ev.for || 0) === (ev.against || 0)) return null;
+  return ev.lean;
+}
+
 /** The evidence column: a lean word with its count, never a number the reader could mistake for a magnitude. */
 function EvidenceLean({ ev }: { ev?: DriverRow["evidence_implied"] | null }) {
-  if (!ev || !ev.lean) return <span style={muted}>{ev?.pending ? "claims not yet tagged" : "no claims"}</span>;
-  const arrow = ev.lean === "higher" ? "↑" : ev.lean === "lower" ? "↓" : ev.lean === "mixed" ? "↕" : "·";
-  const f = ev.for || 0, a = ev.against || 0;
+  const lean = supportedEvidenceLean(ev);
+  if (!lean) {
+    const count = (ev?.for || 0) + (ev?.against || 0);
+    return <span style={muted}>{ev?.pending ? "claims not yet tagged" : count ? "not enough evidence to lean" : "no claims"}</span>;
+  }
+  const arrow = lean === "higher" ? "↑" : lean === "lower" ? "↓" : "·";
+  const f = ev?.for || 0, a = ev?.against || 0;
   // The counts are drawn as a for/against bar (the same form as the landing's
   // driver table) and kept in words beside it; still never a magnitude.
   return (
-    <EvidenceBar lean={ev.lean} claimsFor={f} claimsAgainst={a}>
-      {arrow} {ev.lean}{f + a ? <span style={{ ...muted, marginLeft: 4 }}>{f} for{a ? `, ${a} against` : ""}</span> : null}
+    <EvidenceBar lean={lean} claimsFor={f} claimsAgainst={a}>
+      {arrow} {lean}{f + a ? <span style={{ ...muted, marginLeft: 4 }}>{f} for{a ? `, ${a} against` : ""}</span> : null}
     </EvidenceBar>
   );
 }
@@ -513,9 +525,10 @@ function CaseMathAnchor({ c, ids, side }: { c: DriverConsultation; ids?: string[
   const trend = row.trend?.path?.[0];
   const last = row.reported?.value;
   const ev = row.evidence_implied;
-  const evidence = ev?.lean
-    ? `Evidence leans ${ev.lean}${(ev.for || ev.against) ? ` (${ev.for || 0} for${ev.against ? `, ${ev.against} against` : ""})` : ""}.`
-    : ev?.pending ? "Evidence tagging is still pending." : "No tagged evidence lean yet.";
+  const lean = supportedEvidenceLean(ev);
+  const evidence = lean
+    ? `Evidence leans ${lean} (${ev?.for || 0} for${ev?.against ? `, ${ev.against} against` : ""}).`
+    : ev?.pending ? "Evidence tagging is still pending." : "Evidence is not yet strong enough to lean either way.";
   const label = row.label || humanize(id);
   const premise = side === "bear" ? "Bear has to explain" : "Bull has to prove";
   const bar = need != null
@@ -546,8 +559,8 @@ export function FragileAssumptions({ c }: { c: DriverConsultation }) {
               The price needs <b>{fmtPct(f.price_implied)}</b> where the trend runs {fmtPct(f.trend)}
               {f.reported != null ? ` and the last print was ${fmtPct(f.reported)}` : ""}.
               {" "}<span style={muted}>Price moves {fmtPct(f.span_pct, 0)} for a shock of its own history{f.n_observations ? ` · ${f.n_observations} observations` : ""}.</span>
-              {c.evidence?.[f.driver_id]?.lean && (
-                <span style={muted}> The filings and calls lean <b>{c.evidence[f.driver_id].lean}</b> on it ({c.evidence[f.driver_id].basis}).</span>
+              {supportedEvidenceLean(c.evidence?.[f.driver_id]) && (
+                <span style={muted}> The filings and calls lean <b>{supportedEvidenceLean(c.evidence?.[f.driver_id])}</b> on it ({c.evidence?.[f.driver_id]?.basis}).</span>
               )}
             </div>
             {mech?.mechanism && <p style={{ ...body, marginTop: 4 }}>{labelIds(mech.mechanism, c)}{mech.what_the_claims_say ? ` ${labelIds(mech.what_the_claims_say, c)}` : ""}</p>}
@@ -580,6 +593,9 @@ export function FragileAssumptions({ c }: { c: DriverConsultation }) {
             {cs.bull_mechanism && <CaseColumn head="Bull case" text={cs.bull_mechanism} tone="var(--tone-good)" />}
           </div>
         )
+      )}
+      {v2 && (!cs?.bear_weighting || !cs?.bull_weighting) && (
+        <p style={{ ...muted, marginTop: 10 }}>There is not enough distinct evidence to support separate bear and bull cases yet.</p>
       )}
       {v2 && cs?.variant_perception && <p style={{ ...body, marginTop: 8 }}><b>What the price believes.</b> {labelIds(cs.variant_perception, c)}</p>}
       {!v2 && cs?.street_where_we_differ && <p style={{ ...muted, marginTop: 6 }}>Where we differ from the street: {cs.street_where_we_differ}</p>}
@@ -725,13 +741,23 @@ export function WatchPanel({ c, capture }: { c: DriverConsultation; capture?: Ex
   const printed = Object.entries(c.drivers || {}).filter(([, r]) => (r.reported?.n_observations || 0) > 0).map(([id, r]) => r.label || humanize(id));
   return (
     <Block id="watch" eyebrowText="Watch" title="What will tell us?">
-      <p style={body}>
+      <p style={{ ...body, marginBottom: 12 }}>
         {printed.length ? <>The next print updates {printed.slice(0, 4).join(", ")}{printed.length > 4 ? ` and ${printed.length - 4} more` : ""}.</> : <>No driver on this name has printed yet.</>}
-        {" "}
+      </p>
+      <div style={{ borderLeft: "2px solid var(--accent)", paddingLeft: 12, marginBottom: 16 }}>
+        <div style={eyebrow}>Your decision trigger</div>
+        <p style={{ ...body, margin: 0 }}>
         {capture?.revisit_driver_id
           ? <>Your condition watches <b>{humanize(capture.revisit_driver_id)}</b>{capture.revisit_relative_to_bar ? " against what the price needs on the day it prints" : capture.revisit_comparator && capture.revisit_threshold != null ? ` ${capture.revisit_comparator} ${fmtPct(capture.revisit_threshold)}` : ""}. When it prints, this appears on Today. Nothing else happens.</>
           : <>You have no revisit condition on this name. Set one above and it appears on Today when it prints.</>}
-      </p>
+        </p>
+      </div>
+      {(c.watches || []).length > 0 && (
+        <div style={{ marginTop: 4 }}>
+          <div style={eyebrow}>Research monitors</div>
+          <p style={{ ...muted, margin: "0 0 8px" }}>These operating signals add context. They do not replace or restate your decision trigger.</p>
+        </div>
+      )}
       {(c.watches || []).map((w) => (
         <div key={w.id ?? w.label} style={{ marginTop: 12, padding: "10px 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--card2, transparent)" }}>
           <div style={{ ...body, marginBottom: 6 }}>
@@ -756,13 +782,16 @@ export function WatchPanel({ c, capture }: { c: DriverConsultation; capture?: Ex
         </div>
       ))}
       {c.case?.version === 2 && (c.case.watch || []).length > 0 && (
-        <ul style={{ ...body, margin: "8px 0 0 0", paddingLeft: 18 }}>
-          {c.case.watch!.map((w) => (
-            <li key={w.driver_id} style={{ marginBottom: 4 }}>
-              <b>{c.drivers?.[w.driver_id]?.label || humanize(w.driver_id)}:</b> {labelIds(w.observable, c)}{w.why ? <span style={muted}> — {labelIds(w.why, c)}</span> : null}
-            </li>
-          ))}
-        </ul>
+        <div style={{ marginTop: 16 }}>
+          <div style={eyebrow}>Case observables</div>
+          <ul style={{ ...body, margin: "8px 0 0 0", paddingLeft: 18 }}>
+            {c.case.watch!.map((w) => (
+              <li key={w.driver_id} style={{ marginBottom: 4 }}>
+                <b>{c.drivers?.[w.driver_id]?.label || humanize(w.driver_id)}:</b> {labelIds(w.observable, c)}{w.why ? <span style={muted}> — {labelIds(w.why, c)}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </Block>
   );

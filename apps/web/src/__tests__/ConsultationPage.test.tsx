@@ -297,12 +297,29 @@ describe("what will tell us", () => {
           { id: "c", kind: "series", note: "GPU rental rates down more than 30% year on year (tier 3)", fired: null, status: "unsourced" },
         ] }],
     } as unknown as import("@/lib/types").DriverConsultation;
-    render(<WatchPanel c={c} />);
+    render(<WatchPanel c={c} capture={{ revisit_driver_id: "dc", revisit_relative_to_bar: true } as any} />);
+    expect(screen.getByText("Your decision trigger")).toBeTruthy();
+    expect(screen.getByText(/against what the price needs on the day it prints/)).toBeTruthy();
+    expect(screen.getByText("Research monitors")).toBeTruthy();
+    expect(screen.getByText(/do not replace or restate your decision trigger/)).toBeTruthy();
     expect(screen.getByText("Data-center overcapacity")).toBeTruthy();
     expect(screen.getByText(/2 of 3 counterparties read 'down'/)).toBeTruthy();
     expect(screen.getByText(/last print 2026-07 \(25100\)/)).toBeTruthy();
     expect(screen.getByText(/unsourced/)).toBeTruthy();
     expect(screen.getByText("source ↗").getAttribute("href")).toContain("A34SNO");
+  });
+
+  it("does not turn a single tagged claim into a directional evidence lean", async () => {
+    const { DriverTable, FragileAssumptions } = await import("@/components/symbol/consult/blocks");
+    const sparse = {
+      ...base,
+      drivers: { ...base.drivers!, revenue_growth: row("Revenue growth", { evidence_implied: { lean: "higher", for: 1, against: 0 } }) },
+      evidence: { revenue_growth: { lean: "higher", for: 1, against: 0, claims: [{ claim_id: "one", polarity: "higher", text: "One claim" }] } },
+    };
+    const { rerender } = render(<DriverTable c={sparse as any} userValues={{}} onUserValue={() => undefined} editable />);
+    expect(screen.getByText("not enough evidence to lean")).toBeTruthy();
+    rerender(<FragileAssumptions c={sparse as any} />);
+    expect(screen.queryByText(/filings and calls lean higher/)).toBeNull();
   });
 });
 

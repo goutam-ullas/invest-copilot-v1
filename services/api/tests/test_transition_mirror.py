@@ -14,6 +14,7 @@ Two properties, both pinned here:
 from __future__ import annotations
 
 from datetime import date, timedelta
+import json
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -131,6 +132,27 @@ def test_the_reason_survives_verbatim(db):
     _add(db, symbol="AAA", reason="I can live through a 30% fall without selling.")
     d = mirror.decision_record("u1")["decisions"][0]
     assert d["reason"] == "I can live through a 30% fall without selling."
+
+
+def test_a_saved_plan_decision_appears_in_the_same_watch_record(db):
+    with db.begin() as c:
+        c.execute(text("""
+            INSERT INTO transition_ips
+              (plan_id, user_id, version, target_json, evidence_json, rationale,
+               drift_band_pct, review_cadence, revisit_json)
+            VALUES (7, 'u1', 1, :target, :evidence, :reason, 5, 'annual', :revisit)
+        """), {
+            "target": json.dumps({"weights": {"global_equity": 1.0}, "position_targets": {"META": 0.15}}),
+            "evidence": json.dumps({"live_decision_impact": {"symbol": "META", "change_weight": -0.11}}),
+            "reason": "Reduce dependence on one company while keeping broad equity exposure.",
+            "revisit": json.dumps(["META rises above 18% of the portfolio."]),
+        })
+    record = mirror.decision_record("u1")
+    assert record["total"] == 1
+    decision = record["decisions"][0]
+    assert decision["decision_kind"] == "portfolio_policy"
+    assert decision["symbol"] == "META" and decision["action"] == "trim"
+    assert decision["target"]["position_targets"] == {"META": 0.15}
 
 
 def test_an_empty_record_says_what_it_would_become(db):

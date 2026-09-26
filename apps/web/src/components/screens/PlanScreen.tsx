@@ -18,7 +18,6 @@
 
 import React from "react";
 import {
-  commitIps,
   createTransitionPlan,
   getConvictionCoverage,
   getIps,
@@ -42,6 +41,7 @@ import {
   type TrueConcentration,
 } from "@/lib/client";
 import type { ConvictionCoverage, EnrichedHolding, PortfolioRiskAnalyticsResponse, PortfolioXrayResponse } from "@/lib/types";
+import { trackEvent } from "@/providers/PostHogProvider";
 import { StageRail, STAGES, type StageKey } from "@/components/plan/StageRail";
 import { LabStage } from "@/components/plan/LabStage";
 import { PositionHeadline } from "@/components/plan/PositionHeadline";
@@ -52,6 +52,7 @@ import { TrackingStage } from "@/components/plan/TrackingStage";
 import { PlanAdaptiveGuide, type PlanGuideAction, type TaxCostSignal } from "@/components/plan/PlanAdaptiveGuide";
 import { IntentionalSizeControl } from "@/components/plan/IntentionalSizeControl";
 import { DecisionImpactPanel } from "@/components/plan/DecisionImpactPanel";
+import { DecisionBrief } from "@/components/plan/DecisionBrief";
 import { ReplacementChoicePanel } from "@/components/plan/ReplacementChoicePanel";
 import { buildPlanDecisionImpact, type ReplacementMode } from "@/components/plan/PlanDecisionImpact";
 import { Card, ErrorNote, money, pct } from "@/components/plan/shared";
@@ -747,7 +748,6 @@ export function PlanScreen({
   const handleDraftTargetChange = React.useCallback((weight: number) => {
     const normalized = Math.max(0, Math.min(0.95, weight));
     setDraftTargetWeight(normalized);
-    try { sessionStorage.setItem("dawo_pending_name_limit", String(Number((normalized * 100).toFixed(1)))); } catch { /* ignore */ }
   }, []);
 
   const decisionImpact = React.useMemo(() => buildPlanDecisionImpact({
@@ -836,34 +836,26 @@ export function PlanScreen({
     setPricingDraftTarget(true);
     setDraftActionError(null);
     try {
-      const limitPct = Number((draftTargetWeight * 100).toFixed(1));
-      try { sessionStorage.setItem("dawo_pending_name_limit", String(limitPct)); } catch { /* ignore */ }
+      const symbol = focusConcentration?.symbol?.toUpperCase();
+      if (!symbol) return;
       const saved = await setTransitionTarget(
         plan.id,
-        { weights: positionSeed.weights, label: "Current mix" },
+        {
+          weights: positionSeed.weights,
+          position_targets: { [symbol]: draftTargetWeight },
+          label: `Current mix with ${symbol} target`,
+        },
         ROUTE_INPUT_RATIONALE,
       );
       setPlan(saved.plan);
-      setPendingMix(null);
-      await commitIps(plan.id, {
-        rationale: ROUTE_INPUT_RATIONALE,
-        drift_band_pct: 5,
-        single_name_limit_pct: limitPct,
-        review_cadence: "annual",
-        revisit: [],
-        evidence: {
-          source: "plan_inline_target",
-          captured_at: new Date().toISOString(),
-          target_symbol: focusConcentration?.symbol ?? null,
-          current_weight: decisionImpact.currentWeight,
-          target_weight: draftTargetWeight,
-          change_weight: decisionImpact.changeWeight,
-          dollars_reduced: decisionImpact.dollarsReduced,
-          dollars_added: decisionImpact.dollarsAdded,
-          replacement_mode: replacementMode,
-          data_gaps: decisionImpact.dataGaps,
-        },
+      trackEvent("target_committed", {
+        plan_id: plan.id,
+        scope: "position",
+        symbol,
+        target_weight_pct: Math.round(draftTargetWeight * 1000) / 10,
+        direction: hasDraftIncrease ? "increase" : "reduce",
       });
+      setPendingMix(null);
       setPolicyRefresh((n) => n + 1);
       await goTo("path");
     } catch (err) {
@@ -873,11 +865,6 @@ export function PlanScreen({
     }
   }, [
     focusConcentration?.symbol,
-    decisionImpact.currentWeight,
-    decisionImpact.dataGaps,
-    decisionImpact.changeWeight,
-    decisionImpact.dollarsAdded,
-    decisionImpact.dollarsReduced,
     draftTargetWeight,
     goTo,
     hasConcentrationDecision,
@@ -920,6 +907,12 @@ export function PlanScreen({
     : null;
 
   const handleDecisionCandidateSelect = React.useCallback((candidate: WorkspaceDecisionCandidate) => {
+    trackEvent("decision_scope_selected", {
+      candidate_id: candidate.id,
+      scope: candidate.type,
+      symbol: candidate.symbol ?? null,
+      source: "plan_queue",
+    });
     setActiveDecisionCandidateId(candidate.id);
     selectDecisionCandidate(candidate.id);
     setDraftActionError(null);
@@ -1053,6 +1046,14 @@ export function PlanScreen({
           onAskWorkspaceRead={onAskDawo ? () => onAskDawo(`${workspace.read.question}\n\nExplain this decision using my portfolio, research coverage, tax-lot visibility, target size, and route context. Research only, not advice.`) : undefined}
           primaryAction={guidePrimaryAction}
           secondaryAction={guideSecondaryAction}
+        />
+        <DecisionBrief
+          plan={plan}
+          impact={decisionImpact}
+          route={routeContext}
+          routeChoice={selectedRouteChoice}
+          stage={stage}
+          hasRecord={decisionRecordSignal.hasRecord}
         />
         {stage === "lab" && !decisionIntent && hasConcentrationDecision && (
           <div style={{ display: "grid", gap: SPACE.md }}>

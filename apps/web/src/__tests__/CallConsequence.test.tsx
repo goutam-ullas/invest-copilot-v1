@@ -68,7 +68,13 @@ describe("CallConsequence", () => {
 
   it("surfaces a wash-sale risk beside the decision", async () => {
     // The kind of thing a person otherwise discovers in April.
-    getCostToReduce.mockResolvedValue({ ...COST, wash_sale_risks: [{ lot: 1 }] });
+    getCostToReduce.mockResolvedValue({
+      ...COST,
+      wash_sale_risks: {
+        applies: true,
+        losses_to_protect: [{ symbol: "NVDA", loss_at_stake: 900, tax_year: 2026 }],
+      },
+    });
     render(<CallConsequence symbol="NVDA" action="trim" toWeight={0.2} />);
     expect(await screen.findByText(/wash-sale risk/)).toBeTruthy();
   });

@@ -32,6 +32,7 @@ flattering direction for anyone who simply stopped looking.
 from __future__ import annotations
 
 import logging
+import json
 from datetime import date, datetime, timezone
 
 from sqlalchemy import text
@@ -70,6 +71,15 @@ def _parse(value) -> date | None:
         return None
 
 
+def _loads(value):
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except Exception:
+            return None
+    return value
+
+
 def decision_record(user_id: str, region: str = "us", limit: int = 200) -> dict:
     """Every decision this user authored, with what became of it. Never raises."""
     try:
@@ -86,6 +96,19 @@ def decision_record(user_id: str, region: str = "us", limit: int = 200) -> dict:
                 ORDER BY created_at DESC, id DESC
                 LIMIT :lim
             """), {"u": user_id, "lim": max(1, min(int(limit or 200), 500))}).fetchall()
+            try:
+                policy_rows = conn.execute(text("""
+                    SELECT id, plan_id, rationale, revisit_json, target_json,
+                           evidence_json, drift_band_pct, single_name_limit_pct,
+                           review_cadence, created_at
+                    FROM transition_ips
+                    WHERE user_id = :u AND superseded_at IS NULL
+                    ORDER BY created_at DESC, id DESC
+                    LIMIT :lim
+                """), {"u": user_id, "lim": max(1, min(int(limit or 200), 500))}).fetchall()
+            except Exception:
+                conn.rollback()
+                policy_rows = []
 
         today = _today()
         decisions = []
@@ -111,6 +134,48 @@ def decision_record(user_id: str, region: str = "us", limit: int = 200) -> dict:
                     else "open"
                 ),
             })
+
+        # A saved Plan policy is a decision too. Route-input drafts are omitted:
+        # Watch begins only once the user has written a reason and at least one
+        # revisit condition.
+        for row in policy_rows:
+            m = row._mapping
+            revisit = _loads(m["revisit_json"])
+            revisit_lines = [str(line).strip() for line in revisit if str(line).strip()] if isinstance(revisit, list) else []
+            if not revisit_lines or str(m["rationale"] or "").strip() == "Target selected for route pricing.":
+                continue
+            target = _loads(m["target_json"]) or {}
+            evidence = _loads(m["evidence_json"]) or {}
+            impact = evidence.get("live_decision_impact") or {}
+            symbol = str(impact.get("symbol") or "PORTFOLIO").upper()
+            change = impact.get("change_weight")
+            action = "policy"
+            if isinstance(change, (int, float)):
+                action = "trim" if change < -0.0005 else "add" if change > 0.0005 else "hold"
+            decisions.append({
+                "id": f"policy-{m['id']}",
+                "plan_id": m["plan_id"],
+                "decision_kind": "portfolio_policy",
+                "symbol": symbol,
+                "stance": "recorded",
+                "action": action,
+                "conviction": None,
+                "reason": m["rationale"],
+                "revisit_condition": "; ".join(revisit_lines),
+                "revisit_conditions": revisit_lines,
+                "revisit_by": None,
+                "resolved_outcome": None,
+                "resolved_at": None,
+                "decided_on": str(m["created_at"])[:10] if m["created_at"] else None,
+                "state": "open",
+                "target": target,
+                "evidence": evidence,
+                "drift_band_pct": m["drift_band_pct"],
+                "single_name_limit_pct": m["single_name_limit_pct"],
+                "review_cadence": m["review_cadence"],
+            })
+
+        decisions.sort(key=lambda item: item.get("decided_on") or "", reverse=True)
 
         resolved = [d for d in decisions if d["state"] == "resolved"]
         due = [d for d in decisions if d["state"] == "due"]

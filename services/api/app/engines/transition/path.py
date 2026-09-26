@@ -557,9 +557,59 @@ def single_name_reductions(
     return sorted(out, key=lambda r: r["delta_value"])
 
 
+def position_target_reductions(
+    holdings: list[dict], total: float, classified: dict,
+    targets: dict[str, float] | None,
+    pooled_symbols: set[str] | None = None,
+    lookthrough: dict | None = None,
+) -> list[dict]:
+    """Exact named-position targets, kept separate from a portfolio policy.
+
+    Targets are all-in weights. Where fund look-through is known, the direct
+    holding is reduced only far enough for direct plus indirect exposure to
+    reach the authored target.
+    """
+    pooled = {s.upper() for s in (pooled_symbols or set())}
+    seen = lookthrough or {}
+    holdings_by_symbol = {
+        str(h.get("symbol") or "").upper(): h for h in holdings if h.get("symbol")
+    }
+    out: list[dict] = []
+    for raw_symbol, raw_target in (targets or {}).items():
+        sym = str(raw_symbol or "").upper()
+        holding = holdings_by_symbol.get(sym)
+        if not holding or sym in pooled or total <= 0:
+            continue
+        target = max(0.0, min(float(raw_target), 0.999999))
+        direct_value = float(holding.get("market_value") or 0.0)
+        direct_w = direct_value / total
+        via = float(seen.get(sym) or 0.0)
+        excess_w = direct_w + via - target
+        if excess_w <= 0.0005:
+            continue
+        reduce_value = min(direct_value, excess_w * total)
+        out.append({
+            "kind": "position_target",
+            "symbol": sym,
+            "asset_class": name_pool_key(sym),
+            "class_of": classified.get(sym),
+            "label": f"{sym} to your {target * 100:.1f}% target",
+            "current_weight": direct_w,
+            "lookthrough_weight": via,
+            "all_in_weight": direct_w + via,
+            "target_weight": max(0.0, target - via),
+            "target_all_in_weight": target,
+            "current_value": direct_value,
+            "target_value": max(0.0, direct_value - reduce_value),
+            "delta_value": -reduce_value,
+        })
+    return sorted(out, key=lambda r: r["delta_value"])
+
+
 def compute_gap(
     position: dict, target_weights: dict, classification: dict,
     single_name_limit: float | None = None,
+    position_targets: dict[str, float] | None = None,
     pooled_symbols: set[str] | None = None,
     lookthrough: dict | None = None,
 ) -> dict:
@@ -594,10 +644,22 @@ def compute_gap(
             ),
         }
 
-    name_legs = (
+    policy_legs = (
         single_name_reductions(holdings, total, classified, single_name_limit, pooled_symbols, lookthrough)
         if single_name_limit is not None else []
     )
+    exact_legs = position_target_reductions(
+        holdings, total, classified, position_targets, pooled_symbols, lookthrough,
+    )
+    # If an exact target and a portfolio ceiling both touch one name, use the
+    # stricter resulting reduction once. This prevents selling the same lots
+    # through two independently described legs.
+    by_symbol: dict[str, dict] = {leg["symbol"]: leg for leg in exact_legs}
+    for leg in policy_legs:
+        current = by_symbol.get(leg["symbol"])
+        if current is None or float(leg["delta_value"]) < float(current["delta_value"]):
+            by_symbol[leg["symbol"]] = leg
+    name_legs = sorted(by_symbol.values(), key=lambda row: row["delta_value"])
     reduced_by_symbol = {leg["symbol"]: -leg["delta_value"] for leg in name_legs}
 
     current: dict[str, float] = {}
@@ -626,14 +688,18 @@ def compute_gap(
         "legs": legs,
         "name_reductions": name_legs,
         "single_name_limit": single_name_limit,
+        "position_targets": position_targets or {},
         # The names come down first, then the classes: the route sells in this order.
         "reduce": name_legs + [leg for leg in legs if leg["delta_value"] < -1.0],
         "increase": [leg for leg in legs if leg["delta_value"] > 1.0],
         "basis": (
-            f"Names above your {single_name_limit * 100:.0f}% limit come down to it first; "
+            f"Named targets and names above your {single_name_limit * 100:.0f}% limit are applied first; "
             "the asset classes are then measured on the book as it would be after that."
+            if single_name_limit is not None and position_targets else
+            f"Names above your {single_name_limit * 100:.0f}% limit come down to it first; the asset classes are then measured against the target."
             if single_name_limit is not None else
-            "Measured by asset class against the target."
+            "The named position target is applied first; the asset classes are then measured against the target."
+            if position_targets else "Measured by asset class against the target."
         ),
     }
 
@@ -1161,8 +1227,15 @@ def compute_path(
             except Exception as exc:
                 log.warning("compute_path: look-through unavailable: %s", exc)
 
-        gap = compute_gap(position, target["weights"], classification,
-                          single_name_limit=limit, pooled_symbols=pooled_symbols, lookthrough=lookthrough)
+        gap = compute_gap(
+            position,
+            target["weights"],
+            classification,
+            single_name_limit=limit,
+            position_targets=target.get("position_targets") or {},
+            pooled_symbols=pooled_symbols,
+            lookthrough=lookthrough,
+        )
         if not gap.get("ok"):
             return gap
 

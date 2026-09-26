@@ -40,6 +40,7 @@ import { concentrationLabel, sectorCount as computeSectorCount } from "@/lib/for
 import { requestTaxCostMapFocus, TAX_COST_MAP_HASH } from "@/lib/taxCostFocus";
 import { buildWorkspaceOrganization, rankByWorkspacePriority, type WorkspaceDecisionCandidate, type WorkspaceHealthMetricId, type WorkspaceRead } from "@/lib/workspaceOrganizer";
 import { applyDecisionPreferences, applyHealthPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
+import { clearDemoHandoff, readDemoHandoff, type DemoHandoff } from "@/lib/demoHandoff";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
@@ -516,6 +517,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [showAddForm, setShowAddForm] = useState(false);
   const [showCsvImport, setShowCsvImport] = useState(false);
   const [showManualCheck, setShowManualCheck] = useState(false);
+  const [demoHandoff, setDemoHandoff] = useState<DemoHandoff | null>(null);
   const [loadingSample, setLoadingSample] = useState(false);
   const [sampleError, setSampleError] = useState<string | null>(null);
   // 2026-05-17 — user-scope the sample-portfolio flags so a user who
@@ -566,6 +568,28 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [taxSplitBySymbol, setTaxSplitBySymbol] = useState<Record<string, { st: number; lt: number }>>({});
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!isDemoSession) setDemoHandoff(readDemoHandoff());
+  }, [isDemoSession]);
+
+  const dismissDemoHandoff = useCallback(() => {
+    clearDemoHandoff();
+    setDemoHandoff(null);
+  }, []);
+
+  const demoHandoffNotice = !holdingsOnly && !isDemoSession && demoHandoff ? (
+    <section className="portfolioDemoHandoff" aria-label="Continue from demo">
+      <div>
+        <strong>Now make the decision yours.</strong>
+        <span>The demo showed the workflow. Add your holdings to rebuild the exposure, research, tax cost, and watch conditions with your data.</span>
+      </div>
+      <div className="portfolioDemoHandoffActions">
+        <button type="button" onClick={() => setShowCsvImport(true)}>Import holdings</button>
+        <button type="button" className="portfolioDemoHandoffDismiss" onClick={dismissDemoHandoff} aria-label="Dismiss demo handoff">Dismiss</button>
+      </div>
+    </section>
+  ) : null;
 
   // ── Conviction surface (ACC / wedge — Batch 1) ──────────────────────────
   // Flag-gated (redesign): when off, none of the conviction UI mounts and the
@@ -1699,6 +1723,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   if (!loading && holdings.length === 0) {
     return (
       <div className="portfolioScreen">
+        {demoHandoffNotice}
         {/* 2026-05-17 — defensive WelcomeCard render. If the auto-load
             sample-portfolio effect didn't fire (network error, API
             failure, transient state mismatch) the user still gets the
@@ -1771,6 +1796,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             busy={false}
             onUpload={async (file: File, mode?: string, accountId?: string | null) => {
               const response = await portfolioImportCsv(file, accountId ?? undefined, mode);
+              dismissDemoHandoff();
               clearApiCache();
               window.dispatchEvent(new Event("portfolio-imported"));
               // Real (user-driven) import — clears the sample-active flag so
@@ -2063,6 +2089,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
   return (
     <div className="portfolioScreen" ref={rootRef}>
+      {demoHandoffNotice}
       {!holdingsOnly && !isDemoSession && (
         <WelcomeCard
           hasRealPortfolio={hasRealPortfolio}
@@ -2537,6 +2564,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           busy={false}
           onUpload={async (file: File, mode?: string, accountId?: string | null) => {
             const response = await portfolioImportCsv(file, accountId ?? undefined, mode);
+            dismissDemoHandoff();
             window.dispatchEvent(new Event("portfolio-imported"));
             window.dispatchEvent(new Event("portfolio-real-imported"));
             await refreshHoldings();

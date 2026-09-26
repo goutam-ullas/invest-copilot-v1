@@ -49,7 +49,7 @@ describe("LedgerPage", () => {
     expect(seal.closest("td")?.getAttribute("title")).toBe("abc123def456abc1");
     expect(document.body.textContent).not.toMatch(/POSITIVE|NEGATIVE|hit rate|verdict to adopt|universal buy/);
     fireEvent.click(screen.getByText("waiting"));
-    await waitFor(() => expect(screen.getByText(/Evidence rows · 1/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Forward evidence · 1/)).toBeTruthy());
   });
 
   it("says so when the ledger has missed a trading day (register item 67)", async () => {

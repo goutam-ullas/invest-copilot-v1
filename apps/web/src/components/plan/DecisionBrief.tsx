@@ -1,0 +1,111 @@
+"use client";
+
+import React from "react";
+import type { TransitionPath, TransitionPlan } from "@/lib/client";
+import { SPACE, TYPE } from "@/components/ds/tokens";
+import type { StageKey } from "./StageRail";
+import type { PlanDecisionImpact } from "./PlanDecisionImpact";
+import type { RouteChoice } from "./PathStage";
+import { money, pct } from "./shared";
+
+function nextStep(stage: StageKey, hasTarget: boolean, routeChoice: RouteChoice | null, hasRecord: boolean): string {
+  if (hasRecord) return "Dawo has enough context to monitor this decision and bring it back when a condition changes.";
+  if (stage === "lab" && !hasTarget) return "Choose the intentional position size or shape a whole-portfolio target.";
+  if (stage === "target") return "Confirm exactly what should change before comparing execution routes.";
+  if (stage === "path" && !routeChoice) return "Choose the tax and exposure trade-off you are willing to accept.";
+  if (stage === "tracking") return "Write the reason and at least one condition that should reopen the decision.";
+  return "Review the route, then record why this decision should continue to hold.";
+}
+
+function BriefFact({ label, value, detail }: { label: string; value: string; detail?: string | null }) {
+  return (
+    <div style={{ display: "grid", gap: 3, minWidth: 0 }}>
+      <div style={{ ...TYPE.microLabel, fontSize: "0.6rem" }}>{label}</div>
+      <div style={{ ...TYPE.body, color: "var(--text)", fontWeight: 680, fontVariantNumeric: "tabular-nums", overflowWrap: "anywhere" }}>{value}</div>
+      {detail ? <div style={{ ...TYPE.caption, color: "var(--text-2)", lineHeight: 1.45 }}>{detail}</div> : null}
+    </div>
+  );
+}
+
+export function DecisionBrief({
+  plan,
+  impact,
+  route,
+  routeChoice,
+  stage,
+  hasRecord,
+}: {
+  plan: TransitionPlan;
+  impact: PlanDecisionImpact;
+  route: TransitionPath | null;
+  routeChoice: RouteChoice | null;
+  stage: StageKey;
+  hasRecord: boolean;
+}) {
+  const symbol = impact.symbol;
+  const positionTarget = symbol ? plan.target?.position_targets?.[symbol] : null;
+  const hasTarget = impact.targetSelected || positionTarget != null || Boolean(plan.target?.weights);
+  const moved = (impact.movedWeight ?? 0) > 0.0005;
+  const added = (impact.addWeight ?? 0) > 0.0005;
+  const targetWeight = impact.targetWeight ?? positionTarget ?? impact.currentWeight;
+  const scope = positionTarget != null || (symbol && impact.targetSelected)
+    ? `${symbol} position`
+    : plan.target?.weights
+      ? "Whole portfolio"
+      : "Not chosen yet";
+  const capital = added
+    ? `${money(impact.dollarsAdded, impact.currency)} added`
+    : moved
+      ? `${money(impact.dollarsReduced, impact.currency)} moved`
+      : "No capital moved";
+  const cost = impact.taxPoint
+    ? money(impact.taxPoint.total_cost, impact.currency)
+    : moved
+      ? "Tax lots incomplete"
+      : "No sale cost";
+  const risk = impact.drawdownBefore != null && impact.drawdownAfter != null
+    ? `${pct(impact.drawdownBefore, 1)} to ${pct(impact.drawdownAfter, 1)}`
+    : "Not measured yet";
+  const routeText = routeChoice
+    ? `${routeChoice.label}${routeChoice.totalCost != null ? ` · ${money(routeChoice.totalCost, impact.currency)}` : ""}`
+    : route?.already_at_target
+      ? "No trade required"
+      : route?.routes?.length
+        ? `${route.routes.length} routes ready`
+        : "Not priced yet";
+  const status = hasRecord ? "Watching" : routeChoice || route?.already_at_target ? "Ready to record" : hasTarget ? "In progress" : "Needs a target";
+
+  return (
+    <section aria-label="Live decision brief" style={{ borderTop: "1px solid var(--border)", borderBottom: "1px solid var(--border)", padding: "18px 2px", display: "grid", gap: SPACE.md }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, flexWrap: "wrap" }}>
+        <div style={{ display: "grid", gap: 5, maxWidth: "72ch" }}>
+          <div style={TYPE.microLabel}>Live decision brief</div>
+          <h2 style={{ margin: 0, color: "var(--text)", fontSize: "1.08rem", lineHeight: 1.35, letterSpacing: 0 }}>
+            {symbol && impact.currentWeight != null
+              ? `${symbol}: ${pct(impact.currentWeight, 1)} today${targetWeight != null ? `, ${pct(targetWeight, 1)} after this decision` : ""}.`
+              : "Define the portfolio change Dawo should price and watch."}
+          </h2>
+          <p style={{ ...TYPE.caption, margin: 0, color: "var(--text-2)", lineHeight: 1.55 }}>{nextStep(stage, hasTarget, routeChoice, hasRecord)}</p>
+        </div>
+        <span style={{ ...TYPE.caption, color: hasRecord ? "var(--tone-good)" : "var(--accent-text)", fontWeight: 750, border: "1px solid var(--border)", borderRadius: 999, padding: "5px 9px", whiteSpace: "nowrap" }}>{status}</span>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: "14px 20px" }}>
+        <BriefFact label="Decision scope" value={scope} detail={scope === "Whole portfolio" ? "Applies through the target mix or policy" : "Other holdings are not given this target"} />
+        <BriefFact label="Capital affected" value={capital} detail={impact.dollarsKept != null && symbol ? `${money(impact.dollarsKept, impact.currency)} remains in ${symbol}` : null} />
+        <BriefFact label="Estimated cost" value={cost} detail={impact.taxCoverage != null ? `${pct(impact.taxCoverage, 0)} of lots mapped` : null} />
+        <BriefFact label="Position drawdown impact" value={risk} detail="If the selected company fell 30%" />
+        <BriefFact label="Research read" value={impact.evidence.label} detail={impact.evidence.driverLabel ?? impact.evidence.detail} />
+        <BriefFact label="Destination" value={impact.replacement.label} detail={impact.replacement.read} />
+        <BriefFact label="Route" value={routeText} detail={routeChoice?.exposureNote ?? null} />
+        <BriefFact label="Watch record" value={hasRecord ? "Saved" : "Not saved yet"} detail={hasRecord ? "Reason and revisit conditions are on file" : "Save the reason and what would change it"} />
+      </div>
+
+      {impact.dataGaps.length > 0 ? (
+        <div style={{ ...TYPE.caption, color: "var(--tone-warn)", lineHeight: 1.5 }}>
+          Still unresolved: {impact.dataGaps.join(", ")}.
+        </div>
+      ) : null}
+    </section>
+  );
+}

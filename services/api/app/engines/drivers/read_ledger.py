@@ -40,7 +40,8 @@ def digest_of(symbol: str, read_at: str, driver_id: str, price_needs: float, tre
 
 
 def record_reads(conn, symbol: str, version: int | None, table: dict, spot: float | None,
-                 region: str = "us", read_at: str | None = None) -> int:
+                 region: str = "us", read_at: str | None = None,
+                 claim_mode: str = "forward") -> int:
     """Append one row per priced driver for today's read; idempotent per day."""
     sym = symbol.upper()
     day = read_at or date.today().isoformat()
@@ -68,11 +69,12 @@ def record_reads(conn, symbol: str, version: int | None, table: dict, spot: floa
                     continue
                 conn.execute(text("""
                     INSERT INTO driver_read_ledger (symbol, region, read_at, structure_version, driver_id, driver_label, unit, kind,
-                        price_needs, trend, last_print, last_print_period, spot, digest, outcome)
-                    VALUES (:s, :r, :d, :v, :i, :l, :u, :k, :p, :t, :lp, :lpp, :sp, :dg, 'pending')"""),
+                        price_needs, trend, last_print, last_print_period, spot, digest, outcome, claim_mode)
+                    VALUES (:s, :r, :d, :v, :i, :l, :u, :k, :p, :t, :lp, :lpp, :sp, :dg, 'pending', :mode)"""),
                     {"s": sym, "r": region, "d": day, "v": version, "i": did, "l": row.get("label") or did,
                      "u": row.get("unit"), "k": row.get("kind"), "p": float(pi), "t": trend,
-                     "lp": last, "lpp": str(period)[:10] if period else None, "sp": spot, "dg": dg})
+                     "lp": last, "lpp": str(period)[:10] if period else None, "sp": spot, "dg": dg,
+                     "mode": "historical_replay" if claim_mode == "historical_replay" else "forward"})
                 n += 1
         except Exception as e:
             log.warning("record_reads(%s/%s): %s", sym, did, e)
@@ -81,11 +83,25 @@ def record_reads(conn, symbol: str, version: int | None, table: dict, spot: floa
     return n
 
 
-def _next_print(obs: list[dict], after_period: str | None) -> dict | None:
+def _next_print(
+    obs: list[dict],
+    after_period: str | None,
+    *,
+    after_available_at: str | None = None,
+) -> dict | None:
     """The observation for the smallest period strictly after the read's last
     print, chosen the way the read chooses a print (annual first, then source rank)."""
     from .values import _SOURCE_RANK
     later = [o for o in obs if o.get("period_end") and (after_period is None or str(o["period_end"])[:10] > after_period)]
+    if after_available_at is not None:
+        # A period ending after the prior print can still have been public long
+        # before a claim was sealed. Forward scoring is based on availability,
+        # not fiscal chronology, and refuses observations without a source date.
+        later = [
+            o for o in later
+            if _day(o.get("dated_at") or o.get("published_at")) is not None
+            and str(_day(o.get("dated_at") or o.get("published_at"))) > after_available_at
+        ]
     if not later:
         return None
     first = min(str(o["period_end"])[:10] for o in later)
@@ -213,15 +229,8 @@ def _market_reaction(conn, row: dict[str, Any], region: str) -> dict[str, Any]:
         return {"status": "pending_print", "classification": "pending_print"}
 
     symbol = str(row.get("symbol") or "").upper()
-    event = _next_print_event(conn, symbol, region, str(row.get("driver_id") or ""), row.get("last_print_period"))
-    event_date = _day((event or {}).get("dated_at"))
+    event_date = _day(row.get("next_print_published_at"))
     event_date_source = "source_date" if event_date else None
-    if not event_date:
-        event_date = _day(row.get("scored_at"))
-        event_date_source = "scored_at" if event_date else None
-    if not event_date:
-        event_date = _day(row.get("next_print_period"))
-        event_date_source = "period_end" if event_date else None
     if not event_date:
         return {"status": "no_event_date", "classification": "no_market_data"}
 
@@ -256,12 +265,17 @@ def _market_reaction(conn, row: dict[str, Any], region: str) -> dict[str, Any]:
 
 
 def score_reads(conn, symbol: str, region: str = "us") -> int:
-    """Score every pending row for a name against the print after its last one."""
+    """Score pending rows without letting later ingestion rewrite chronology.
+
+    A forward row requires a source publication after ``read_at``. Historical
+    replay rows intentionally use fiscal-period ordering and are always labeled
+    as such by the public API.
+    """
     from . import values as V
     sym = symbol.upper()
     try:
         rows = conn.execute(text(
-            "SELECT id, driver_id, price_needs, last_print_period FROM driver_read_ledger "
+            "SELECT id, driver_id, price_needs, last_print_period, read_at, claim_mode FROM driver_read_ledger "
             "WHERE symbol = :s AND region = :r AND outcome = 'pending'"), {"s": sym, "r": region}).fetchall()
     except Exception:
         conn.rollback()
@@ -270,8 +284,13 @@ def score_reads(conn, symbol: str, region: str = "us") -> int:
         return 0
     obs = V.observations(sym, conn, region)
     n = 0
-    for rid, did, needs, period in rows:
-        nxt = _next_print(obs.get(did) or [], period)
+    for rid, did, needs, period, read_at, claim_mode in rows:
+        is_forward = (claim_mode or "forward") == "forward"
+        nxt = _next_print(
+            obs.get(did) or [],
+            period,
+            after_available_at=_day(read_at) if is_forward else None,
+        )
         if nxt is None or nxt.get("value") is None:
             continue
         v = float(nxt["value"])
@@ -280,8 +299,10 @@ def score_reads(conn, symbol: str, region: str = "us") -> int:
             with conn.begin_nested():
                 conn.execute(text(
                     "UPDATE driver_read_ledger SET next_print = :v, next_print_period = :p, next_print_source = :src, "
+                    "next_print_published_at = :published, "
                     "outcome = :o, scored_at = :ts WHERE id = :id AND outcome = 'pending'"),
                     {"v": v, "p": str(nxt["period_end"])[:10], "src": nxt.get("source"), "o": outcome,
+                     "published": _day(nxt.get("dated_at") or nxt.get("published_at")),
                      "ts": datetime.now(timezone.utc).isoformat(), "id": rid})
             n += 1
         except Exception as e:
@@ -342,8 +363,10 @@ def backfill_from_values(conn, region: str = "us") -> dict:
                 d["trend"]["path"] = [val]
             elif src == "price_implied" and int(h) == 1:
                 d["price_implied"] = {"value": val}
-        out[str(sym)] = record_reads(conn, str(sym), version, {"drivers": table}, spot, region,
-                                     read_at=str(as_of)[:10])
+        out[str(sym)] = record_reads(
+            conn, str(sym), version, {"drivers": table}, spot, region,
+            read_at=str(as_of)[:10], claim_mode="historical_replay",
+        )
     return {"ok": True, "recorded": out}
 
 
@@ -399,11 +422,13 @@ def public_reads(region: str = "us", limit: int = 500, *, all_drivers: bool = Fa
                 conn.rollback()
             rows = conn.execute(text(
                 "SELECT symbol, read_at, structure_version, driver_id, driver_label, unit, kind, price_needs, trend, "
-                "last_print, last_print_period, spot, digest, next_print, next_print_period, next_print_source, outcome, scored_at "
+                "last_print, last_print_period, spot, digest, next_print, next_print_period, next_print_source, outcome, scored_at, "
+                "claim_mode, next_print_published_at "
                 "FROM driver_read_ledger WHERE region = :r ORDER BY read_at DESC, symbol, driver_id LIMIT :n"),
                 {"r": region, "n": max(limit, 2000)}).fetchall()
             keys = ["symbol", "read_at", "structure_version", "driver_id", "driver_label", "unit", "kind", "price_needs", "trend",
-                    "last_print", "last_print_period", "spot", "digest", "next_print", "next_print_period", "next_print_source", "outcome", "scored_at"]
+                    "last_print", "last_print_period", "spot", "digest", "next_print", "next_print_period", "next_print_source", "outcome", "scored_at",
+                    "claim_mode", "next_print_published_at"]
             out_rows = []
             for r in rows:
                 d = dict(zip(keys, r))
@@ -417,28 +442,37 @@ def public_reads(region: str = "us", limit: int = 500, *, all_drivers: bool = Fa
                 d["market_reaction"] = _market_reaction(conn, d, region)
                 out_rows.append(d)
         out_rows = out_rows[:limit]
-        days = {d["read_at"] for d in out_rows}
-        by = lambda o: sum(1 for d in out_rows if d["outcome"] == o)
-        market = Counter((d.get("market_reaction") or {}).get("classification") for d in out_rows)
-        market_scored = sum(1 for d in out_rows if (d.get("market_reaction") or {}).get("status") == "scored")
+
+        def count_rows(rows_for_mode: list[dict[str, Any]]) -> dict[str, Any]:
+            days = {d["read_at"] for d in rows_for_mode}
+            by = lambda o: sum(1 for d in rows_for_mode if d["outcome"] == o)
+            market = Counter((d.get("market_reaction") or {}).get("classification") for d in rows_for_mode)
+            market_scored = sum(1 for d in rows_for_mode if (d.get("market_reaction") or {}).get("status") == "scored")
+            return {
+                "reads": len(rows_for_mode), "names": len({d["symbol"] for d in rows_for_mode}), "read_days": len(days),
+                "pending": by("pending"), "above": by("above"), "below": by("below"), "at": by("at"),
+                "first_read": min(days) if days else None, "last_read": max(days) if days else None,
+                "market": {
+                    "scored": market_scored,
+                    "confirmed": int(market.get("confirmed") or 0),
+                    "business_cleared_market_disagreed": int(market.get("business_cleared_market_disagreed") or 0),
+                    "business_missed_market_rose": int(market.get("business_missed_market_rose") or 0),
+                    "inconclusive": int(market.get("inconclusive") or 0),
+                    "no_market_data": int(market.get("no_market_data") or 0),
+                    "pending_print": int(market.get("pending_print") or 0),
+                },
+            }
+
+        forward_rows = [d for d in out_rows if (d.get("claim_mode") or "forward") == "forward"]
+        replay_rows = [d for d in out_rows if d.get("claim_mode") == "historical_replay"]
         return {
             "ok": True, "region": region, "generated_at": datetime.now(timezone.utc).isoformat(),
             "scope": {"active_only": active is not None, "all_drivers": all_drivers},
-            "counts": {"reads": len(out_rows), "names": len({d["symbol"] for d in out_rows}), "read_days": len(days),
-                       "pending": by("pending"), "above": by("above"), "below": by("below"), "at": by("at"),
-                       "first_read": min(days) if days else None, "last_read": max(days) if days else None,
-                       "market": {
-                           "scored": market_scored,
-                           "confirmed": int(market.get("confirmed") or 0),
-                           "business_cleared_market_disagreed": int(market.get("business_cleared_market_disagreed") or 0),
-                           "business_missed_market_rose": int(market.get("business_missed_market_rose") or 0),
-                           "inconclusive": int(market.get("inconclusive") or 0),
-                           "no_market_data": int(market.get("no_market_data") or 0),
-                           "pending_print": int(market.get("pending_print") or 0),
-                       }},
+            "counts": count_rows(forward_rows),
+            "historical_counts": count_rows(replay_rows),
             "rule": {
                 "claim": "For each driver the price can be solved for, the read states the rate that driver would have to run at, from today, for today's price to be right, with the others at their own trend. That rate is the claim.",
-                "score": "The company's next print for that driver, after the one the read saw, lands above, below or at that rate. A separate market test records how the stock moved over the following closes, absolute and versus SPY.",
+                "score": "For a forward claim, only a company print published after the sealed read can score the row. Historical replays are labeled separately. The business print is not a stock price, not a verdict; a separate market test records how the stock moved over the following closes, absolute and versus SPY.",
                 "seal": "Each row carries a digest over the symbol, the date, the driver, what the price needed, the trend, the last print, the spot and the structure version. Those columns are never edited; the print is written into its own columns when it lands.",
                 "not_a_call": "A print above what the price needed does not make the stock a universal buy, and a market move is not a personalized decision score. The public record tests whether the named pressure point mattered.",
                 "tolerance": f"'At' means within {TOLERANCE * 100:.2f} points of the rate the price needed.",

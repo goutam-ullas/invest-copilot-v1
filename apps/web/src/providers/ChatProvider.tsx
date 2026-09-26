@@ -14,6 +14,7 @@ import { useAuth } from "@/providers/AuthProvider";
 import { usePlan, type PlanStepStatus } from "@/components/chat/PlanContext";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { trackEvent } from "@/providers/PostHogProvider";
+import { fallbackMessageForContext } from "@/lib/chatFallback";
 
 function genId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -225,6 +226,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const lastUserMessageRef = useRef<string>("");
   const mountedRef = useRef(false);
   const thinkingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const firstAnswerTimerRef = useRef<number | null>(null);
   // autoAnalyzeDone removed — Analysis tab shows static tiles instead of auto-running LLM
   const [artifact, setArtifactRaw] = useState<ChatArtifact | null>(null);
   const [vizPanelOpen, setVizPanelOpen] = useState(false);
@@ -530,6 +532,29 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       thinkingTimerRef.current = setTimeout(() => setThinkingSlow(true), 3000);
       textAccumRef.current = "";
       let assistantMsgId: string | null = null;
+      let responseStarted = false;
+      let requestSettled = false;
+      let abortCurrent: () => void = () => {};
+      if (firstAnswerTimerRef.current) clearTimeout(firstAnswerTimerRef.current);
+      const firstAnswerTimer = window.setTimeout(() => {
+        if (requestSettled || responseStarted) return;
+        requestSettled = true;
+        firstAnswerTimerRef.current = null;
+        abortCurrent();
+        setStreaming(false);
+        setThinking(false);
+        setThinkingSlow(false);
+        streamIdRef.current = null;
+        if (thinkingTimerRef.current) { clearTimeout(thinkingTimerRef.current); thinkingTimerRef.current = null; }
+        setStreamError("analysis_timeout");
+        setMessages((prev) => [
+          ...prev.filter((m) => !(m.type === "assistant" && m.streaming) && m.type !== "system"),
+          { id: genId(), type: "assistant" as const, content: fallbackMessageForContext(opts), streaming: false, ts: Date.now() },
+          { id: genId(), type: "suggestions" as const, items: ["Retry deeper analysis"], ts: Date.now() },
+        ]);
+        trackEvent("analyst_fallback_shown", { reason: "first_answer_timeout", screen: opts?.screen || "unknown" });
+      }, 15_000);
+      firstAnswerTimerRef.current = firstAnswerTimer;
 
       const history = messages
         .filter((m) => m.type === "user" || (m.type === "assistant" && !m.streaming))
@@ -688,6 +713,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         },
         // onToken — accumulate in ref, flush to state via rAF for smooth streaming
         (token) => {
+          if (requestSettled) return;
+          responseStarted = true;
+          window.clearTimeout(firstAnswerTimer);
+          firstAnswerTimerRef.current = null;
           setThinking(false);
           if (thinkingTimerRef.current) { clearTimeout(thinkingTimerRef.current); thinkingTimerRef.current = null; }
           textAccumRef.current += token;
@@ -713,6 +742,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         },
         // onDone
         () => {
+          if (requestSettled) return;
+          requestSettled = true;
+          window.clearTimeout(firstAnswerTimer);
+          firstAnswerTimerRef.current = null;
           setStreaming(false);
           setThinking(false);
           streamIdRef.current = null;  // A2 — stream done; no steer target
@@ -735,6 +768,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
               if (suggestions.length > 0) next.push({ id: genId(), type: "suggestions" as const, items: suggestions, ts: Date.now() });
               return next;
             });
+          } else {
+            setMessages((prev) => [
+              ...prev.filter((m) => !(m.type === "assistant" && m.streaming) && m.type !== "system"),
+              { id: genId(), type: "assistant" as const, content: fallbackMessageForContext(opts), streaming: false, ts: Date.now() },
+              { id: genId(), type: "suggestions" as const, items: ["Retry deeper analysis"], ts: Date.now() },
+            ]);
+            trackEvent("analyst_fallback_shown", { reason: "empty_stream", screen: opts?.screen || "unknown" });
           }
           textAccumRef.current = "";
           assistantMsgId = null;
@@ -749,6 +789,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         },
         // onError
         (err) => {
+          if (requestSettled) return;
+          requestSettled = true;
+          window.clearTimeout(firstAnswerTimer);
+          firstAnswerTimerRef.current = null;
           setStreaming(false);
           setThinking(false);
           streamIdRef.current = null;  // A2 — stream ended; no steer target
@@ -758,15 +802,21 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           const isUpgradeRequired = err.includes("__UPGRADE_REQUIRED__");
           if (isUpgradeRequired) setChatLimitReached(true);
           const isOverloaded = err.includes("529") || err.includes("overloaded");
-          setMessages((prev) => [
-            ...prev.filter((m) => m.type !== "system"),
-            { id: genId(), type: "assistant" as const, content: isUpgradeRequired
+          const partial = textAccumRef.current.trim();
+          setMessages((prev) => {
+            const base = prev
+              .filter((m) => m.type !== "system" && !(m.type === "assistant" && m.streaming))
+              .concat(partial ? [{ id: genId(), type: "assistant" as const, content: `${partial}\n\n_I couldn't complete the remaining checks._`, streaming: false, ts: Date.now() }] : []);
+            const content = isUpgradeRequired
               ? "You've used your 3 free messages today. Upgrade to Pro for unlimited conversations, or come back tomorrow."
               : isOverloaded
-              ? "Dawo is temporarily overloaded. Try again in a few seconds."
-              : `Analysis encountered an issue: ${err}`, streaming: false, ts: Date.now() },
-            ...(isUpgradeRequired ? [] : [{ id: genId(), type: "suggestions" as const, items: ["Try again"], ts: Date.now() }]),
-          ]);
+                ? "Dawo is temporarily overloaded. The current workspace data is still available; retry the deeper analysis in a few seconds."
+                : fallbackMessageForContext(opts);
+            if (!partial || isUpgradeRequired) base.push({ id: genId(), type: "assistant" as const, content, streaming: false, ts: Date.now() });
+            if (!isUpgradeRequired) base.push({ id: genId(), type: "suggestions" as const, items: ["Retry deeper analysis"], ts: Date.now() });
+            return base;
+          });
+          trackEvent("analyst_fallback_shown", { reason: isOverloaded ? "overloaded" : "stream_error", screen: opts?.screen || "unknown" });
           textAccumRef.current = "";
           assistantMsgId = null;
         },
@@ -801,7 +851,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           }
         },
       );
-      abortRef.current = abort;
+      abortCurrent = abort;
+      abortRef.current = () => {
+        requestSettled = true;
+        window.clearTimeout(firstAnswerTimer);
+        firstAnswerTimerRef.current = null;
+        abort();
+      };
     },
     [streaming, currentSessionId, messages, investigationId, onFindingsUpdateCb],
   );
@@ -819,6 +875,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const stopStreaming = useCallback(() => {
     abortRef.current?.();
+    if (firstAnswerTimerRef.current) { clearTimeout(firstAnswerTimerRef.current); firstAnswerTimerRef.current = null; }
     streamIdRef.current = null;
     setStreaming(false);
     setThinking(false);

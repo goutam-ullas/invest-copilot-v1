@@ -81,6 +81,15 @@ def test_a_figure_the_pack_holds_may_be_restated():
     assert kept["story"].startswith("The price needs") and glog == []
 
 
+def test_guard_rejects_a_mirrored_bear_and_bull_case():
+    pack = C.build_pack(_consultation())
+    repeated = "The case depends on cloud_seats holding while the bundle threat remains."
+    kept, glog = C.guard(_raw(bear_weighting=repeated, bull_weighting=repeated), pack)
+    assert "bear_weighting" not in kept and "bull_weighting" not in kept
+    assert kept["bear_drivers"] == [] and kept["bull_drivers"] == []
+    assert any(item["kind"] == "symmetry" for item in glog)
+
+
 def test_generate_is_guarded_and_never_raises(monkeypatch):
     pack = C.build_pack(_consultation())
     monkeypatch.setattr("app.integrations.openai_llm._call_claude", lambda *a, **k: _raw(bear_drivers=["nope"]))

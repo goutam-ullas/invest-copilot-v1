@@ -30,6 +30,7 @@ import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { useRedesign } from "@/lib/useRedesign";
+import { captureDemoHandoff } from "@/lib/demoHandoff";
 
 type Props = {
   screen: Screen;
@@ -184,7 +185,7 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
         {isDemoSession ? (
           <>
             <RunningAnalysesBadge railMenu />
-            <a href="/signup" className="navRailBtn" title="Create a free account" aria-label="Sign up free" data-tooltip="Sign up free" style={{ color: "var(--accent)", textDecoration: "none" }}>
+            <a href="/signup?from=demo&next=%2F%23portfolio" onClick={() => captureDemoHandoff("app_rail")} className="navRailBtn" title="Create a free account" aria-label="Sign up free" data-tooltip="Sign up free" style={{ color: "var(--accent)", textDecoration: "none" }}>
               <RailIcon name="signup" />
               <span className="navRailLabel rd-display">Sign up</span>
             </a>

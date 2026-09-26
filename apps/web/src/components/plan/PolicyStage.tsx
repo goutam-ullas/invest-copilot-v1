@@ -38,6 +38,7 @@ import type { PlanDecisionImpact } from "./PlanDecisionImpact";
 import { PolicyDocument } from "./PolicyDocument";
 import { Card, Caveat, ErrorNote, SectionHeading, money, pct } from "./shared";
 import { primaryButton } from "./shared";
+import { trackEvent } from "@/providers/PostHogProvider";
 
 const CADENCES: [string, string][] = [
   ["quarterly", "Every quarter"],
@@ -139,10 +140,10 @@ export function PolicyStage({
 
   const targetPayload = React.useCallback(() => {
     if (pendingMix?.weights) return { weights: pendingMix.weights, label: pendingMix.label ?? "My mix" };
-    if (target?.risk_point) return { risk_point: target.risk_point };
-    if (target?.weights) return { weights: target.weights, label: target.name ?? "My mix" };
+    if (target?.risk_point) return { risk_point: target.risk_point, position_targets: target.position_targets };
+    if (target?.weights) return { weights: target.weights, position_targets: target.position_targets, label: target.name ?? "My mix" };
     return null;
-  }, [pendingMix?.label, pendingMix?.weights, target?.name, target?.risk_point, target?.weights]);
+  }, [pendingMix?.label, pendingMix?.weights, target?.name, target?.position_targets, target?.risk_point, target?.weights]);
 
   const routeInputRationale = React.useCallback(() => (
     rationale.trim() || plan.rationale?.trim() || ROUTE_INPUT_RATIONALE
@@ -257,6 +258,7 @@ export function PolicyStage({
           revisit,
         }));
       }
+      trackEvent("target_committed", { plan_id: plan.id, scope: pendingMix?.weights ? "whole_mix" : "policy_limit", has_name_limit: nameLimit != null });
       onNext?.();
     } catch (err) {
       setError(err);
@@ -283,6 +285,7 @@ export function PolicyStage({
         review_cadence: cadence,
         revisit,
       }));
+      trackEvent("target_committed", { plan_id: plan.id, scope: "portfolio_limit", has_name_limit: true });
       onNext?.();
     } catch (err) {
       setError(err);
@@ -315,6 +318,14 @@ export function PolicyStage({
         revisit,
         evidence: decisionEvidence(),
       }));
+      trackEvent("decision_saved", {
+        plan_id: plan.id,
+        revisit_count: revisit.length,
+        cadence,
+        has_route: Boolean(routeChoice || route?.already_at_target),
+        has_position_target: Boolean(plan.target?.position_targets && Object.keys(plan.target.position_targets).length),
+      });
+      trackEvent("watch_created", { plan_id: plan.id, revisit_count: revisit.length, cadence });
       try { sessionStorage.removeItem("dawo_pending_name_limit"); } catch { /* ignore */ }
       onPolicySaved?.();
     } catch (err) {
@@ -377,6 +388,12 @@ export function PolicyStage({
           <Card>
             <div style={{ display: "grid", gap: SPACE.md }}>
               <div style={TYPE.microLabel}>Target to price</div>
+              {target?.position_targets && Object.entries(target.position_targets).map(([symbol, weight]) => (
+                <div key={symbol} style={{ display: "flex", justifyContent: "space-between", ...TYPE.body, paddingBottom: 8, borderBottom: "1px solid var(--border-soft)" }}>
+                  <strong>{symbol} position target</strong>
+                  <strong style={TYPE.numeric}>{pct(weight, 1)}</strong>
+                </div>
+              ))}
               <div style={{ display: "grid", gap: 5 }}>
                 {Object.entries(weights)
                   .sort(([, a], [, b]) => (b as number) - (a as number))

@@ -17,6 +17,7 @@ import React from "react";
 import { getTransitionPath, type TransitionPath, type TransitionRoute } from "@/lib/client";
 import { Card, Caveat, ErrorNote, SectionHeading, Stat, money, pct, signedPct } from "./shared";
 import { primaryButton } from "./shared";
+import { trackEvent } from "@/providers/PostHogProvider";
 
 const SLEEVE_LABELS: Record<string, string> = {
   global_equity: "Global public equity",
@@ -198,6 +199,12 @@ export function PathStage({
         if (cancelled) return;
         setPath(res);
         onPathLoaded?.(res);
+        trackEvent("route_priced", {
+          plan_id: planId,
+          route_count: res.routes.length,
+          already_at_target: res.already_at_target,
+          has_position_target: Object.keys(res.gap?.position_targets ?? {}).length > 0,
+        });
       })
       .catch((err) => !cancelled && setError(err))
       .finally(() => !cancelled && setLoading(false));
@@ -220,9 +227,9 @@ export function PathStage({
         <Card>
           <div style={{ padding: 16, display: "grid", gap: 12, color: "var(--text-2)", fontSize: 14, lineHeight: 1.65 }}>
             <div>
-              If your real concern is single-name concentration, add a single-company
-              limit in Target. If you meant to change the asset mix, go back to
-              Exposure and choose a different target.
+              If your real concern is one holding, adjust that position target. Use a
+              single-company limit only when the same ceiling should apply to every
+              company in the portfolio.
             </div>
             <div>
               If this is intentionally a hold decision, continue to Save & watch and
@@ -233,7 +240,7 @@ export function PathStage({
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           {onBackToPolicy && (
             <button type="button" onClick={onBackToPolicy} style={{ ...primaryButton, background: "transparent", color: "var(--accent)", border: "1px solid var(--border)" }}>
-              Add a concentration limit →
+              Adjust target →
             </button>
           )}
           <button type="button" onClick={onNext} style={primaryButton}>
@@ -260,8 +267,9 @@ export function PathStage({
           </div>
           {path.gap.name_reductions && path.gap.name_reductions.length > 0 && (
             <div style={{ fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.5 }}>
-              {path.gap.name_reductions.length === 1 ? "One name is" : `${path.gap.name_reductions.length} names are`} above the{" "}
-              {pct(path.gap.single_name_limit ?? 0, 0)} limit you set; they come down to it first, and the classes are measured on the book after that.
+              {Object.keys(path.gap.position_targets ?? {}).length > 0
+                ? `${path.gap.name_reductions.length === 1 ? "The selected holding moves" : "The selected holdings move"} to the exact position target before the asset mix is measured.`
+                : `${path.gap.name_reductions.length === 1 ? "One name is" : `${path.gap.name_reductions.length} names are`} above the ${pct(path.gap.single_name_limit ?? 0, 0)} portfolio-wide limit; they come down to it first.`}
             </div>
           )}
           <div style={{ display: "grid", gap: 12 }}>
@@ -320,7 +328,16 @@ export function PathStage({
               route={route}
               currency={currency}
               selected={selectedRouteYears === route.years}
-              onSelect={() => onRouteSelected?.(routeChoiceFor(route))}
+              onSelect={() => {
+                const choice = routeChoiceFor(route);
+                trackEvent("route_selected", {
+                  plan_id: planId,
+                  years: choice.years,
+                  total_cost: choice.totalCost,
+                  estimated_tax: choice.estimatedTax,
+                });
+                onRouteSelected?.(choice);
+              }}
             />
           ))}
         </div>
