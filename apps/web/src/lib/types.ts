@@ -1259,6 +1259,7 @@ export type EnrichedHolding = {
   mkt_price?: number | null;
   mkt_value?: number | null;
   account_id?: string | null;
+  /** Percentage points from enriched holdings (`0.97` means 0.97%). */
   current_weight?: number | null;
   analyst_action?: string | null;
   analyst_confidence?: number | null;

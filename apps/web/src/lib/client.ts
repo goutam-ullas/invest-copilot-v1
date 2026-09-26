@@ -5696,6 +5696,7 @@ export type TrueConcentration = {
   /** Null when every meaningful line is a fund — there is no single company. */
   symbol: string | null;
   all_pooled?: boolean;
+  /** Fractional weights (`0.0097` means 0.97%). */
   broker_weight?: number;
   unvested_value?: number;
   true_weight?: number;

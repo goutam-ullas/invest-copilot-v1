@@ -59,6 +59,56 @@ describe("insight policy", () => {
 });
 
 describe("workspace decision ranking", () => {
+  it("does not turn a sub-1% holding into a 97% concentration", () => {
+    const organization = buildWorkspaceOrganization({
+      totalValue: 100_000,
+      holdings: [
+        { symbol: "AAPL", current_weight: 40, mkt_value: 40_000 },
+        { symbol: "MSFT", current_weight: 30, mkt_value: 30_000 },
+        { symbol: "RBLX", current_weight: 0.97, mkt_value: 970 },
+      ] as any,
+    });
+
+    expect(organization.decisions.candidates[0]?.symbol).toBe("AAPL");
+    expect(organization.decisions.candidates[0]?.weightPct).toBe(40);
+    expect(organization.decisions.candidates.find((candidate) => candidate.symbol === "RBLX")?.weightPct).toBeCloseTo(0.97);
+    expect(organization.read.headline).not.toContain("RBLX 97%");
+  });
+
+  it("keeps X-ray percentage points and transition fractions in their declared units", () => {
+    const fromXray = buildWorkspaceOrganization({
+      totalValue: 100_000,
+      holdings: [{ symbol: "RBLX", current_weight: 0.9, mkt_value: 900 }] as any,
+      xray: { concentration: { max_single: { symbol: "RBLX", weight: 0.9 } } },
+    });
+    const fromTransition = buildWorkspaceOrganization({
+      totalValue: 100_000,
+      holdings: [{ symbol: "RBLX", current_weight: 0.97, mkt_value: 970 }] as any,
+      concentration: { symbol: "RBLX", combined_weight: 0.0097 },
+    });
+
+    expect(fromXray.read.insights.find((insight) => insight.label === "Largest exposure")?.value).toBe("RBLX 0.9%");
+    expect(fromTransition.read.insights.find((insight) => insight.label === "Largest exposure")?.value).toBe("RBLX 1.0%");
+  });
+
+  it("does not promote a sub-1% theme into a portfolio-level decision", () => {
+    const organization = buildWorkspaceOrganization({
+      totalValue: 100_000,
+      holdings: [
+        { symbol: "AAPL", current_weight: 60, mkt_value: 60_000 },
+        { symbol: "MSFT", current_weight: 39.1, mkt_value: 39_100 },
+        { symbol: "RBLX", current_weight: 0.9, mkt_value: 900 },
+      ] as any,
+      xray: {
+        theme_weights: [
+          { theme: "Gaming", weight_pct: 0.9, top_holdings: ["RBLX", "MSFT"] },
+        ],
+      },
+    });
+
+    expect(organization.decisions.candidates.some((candidate) => candidate.type === "theme_cluster")).toBe(false);
+  });
+
   it("puts a cross-holding cluster ahead of an obvious largest-position fact", () => {
     const organization = buildWorkspaceOrganization({
       totalValue: 100_000,

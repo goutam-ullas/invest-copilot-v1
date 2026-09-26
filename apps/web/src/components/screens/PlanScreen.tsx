@@ -75,6 +75,7 @@ import {
 import { buildWorkspaceOrganization, type WorkspaceDecisionCandidate } from "@/lib/workspaceOrganizer";
 import { applyDecisionPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
 import { rememberDemoDecisionContext } from "@/lib/demoHandoff";
+import { percentagePointsToFraction } from "@/lib/weightUnits";
 
 function intentNeedsTaxMap(intent: DecisionPathIntent | null): boolean {
   return !!intent && intent.action === "trim" && intent.held;
@@ -129,14 +130,9 @@ function actionCopy(intent: DecisionPathIntent): string {
   return "This records a no-trade path: the useful work is keeping the driver bar and next check attached to the position.";
 }
 
-function fractionFromWeight(value: number | null | undefined): number | null {
-  if (typeof value !== "number" || !Number.isFinite(value)) return null;
-  return Math.abs(value) > 1.5 ? value / 100 : value;
-}
-
 function holdingWeightForFocus(holding: EnrichedHolding | undefined, holdings: EnrichedHolding[] | null): number | null {
   if (!holding) return null;
-  const stated = fractionFromWeight(holding.current_weight);
+  const stated = percentagePointsToFraction(holding.current_weight);
   if (stated != null) return stated;
   const total = holdings?.reduce((sum, item) => sum + Number(item.mkt_value ?? 0), 0) ?? 0;
   return total > 0 && holding.mkt_value != null ? Number(holding.mkt_value) / total : null;
@@ -148,7 +144,7 @@ function currentMixFromHoldings(holdings: EnrichedHolding[] | null): Record<stri
   const totalValue = valued.reduce((sum, holding) => sum + Number(holding.mkt_value ?? 0), 0);
   const weights: Record<string, number> = {};
   for (const holding of holdings) {
-    const stated = fractionFromWeight(holding.current_weight);
+    const stated = percentagePointsToFraction(holding.current_weight);
     const weight = totalValue > 0 ? Number(holding.mkt_value ?? 0) / totalValue : stated;
     if (weight == null || weight <= 0) continue;
     const assetClass = String(holding.asset_class ?? "Equities").toLowerCase();
@@ -175,7 +171,7 @@ function concentrationFromDecisionCandidate(
   if (candidate?.type !== "single_name" || !candidate.symbol) return fallback;
   const symbol = candidate.symbol.toUpperCase();
   const holding = holdings?.find((item) => item.symbol?.toUpperCase() === symbol);
-  const weight = holdingWeightForFocus(holding, holdings) ?? fractionFromWeight(candidate.weightPct == null ? null : candidate.weightPct / 100);
+  const weight = holdingWeightForFocus(holding, holdings) ?? percentagePointsToFraction(candidate.weightPct);
   if (!weight || weight <= 0) {
     return fallback?.symbol?.toUpperCase() === symbol ? fallback : null;
   }

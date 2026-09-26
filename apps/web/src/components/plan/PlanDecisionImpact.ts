@@ -10,6 +10,7 @@ import type {
   PortfolioRiskAnalyticsResponse,
   PortfolioXrayResponse,
 } from "@/lib/types";
+import { percentagePointsToFraction } from "@/lib/weightUnits";
 
 export type ReplacementMode = "de_risk" | "diversify" | "keep_growth" | "cash" | "custom_mix";
 
@@ -122,18 +123,13 @@ function firstFinite(...values: Array<number | null | undefined>): number | null
   return null;
 }
 
-function asFraction(value: number | null | undefined): number | null {
-  if (typeof value !== "number" || !Number.isFinite(value)) return null;
-  return Math.abs(value) > 1.5 ? value / 100 : value;
-}
-
 function pctText(value: number | null | undefined, digits = 1): string {
   if (value == null || !Number.isFinite(value)) return "—";
   return `${(value * 100).toFixed(digits)}%`;
 }
 
 function holdingWeight(holding: EnrichedHolding, totalValue: number | null): number | null {
-  const stated = asFraction(holding.current_weight);
+  const stated = percentagePointsToFraction(holding.current_weight);
   if (stated != null) return stated;
   if (totalValue && holding.mkt_value != null) return holding.mkt_value / totalValue;
   return null;
@@ -320,7 +316,7 @@ function hiddenExposureRead({
     : [];
 
   return {
-    themeWeight: asFraction(theme?.weight_pct),
+    themeWeight: percentagePointsToFraction(theme?.weight_pct),
     themeLabel: theme?.theme ?? null,
     themeTopHoldings: theme?.top_holdings ?? [],
     correlatedWeight: correlatedNames.length ? correlatedNames.reduce((sum, entry) => sum + entry.weight, 0) : null,

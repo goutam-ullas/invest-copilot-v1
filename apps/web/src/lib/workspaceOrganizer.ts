@@ -1,6 +1,7 @@
 import type { ConvictionCoverage, EnrichedHolding, PortfolioRiskAnalyticsResponse, PortfolioXrayResponse } from "./types";
 import type { TrueConcentration } from "./client";
 import { makeRankedInsight, rankInsights, type RankedInsight } from "./insightPolicy";
+import { fractionToPercentagePoints, percentagePoints } from "./weightUnits";
 
 export type WorkspaceUserState =
   | "concentrated_position"
@@ -707,7 +708,7 @@ function themeClusterCandidate(
     .filter((entry) => Array.isArray(entry?.top_holdings) && entry.top_holdings.length >= 2)
     .sort((a, b) => (finite(b?.weight_pct) ?? 0) - (finite(a?.weight_pct) ?? 0))[0];
   const rawWeight = finite(theme?.weight_pct ?? theme?.weight);
-  const weightPct = rawWeight == null ? 0 : normalizeWeightToPct(rawWeight);
+  const weightPct = rawWeight == null ? 0 : (percentagePoints(rawWeight) ?? 0);
   if (!theme || weightPct < 15) return null;
   const symbols = (theme.top_holdings ?? [])
     .map((symbol: string) => symbol.toUpperCase())
@@ -882,10 +883,10 @@ function planRead(
 ): WorkspacePlanRead {
   const stage = plan?.stage ?? "lab";
   const symbol = plan?.symbol ?? concentration.symbol ?? "the largest position";
-  const currentWeight = finite(plan?.currentWeight) != null ? normalizeWeightToPct(plan?.currentWeight) : concentration.weightPct;
-  const targetWeight = finite(plan?.targetWeight) != null ? normalizeWeightToPct(plan?.targetWeight) : null;
+  const currentWeight = finite(plan?.currentWeight) != null ? (fractionToPercentagePoints(plan?.currentWeight) ?? 0) : concentration.weightPct;
+  const targetWeight = finite(plan?.targetWeight) != null ? fractionToPercentagePoints(plan?.targetWeight) : null;
   const changePct = finite(plan?.changeWeight) != null
-    ? normalizeSignedWeightToPct(plan?.changeWeight)
+    ? (fractionToPercentagePoints(plan?.changeWeight) ?? 0)
     : targetWeight != null && Number.isFinite(currentWeight)
       ? targetWeight - currentWeight
       : 0;
@@ -1039,10 +1040,10 @@ function workspaceReadFor({
   const topCandidate = researchCandidates[0];
   const portfolioValue = totalValue > 0 ? compactMoney(totalValue) : "portfolio";
   const planSymbol = plan?.symbol ?? concentration.symbol ?? "the largest position";
-  const planCurrentWeight = finite(plan?.currentWeight) != null ? normalizeWeightToPct(plan?.currentWeight) : concentration.weightPct;
-  const planTargetWeight = finite(plan?.targetWeight) != null ? normalizeWeightToPct(plan?.targetWeight) : null;
+  const planCurrentWeight = finite(plan?.currentWeight) != null ? (fractionToPercentagePoints(plan?.currentWeight) ?? 0) : concentration.weightPct;
+  const planTargetWeight = finite(plan?.targetWeight) != null ? fractionToPercentagePoints(plan?.targetWeight) : null;
   const planChangePct = finite(plan?.changeWeight) != null
-    ? normalizeSignedWeightToPct(plan?.changeWeight)
+    ? (fractionToPercentagePoints(plan?.changeWeight) ?? 0)
     : planTargetWeight != null
       ? planTargetWeight - planCurrentWeight
       : 0;
@@ -1221,17 +1222,21 @@ function normalizeConcentration(
   const lookThrough = xrayConcentration.look_through ?? {};
   const effectiveTop = Array.isArray(lookThrough.effective_top_holdings) ? lookThrough.effective_top_holdings[0] : null;
   const xrayMax = effectiveTop ?? xrayConcentration.max_single;
-  const explicitWeight = firstFinite(
+  const explicitFraction = firstFinite(
     concentration?.combined_weight,
     concentration?.broker_weight,
     concentration?.true_weight,
-    xrayMax?.weight_pct,
-    xrayMax?.weight,
   );
+  const xrayWeightPct = firstFinite(xrayMax?.weight_pct, xrayMax?.weight);
   const symbol = String(concentration?.symbol ?? xrayMax?.symbol ?? top?.symbol ?? "").toUpperCase() || null;
+  const weightPct = explicitFraction != null
+    ? fractionToPercentagePoints(explicitFraction)
+    : xrayWeightPct != null
+      ? percentagePoints(xrayWeightPct)
+      : top?.weightPct;
   return {
     symbol,
-    weightPct: normalizeWeightToPct(explicitWeight) || top?.weightPct || 0,
+    weightPct: weightPct ?? 0,
     hhi: finite(lookThrough.effective_hhi) ?? finite(xrayConcentration.hhi) ?? 0,
   };
 }
@@ -1293,21 +1298,9 @@ function largestHolding(holdings: EnrichedHolding[], totalValue: number): { symb
 
 function holdingWeightPct(holding: EnrichedHolding, totalValue: number): number {
   const direct = finite(holding.current_weight);
-  if (direct != null && direct > 0) return normalizeWeightToPct(direct);
+  if (direct != null && direct > 0) return percentagePoints(direct) ?? 0;
   const value = finite(holding.mkt_value);
   return totalValue > 0 && value != null ? (value / totalValue) * 100 : 0;
-}
-
-function normalizeWeightToPct(value: unknown): number {
-  const n = finite(value);
-  if (n == null) return 0;
-  return Math.abs(n) <= 1 ? n * 100 : n;
-}
-
-function normalizeSignedWeightToPct(value: unknown): number {
-  const n = finite(value);
-  if (n == null) return 0;
-  return Math.abs(n) <= 1 ? n * 100 : n;
 }
 
 function firstFinite(...values: unknown[]): number | null {
