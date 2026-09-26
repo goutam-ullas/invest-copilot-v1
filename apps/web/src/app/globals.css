@@ -15334,7 +15334,7 @@ summary:hover { color: var(--text); }
 .landingFocused .landingHeroGrid .landingH1 {
   max-width: 620px;
   margin: 0 0 18px;
-  font-size: clamp(2.7rem, 4.8vw, 4.25rem);
+  font-size: clamp(2.45rem, 4.1vw, 3.75rem);
   line-height: 1.02;
   letter-spacing: 0;
 }
@@ -15769,7 +15769,7 @@ summary:hover { color: var(--text); }
   .landingFocused .landingHero { padding-top: 40px; }
   .landingFocused .landingHeroGrid .landingH1 {
     max-width: 9em;
-    font-size: clamp(2.25rem, 11vw, 3rem);
+    font-size: clamp(2rem, 9.5vw, 2.65rem);
     line-height: 1.04;
   }
   .landingHeroLead { font-size: 1.22rem; }
