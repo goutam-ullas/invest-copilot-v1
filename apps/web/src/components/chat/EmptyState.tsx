@@ -224,10 +224,11 @@ function buildCards(props: Props): { heading: string; cards: Card[] } {
 
   if ((screen as string) === "saved") {
     return {
-      heading: "Your research library",
+      heading: "Ask about what Dawo is watching",
       cards: [
-        { icon: "M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z", label: "Research a symbol", subtitle: "Bring a ticker, save the read", message: "I want to research a ticker I already have in mind. Ask me for the symbol, then show the read I can save." },
-        { icon: "M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4", label: "Save an analysis", subtitle: "Cmd+S after any tool runs", message: "Diagnose my portfolio so I can save the results with Cmd+S." },
+        { icon: "M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z", label: "What is still quiet?", subtitle: "Checked records", message: "Summarize the decisions and saved reads Dawo is watching. Tell me what is quiet, what would change that, and which record deserves the next review." },
+        { icon: "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z", label: "What needs a date?", subtitle: "Missing review points", message: "Which saved decisions or reads are missing a concrete review date, print, or event that should bring them back?" },
+        { icon: "M15 17h5l-1.405-1.405M19 13V6a2 2 0 00-2-2H7a2 2 0 00-2 2v7m14 4l-5-5m0 0l-5 5m5-5v12", label: "Reopen anything?", subtitle: "Facts vs noise", message: "Based on the current watch records, is anything worth reopening now? Separate facts that changed from things that are just noise." },
       ],
     };
   }

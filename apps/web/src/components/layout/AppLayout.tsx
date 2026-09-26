@@ -478,7 +478,7 @@ export function AppLayout() {
   const [copilotWidth, setCopilotWidth] = useState(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("dawo_copilot_width");
-      return saved ? parseInt(saved) : Math.round(window.innerWidth * 0.50);
+      return saved ? parseInt(saved) : Math.round(window.innerWidth * 0.32);
     }
     return 600;
   });
@@ -491,16 +491,13 @@ export function AppLayout() {
     if (rightView !== "plan" && screen !== "strategy") setPlanAssistantContext(null);
   }, [rightView, screen]);
 
-  // Phase D7 (2026-05-15) — first-mount default = 40% of viewport
-  // when no user-saved width exists. Larger screens get a wider chat
-  // panel proportionally; manually-resized users keep their saved
-  // value (localStorage check inside the effect). Clamped to the
-  // resize bounds (280-900) so it stays in usable range on extreme
-  // viewports.
+  // The chat is a persistent analyst sidebar, not the primary canvas. Keep the
+  // default compact enough that Portfolio, Decisions and Watch own the first
+  // viewport, while preserving any user-saved manual resize.
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (localStorage.getItem("dawo_copilot_width")) return;
-    const target = Math.min(900, Math.max(280, Math.round(window.innerWidth * 0.4)));
+    const target = Math.min(560, Math.max(300, Math.round(window.innerWidth * 0.32)));
     setCopilotWidth(target);
   }, []);
   const [actionsWidth, setActionsWidth] = useState(() => {
@@ -518,7 +515,7 @@ export function AppLayout() {
     let finalW = startW;
     const onMove = (ev: MouseEvent) => {
       // Terminal is on the LEFT — dragging RIGHT increases width.
-      const maxW = Math.round(window.innerWidth * 0.75);
+      const maxW = Math.round(window.innerWidth * 0.62);
       const newW = Math.max(300, Math.min(maxW, startW + (ev.clientX - startX)));
       finalW = newW;
       setCopilotWidth(newW);

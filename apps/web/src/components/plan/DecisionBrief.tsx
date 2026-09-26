@@ -73,7 +73,15 @@ export function DecisionBrief({
       : route?.routes?.length
         ? `${route.routes?.length ?? 0} routes ready`
         : "Not priced yet";
-  const status = hasRecord ? "Watching" : routeChoice || route?.already_at_target ? "Ready to record" : hasTarget ? "In progress" : "Needs a target";
+  const status = hasRecord
+    ? "Watching"
+    : routeChoice || route?.already_at_target
+      ? "Ready to record"
+      : impact.targetSelected
+        ? "Draft target"
+        : hasTarget
+          ? "In progress"
+          : "Needs a target";
   const facts = {
     scope: { label: "Decision scope", value: scope, detail: scope === "Whole portfolio" ? "Applies through the target mix or recorded decision" : "Other holdings are not given this target" },
     capital: { label: "Capital affected", value: capital, detail: impact.dollarsKept != null && symbol ? `${money(impact.dollarsKept, impact.currency)} remains in ${symbol}` : null },

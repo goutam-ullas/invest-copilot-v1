@@ -23,7 +23,7 @@ export type Holding = {
 };
 
 export type SuggestionContext = {
-  screen: "strategy" | "portfolio" | "analysis" | "research" | "opportunities" | "sectors" | "positions" | "ipo" | "updates" | "deploy";
+  screen: "strategy" | "portfolio" | "analysis" | "research" | "opportunities" | "saved" | "sectors" | "positions" | "ipo" | "updates" | "deploy";
   isDemoSession?: boolean;
   holdings: Holding[];
   currentSymbol?: string | null;
@@ -313,6 +313,27 @@ function opportunitiesChips(holdings: Holding[]): SuggestionChip[] {
   return chips.slice(0, 5);
 }
 
+function watchChips(): SuggestionChip[] {
+  return [
+    {
+      label: "What is still quiet?",
+      message: "Summarize the decisions and saved reads Dawo is watching. Tell me what is quiet, what would change that, and which record deserves the next review.",
+    },
+    {
+      label: "Which trigger is weakest?",
+      message: "Look across my watch records. Which revisit condition is least specific or hardest to test, and how should I rewrite it?",
+    },
+    {
+      label: "What needs a date?",
+      message: "Which saved decisions or reads are missing a concrete review date, print, or event that should bring them back?",
+    },
+    {
+      label: "Reopen anything?",
+      message: "Based on the current watch records, is anything worth reopening now? Separate facts that changed from things that are just noise.",
+    },
+  ];
+}
+
 // ─── Deploy-tab chips ───────────────────────────────────────────────
 // Legacy route, product-scoped: cash is analyzed against the user's current
 // book and policy. No name generation, no target proposal.
@@ -494,6 +515,7 @@ export function contextualSuggestions(ctx: SuggestionContext): SuggestionChip[] 
   if (ctx.screen === "positions") return positionsChips(holdings);
   if (ctx.screen === "strategy") return planChips(holdings, ctx.planAssistantContext);
   if (ctx.screen === "opportunities") return opportunitiesChips(holdings);
+  if (ctx.screen === "saved") return watchChips();
   if (ctx.screen === "deploy") return deployChips(holdings);
   if (ctx.screen === "updates") return updatesChips(holdings);
 

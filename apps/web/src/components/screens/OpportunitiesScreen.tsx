@@ -1439,6 +1439,38 @@ function Metric({ label, value, tone = "neutral" }: { label: string; value: stri
   );
 }
 
+function formatWatchDate(raw: string | null | undefined): string {
+  if (!raw) return "Not scheduled";
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return raw;
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+function nextWatchDate(decisions: Decision[]): string {
+  const dates = decisions
+    .map((decision) => decision.revisit_by)
+    .filter((value): value is string => Boolean(value))
+    .map((value) => new Date(value))
+    .filter((date) => !Number.isNaN(date.getTime()))
+    .sort((a, b) => a.getTime() - b.getTime());
+  return dates[0] ? formatWatchDate(dates[0].toISOString()) : "Set on each record";
+}
+
+function WatchStat({ label, value, detail, tone = "neutral" }: {
+  label: string;
+  value: string;
+  detail: string;
+  tone?: "neutral" | "good" | "warn";
+}) {
+  return (
+    <div className={`watchStat watchStat_${tone}`}>
+      <span>{label}</span>
+      <strong>{value}</strong>
+      <p>{detail}</p>
+    </div>
+  );
+}
+
 function WatchSurface({
   decisions,
   savedReads,
@@ -1463,6 +1495,12 @@ function WatchSurface({
   const resolvedUserDecisions = userDecisions.filter((decision) => decision.state === "resolved");
   const quietCompanyViews = companyViews.filter((decision) => decision.state !== "due");
   const hasAnything = decisions.length > 0 || savedReads.length > 0;
+  const openCount = decisions.filter((decision) => decision.state === "open").length;
+  const watchCoverage = [
+    userDecisions.length > 0 ? `${userDecisions.length} decision${userDecisions.length === 1 ? "" : "s"}` : null,
+    companyViews.length > 0 ? `${companyViews.length} company view${companyViews.length === 1 ? "" : "s"}` : null,
+    savedReads.length > 0 ? `${savedReads.length} supporting read${savedReads.length === 1 ? "" : "s"}` : null,
+  ].filter(Boolean).join(", ");
 
   if (loading && !hasAnything) {
     return <div style={{ padding: "28px 4px", color: "var(--muted)", fontSize: "0.85rem" }}>Loading what Dawo is watching…</div>;
@@ -1484,7 +1522,7 @@ function WatchSurface({
               : "Turn a decision into something Dawo can watch."}
         </h1>
         <p style={{ margin: 0, color: "var(--text-2)", fontSize: "0.84rem", lineHeight: 1.6 }}>
-          Saved decisions keep the reason, target, accepted route, and conditions that should bring the decision back. Saved research remains below as supporting material.
+          Saved decisions keep the reason, target, accepted route, and conditions that should bring the decision back. When nothing needs attention, this page should still tell you what Dawo checked and what remains on watch.
         </p>
       </header>
 
@@ -1496,19 +1534,31 @@ function WatchSurface({
         </div>
       ) : (
         <>
+          <section className="watchSummaryGrid" aria-label="Watch summary">
+            <WatchStat
+              label="Check result"
+              value={due.length > 0 ? `${due.length} due` : "All quiet"}
+              detail={due.length > 0 ? "At least one record has crossed a revisit condition." : `${openCount} open record${openCount === 1 ? "" : "s"} still hold.`}
+              tone={due.length > 0 ? "warn" : "good"}
+            />
+            <WatchStat
+              label="Next review"
+              value={nextWatchDate(decisions)}
+              detail="Based on saved revisit dates when available."
+            />
+            <WatchStat
+              label="Monitored context"
+              value={watchCoverage || "Research only"}
+              detail="Decisions are first-class; saved reads stay as supporting material."
+            />
+          </section>
+
           {due.length > 0 && <DecisionWatchGroup title="Needs attention" items={due} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />}
           {quietUserDecisions.length > 0 && <DecisionWatchGroup title="Quiet decisions" items={quietUserDecisions} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />}
           {resolvedUserDecisions.length > 0 && <DecisionWatchGroup title="Resolved decisions" items={resolvedUserDecisions} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />}
 
           {quietCompanyViews.length > 0 && (
-            <details style={{ borderTop: "1px solid var(--border)", paddingTop: 10 }}>
-              <summary style={{ cursor: "pointer", color: "var(--text-2)", fontSize: "0.8rem", fontWeight: 700 }}>
-                Watched company views ({quietCompanyViews.length})
-              </summary>
-              <div style={{ marginTop: 10 }}>
-                <DecisionWatchGroup title="Saved views" items={quietCompanyViews} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />
-              </div>
-            </details>
+            <DecisionWatchGroup title="Watched company views" items={quietCompanyViews} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />
           )}
 
           <details style={{ borderTop: "1px solid var(--border)", paddingTop: 10 }}>

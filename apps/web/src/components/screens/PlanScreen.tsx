@@ -1039,6 +1039,17 @@ export function PlanScreen({
       </div>
 
       <div style={{ paddingTop: 20, paddingBottom: 64, display: "grid", gap: SPACE.lg }}>
+        {activeDecisionCandidate && !decisionIntent && (
+          <DecisionContinuityBar
+            candidate={activeDecisionCandidate}
+            impact={decisionImpact}
+            stage={stage}
+            hasTarget={hasTarget}
+            hasRecord={decisionRecordSignal.hasRecord}
+            routeChoice={selectedRouteChoice}
+            onStage={(next) => void goTo(next)}
+          />
+        )}
         {rawDecisionCandidates.length > 0 && !decisionIntent && (
           <DecisionQueue
             candidates={decisionCandidates}
@@ -1211,6 +1222,55 @@ export function PlanScreen({
       </div>
       </div>
     </Frame>
+  );
+}
+
+function DecisionContinuityBar({
+  candidate,
+  impact,
+  stage,
+  hasTarget,
+  hasRecord,
+  routeChoice,
+  onStage,
+}: {
+  candidate: WorkspaceDecisionCandidate;
+  impact: ReturnType<typeof buildPlanDecisionImpact>;
+  stage: StageKey;
+  hasTarget: boolean;
+  hasRecord: boolean;
+  routeChoice: RouteChoice | null;
+  onStage: (stage: StageKey) => void;
+}) {
+  const stageLabel = STAGES.find((item) => item.key === stage)?.label ?? "Decisions";
+  const symbol = candidate.symbol ?? candidate.symbols[0] ?? impact.symbol ?? "Portfolio";
+  const current = impact.currentWeight != null ? pct(impact.currentWeight, 1) : candidate.weightPct != null ? pct(candidate.weightPct, 1) : null;
+  const target = impact.targetSelected && impact.targetWeight != null ? pct(impact.targetWeight, 1) : null;
+  const next = hasRecord
+    ? { label: "Open Watch", stage: "tracking" as StageKey }
+    : !hasTarget
+      ? { label: "Choose size or mix", stage: "target" as StageKey }
+      : !routeChoice
+        ? { label: "Compare routes", stage: "path" as StageKey }
+        : { label: "Record watch rule", stage: "tracking" as StageKey };
+
+  return (
+    <section className="planContinuityBar" aria-label="Current decision context">
+      <div className="planContinuityMain">
+        <span>{stageLabel}</span>
+        <strong>{candidate.title}</strong>
+        <p>{candidate.reason}</p>
+      </div>
+      <div className="planContinuityFacts">
+        <span>{symbol}</span>
+        {current && <b>{current} today</b>}
+        {target && <b>{target} target</b>}
+        {hasRecord && <b>watching</b>}
+      </div>
+      <button type="button" onClick={() => onStage(next.stage)}>
+        {next.label}
+      </button>
+    </section>
   );
 }
 

@@ -2714,19 +2714,23 @@ function PortfolioDecisionInbox({
                       Open read
                     </button>
                   )}
-                  <button type="button" className="portfolioDecisionActionSecondary" onClick={() => onAsk(candidate)}>
-                    Ask why
-                  </button>
-                  <button
-                    type="button"
-                    className="portfolioDecisionActionSecondary"
-                    onClick={() => isPinned ? onUnpin(candidate) : onPin(candidate)}
-                  >
-                    {isPinned ? "Let Dawo choose" : "Keep first"}
-                  </button>
-                  <button type="button" className="portfolioDecisionActionQuiet" onClick={() => onHide(candidate)}>
-                    Not now
-                  </button>
+                  <details className="portfolioDecisionMore">
+                    <summary>More</summary>
+                    <div className="portfolioDecisionMoreMenu">
+                      <button type="button" onClick={() => onAsk(candidate)}>
+                        Ask why
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => isPinned ? onUnpin(candidate) : onPin(candidate)}
+                      >
+                        {isPinned ? "Let Dawo choose" : "Keep first"}
+                      </button>
+                      <button type="button" onClick={() => onHide(candidate)}>
+                        Not now
+                      </button>
+                    </div>
+                  </details>
                 </div>
               </article>
             );
