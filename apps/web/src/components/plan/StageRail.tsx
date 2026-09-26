@@ -18,10 +18,10 @@ import { VIEW_TITLES } from "@/components/views/viewTitles";
 // noun that said nothing. Each of these is now a plain phrase somebody can act
 // on without being taught the vocabulary first.
 export const STAGES = [
-  { key: "lab", label: "Exposure", blurb: "See the real bet and choose the intentional size" },
-  { key: "target", label: "Target", blurb: "Confirm what Dawo should price" },
-  { key: "path", label: "Route", blurb: "Tax and timing to get there" },
-  { key: "tracking", label: "Save & watch", blurb: "Record why and what brings you back" },
+  { key: "lab", label: "Understand", blurb: "See why this decision matters in your portfolio" },
+  { key: "target", label: "Decide", blurb: "Choose the position size or portfolio mix you intend" },
+  { key: "path", label: "Compare", blurb: "Compare tax, timing, and exposure trade-offs" },
+  { key: "tracking", label: "Record & watch", blurb: "Save why and what should bring you back" },
 ] as const;
 
 export type StageKey = (typeof STAGES)[number]["key"];
@@ -39,7 +39,7 @@ export function StageRail({
 }) {
   const reachedIndex = STAGES.findIndex((s) => s.key === reached);
   const lockedNotice = !hasTarget
-    ? "Choose a target before Route can price it or Save & watch can record it."
+    ? "Choose a target before Compare can price it or Record & watch can save it."
     : undefined;
 
   return (
@@ -60,7 +60,7 @@ export function StageRail({
           key: stage.key as StageKey,
           label: stage.label,
           disabled: gated || index > Math.max(reachedIndex + 1, 0),
-          hint: gated ? "Choose a target first — there is no route without one." : stage.blurb,
+          hint: gated ? "Choose the intended size or mix first; there is nothing to compare yet." : stage.blurb,
         };
       })}
     />

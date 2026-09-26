@@ -582,7 +582,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     <section className="portfolioDemoHandoff" aria-label="Continue from demo">
       <div>
         <strong>Now make the decision yours.</strong>
-        <span>The demo showed the workflow. Add your holdings to rebuild the exposure, research, tax cost, and watch conditions with your data.</span>
+        <span>
+          {demoHandoff.decision?.symbol
+            ? `You were examining ${demoHandoff.decision.symbol}${demoHandoff.decision.targetWeight != null ? ` at a ${(demoHandoff.decision.targetWeight * 100).toFixed(0)}% target` : ""}. Add your holdings to rebuild that question with your exposure, tax lots, and research.`
+            : "The demo showed the workflow. Add your holdings to rebuild the exposure, research, tax cost, and watch conditions with your data."}
+        </span>
       </div>
       <div className="portfolioDemoHandoffActions">
         <button type="button" onClick={() => setShowCsvImport(true)}>Import holdings</button>

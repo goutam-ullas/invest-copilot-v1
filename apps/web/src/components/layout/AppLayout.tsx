@@ -1190,6 +1190,7 @@ export function AppLayout() {
         <OpportunitiesScreen
           key={refreshKey}
           initialView={opportunitiesInitialView(rightView)}
+          hideTabs={rightView === "saved"}
           onOpenResearch={(sym) => openResearch(sym, { source: "opportunity" })}
         />
       )}

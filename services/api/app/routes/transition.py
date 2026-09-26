@@ -509,6 +509,12 @@ class CommitIpsRequest(BaseModel):
     evidence: dict | None = None
 
 
+class DecisionStatusRequest(BaseModel):
+    status: str = Field(..., min_length=1, max_length=32)
+    outcome: str | None = Field(None, max_length=32)
+    note: str | None = Field(None, max_length=2000)
+
+
 @router.post("/plans/{plan_id}/ips")
 async def commit_ips(
     plan_id: int,
@@ -524,6 +530,23 @@ async def commit_ips(
         review_cadence=payload.review_cadence,
         revisit=payload.revisit,
         evidence=payload.evidence,
+    ))
+
+
+@router.patch("/plans/{plan_id}/ips/status")
+async def update_decision_status(
+    plan_id: int,
+    payload: DecisionStatusRequest = Body(...),
+    user_id: str = Depends(get_authenticated_user_id),
+) -> dict:
+    """Reopen, reaffirm, revise or resolve the current Decision Record."""
+    _require_feature(user_id, "policy_statement")
+    return _or_400(ips_engine.update_decision_status(
+        user_id,
+        plan_id,
+        payload.status,
+        outcome=payload.outcome,
+        note=payload.note,
     ))
 
 

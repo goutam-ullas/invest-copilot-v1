@@ -54,8 +54,6 @@ export function IntentionalSizeControl({
   const reduction = Math.max(0, -delta);
   const addition = Math.max(0, delta);
   const options = optionList(current, maxTarget);
-  const actionVerb = addition > 0.0005 ? "increase" : reduction > 0.0005 ? "reduce" : "keep";
-
   return (
     <Card>
       <div style={{ display: "grid", gap: SPACE.md }}>
@@ -133,7 +131,7 @@ export function IntentionalSizeControl({
           <button
             type="button"
             onClick={onPrice}
-            disabled={!canPrice || pricing || actionVerb === "keep"}
+            disabled={!canPrice || pricing}
             style={{
               justifySelf: "start",
               appearance: "none",
@@ -144,15 +142,17 @@ export function IntentionalSizeControl({
               padding: "8px 13px",
               fontSize: "0.78rem",
               fontWeight: 760,
-              cursor: canPrice && !pricing && actionVerb !== "keep" ? "pointer" : "not-allowed",
-              opacity: canPrice && !pricing && actionVerb !== "keep" ? 1 : 0.55,
+              cursor: canPrice && !pricing ? "pointer" : "not-allowed",
+              opacity: canPrice && !pricing ? 1 : 0.55,
             }}
           >
             {pricing
               ? "Preparing this target..."
               : addition > 0.0005
                 ? `Model increasing to ${pct(selected, 0)}`
-                : `Price ${pct(selected, 0)} as the target`}
+                : reduction > 0.0005
+                  ? `Price ${pct(selected, 0)} as the target`
+                  : `Record ${pct(selected, 0)} as intentional`}
           </button>
         )}
       </div>

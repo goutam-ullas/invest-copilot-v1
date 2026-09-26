@@ -1,110 +1,78 @@
-# Analytics Plan — Sprint 2
-_Author: Analytics role. Date: 2026-03-15._
+# Decision Product Analytics
 
----
+_Updated 2026-09-26._
 
-## North Star Metric
+## Product question
 
-**G1: Conviction Accuracy** — % of high-conviction BUY calls (conviction ≥ 70) that beat SPY over a 90-day holding period.
+Does Dawo help an investor turn a material portfolio question into a reasoned decision they can keep and revisit?
 
-Target: ≥ 60% (top-10% institutional benchmark)
-Current baseline: measure after Sprint 2 deployment (see eval_baseline_2026-03-15.md)
+Research quality remains an input and keeps its own evaluation suite. It is not the product north star: an accurate read that never changes or records a decision has not delivered the core value.
 
----
+## North star
 
-## Metrics Framework
+**Weekly durable decisions:** unique users who save or deliberately revise at least one Investment Decision Record in a rolling seven-day period.
 
-### Tier 1 — Eval Gates (automated, run nightly)
+Report this with two guardrails:
 
-| Metric | Symbol | Definition | Target | Failure threshold |
-|---|---|---|---|---|
-| Conviction accuracy | G1 | % BUY (≥70 conv) beats SPY over 90d | ≥60% | <50% = P0 incident |
-| Signal freshness | G6 | Analyst data <48h stale | 100% | <95% = warning |
-| Evidence depth | G2 | Avg docs per analyzed symbol | ≥5 | <3 = flag |
-| Target coverage | G3 | % symbols with available valuation target | ≥60% | <40% = flag |
-| Data quality | G4 | Avg data quality score (0-100) | ≥70 | <60 = flag |
-| Overall holistic | G-overall | Weighted composite of G1-G6 | ≥80/100 | <70 = warning |
+- **Personal evidence rate:** share of saved records preceded by a portfolio-specific insight and a viewed consequence.
+- **Revisit usefulness:** share of reopened records that are reaffirmed, revised, or retired with a reason rather than abandoned.
 
-### Tier 2 — Product Metrics (weekly review)
+Do not publish performance or accuracy rates until the rated sample meets the minimum encoded by the Decision Ledger. Reaffirming or revising a decision is not the same as confirming or refuting an investment view.
 
-| Metric | Definition | Target |
+## Primary funnel
+
+| Step | Event | What it proves |
 |---|---|---|
-| Trial activation rate | % signups who start 14-day trial | >60% |
-| Trial → paid conversion | % trials converting to paid by day 14 | >25% |
-| D7 retention (Investor) | % Investor users still active on day 7 | >70% |
-| D30 retention (Investor) | % Investor users still active on day 30 | >50% |
-| Chat messages per active user per week | Advisor engagement proxy | ≥3 |
-| Portfolio upload rate (new users) | % new signups who upload/connect portfolio | >50% |
-| Upgrade rate (Starter → Investor) | % Starter users upgrading within 30 days | >15% |
-| Annual plan selection rate | % new paying users choosing annual | >30% |
+| 1. Decision opened | `decision_started` | The workspace surfaced a question worth examining |
+| 2. Personal insight seen | `decision_personal_insight_viewed` | Dawo used this portfolio, not a generic template |
+| 3. Consequence explored | `decision_consequence_viewed` | The user tested what a target would change |
+| 4. Target committed | `target_committed` | The user chose an intended position or mix |
+| 5. Record saved | `decision_record_saved` | The decision became durable and watchable |
+| 6. Watch revisited | `decision_watch_opened` plus lifecycle status | The record remained useful after the initial session |
+| 7. Record exported | `decision_record_exported` | The artifact was valuable outside the product |
 
-### Tier 3 — Quality Signals (monthly review)
+Keep the legacy `decision_scope_selected`, `decision_saved`, and `watch_created` events during migration. New reporting should use the canonical events above.
 
-| Metric | Definition | Notes |
-|---|---|---|
-| Forensic cap hit rate | % analyses where forensic cap applied | Monitor for systematic over-penalization |
-| Sector headwind penalty rate | % POSITIVE calls with sector headwind | Should be <20% of BUY calls |
-| Consensus disagreement rate | % calls where model disagrees with street | Track correlation with actual outcomes |
-| Evidence floor hit rate | % analyses capped due to < 5 docs | Should decrease as doc ingestion improves |
-| Conviction distribution | % of calls in each conviction bucket | Watch for distribution collapse |
+## Activation
 
----
+A new user is activated only after all of the following:
 
-## Eval Infrastructure (already built)
+1. A portfolio is present.
+2. A decision is opened.
+3. At least one portfolio-specific insight is shown.
+4. At least one target consequence is explored.
+5. A Decision Record is saved with a revisit condition.
 
-- `GET /engines/ops/conviction-accuracy` — G1 calculation
-- `GET /engines/ops/eval/holistic?quick=true` — full G1-G6 holistic score
-- `GET /engines/ops/eval/calibration` — calibration eval (shadow + offline modes)
-- `app/evals/eval_runner.py` — batch eval runner
-- `app/evals/conviction_accuracy.py` — G1 calculation engine
+Track median time from `decision_started` to personal insight and to saved record. Segment by decision type, portfolio source, demo versus signed-in, and whether tax-lot data was available.
 
----
+## Weekly review
 
-## Measurement Protocol
+Review these together, by cohort:
 
-### Sprint 2 Eval Protocol
-1. **Pre-deployment baseline**: run holistic eval, record all G1-G6 scores
-2. **Deploy B7-B10 conviction improvements**
-3. **Post-deployment delta**: re-run eval, compare to baseline
-4. Document actual improvement vs expected (+13-20% from plan estimates)
+- Decision start to personal insight conversion.
+- Personal insight to consequence exploration conversion.
+- Consequence exploration to saved record conversion.
+- Median time to first personal insight.
+- Median time to saved record.
+- Records with at least one explicit revisit condition.
+- Watch views per saved record after day 1.
+- Revisited records resolved with a reason.
+- Demo decisions that survive signup and portfolio connection.
 
-### Ongoing Monthly Review
-- Run offline eval on matured 90-day cohorts (minimum 30 BUY calls that have matured)
-- Compare this month vs prior month vs baseline
-- Flag any regression in G1 < 55% as P1 incident
+Do not optimize raw screen views, chat volume, candidate clicks, or record count without the downstream quality guardrails.
 
-### User Cohort Tracking
-- Define eval cohort at signup: `eval_cohort_user_ids`
-- Include both organic and synthetic users (screener top symbols)
-- Minimum 60-day cohort age before using for offline eval
+## Research and system quality
 
----
+Maintain the existing research evaluation endpoints and nightly quality gates for freshness, evidence depth, valuation coverage, calibration, and data quality. Treat them as reliability constraints on the decision product. A regression in those gates can invalidate a funnel improvement, but a gate improvement alone does not establish product-market fit.
 
-## User Events Tracking
+## Qualitative evidence
 
-Track these events via `user_events` table (existing infrastructure):
+For every design-partner session, capture:
 
-| Event | Trigger | Properties |
-|---|---|---|
-| `trial_started` | User activates 14-day trial | tier, user_id, source |
-| `trial_converted` | Trial → paid subscription | tier, days_remaining |
-| `upgrade_gate_shown` | UpgradeGate component rendered | feature, required_tier |
-| `upgrade_clicked` | User clicks "Upgrade" in gate | feature, from_tier, to_tier |
-| `portfolio_uploaded` | CSV or broker connect | source (csv/plaid/schwab) |
-| `advisor_chat_sent` | Message sent to Dawo | message_length, streaming |
-| `conviction_viewed` | User opens stock panel | symbol, conviction_score |
-| `thesis_viewed` | User opens thesis tab | symbol |
-| `insights_viewed` | User sees advisor brief | insight_count |
+- The question the investor arrived with.
+- The first output that taught them something they did not already know.
+- Which consequence changed or strengthened their intended action.
+- Whether they trusted the saved record enough to revisit or share it.
+- What they would use instead if Dawo disappeared.
 
----
-
-## A2: Baseline Measurement Steps
-
-See `reports/eval_baseline_2026-03-15.md` for actual measurements.
-
-Steps:
-1. `curl -X GET https://[api-host]/engines/ops/conviction-accuracy`
-2. `curl -X GET https://[api-host]/engines/ops/eval/holistic?quick=true`
-3. Record all G1-G6 scores before any Sprint 2 changes are deployed
-4. After deploying B7-B10: re-run and record delta
-5. Target: G1 ≥ 60%, overall ≥ 80/100
+The strongest early signal is not praise. It is a user bringing a second consequential decision into Dawo without prompting.

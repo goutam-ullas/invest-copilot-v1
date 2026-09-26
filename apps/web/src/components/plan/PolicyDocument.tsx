@@ -22,6 +22,7 @@
 
 import React from "react";
 import { exportPolicyStatement, type IpsVersion } from "@/lib/client";
+import { trackEvent } from "@/providers/PostHogProvider";
 import { SPACE, TYPE } from "@/components/ds/tokens";
 import { ASSET_LABELS as SHARED_LABELS, Card, Caveat, pct } from "./shared";
 
@@ -76,7 +77,7 @@ export function PolicyDocument({
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: SPACE.md, flexWrap: "wrap" }}>
             <div style={{ display: "grid", gap: 4 }}>
               <h2 style={{ ...TYPE.sectionTitle, margin: 0, letterSpacing: "-0.015em" }}>
-                Investment Policy Statement
+                Investment Decision Record
               </h2>
               <div style={{ ...TYPE.caption, ...TYPE.numeric }}>
                 Version {current.version} · written {asDate(current.created_at)}
@@ -91,7 +92,10 @@ export function PolicyDocument({
               disabled={busy}
               onClick={async () => {
                 setBusy(true);
-                try { await exportPolicyStatement(planId, current.version); }
+                try {
+                  await exportPolicyStatement(planId, current.version);
+                  trackEvent("decision_record_exported", { plan_id: planId, version: current.version });
+                }
                 finally { setBusy(false); }
               }}
               style={{
@@ -105,8 +109,8 @@ export function PolicyDocument({
             </button>
           </div>
           <p style={{ ...TYPE.caption, margin: 0, maxWidth: "60ch", lineHeight: 1.6 }}>
-            This is my policy. Dawo supplied the evidence and checked the
-            arithmetic; the decisions here are mine.
+            This is my decision record. Dawo supplied the evidence and checked
+            the arithmetic; the decisions here are mine.
           </p>
         </header>
 
@@ -175,7 +179,7 @@ export function PolicyDocument({
         {history.length > 0 && (
           <Section title="What this replaced">
             <p style={{ ...TYPE.caption, margin: `0 0 ${SPACE.md}px`, maxWidth: "60ch", lineHeight: 1.6 }}>
-              Kept rather than overwritten. A policy that changed twice in a year
+              Kept rather than overwritten. A decision that changed twice in a year
               says something about the year, and about me, that the current
               version alone cannot.
             </p>

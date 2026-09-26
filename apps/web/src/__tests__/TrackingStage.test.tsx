@@ -61,6 +61,25 @@ describe("TrackingStage", () => {
     expect(screen.queryByText("—")).toBeNull();
   });
 
+  it("renders a deliberate hold when the route has no trade-detail arrays", async () => {
+    const client = await import("@/lib/client");
+    (client.getIps as any).mockResolvedValue({
+      ok: true,
+      current: { rationale: "The current size is intentional.", revisit: ["The research reason changes."] },
+    });
+
+    expect(() => render(
+      <TrackingStage
+        plan={plan}
+        currency="USD"
+        route={{ already_at_target: true } as any}
+        concentration={{ ok: true, symbol: "META", notable: true, broker_weight: 0.26, headline: "", basis: "" }}
+      />,
+    )).not.toThrow();
+
+    await waitFor(() => expect(screen.getByText("Already at target")).toBeTruthy());
+  });
+
   it("shows revisit triggers saved from the manual quick check", async () => {
     const client = await import("@/lib/client");
     (client.getIps as any).mockResolvedValue(null);

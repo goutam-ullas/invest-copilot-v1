@@ -137,7 +137,7 @@ export function PositionHeadline({
                   is written by the person, at the policy stage. */}
               <div data-testid="read-vs-decision" style={{ marginTop: 6, borderTop: "1px solid var(--border-soft)", paddingTop: SPACE.sm }}>
                 <b style={{ color: "var(--text)" }}>The read:</b> what the position is and what it is made of.{" "}
-                <b style={{ color: "var(--text)" }}>Your decision:</b> whether that should change, and to what — written by you at the policy stage, with the cost below in front of you.
+                <b style={{ color: "var(--text)" }}>Your decision:</b> whether that should change, and to what — chosen by you in Decide, with the cost below in front of you.
               </div>
             </details>
           </div>

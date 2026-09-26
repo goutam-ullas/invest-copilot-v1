@@ -192,6 +192,43 @@ def test_committing_keeps_the_version_it_replaced(db_engine):
     assert second["history"][0]["superseded_at"] is not None
 
 
+def test_a_decision_record_can_be_revisited_and_resolved(db_engine):
+    plan_id = _plan_with_lab_target()
+    saved = ips_engine.commit_ips(
+        USER,
+        plan_id,
+        "I want less dependence on one company.",
+        revisit=["The position grows back above my limit."],
+    )
+    assert saved["current"]["status"] == "recorded"
+
+    revisited = ips_engine.update_decision_status(USER, plan_id, "revisited")
+    assert revisited["current"]["status"] == "revisited"
+    assert revisited["current"]["revisited_at"] is not None
+
+    quiet = ips_engine.update_decision_status(USER, plan_id, "quiet", note="It still holds.")
+    assert quiet["current"]["status"] == "quiet"
+    assert quiet["current"]["revisited_at"] is not None
+    assert quiet["current"]["resolution_note"] == "It still holds."
+
+    resolved = ips_engine.update_decision_status(
+        USER,
+        plan_id,
+        "resolved",
+        outcome="revised",
+        note="The facts changed, so I wrote a new target.",
+    )
+    assert resolved["current"]["resolved_outcome"] == "revised"
+    assert resolved["current"]["resolution_note"].startswith("The facts changed")
+    assert resolved["current"]["resolved_at"] is not None
+
+
+def test_a_resolved_record_needs_an_outcome(db_engine):
+    plan_id = _plan_with_lab_target()
+    ips_engine.commit_ips(USER, plan_id, "I want a durable decision record.")
+    assert ips_engine.update_decision_status(USER, plan_id, "resolved")["error"] == "resolution_outcome_required"
+
+
 def test_the_drift_band_and_cadence_are_validated(db_engine):
     plan_id = _plan_with_lab_target()
     assert ips_engine.commit_ips(USER, plan_id, "A reason here.", drift_band_pct=90)["error"] == "drift_band_out_of_range"

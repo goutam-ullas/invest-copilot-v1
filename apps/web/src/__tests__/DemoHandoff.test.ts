@@ -24,4 +24,26 @@ describe("demo handoff", () => {
     expect(readDemoHandoff(s as any)).toBeNull();
     expect(DEMO_HANDOFF_KEY).toContain("demo_handoff");
   });
+
+  it("preserves the decision question without copying sample holdings", () => {
+    const s = storage(JSON.stringify({
+      source: "top_nav",
+      surface: "plan",
+      createdAt: new Date().toISOString(),
+      decision: {
+        candidateId: "single-name-meta",
+        symbol: "meta",
+        question: "How much should I still own on purpose?",
+        action: "reduce",
+        currentWeight: 0.26,
+        targetWeight: 0.15,
+      },
+    }));
+    expect(readDemoHandoff(s as any)?.decision).toMatchObject({
+      symbol: "META",
+      action: "reduce",
+      currentWeight: 0.26,
+      targetWeight: 0.15,
+    });
+  });
 });

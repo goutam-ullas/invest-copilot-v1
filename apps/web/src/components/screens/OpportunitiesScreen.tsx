@@ -26,6 +26,7 @@ import {
   promoteIdea,
   recordIdeaFeedback,
   getDecisionRecord,
+  updateDecisionRecordStatus,
 } from "@/lib/client";
 import type { Decision, MarketRead } from "@/lib/client";
 import { MarketReadCard } from "@/components/screens/MarketReadCard";
@@ -48,6 +49,7 @@ import { ThemesSection } from "@/components/themes/ThemesSection";
 import { fmtFilterChip, SCREEN_PRESETS } from "@/lib/screenerFilters";
 import { buildWorkspaceOrganization, researchReasonForSymbol, type WorkspaceDecisionCandidate, type WorkspaceRead } from "@/lib/workspaceOrganizer";
 import { applyDecisionPreferences, applyResearchPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
+import { trackEvent } from "@/providers/PostHogProvider";
 
 export type OppView = "ideas" | "themes" | "saved" | "sectors" | "macro" | "ipo";
 
@@ -110,6 +112,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
   const [decisionsLoading, setDecisionsLoading] = useState(false);
   const [marketRead, setMarketRead] = useState<MarketRead | null>(null);
   const [screenedCandidateCount, setScreenedCandidateCount] = useState(0);
+  const [discoveryOpen, setDiscoveryOpen] = useState(false);
 
   // NL screener (search bar) state
   const [screenResult, setScreenResult] = useState<NlScreenResult | null>(null);
@@ -187,6 +190,39 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
     return () => { cancelled = true; };
   }, [view]);
 
+  const updateDecisionLifecycle = useCallback(async (
+    decision: Decision,
+    status: "quiet" | "revisited" | "resolved",
+    outcome?: "retired" | null,
+  ) => {
+    if (decision.plan_id == null) throw new Error("This saved view does not have a Decision Record yet.");
+    const result = await updateDecisionRecordStatus(decision.plan_id, {
+      status,
+      outcome: outcome ?? null,
+      note: status === "quiet"
+        ? "Reviewed in Watch; the decision still holds."
+        : status === "revisited"
+          ? "Reopened from Watch for revision."
+          : "Retired from Watch.",
+    });
+    const current = result.current;
+    setDecisionItems((items) => items.map((item) => item.id === decision.id ? {
+      ...item,
+      state: status === "resolved" ? "resolved" : "open",
+      record_status: current.status ?? status,
+      revisited_at: current.revisited_at ?? item.revisited_at ?? null,
+      resolved_outcome: current.resolved_outcome ?? null,
+      resolved_at: current.resolved_at ?? null,
+      resolution_note: current.resolution_note ?? null,
+    } : item));
+    trackEvent("decision_record_status_changed", {
+      plan_id: decision.plan_id,
+      symbol: decision.symbol,
+      status,
+      outcome: outcome ?? null,
+    });
+  }, []);
+
   // Enriched watchlist (price · day-change · verdict) — loaded only when the
   // Saved view is open; re-fetches when the shared watched set changes.
   useEffect(() => {
@@ -210,6 +246,10 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
       .finally(() => { if (!cancelled) setDecisionsLoading(false); });
     return () => { cancelled = true; };
   }, [view]);
+
+  useEffect(() => {
+    if (view === "saved") trackEvent("decision_watch_opened", { source: hideTabs ? "main_navigation" : "research_navigation" });
+  }, [hideTabs, view]);
 
   return (
     /* Left-aligned with the shared inset, like the other three. It had no
@@ -318,6 +358,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
           standalone={hideTabs}
           onOpenResearch={onOpenResearch}
           onRemoveRead={toggleWatch}
+          onUpdateDecision={updateDecisionLifecycle}
         />
       )}
 
@@ -359,13 +400,27 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
       {/* ── Research candidates (portfolio-name starters + filters + compare + grid) ── */}
       {view === "ideas" && (
         <>
-          <ScreenedCandidatesSection
-            onOpenResearch={onOpenResearch}
-            onCountChange={setScreenedCandidateCount}
-            isWatched={isWatched}
-            onToggleWatch={toggleWatch}
-          />
-          {opps.length > 0 ? (
+          <section style={{ marginTop: 22, paddingTop: 16, borderTop: "1px solid var(--border)", display: "grid", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
+              <div style={{ display: "grid", gap: 4, maxWidth: "64ch" }}>
+                <h2 style={{ margin: 0, color: "var(--text)", fontSize: "0.92rem", letterSpacing: 0 }}>Explore beyond this decision</h2>
+                <p style={{ margin: 0, color: "var(--text-2)", fontSize: "0.78rem", lineHeight: 1.55 }}>
+                  Look for a destination for capital, or investigate a separate idea after the portfolio questions above.
+                </p>
+              </div>
+              <button type="button" onClick={() => setDiscoveryOpen((open) => !open)} aria-expanded={discoveryOpen} style={{ ...clearBtn, color: "var(--accent-text)", fontWeight: 700 }}>
+                {discoveryOpen ? "Hide discovery" : "Explore candidates"}
+              </button>
+            </div>
+          </section>
+          {discoveryOpen && <>
+            <ScreenedCandidatesSection
+              onOpenResearch={onOpenResearch}
+              onCountChange={setScreenedCandidateCount}
+              isWatched={isWatched}
+              onToggleWatch={toggleWatch}
+            />
+            {opps.length > 0 ? (
             <section style={{ marginTop: 12 }}>
               {feedGated && (
                 <div style={{
@@ -426,17 +481,18 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
                 ))}
               </div>
             </section>
-          ) : (
-            screenedCandidateCount > 0 && !loading ? null : (
-              <div style={{ padding: "18px 0 32px", fontSize: "0.85rem", color: "var(--muted)", textAlign: "center" }}>
-                {loading
-                  ? "Loading research candidates…"
-                  : meta?.deep_analyzed_count
-                    ? "Full research-candidate set is empty right now; candidate filters above are ready to examine."
-                    : "No research candidates yet. Use the search above to research a ticker or test a candidate filter."}
-              </div>
-            )
-          )}
+            ) : (
+              screenedCandidateCount > 0 && !loading ? null : (
+                <div style={{ padding: "18px 0 32px", fontSize: "0.85rem", color: "var(--muted)", textAlign: "center" }}>
+                  {loading
+                    ? "Loading research candidates…"
+                    : meta?.deep_analyzed_count
+                      ? "Full research-candidate set is empty right now; candidate filters above are ready to examine."
+                      : "No research candidates yet. Use the search above to research a ticker or test a candidate filter."}
+                </div>
+              )
+            )}
+          </>}
         </>
       )}
     </div>
@@ -620,22 +676,25 @@ function PortfolioResearchStarter({ onOpenResearch }: {
         />
       )}
       {orderedHoldings.length > 0 ? (
-        <div className="portfolioResearchCardGrid">
-          {orderedHoldings.map((holding) => (
-            <PortfolioSymbolCard
-              key={holding.symbol}
-              holding={holding}
-              totalValue={totalValue}
-              workspaceReason={researchReasonForSymbol(personalizedCandidates, holding.symbol)}
-              activeDecisionCue={activeDecisionReadCue(activeDecisionCandidate, holding.symbol)}
-              pinned={preferences.pinnedResearchSymbols.includes((holding.symbol || "").toUpperCase())}
-              onPin={() => pinResearchSymbol(holding.symbol)}
-              onUnpin={() => unpinResearchSymbol(holding.symbol)}
-              onHide={() => hideResearchSymbol(holding.symbol)}
-              onOpenResearch={onOpenResearch}
-            />
-          ))}
-        </div>
+        <details className="portfolioResearchNamesDisclosure">
+          <summary>Browse portfolio names ({orderedHoldings.length})</summary>
+          <div className="portfolioResearchCardGrid">
+            {orderedHoldings.map((holding) => (
+              <PortfolioSymbolCard
+                key={holding.symbol}
+                holding={holding}
+                totalValue={totalValue}
+                workspaceReason={researchReasonForSymbol(personalizedCandidates, holding.symbol)}
+                activeDecisionCue={activeDecisionReadCue(activeDecisionCandidate, holding.symbol)}
+                pinned={preferences.pinnedResearchSymbols.includes((holding.symbol || "").toUpperCase())}
+                onPin={() => pinResearchSymbol(holding.symbol)}
+                onUnpin={() => unpinResearchSymbol(holding.symbol)}
+                onHide={() => hideResearchSymbol(holding.symbol)}
+                onOpenResearch={onOpenResearch}
+              />
+            ))}
+          </div>
+        </details>
       ) : (
         <div className="portfolioResearchEmpty">
           All current holdings are set aside for now. Restore them when you want Dawo to reconsider the research order.
@@ -1387,6 +1446,7 @@ function WatchSurface({
   standalone,
   onOpenResearch,
   onRemoveRead,
+  onUpdateDecision,
 }: {
   decisions: Decision[];
   savedReads: WatchlistItem[];
@@ -1394,10 +1454,14 @@ function WatchSurface({
   standalone: boolean;
   onOpenResearch: (symbol: string) => void;
   onRemoveRead: (symbol: string) => void;
+  onUpdateDecision: (decision: Decision, status: "quiet" | "revisited" | "resolved", outcome?: "retired" | null) => Promise<void>;
 }) {
+  const userDecisions = decisions.filter((decision) => decision.decision_kind === "portfolio_policy");
+  const companyViews = decisions.filter((decision) => decision.decision_kind !== "portfolio_policy");
   const due = decisions.filter((decision) => decision.state === "due");
-  const open = decisions.filter((decision) => decision.state === "open");
-  const resolved = decisions.filter((decision) => decision.state === "resolved");
+  const quietUserDecisions = userDecisions.filter((decision) => decision.state === "open");
+  const resolvedUserDecisions = userDecisions.filter((decision) => decision.state === "resolved");
+  const quietCompanyViews = companyViews.filter((decision) => decision.state !== "due");
   const hasAnything = decisions.length > 0 || savedReads.length > 0;
 
   if (loading && !hasAnything) {
@@ -1411,7 +1475,13 @@ function WatchSurface({
           {standalone ? "Watch" : "Decision watch"}
         </div>
         <h1 style={{ margin: 0, color: "var(--text)", fontSize: standalone ? "1.35rem" : "1.1rem", lineHeight: 1.25, letterSpacing: 0 }}>
-          {due.length > 0 ? `${due.length} decision${due.length === 1 ? " needs" : "s need"} attention.` : decisions.length > 0 ? "Your decisions are quiet for now." : "Turn a decision into something Dawo can watch."}
+          {due.length > 0
+            ? `${due.length} decision${due.length === 1 ? " needs" : "s need"} attention.`
+            : userDecisions.length > 0
+              ? `Dawo checked ${userDecisions.length} decision${userDecisions.length === 1 ? "" : "s"}. No condition needs attention.`
+              : companyViews.length > 0
+                ? `Dawo checked ${companyViews.length} saved company view${companyViews.length === 1 ? "" : "s"}. No condition needs attention.`
+              : "Turn a decision into something Dawo can watch."}
         </h1>
         <p style={{ margin: 0, color: "var(--text-2)", fontSize: "0.84rem", lineHeight: 1.6 }}>
           Saved decisions keep the reason, target, accepted route, and conditions that should bring the decision back. Saved research remains below as supporting material.
@@ -1426,30 +1496,47 @@ function WatchSurface({
         </div>
       ) : (
         <>
-          {due.length > 0 && <DecisionWatchGroup title="Needs attention" items={due} onOpenResearch={onOpenResearch} />}
-          {open.length > 0 && <DecisionWatchGroup title="Watching" items={open} onOpenResearch={onOpenResearch} />}
-          {resolved.length > 0 && <DecisionWatchGroup title="Resolved" items={resolved} onOpenResearch={onOpenResearch} />}
+          {due.length > 0 && <DecisionWatchGroup title="Needs attention" items={due} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />}
+          {quietUserDecisions.length > 0 && <DecisionWatchGroup title="Quiet decisions" items={quietUserDecisions} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />}
+          {resolvedUserDecisions.length > 0 && <DecisionWatchGroup title="Resolved decisions" items={resolvedUserDecisions} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />}
 
-          <section style={{ display: "grid", gap: 9 }} aria-label="Saved research reads">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, borderBottom: "1px solid var(--border)", paddingBottom: 7 }}>
-              <h2 style={{ margin: 0, color: "var(--text)", fontSize: "0.85rem", letterSpacing: 0 }}>Saved research</h2>
-              <span style={{ color: "var(--muted)", fontSize: "0.7rem" }}>{savedReads.length}</span>
-            </div>
-            {savedReads.length > 0 ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-                {savedReads.map((item) => <SavedRow key={item.symbol} it={item} onOpen={onOpenResearch} onRemove={onRemoveRead} />)}
+          {quietCompanyViews.length > 0 && (
+            <details style={{ borderTop: "1px solid var(--border)", paddingTop: 10 }}>
+              <summary style={{ cursor: "pointer", color: "var(--text-2)", fontSize: "0.8rem", fontWeight: 700 }}>
+                Watched company views ({quietCompanyViews.length})
+              </summary>
+              <div style={{ marginTop: 10 }}>
+                <DecisionWatchGroup title="Saved views" items={quietCompanyViews} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />
               </div>
-            ) : (
-              <p style={{ margin: 0, color: "var(--muted)", fontSize: "0.78rem", lineHeight: 1.5 }}>No supporting reads saved. Star a company read when it belongs with a decision you are monitoring.</p>
-            )}
-          </section>
+            </details>
+          )}
+
+          <details style={{ borderTop: "1px solid var(--border)", paddingTop: 10 }}>
+            <summary style={{ cursor: "pointer", color: "var(--text-2)", fontSize: "0.8rem", fontWeight: 700 }}>
+              Supporting saved research ({savedReads.length})
+            </summary>
+            <section style={{ display: "grid", gap: 9, marginTop: 12 }} aria-label="Saved research reads">
+              {savedReads.length > 0 ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
+                  {savedReads.map((item) => <SavedRow key={item.symbol} it={item} onOpen={onOpenResearch} onRemove={onRemoveRead} />)}
+                </div>
+              ) : (
+                <p style={{ margin: 0, color: "var(--muted)", fontSize: "0.78rem", lineHeight: 1.5 }}>No supporting reads saved. Star a company read when it belongs with a decision you are monitoring.</p>
+              )}
+            </section>
+          </details>
         </>
       )}
     </div>
   );
 }
 
-function DecisionWatchGroup({ title, items, onOpenResearch }: { title: string; items: Decision[]; onOpenResearch: (symbol: string) => void }) {
+function DecisionWatchGroup({ title, items, onOpenResearch, onUpdateDecision }: {
+  title: string;
+  items: Decision[];
+  onOpenResearch: (symbol: string) => void;
+  onUpdateDecision: (decision: Decision, status: "quiet" | "revisited" | "resolved", outcome?: "retired" | null) => Promise<void>;
+}) {
   return (
     <section style={{ display: "grid", gap: 8 }} aria-label={title}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, borderBottom: "1px solid var(--border)", paddingBottom: 7 }}>
@@ -1457,15 +1544,29 @@ function DecisionWatchGroup({ title, items, onOpenResearch }: { title: string; i
         <span style={{ color: "var(--muted)", fontSize: "0.7rem" }}>{items.length}</span>
       </div>
       <div style={{ display: "grid", gap: 8 }}>
-        {items.map((decision) => <DecisionWatchRow key={String(decision.id)} decision={decision} onOpenResearch={onOpenResearch} />)}
+        {items.map((decision) => <DecisionWatchRow key={String(decision.id)} decision={decision} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />)}
       </div>
     </section>
   );
 }
 
-function DecisionWatchRow({ decision, onOpenResearch }: { decision: Decision; onOpenResearch: (symbol: string) => void }) {
+function DecisionWatchRow({ decision, onOpenResearch, onUpdateDecision }: {
+  decision: Decision;
+  onOpenResearch: (symbol: string) => void;
+  onUpdateDecision: (decision: Decision, status: "quiet" | "revisited" | "resolved", outcome?: "retired" | null) => Promise<void>;
+}) {
   const isPolicy = decision.decision_kind === "portfolio_policy";
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const stateTone = decision.state === "due" ? "var(--tone-warn)" : decision.state === "resolved" ? "var(--tone-good)" : "var(--accent-text)";
+  const statusLabel = decision.state === "due"
+    ? "Needs review"
+    : decision.state === "resolved"
+      ? "Resolved"
+      : decision.record_status === "revisited"
+        ? "Revisited"
+        : "Quiet";
   const conditions = decision.revisit_conditions?.length
     ? decision.revisit_conditions
     : decision.revisit_condition
@@ -1479,12 +1580,26 @@ function DecisionWatchRow({ decision, onOpenResearch }: { decision: Decision; on
     if (decision.symbol && decision.symbol !== "PORTFOLIO") onOpenResearch(decision.symbol);
   };
   const target = decision.target?.position_targets?.[decision.symbol];
+  const update = async (status: "quiet" | "revisited" | "resolved", outcome?: "retired" | null, openPlan = false) => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await onUpdateDecision(decision, status, outcome);
+      setReviewOpen(false);
+      if (openPlan) window.location.hash = "plan";
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Could not update this record.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <article style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start", padding: "12px 0", borderBottom: "1px solid var(--border-soft)" }}>
       <div style={{ display: "grid", gap: 3, flex: "0 0 110px" }}>
-        <strong style={{ color: "var(--text)", fontSize: "0.86rem" }}>{decision.symbol === "PORTFOLIO" ? "Portfolio policy" : decision.symbol}</strong>
-        <span style={{ color: stateTone, fontSize: "0.68rem", fontWeight: 750, textTransform: "capitalize" }}>{decision.state}</span>
+        <strong style={{ color: "var(--text)", fontSize: "0.86rem" }}>{decision.symbol === "PORTFOLIO" ? "Portfolio decision" : decision.symbol}</strong>
+        <span style={{ color: "var(--muted)", fontSize: "0.64rem" }}>{isPolicy ? "Your decision" : "Saved company view"}</span>
+        <span style={{ color: stateTone, fontSize: "0.68rem", fontWeight: 750 }}>{statusLabel}</span>
         {decision.decided_on ? <span style={{ color: "var(--muted)", fontSize: "0.66rem" }}>{decision.decided_on}</span> : null}
       </div>
       <div style={{ display: "grid", gap: 5, minWidth: 0, flex: "1 1 260px" }}>
@@ -1497,9 +1612,31 @@ function DecisionWatchRow({ decision, onOpenResearch }: { decision: Decision; on
           <span style={{ fontWeight: 700 }}>Next check: </span>{conditions[0] || "No revisit condition recorded."}
         </div>
       </div>
-      <button type="button" onClick={open} style={{ font: "inherit", fontSize: "0.72rem", fontWeight: 700, color: "var(--accent-text)", background: "transparent", border: 0, padding: "3px 0", cursor: "pointer", whiteSpace: "nowrap", marginLeft: "auto" }}>
-        {isPolicy ? "Open decision" : "Open read"} →
-      </button>
+      <div style={{ display: "grid", gap: 7, justifyItems: "end", marginLeft: "auto" }}>
+        <button type="button" onClick={open} style={{ font: "inherit", fontSize: "0.72rem", fontWeight: 700, color: "var(--accent-text)", background: "transparent", border: 0, padding: "3px 0", cursor: "pointer", whiteSpace: "nowrap" }}>
+          {isPolicy ? "Open decision" : "Open read"} →
+        </button>
+        {isPolicy && (
+          <button type="button" onClick={() => setReviewOpen((value) => !value)} aria-expanded={reviewOpen} style={{ ...clearBtn, padding: "3px 8px" }}>
+            {decision.state === "resolved" ? "Reopen" : "Review"}
+          </button>
+        )}
+      </div>
+      {isPolicy && reviewOpen && (
+        <div style={{ flex: "1 0 100%", display: "flex", gap: 7, justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap", paddingTop: 2 }}>
+          {decision.state === "resolved" ? (
+            <button type="button" disabled={busy} onClick={() => void update("revisited", null, true)} style={clearBtn}>Reopen and revise</button>
+          ) : (
+            <>
+              <button type="button" disabled={busy} onClick={() => void update("quiet")} style={clearBtn}>Still holds</button>
+              <button type="button" disabled={busy} onClick={() => void update("revisited", null, true)} style={clearBtn}>Revise decision</button>
+              <button type="button" disabled={busy} onClick={() => void update("resolved", "retired")} style={clearBtn}>Retire record</button>
+            </>
+          )}
+          {busy && <span style={{ color: "var(--muted)", fontSize: "0.7rem" }}>Updating…</span>}
+          {actionError && <span style={{ color: "var(--tone-bad)", fontSize: "0.7rem" }}>{actionError}</span>}
+        </div>
+      )}
     </article>
   );
 }

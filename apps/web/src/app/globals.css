@@ -9926,6 +9926,18 @@ body.dawo-app-active .landing {
     font-size: 0.76rem;
   }
   .sectionNavActiveHint { white-space: normal; }
+  .planDecisionQueueGrid {
+    grid-template-columns: none !important;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(220px, 84vw);
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scroll-snap-type: inline proximity;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .planDecisionQueueGrid::-webkit-scrollbar { display: none; }
+  .planDecisionQueueGrid > * { scroll-snap-align: start; }
 }
 
 .portfolioSectionTab {
@@ -11286,6 +11298,17 @@ body.dawo-app-active .landing {
    (see the breakpoints below the token) rather than to this one screen — so at
    375px all four narrow together instead of Research narrowing alone. */
 .opportunitiesScreenRoot { padding-left: var(--view-inset); padding-right: var(--view-inset); }
+.portfolioResearchNamesDisclosure {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.portfolioResearchNamesDisclosure > summary {
+  color: var(--text-2);
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
 @media (max-width: 768px) {
   .opportunitiesScreenRoot { overflow-x: clip; width: 100%; min-width: 0; box-sizing: border-box; }
   .mobileContentZone .opportunitiesScreenRoot {

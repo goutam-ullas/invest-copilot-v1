@@ -5732,6 +5732,9 @@ export type Decision = {
   resolved_at: string | null;
   decided_on: string | null;
   state: "resolved" | "due" | "open";
+  record_status?: "recorded" | "quiet" | "needs_review" | "revisited" | "resolved" | string;
+  revisited_at?: string | null;
+  resolution_note?: string | null;
   revisit_conditions?: string[];
   target?: TransitionPlan["target"] | null;
   evidence?: Record<string, any> | null;
@@ -5749,6 +5752,7 @@ export type DecisionRecord = {
   due_now: Decision[];
   track_record: {
     resolved: number;
+    rated?: number;
     held: number;
     broke: number;
     minimum_for_a_rate: number;
@@ -6202,6 +6206,11 @@ export type IpsVersion = {
   single_name_limit_pct?: number | null;
   review_cadence: string;
   revisit: string[];
+  status?: "recorded" | "quiet" | "needs_review" | "revisited" | "resolved";
+  revisited_at?: string | null;
+  resolved_outcome?: "reaffirmed" | "revised" | "retired" | "confirmed" | "refuted" | null;
+  resolved_at?: string | null;
+  resolution_note?: string | null;
   superseded_at: string | null;
   created_at: string;
 };
@@ -6261,6 +6270,21 @@ export async function commitIps(
 ): Promise<{ current: IpsVersion; history: IpsVersion[]; note: string }> {
   return fetchJson(`/transition/plans/${planId}/ips`, {
     method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function updateDecisionRecordStatus(
+  planId: number,
+  body: {
+    status: "recorded" | "quiet" | "needs_review" | "revisited" | "resolved";
+    outcome?: "reaffirmed" | "revised" | "retired" | "confirmed" | "refuted" | null;
+    note?: string | null;
+  },
+): Promise<{ current: IpsVersion; history: IpsVersion[]; note: string }> {
+  return fetchJson(`/transition/plans/${planId}/ips/status`, {
+    method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });

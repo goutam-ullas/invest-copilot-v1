@@ -1596,6 +1596,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="v20260921_0291",
         module="app.migrations.versions.v20260926_0292_read_ledger_claim_mode",
     ),
+    Migration(
+        revision="v20260926_0293",
+        down_revision="v20260926_0292",
+        module="app.migrations.versions.v20260926_0293_transition_decision_lifecycle",
+    ),
 ]
 
 

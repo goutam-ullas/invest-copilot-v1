@@ -83,7 +83,9 @@ export function PolicyStage({
   routeChoice?: RouteChoice | null;
   decisionImpact?: PlanDecisionImpact | null;
 }) {
-  const [rationale, setRationale] = React.useState(plan.rationale ?? "");
+  const [rationale, setRationale] = React.useState(
+    plan.rationale?.trim() === ROUTE_INPUT_RATIONALE ? "" : plan.rationale ?? "",
+  );
   const [drift, setDrift] = React.useState(5);
   // No single company above this share of the portfolio (register item 34).
   // The headline's "make this my limit" writes the pending value; the policy
@@ -105,7 +107,7 @@ export function PolicyStage({
       .then((res) => {
         if (cancelled || !res) return;
         setIps(res);
-        setRationale(res.current.rationale);
+        setRationale(res.current.rationale?.trim() === ROUTE_INPUT_RATIONALE ? "" : res.current.rationale);
         setDrift(res.current.drift_band_pct ?? 5);
         if (res.current.single_name_limit_pct != null) setNameLimit(Number(res.current.single_name_limit_pct));
         setCadence(res.current.review_cadence);
@@ -128,7 +130,7 @@ export function PolicyStage({
 
   const target = plan.target;
   const hasTarget = Boolean(target?.weights || pendingMix?.weights);
-  const tooShort = rationale.trim().length < 12;
+  const tooShort = rationale.trim().length < 12 || rationale.trim() === ROUTE_INPUT_RATIONALE;
   const needsRevisit = revisit.length === 0;
   const needsRouteChoice = mode === "final" && hasTarget && !routeChoice && route?.already_at_target !== true;
   const cannotRecord = tooShort || needsRevisit || needsRouteChoice || saving;
@@ -139,11 +141,20 @@ export function PolicyStage({
   );
 
   const targetPayload = React.useCallback(() => {
-    if (pendingMix?.weights) return { weights: pendingMix.weights, label: pendingMix.label ?? "My mix" };
+    if (pendingMix?.weights) {
+      const positionTargets = decisionImpact?.symbol && decisionImpact.targetSelected && decisionImpact.targetWeight != null
+        ? { [decisionImpact.symbol]: decisionImpact.targetWeight }
+        : undefined;
+      return {
+        weights: pendingMix.weights,
+        position_targets: positionTargets,
+        label: pendingMix.label ?? "My mix",
+      };
+    }
     if (target?.risk_point) return { risk_point: target.risk_point, position_targets: target.position_targets };
     if (target?.weights) return { weights: target.weights, position_targets: target.position_targets, label: target.name ?? "My mix" };
     return null;
-  }, [pendingMix?.label, pendingMix?.weights, target?.name, target?.position_targets, target?.risk_point, target?.weights]);
+  }, [decisionImpact?.symbol, decisionImpact?.targetSelected, decisionImpact?.targetWeight, pendingMix?.label, pendingMix?.weights, target?.name, target?.position_targets, target?.risk_point, target?.weights]);
 
   const routeInputRationale = React.useCallback(() => (
     rationale.trim() || plan.rationale?.trim() || ROUTE_INPUT_RATIONALE
@@ -193,14 +204,14 @@ export function PolicyStage({
         .map((candidate) => candidate.total_cost_of_route ?? candidate.total_estimated_tax)
         .filter((n): n is number => typeof n === "number" && Number.isFinite(n));
       evidence.route_context = {
-        route_count: route.routes.length,
+        route_count: route.routes?.length ?? 0,
         already_at_target: route.already_at_target,
         lowest_cost: priced.length ? Math.min(...priced) : null,
         highest_cost: priced.length ? Math.max(...priced) : null,
-        lots_approaching_long_term: route.lots_approaching_long_term.length,
+        lots_approaching_long_term: route.lots_approaching_long_term?.length ?? 0,
         wash_sale_applies: Boolean(route.wash_sales?.applies),
-        cross_border_rules: route.cross_border_flags.filter((flag) => flag.applied !== false).length,
-        excluded_currency_lots: route.currency.excluded_lots.length,
+        cross_border_rules: route.cross_border_flags?.filter((flag) => flag.applied !== false).length ?? 0,
+        excluded_currency_lots: route.currency?.excluded_lots?.length ?? 0,
       };
     }
     if (concentration?.ok && concentration.symbol) {
@@ -230,14 +241,14 @@ export function PolicyStage({
     } else if (decisionImpact?.hidden.correlatedWeight != null) {
       lines.push(`Highly correlated exposure climbs above ${pct(decisionImpact.hidden.correlatedWeight + 0.03, 0)} of the portfolio.`);
     }
-    if (route?.lots_approaching_long_term.length) {
+    if (route?.lots_approaching_long_term?.length) {
       lines.push("The near-term tax lots cross into better treatment.");
     }
     if (taxCost?.status && taxCost.status !== "pass") {
       lines.push("Missing tax lots are added and the route cost changes materially.");
     }
     return lines;
-  }, [concentration?.symbol, decisionImpact, nameLimit, route?.lots_approaching_long_term.length, taxCost?.status]);
+  }, [concentration?.symbol, decisionImpact, nameLimit, route?.lots_approaching_long_term?.length, taxCost?.status]);
 
   const commitTargetAndPriceRoute = async () => {
     const payload = targetPayload();
@@ -325,6 +336,14 @@ export function PolicyStage({
         has_route: Boolean(routeChoice || route?.already_at_target),
         has_position_target: Boolean(plan.target?.position_targets && Object.keys(plan.target.position_targets).length),
       });
+      trackEvent("decision_record_saved", {
+        plan_id: plan.id,
+        revisit_count: revisit.length,
+        cadence,
+        has_route: Boolean(routeChoice || route?.already_at_target),
+        scope: decisionImpact?.symbol ? "position" : "whole_portfolio",
+        symbol: decisionImpact?.symbol ?? null,
+      });
       trackEvent("watch_created", { plan_id: plan.id, revisit_count: revisit.length, cadence });
       try { sessionStorage.removeItem("dawo_pending_name_limit"); } catch { /* ignore */ }
       onPolicySaved?.();
@@ -348,8 +367,8 @@ export function PolicyStage({
             <div style={TYPE.microLabel}>No target yet</div>
             <p style={{ ...TYPE.body, color: "var(--text-2)", margin: 0, lineHeight: 1.65 }}>
               {nameLimit != null
-                ? `Your ${nameLimit}% single-company limit is saved for this draft. You can keep the current asset mix and price only the concentration limit, or change the whole target in Exposure.`
-                : "Use Exposure to choose the destination first. Then Dawo can price the after-tax route and turn the decision into a record."}
+                ? `Your ${nameLimit}% single-company limit is saved for this draft. You can keep the current asset mix and price only the concentration limit, or change the whole target in Decide.`
+                : "Use Decide to choose the destination first. Then Dawo can price the after-tax route and turn the decision into a record."}
             </p>
             {nameLimit != null && currentMix?.ok && (
               <div style={{ display: "grid", gap: SPACE.sm }}>
@@ -366,7 +385,7 @@ export function PolicyStage({
             )}
             {onBuild && (
               <button type="button" onClick={onBuild} style={{ ...chip, justifySelf: "start", borderStyle: "solid", padding: "7px 13px" }}>
-                Set target in Exposure →
+                Build target mix →
               </button>
             )}
           </div>
@@ -408,7 +427,7 @@ export function PolicyStage({
                 <Caveat>Taken from the researched point “{target.name}”.</Caveat>
               )}
               {(pendingMix || target?.source === "lab_mix") && (
-                <Caveat>Built by you in the lab, not taken from the research.</Caveat>
+                <Caveat>This is the mix you chose or confirmed; Dawo did not select it.</Caveat>
               )}
             </div>
           </Card>
@@ -467,13 +486,16 @@ export function PolicyStage({
   return (
     <div style={{ display: "grid", gap: SPACE.xl }}>
       <SectionHeading
-        lede="Now that the route has shown the tax, timing and concentration trade-off, write the decision you want to come back to. This is the record Dawo can watch."
+        lede={route?.already_at_target
+          ? "No trade is required for this choice. Write why the current size is intentional and what should make you reconsider it."
+          : "Now that the route has shown the tax, timing and concentration trade-off, write the decision you want to come back to. This is the record Dawo can watch."}
       />
         <PolicyContextCard mode="final" concentration={concentration} taxCost={taxCost} route={route} routeChoice={routeChoice} currency={plan.base_currency} />
         {decisionImpact && <DecisionSummaryCard mode="final" impact={decisionImpact} />}
         <DecisionRecordPreview
           decisionImpact={decisionImpact}
           concentration={concentration}
+          route={route}
           routeChoice={routeChoice}
           revisit={revisit}
           suggestedRevisit={dynamicRevisitSuggestions}
@@ -500,7 +522,7 @@ export function PolicyStage({
                 <Caveat>Taken from the researched point “{target.name}”.</Caveat>
               )}
               {(pendingMix || target?.source === "lab_mix") && (
-                <Caveat>Built by you in the lab, not taken from the research.</Caveat>
+                <Caveat>This is the mix you chose or confirmed; Dawo did not select it.</Caveat>
               )}
             </div>
           </Card>
@@ -516,7 +538,7 @@ export function PolicyStage({
               </label>
               <textarea
                 id="policy-why"
-                aria-label="Policy rationale"
+                aria-label="Decision rationale"
                 value={rationale}
                 onChange={(e) => setRationale(e.target.value)}
                 rows={4}
@@ -530,7 +552,7 @@ export function PolicyStage({
               />
               {tooShort && (
                 <div style={{ ...TYPE.caption, color: "var(--tone-warn)" }}>
-                  Write at least one clear sentence before this becomes a policy on record.
+                  Write at least one clear sentence before this becomes a decision record.
                 </div>
               )}
             </div>
@@ -571,7 +593,7 @@ export function PolicyStage({
               )}
               <div style={{ ...TYPE.caption, fontSize: "0.72rem", lineHeight: 1.5 }}>
                 Counting unvested grants and what your funds hold of it. Leave it empty and the
-                policy is in asset classes only; set it and the path prices bringing each name
+                record is in asset classes only; set it and the path prices bringing each name
                 down to it, lot by lot, before the classes.
               </div>
               <label style={{ display: "grid", gap: 4 }}>
@@ -660,7 +682,7 @@ export function PolicyStage({
           style={{ ...primaryButton, opacity: cannotRecord ? 0.5 : 1, cursor: cannotRecord ? "not-allowed" : "pointer" }}>
           {saving ? "Saving…" : hasDecisionRecord ? "Save a new version" : "Save decision"}
         </button>
-        {tooShort && <span style={TYPE.caption}>A policy needs the reason for the target.</span>}
+        {tooShort && <span style={TYPE.caption}>A decision record needs your reason for the target.</span>}
         {!tooShort && needsRevisit && <span style={TYPE.caption}>Add one condition that would bring you back.</span>}
         {!tooShort && !needsRevisit && needsRouteChoice && <span style={TYPE.caption}>Choose the route you are accepting before saving the decision.</span>}
         {hasDecisionRecord && <span style={TYPE.caption}>Saved. The watch list uses these conditions.</span>}
@@ -757,10 +779,10 @@ function PolicyContextCard({
           : "Route pricing is available, but some costs could not be fully estimated.",
       tone: route.already_at_target ? "good" : "accent",
     });
-    if (route.lots_approaching_long_term.length > 0) {
+    if ((route.lots_approaching_long_term?.length ?? 0) > 0) {
       facts.push({
         label: "Date to respect",
-        body: `${route.lots_approaching_long_term.length} lot${route.lots_approaching_long_term.length === 1 ? "" : "s"} change tax treatment soon.`,
+        body: `${route.lots_approaching_long_term?.length ?? 0} lot${route.lots_approaching_long_term?.length === 1 ? "" : "s"} change tax treatment soon.`,
         tone: "warn",
       });
     }
@@ -768,7 +790,7 @@ function PolicyContextCard({
   if (routeChoice) {
     facts.push({
       label: "Accepted route",
-      body: `${routeChoice.label}${routeChoice.totalCost != null ? ` at ${money(routeChoice.totalCost, currency)} estimated explicit cost` : ""}. This route choice will be saved with the policy evidence.`,
+      body: `${routeChoice.label}${routeChoice.totalCost != null ? ` at ${money(routeChoice.totalCost, currency)} estimated explicit cost` : ""}. This route choice will be saved with the decision evidence.`,
       tone: "accent",
     });
   }
@@ -880,6 +902,7 @@ function DecisionSummaryCard({
 function DecisionRecordPreview({
   decisionImpact,
   concentration,
+  route,
   routeChoice,
   revisit,
   suggestedRevisit,
@@ -888,6 +911,7 @@ function DecisionRecordPreview({
 }: {
   decisionImpact?: PlanDecisionImpact | null;
   concentration?: TrueConcentration | null;
+  route?: TransitionPath | null;
   routeChoice?: RouteChoice | null;
   revisit: string[];
   suggestedRevisit: string[];
@@ -909,9 +933,11 @@ function DecisionRecordPreview({
       : "The saved record will be anchored to the target mix rather than a single company.";
   const routeLine = routeChoice
     ? `${routeChoice.label}${routeChoice.totalCost != null ? `, with ${money(routeChoice.totalCost, currency)} estimated explicit cost` : ""}.`
-    : "Choose a route before saving so the record includes the accepted tax and timing trade-off.";
+    : route?.already_at_target
+      ? "No trade is required; the record watches the reason for keeping the current size."
+      : "Choose a route before saving so the record includes the accepted tax and timing trade-off.";
   const limitLine = nameLimit != null
-    ? `No single company above ${nameLimit}% is part of the policy.`
+    ? `No single company above ${nameLimit}% is part of the record.`
     : "No single-company limit is written yet; the record will rely on mix drift and authored watch rules.";
 
   return (
@@ -920,13 +946,13 @@ function DecisionRecordPreview({
         <div style={{ display: "grid", gap: 3 }}>
           <div style={TYPE.microLabel}>Record preview</div>
           <div style={{ ...TYPE.caption, lineHeight: 1.55, maxWidth: "72ch" }}>
-            This is what Dawo can remember and watch after you save: the decision, the accepted route, and the conditions that make the decision worth reopening.
+            This is what Dawo can remember and watch after you save: the decision, the route or no-trade choice, and the conditions that make it worth reopening.
           </div>
         </div>
         <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
           <PreviewFact label="Decision" body={decisionLine} />
           <PreviewFact label="Route" body={routeLine} />
-          <PreviewFact label="Policy line" body={limitLine} />
+          <PreviewFact label="Size rule" body={limitLine} />
         </div>
         <div style={{ display: "grid", gap: 6 }}>
           <div style={TYPE.microLabel}>Watch conditions</div>

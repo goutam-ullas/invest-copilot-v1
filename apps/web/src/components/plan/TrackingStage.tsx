@@ -347,9 +347,9 @@ function decisionMonitorItems({
   const hasChange = reduced || added;
   const dataGaps = decisionImpact?.dataGaps ?? [];
   const routeFacts: string[] = [];
-  if (route?.lots_approaching_long_term.length) routeFacts.push(`${route.lots_approaching_long_term.length} tax-lot date${route.lots_approaching_long_term.length === 1 ? "" : "s"}`);
+  if (route?.lots_approaching_long_term?.length) routeFacts.push(`${route.lots_approaching_long_term.length} tax-lot date${route.lots_approaching_long_term.length === 1 ? "" : "s"}`);
   if (route?.wash_sales?.applies) routeFacts.push("wash-sale window");
-  const appliedRules = route?.cross_border_flags.filter((flag) => flag.applied !== false).length ?? 0;
+  const appliedRules = route?.cross_border_flags?.filter((flag) => flag.applied !== false).length ?? 0;
   if (appliedRules) routeFacts.push(`${appliedRules} personal tax rule${appliedRules === 1 ? "" : "s"}`);
 
   return [
@@ -398,12 +398,12 @@ function decisionMonitorItems({
         : "Add at least one condition that would make the decision worth reopening.",
     },
     {
-      label: "Policy thresholds",
+      label: "Decision thresholds",
       status: nameLimit != null || band != null ? "watching" : "review",
       title: [
         nameLimit != null ? `${nameLimit}% name limit` : null,
         band != null ? `${band % 1 === 0 ? band.toFixed(0) : band.toFixed(1)} point drift band` : null,
-      ].filter(Boolean).join(" · ") || "Generic policy only",
+      ].filter(Boolean).join(" · ") || "No numeric threshold yet",
       body: nameLimit != null || band != null
         ? "Dawo can compare future portfolio state against explicit thresholds, not just calendar reminders."
         : "The record has watch text, but no numeric threshold for single-name size or drift.",
@@ -537,7 +537,7 @@ function PortfolioWatchFacts({
       body: `All-in exposure was ${pct(concentration.combined_weight ?? concentration.broker_weight, 1)} when this plan was written. Reopen the plan if grants, fund look-through, or price moves take it back above the chosen comfort level.`,
     });
   }
-  if (route?.lots_approaching_long_term.length) {
+  if (route?.lots_approaching_long_term?.length) {
     const soonest = route.lots_approaching_long_term
       .slice()
       .sort((a, b) => a.days_to_long_term - b.days_to_long_term)[0];
@@ -554,14 +554,14 @@ function PortfolioWatchFacts({
       body: `${money(atStake, currency)} of losses depend on keeping the clean window intact. Reopen the plan before any repurchase inside that window.`,
     });
   }
-  const excludedLots = route?.currency.excluded_lots ?? [];
+  const excludedLots = route?.currency?.excluded_lots ?? [];
   if (excludedLots.length > 0) {
     items.push({
       title: "Missing currency lots",
       body: `${excludedLots.length} lot${excludedLots.length === 1 ? "" : "s"} were excluded from currency conversion. Reprice the route when their native currency or basis is fixed.`,
     });
   }
-  const appliedRules = route?.cross_border_flags.filter((flag) => flag.applied !== false) ?? [];
+  const appliedRules = route?.cross_border_flags?.filter((flag) => flag.applied !== false) ?? [];
   if (appliedRules.length > 0) {
     items.push({
       title: "Personal tax rules",

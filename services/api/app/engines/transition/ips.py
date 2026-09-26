@@ -38,6 +38,8 @@ ENGINE_VERSION = "transition_ips:v1"
 MIN_RATIONALE_CHARS = 12
 DEFAULT_DRIFT_BAND_PCT = 5.0
 CADENCES = ("quarterly", "semiannual", "annual", "on_drift_only")
+DECISION_STATUSES = ("recorded", "quiet", "needs_review", "revisited", "resolved")
+RESOLUTION_OUTCOMES = ("reaffirmed", "revised", "retired", "confirmed", "refuted")
 
 
 def _now() -> str:
@@ -177,8 +179,8 @@ def commit_ips(
                 text(
                     "INSERT INTO transition_ips (plan_id, user_id, version, target_json, "
                     "evidence_json, rationale, drift_band_pct, review_cadence, "
-                    "revisit_json, single_name_limit_pct, created_at) "
-                    "VALUES (:p, :u, :v, :t, :e, :r, :b, :c, :rv, :lim, :ts)"
+                    "revisit_json, single_name_limit_pct, status, created_at) "
+                    "VALUES (:p, :u, :v, :t, :e, :r, :b, :c, :rv, :lim, 'recorded', :ts)"
                 ),
                 {
                     "p": plan_id, "u": user_id, "v": int(current) + 1,
@@ -205,7 +207,9 @@ def get_ips(user_id: str, plan_id: int, include_history: bool = True) -> dict:
             rows = conn.execute(
                 text(
                     "SELECT id, version, target_json, evidence_json, rationale, "
-                    "drift_band_pct, review_cadence, revisit_json, single_name_limit_pct, superseded_at, created_at "
+                    "drift_band_pct, review_cadence, revisit_json, single_name_limit_pct, "
+                    "status, revisited_at, resolved_outcome, resolved_at, resolution_note, "
+                    "superseded_at, created_at "
                     "FROM transition_ips WHERE plan_id = :p AND user_id = :u "
                     "ORDER BY version DESC"
                 ),
@@ -226,6 +230,11 @@ def get_ips(user_id: str, plan_id: int, include_history: bool = True) -> dict:
                 "single_name_limit_pct": m.get("single_name_limit_pct"),
                 "review_cadence": m["review_cadence"],
                 "revisit": _loads(m["revisit_json"]) or [],
+                "status": m.get("status") or "recorded",
+                "revisited_at": str(m["revisited_at"]) if m.get("revisited_at") else None,
+                "resolved_outcome": m.get("resolved_outcome"),
+                "resolved_at": str(m["resolved_at"]) if m.get("resolved_at") else None,
+                "resolution_note": m.get("resolution_note"),
                 "superseded_at": str(m["superseded_at"]) if m["superseded_at"] else None,
                 "created_at": str(m["created_at"]),
             }
@@ -243,6 +252,59 @@ def get_ips(user_id: str, plan_id: int, include_history: bool = True) -> dict:
         }
     except Exception as exc:
         log.exception("get_ips failed: %s", exc)
+        return {"ok": False, "error": str(exc)}
+
+
+def update_decision_status(
+    user_id: str,
+    plan_id: int,
+    status: str,
+    outcome: str | None = None,
+    note: str | None = None,
+) -> dict:
+    """Move the current Decision Record through its user-owned lifecycle."""
+    if status not in DECISION_STATUSES:
+        return {"ok": False, "error": "unknown_status", "supported": list(DECISION_STATUSES)}
+    if outcome is not None and outcome not in RESOLUTION_OUTCOMES:
+        return {"ok": False, "error": "unknown_outcome", "supported": list(RESOLUTION_OUTCOMES)}
+    if status == "resolved" and outcome is None:
+        return {"ok": False, "error": "resolution_outcome_required"}
+    if status != "resolved" and outcome is not None:
+        return {"ok": False, "error": "outcome_only_valid_when_resolved"}
+
+    now = _now()
+    # `quiet` is written by a user confirming that the record still holds, so
+    # it is a real review too. `recorded` and `needs_review` are state changes,
+    # not completed reviews.
+    revisited_at = now if status in ("quiet", "revisited", "resolved") else None
+    resolved_at = now if status == "resolved" else None
+    try:
+        eng = get_engine()
+        with eng.connect() as conn:
+            current = conn.execute(text(
+                "SELECT id FROM transition_ips WHERE plan_id = :p AND user_id = :u "
+                "AND superseded_at IS NULL ORDER BY version DESC LIMIT 1"
+            ), {"p": plan_id, "u": user_id}).first()
+            if not current:
+                return {"ok": False, "error": "no_decision_record", "plan_id": plan_id}
+            conn.execute(text(
+                "UPDATE transition_ips SET status = :status, "
+                "revisited_at = COALESCE(:revisited_at, revisited_at), "
+                "resolved_outcome = :outcome, resolved_at = :resolved_at, "
+                "resolution_note = :note WHERE id = :id AND user_id = :u"
+            ), {
+                "status": status,
+                "revisited_at": revisited_at,
+                "outcome": outcome,
+                "resolved_at": resolved_at,
+                "note": (note or "").strip() or None,
+                "id": current._mapping["id"],
+                "u": user_id,
+            })
+            conn.commit()
+        return get_ips(user_id, plan_id)
+    except Exception as exc:
+        log.exception("update_decision_status failed: %s", exc)
         return {"ok": False, "error": str(exc)}
 
 
@@ -305,7 +367,7 @@ def render_markdown(user_id: str, plan_id: int) -> dict:
         ordered = sorted(weights.items(), key=lambda kv: -float(kv[1] or 0))
 
         lines: list[str] = []
-        lines.append("# Investment Policy Statement")
+        lines.append("# Investment Decision Record")
         lines.append("")
         lines.append(
             f"*Version {current['version']} · written {_date(current['created_at'])}*"
@@ -317,7 +379,7 @@ def render_markdown(user_id: str, plan_id: int) -> dict:
             )
         lines.append("")
         lines.append(
-            "This is my policy. Dawo supplied the evidence and checked the "
+            "This is my decision record. Dawo supplied the evidence and checked the "
             "arithmetic; the decisions here are mine."
         )
         lines.append("")
@@ -415,7 +477,7 @@ def render_markdown(user_id: str, plan_id: int) -> dict:
             "plan_id": plan_id,
             "version": current["version"],
             "markdown": "\n".join(lines),
-            "filename": f"investment-policy-v{current['version']}.md",
+            "filename": f"investment-decision-v{current['version']}.md",
         }
     except Exception as exc:
         log.exception("render_markdown failed: %s", exc)

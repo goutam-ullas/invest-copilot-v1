@@ -242,9 +242,9 @@ async function checkLiveLanding() {
   const html = await fetch(`${siteBase}/?gate=${Date.now()}`).then((r) => r.text());
   measurements.landingHtmlBytes = html.length;
   assertBlock(
-    /The decision system for your biggest investments/i.test(html),
+    /The decision system for your investments/i.test(html),
     "landing_current_tagline",
-    "Live landing page must render the current biggest-investments tagline."
+    "Live landing page must render the current investment decision-system tagline."
   );
   assertBlock(
     !/Investment research that shows its work|Know your true exposure, tax cost|Know what you own|shows it math|shows it work/i.test(html),
@@ -572,9 +572,9 @@ function checkSourceProductShape() {
   const mobileMenu = mobileMenuStart >= 0 && mobileAskStart > mobileMenuStart
     ? appLayout.slice(mobileMenuStart, mobileAskStart)
     : "";
-  const productIdx = mobileMenu.indexOf("Product");
+  const navigateIdx = mobileMenu.indexOf("Navigate");
   const workspaceIdx = mobileMenu.indexOf("Workspace");
-  const setupIdx = mobileMenu.indexOf("Setup actions");
+  const toolsIdx = mobileMenu.indexOf("Tools");
 
   assertBlock(
     /railNavigate\("portfolio"\)/.test(mobileMenu) && /railNavigate\("strategy"\)/.test(mobileMenu) && /railNavigate\("opportunities"\)/.test(mobileMenu),
@@ -583,13 +583,13 @@ function checkSourceProductShape() {
     { file: rel(path.join(repoRoot, appLayoutPath)) }
   );
   assertBlock(
-    /className="mobileMenuSheetGroupLabel">\s*Product\s*</.test(mobileMenu) && /className="mobileMenuSheetGroupLabel">\s*Setup actions\s*</.test(mobileMenu),
+    /className="mobileMenuSheetGroupLabel">\s*Navigate\s*</.test(mobileMenu) && /className="mobileMenuSheetGroupLabel">\s*Tools\s*</.test(mobileMenu),
     "mobile_menu_grouped_product_and_setup",
     "Mobile menu must distinguish core product surfaces from setup actions.",
     { file: rel(path.join(repoRoot, appLayoutPath)) }
   );
   assertBlock(
-    productIdx >= 0 && workspaceIdx > productIdx && setupIdx > workspaceIdx,
+    navigateIdx >= 0 && workspaceIdx > navigateIdx && toolsIdx > workspaceIdx,
     "mobile_menu_product_first_order",
     "Mobile menu must open product-first, then workspace, then setup actions.",
     { file: rel(path.join(repoRoot, appLayoutPath)) }
@@ -830,12 +830,12 @@ function checkSourceProductShape() {
 
   const productContract = readSource(productContractPath);
   assertBlock(
-    productContract.includes("The decision system for your biggest investments.") &&
+    productContract.includes("The decision system for your investments.") &&
       productContract.includes("See their health, decide what should change, understand the cost, and know what to watch next.") &&
       productContract.includes("Dawo connects your portfolio, grants, funds, tax lots, and sourced company research") &&
       !/Investment research that shows its work|Know your true exposure, tax cost|Know what you own|shows it math|shows it work/.test(productContract),
     "landing_source_current_copy",
-    "Product contract must contain current biggest-investments hero copy and no retired tagline variants.",
+    "Product contract must contain the current investment decision-system hero copy and no retired tagline variants.",
     { file: rel(path.join(repoRoot, productContractPath)) }
   );
   const landing = readSource(landingPath);
@@ -888,7 +888,7 @@ async function checkOptionalBrowserJourneys() {
     const desktop = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const page = await desktop.newPage();
     await page.goto(`${siteBase}/`, { waitUntil: "domcontentloaded", timeout: 30_000 });
-    await page.getByText(/The decision system for your biggest investments/i).first().waitFor({ timeout: 15_000 });
+    await page.getByText(/The decision system for your investments/i).first().waitFor({ timeout: 15_000 });
     pass("journey_landing_desktop", "Desktop landing renders the current product promise.");
 
     await page.goto(`${siteBase}/demo#${TAX_COST_MAP_HASH}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
@@ -914,7 +914,7 @@ async function checkOptionalBrowserJourneys() {
     });
     const mpage = await mobile.newPage();
     await mpage.goto(`${siteBase}/`, { waitUntil: "domcontentloaded", timeout: 30_000 });
-    await mpage.getByText(/The decision system for your biggest investments/i).first().waitFor({ timeout: 15_000 });
+    await mpage.getByText(/The decision system for your investments/i).first().waitFor({ timeout: 15_000 });
     const overflow = await mpage.evaluate(() => Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth));
     assertBlock(overflow <= 2, "journey_mobile_landing_no_overflow", "Mobile landing must not horizontally overflow.", { overflow });
     await mpage.goto(`${siteBase}/demo`, { waitUntil: "domcontentloaded", timeout: 30_000 });

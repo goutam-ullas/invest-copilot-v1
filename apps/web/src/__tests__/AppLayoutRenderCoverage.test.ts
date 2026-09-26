@@ -76,6 +76,10 @@ const POLICY_STAGE_SRC = readFileSync(
   join(__dirname, "..", "components", "plan", "PolicyStage.tsx"),
   "utf8",
 );
+const POLICY_DOCUMENT_SRC = readFileSync(
+  join(__dirname, "..", "components", "plan", "PolicyDocument.tsx"),
+  "utf8",
+);
 const PATH_STAGE_SRC = readFileSync(
   join(__dirname, "..", "components", "plan", "PathStage.tsx"),
   "utf8",
@@ -442,6 +446,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(OPPORTUNITIES_SCREEN_SRC).toContain('["portfolio-name", "research-tab"]');
     expect(GLOBALS_SRC).toContain(".portfolioResearchCardGrid");
     expect(GLOBALS_SRC).toContain(".portfolioSymbolCard");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("Browse portfolio names");
   });
 
   it("keeps the research-candidate engine connected to the Research stocks tab", () => {
@@ -462,6 +467,17 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(GLOBALS_SRC).toContain(".ideaCandidateCard");
     expect(GLOBALS_SRC).toContain(".ideaCandidateFacts");
     expect(GLOBALS_SRC).toContain(".ideaCandidateSave");
+  });
+
+  it("keeps discovery secondary and Watch centered on durable decisions", () => {
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("Explore beyond this decision");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("discoveryOpen &&");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("Quiet decisions");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("Watched company views");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("Still holds");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("Revise decision");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("Retire record");
+    expect(CLIENT_SRC).toContain("updateDecisionRecordStatus");
   });
 
   it("keeps stale market reads and unrelated conviction refreshes from leaking into Research", () => {
@@ -652,7 +668,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(STAGE_RAIL_SRC).toContain("lockedNotice");
     expect(POLICY_STAGE_SRC).toContain("const needsRevisit = revisit.length === 0");
     expect(POLICY_STAGE_SRC).toContain("Use 10% as a single-company limit");
-    expect(POLICY_STAGE_SRC).toContain("Set target in Exposure");
+    expect(POLICY_STAGE_SRC).toContain("Build target mix");
     expect(POLICY_STAGE_SRC).toContain("Keep current mix and price this limit");
     expect(POLICY_STAGE_SRC).toContain("accepted_route");
     expect(LAB_STAGE_SRC).toContain("Shape the target Dawo should price");
@@ -660,6 +676,11 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PATH_STAGE_SRC).toContain("No transition under this target");
     expect(PATH_STAGE_SRC).toContain("onBackToPolicy");
     expect(PATH_STAGE_SRC).toContain("Adjust target");
+    expect(POLICY_DOCUMENT_SRC).toContain("Investment Decision Record");
+    expect(POLICY_DOCUMENT_SRC).toContain("decision_record_exported");
+    expect(PLAN_SCREEN_SRC).toContain("decision_personal_insight_viewed");
+    expect(PLAN_SCREEN_SRC).toContain("decision_consequence_viewed");
+    expect(POLICY_STAGE_SRC).toContain("decision_record_saved");
   });
 
   it("keeps Plan route copy, empty-policy reads, and mobile containment from regressing", () => {
@@ -685,7 +706,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(DECISION_IMPACT_PANEL_SRC).toContain("Decision readout");
     expect(DECISION_IMPACT_PANEL_SRC).toContain("What Dawo can trust, and what still needs a choice.");
     expect(DECISION_IMPACT_PANEL_SRC).toContain("nextActionFromChecklist");
-    expect(POLICY_STAGE_SRC).toContain('aria-label="Policy rationale"');
+    expect(POLICY_STAGE_SRC).toContain('aria-label="Decision rationale"');
     expect(TRACKING_STAGE_SRC).toContain('plan.target?.risk_point?.trim() || "Target mix"');
     expect(TRACKING_STAGE_SRC).toContain("DecisionMonitoringSummary");
     expect(TRACKING_STAGE_SRC).toContain("What Dawo will watch");
@@ -693,9 +714,11 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PLAN_SCREEN_SRC).toContain("decisionImpact={hasConcentrationDecision ? decisionImpact : null}");
     expect(TRACKING_STAGE_SRC).toContain("Written into this plan");
     expect(TRACKING_STAGE_SRC).toContain("From this portfolio and route");
+    expect(POLICY_STAGE_SRC).toContain("route?.lots_approaching_long_term?.length");
+    expect(TRACKING_STAGE_SRC).toContain("route?.lots_approaching_long_term?.length");
     expect(COST_TO_REDUCE_SRC).toContain("onMapLoaded?.(loaded)");
     expect(TRACKING_STAGE_SRC).not.toContain('plan.target?.risk_point ?? "—"');
-    expect(PLAN_SCREEN_SRC).toContain("Reset sample plan");
+    expect(PLAN_SCREEN_SRC).toContain("Reset sample decision");
     expect(GLOBALS_SRC).toContain(".mobileContentZone [data-plan-screen]");
     expect(GLOBALS_SRC).toContain("overflow-x: hidden");
   });

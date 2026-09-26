@@ -265,8 +265,12 @@ export function AuthScreen({ initialMode = "signin" }: { initialMode?: Mode }) {
 
           {demoHandoff && mode === "signup" && (
             <div className="authDemoHandoff" role="status">
-              <strong>Continue with your own portfolio</strong>
-              <span>After signup, you will return to Portfolio. The sample holdings will not be copied into your account.</span>
+              <strong>{demoHandoff.decision?.symbol ? `Continue the ${demoHandoff.decision.symbol} decision` : "Continue with your own portfolio"}</strong>
+              <span>
+                {demoHandoff.decision?.question
+                  ? `${demoHandoff.decision.question} After signup, add your holdings and Dawo will rebuild the answer with your data.`
+                  : "After signup, you will return to Portfolio. The sample holdings will not be copied into your account."}
+              </span>
             </div>
           )}
 

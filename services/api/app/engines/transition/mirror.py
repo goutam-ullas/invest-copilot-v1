@@ -100,7 +100,8 @@ def decision_record(user_id: str, region: str = "us", limit: int = 200) -> dict:
                 policy_rows = conn.execute(text("""
                     SELECT id, plan_id, rationale, revisit_json, target_json,
                            evidence_json, drift_band_pct, single_name_limit_pct,
-                           review_cadence, created_at
+                           review_cadence, status, revisited_at, resolved_outcome,
+                           resolved_at, resolution_note, created_at
                     FROM transition_ips
                     WHERE user_id = :u AND superseded_at IS NULL
                     ORDER BY created_at DESC, id DESC
@@ -133,6 +134,7 @@ def decision_record(user_id: str, region: str = "us", limit: int = 200) -> dict:
                     else "due" if due_on and due_on <= today
                     else "open"
                 ),
+                "record_status": "resolved" if outcome else "needs_review" if due_on and due_on <= today else "quiet",
             })
 
         # A saved Plan policy is a decision too. Route-input drafts are omitted:
@@ -140,6 +142,8 @@ def decision_record(user_id: str, region: str = "us", limit: int = 200) -> dict:
         # revisit condition.
         for row in policy_rows:
             m = row._mapping
+            status = str(m.get("status") or "recorded")
+            outcome = str(m.get("resolved_outcome") or "").strip().lower() or None
             revisit = _loads(m["revisit_json"])
             revisit_lines = [str(line).strip() for line in revisit if str(line).strip()] if isinstance(revisit, list) else []
             if not revisit_lines or str(m["rationale"] or "").strip() == "Target selected for route pricing.":
@@ -164,10 +168,13 @@ def decision_record(user_id: str, region: str = "us", limit: int = 200) -> dict:
                 "revisit_condition": "; ".join(revisit_lines),
                 "revisit_conditions": revisit_lines,
                 "revisit_by": None,
-                "resolved_outcome": None,
-                "resolved_at": None,
+                "resolved_outcome": outcome,
+                "resolved_at": str(m["resolved_at"])[:10] if m.get("resolved_at") else None,
                 "decided_on": str(m["created_at"])[:10] if m["created_at"] else None,
-                "state": "open",
+                "state": "resolved" if status == "resolved" else "due" if status == "needs_review" else "open",
+                "record_status": status,
+                "revisited_at": str(m["revisited_at"])[:10] if m.get("revisited_at") else None,
+                "resolution_note": m.get("resolution_note"),
                 "target": target,
                 "evidence": evidence,
                 "drift_band_pct": m["drift_band_pct"],
@@ -181,26 +188,28 @@ def decision_record(user_id: str, region: str = "us", limit: int = 200) -> dict:
         due = [d for d in decisions if d["state"] == "due"]
         held = [d for d in resolved if d["resolved_outcome"] in _HELD]
         broke = [d for d in resolved if d["resolved_outcome"] in _BROKE]
+        rated = held + broke
 
         # A rate needs a sample. Under the floor this reports counts and says
         # what would be needed, rather than dividing three by four and calling
         # it a track record.
-        enough = len(resolved) >= MIN_RESOLVED_FOR_RATE
+        enough = len(rated) >= MIN_RESOLVED_FOR_RATE
         track = {
             "resolved": len(resolved),
+            "rated": len(rated),
             "held": len(held),
             "broke": len(broke),
             "minimum_for_a_rate": MIN_RESOLVED_FOR_RATE,
             "enough_to_rate": enough,
             "held_rate": (
-                round(len(held) / len(resolved), 4)
-                if enough and resolved else None
+                round(len(held) / len(rated), 4)
+                if enough and rated else None
             ),
             "note": (
                 "Enough resolved decisions to show a rate."
                 if enough else
-                f"{len(resolved)} decision"
-                f"{'' if len(resolved) == 1 else 's'} resolved so far. A hit rate "
+                f"{len(rated)} decision"
+                f"{'' if len(rated) == 1 else 's'} resolved as confirmed or refuted so far. A hit rate "
                 f"needs {MIN_RESOLVED_FOR_RATE} before it says anything about you "
                 "rather than about luck."
             ),

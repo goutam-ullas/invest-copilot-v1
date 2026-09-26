@@ -10,7 +10,7 @@ import { money, pct } from "./shared";
 
 function nextStep(stage: StageKey, hasTarget: boolean, routeChoice: RouteChoice | null, hasRecord: boolean): string {
   if (hasRecord) return "Dawo has enough context to monitor this decision and bring it back when a condition changes.";
-  if (stage === "lab" && !hasTarget) return "Choose the intentional position size or shape a whole-portfolio target.";
+  if (stage === "lab" && !hasTarget) return "Review what the portfolio and research say, then decide the position size you intend to hold.";
   if (stage === "target") return "Confirm exactly what should change before comparing execution routes.";
   if (stage === "path" && !routeChoice) return "Choose the tax and exposure trade-off you are willing to accept.";
   if (stage === "tracking") return "Write the reason and at least one condition that should reopen the decision.";
@@ -71,9 +71,26 @@ export function DecisionBrief({
     : route?.already_at_target
       ? "No trade required"
       : route?.routes?.length
-        ? `${route.routes.length} routes ready`
+        ? `${route.routes?.length ?? 0} routes ready`
         : "Not priced yet";
   const status = hasRecord ? "Watching" : routeChoice || route?.already_at_target ? "Ready to record" : hasTarget ? "In progress" : "Needs a target";
+  const facts = {
+    scope: { label: "Decision scope", value: scope, detail: scope === "Whole portfolio" ? "Applies through the target mix or recorded decision" : "Other holdings are not given this target" },
+    capital: { label: "Capital affected", value: capital, detail: impact.dollarsKept != null && symbol ? `${money(impact.dollarsKept, impact.currency)} remains in ${symbol}` : null },
+    cost: { label: "Estimated cost", value: cost, detail: impact.taxCoverage != null ? `${pct(impact.taxCoverage, 0)} of lots mapped` : null },
+    risk: { label: "Position drawdown impact", value: risk, detail: "If the selected company fell 30%" },
+    research: { label: "Research read", value: impact.evidence.label, detail: impact.evidence.driverLabel ?? impact.evidence.detail },
+    destination: { label: "Destination", value: impact.replacement.label, detail: impact.replacement.read },
+    route: { label: "Route", value: routeText, detail: routeChoice?.exposureNote ?? null },
+    watch: { label: "Watch record", value: hasRecord ? "Saved" : "Not saved yet", detail: hasRecord ? "Reason and revisit conditions are on file" : "Save the reason and what would change it" },
+  };
+  const visibleFacts = stage === "lab"
+    ? [facts.scope, facts.risk, facts.research, facts.cost]
+    : stage === "target"
+      ? [facts.scope, facts.capital, facts.risk, facts.destination]
+      : stage === "path"
+        ? [facts.capital, facts.cost, facts.route, facts.destination]
+        : [facts.scope, facts.route, facts.watch, facts.research];
 
   return (
     <section aria-label="Live decision brief" style={{ borderTop: "1px solid var(--border)", borderBottom: "1px solid var(--border)", padding: "18px 2px", display: "grid", gap: SPACE.md }}>
@@ -91,14 +108,7 @@ export function DecisionBrief({
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: "14px 20px" }}>
-        <BriefFact label="Decision scope" value={scope} detail={scope === "Whole portfolio" ? "Applies through the target mix or policy" : "Other holdings are not given this target"} />
-        <BriefFact label="Capital affected" value={capital} detail={impact.dollarsKept != null && symbol ? `${money(impact.dollarsKept, impact.currency)} remains in ${symbol}` : null} />
-        <BriefFact label="Estimated cost" value={cost} detail={impact.taxCoverage != null ? `${pct(impact.taxCoverage, 0)} of lots mapped` : null} />
-        <BriefFact label="Position drawdown impact" value={risk} detail="If the selected company fell 30%" />
-        <BriefFact label="Research read" value={impact.evidence.label} detail={impact.evidence.driverLabel ?? impact.evidence.detail} />
-        <BriefFact label="Destination" value={impact.replacement.label} detail={impact.replacement.read} />
-        <BriefFact label="Route" value={routeText} detail={routeChoice?.exposureNote ?? null} />
-        <BriefFact label="Watch record" value={hasRecord ? "Saved" : "Not saved yet"} detail={hasRecord ? "Reason and revisit conditions are on file" : "Save the reason and what would change it"} />
+        {visibleFacts.map((fact) => <BriefFact key={fact.label} {...fact} />)}
       </div>
 
       {impact.dataGaps.length > 0 ? (
