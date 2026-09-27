@@ -286,6 +286,42 @@ function planChips(holdings: Holding[], context?: PlanAssistantContext | null): 
   return chips;
 }
 
+function decisionQuestionChips(context: PlanAssistantContext): SuggestionChip[] {
+  const symbol = context.symbol?.toUpperCase() ?? "this position";
+  const target = context.targetWeight != null
+    ? `${(context.targetWeight * 100).toFixed(0)}%`
+    : "my selected target";
+  const waitDays = context.tax?.waitDays;
+  const waitingQuestion = waitDays != null && waitDays > 0
+    ? `What am I risking by waiting ${Math.round(waitDays)} days?`
+    : "What am I risking by waiting?";
+  const chips: SuggestionChip[] = [
+    {
+      label: "Does this reduce risk?",
+      message: `Does moving ${symbol} to ${target} meaningfully reduce my portfolio risk? Lead with the conclusion, show the before-and-after arithmetic, cite the attached evidence, name missing data, and tell me the next useful check.`,
+    },
+    {
+      label: "Which assumption is weakest?",
+      message: `Which assumption behind my ${symbol} decision is weakest? Use the attached research and decision record, distinguish evidence from inference, and do not invent a missing figure.`,
+    },
+    {
+      label: "What could replace it?",
+      message: `Which existing, evidence-backed position could replace this exposure without recreating the same portfolio bet? Use only candidates in my attached decision context; if none qualify, say that the replacement is still undecided.`,
+    },
+    {
+      label: waitingQuestion,
+      message: `${waitingQuestion} Compare any tax benefit with the concentration and evidence risk retained during the wait. Use the attached lot timing only; do not assume a tax date or cost.`,
+    },
+  ];
+  if (context.hasRecord) {
+    chips.unshift({
+      label: "What changed since I decided?",
+      message: `What changed since I recorded my ${symbol} decision? Compare the saved baseline with current portfolio exposure, research evidence, tax status and watch conditions. Separate a real decision change from noise.`,
+    });
+  }
+  return chips.slice(0, 5);
+}
+
 function opportunitiesChips(holdings: Holding[]): SuggestionChip[] {
   const top = topHoldingsByWeight(holdings, 1)[0];
   const chips: SuggestionChip[] = [];
@@ -501,7 +537,21 @@ export function contextualSuggestions(ctx: SuggestionContext): SuggestionChip[] 
     return [];
   }
 
-  // Symbol-context overrides screen
+  // A decision opened from Portfolio remains the subject while the investor
+  // verifies its Research or Watch state. An unrelated symbol page still gets
+  // the normal company-research prompts.
+  const decision = ctx.planAssistantContext;
+  const decisionSymbol = decision?.symbol?.toUpperCase() ?? null;
+  const currentSymbol = ctx.currentSymbol?.toUpperCase() ?? null;
+  if (
+    decision &&
+    (decision.candidateId || decision.hasTarget || decision.hasRecord) &&
+    (!currentSymbol || !decisionSymbol || currentSymbol === decisionSymbol)
+  ) {
+    return decisionQuestionChips(decision);
+  }
+
+  // Symbol-context overrides screen when it is not the active decision.
   if (ctx.currentSymbol) {
     return symbolChips(ctx.currentSymbol);
   }

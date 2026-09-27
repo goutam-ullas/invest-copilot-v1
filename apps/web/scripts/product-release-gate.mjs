@@ -588,6 +588,9 @@ function checkSourceProductShape() {
   const policyStagePath = "apps/web/src/components/plan/PolicyStage.tsx";
   const policyDocumentPath = "apps/web/src/components/plan/PolicyDocument.tsx";
   const decisionWatchPath = "apps/web/src/lib/decisionWatch.ts";
+  const advisorContextPath = "apps/web/src/lib/advisorContext.ts";
+  const chatProviderPath = "apps/web/src/providers/ChatProvider.tsx";
+  const advisorRoutePath = "services/api/app/routes/advisor.py";
 
   const appLayout = readSource(appLayoutPath);
   const appRail = readSource(appRailPath);
@@ -701,6 +704,9 @@ function checkSourceProductShape() {
   const policyStage = readSource(policyStagePath);
   const policyDocument = readSource(policyDocumentPath);
   const decisionWatch = readSource(decisionWatchPath);
+  const advisorContext = readSource(advisorContextPath);
+  const chatProvider = readSource(chatProviderPath);
+  const advisorRoute = readSource(advisorRoutePath);
   assertBlock(
     /preloadTaxCostMap/.test(portfolio) && /_taxCostMapInflight/.test(client) && /tax-cost-map:/.test(client),
     "tax_map_preload_and_cache_source",
@@ -771,6 +777,32 @@ function checkSourceProductShape() {
     "watch_evaluates_decision_conditions",
     "Watch must evaluate saved decision conditions and explain the change, relevance, and warranted action.",
     { files: [rel(path.join(repoRoot, decisionWatchPath)), rel(path.join(repoRoot, opportunitiesPath))] }
+  );
+  assertBlock(
+    planScreen.includes("decisionAssistantContext") &&
+      decisionWorkspace.includes("assistantContext") &&
+      advisorContext.includes("normalizeDecisionAssistantContext") &&
+      appLayout.includes("decisionContext: activePlanAssistantContext") &&
+      chatProvider.includes("decisionContext: opts?.decisionContext") &&
+      client.includes("payload.decision_context") &&
+      copilotPanel.includes("data-ask-dawo-context"),
+    "ask_dawo_inherits_active_decision",
+    "Ask Dawo must carry the active portfolio decision, target, research, tax, replacement, and route context across the journey.",
+    { files: [rel(path.join(repoRoot, planPath)), rel(path.join(repoRoot, decisionWorkspacePath)), rel(path.join(repoRoot, advisorContextPath)), rel(path.join(repoRoot, appLayoutPath)), rel(path.join(repoRoot, chatProviderPath)), rel(path.join(repoRoot, clientPath)), rel(path.join(repoRoot, copilotPanelPath))] }
+  );
+  assertBlock(
+    contextualSuggestions.includes("What changed since I recorded") &&
+      contextualSuggestions.includes("Does moving") &&
+      contextualSuggestions.includes("Which assumption behind") &&
+      contextualSuggestions.includes("Which existing, evidence-backed position") &&
+      contextualSuggestions.includes("What am I risking by waiting") &&
+      advisorRoute.includes("_format_decision_context") &&
+      advisorRoute.includes("SAVED DECISION BASELINE") &&
+      advisorRoute.includes("Never invent a target, tax lot") &&
+      advisorRoute.includes("lead with the conclusion"),
+    "ask_dawo_answers_are_auditable",
+    "Decision answers must lead with a conclusion, show supplied arithmetic and evidence, name gaps, compare the saved baseline, and refuse invented decision data.",
+    { files: [rel(path.join(repoRoot, contextualSuggestionsPath)), rel(path.join(repoRoot, advisorRoutePath))] }
   );
   const visibleCopilotEntrySource = stripSourceComments([
     commandPalette,

@@ -829,6 +829,107 @@ export function PlanScreen({
     taxCostMap,
   ]);
 
+  const decisionAssistantContext = React.useMemo<PlanAssistantContext>(() => {
+    const action = !decisionImpact.targetSelected || decisionImpact.changeWeight == null
+      ? null
+      : decisionImpact.changeWeight > 0.0005
+        ? "increase"
+        : decisionImpact.changeWeight < -0.0005
+          ? "reduce"
+          : "hold";
+    const timingCliff = decisionImpact.targetWeight == null
+      ? null
+      : [...(taxCostMap?.timing_cliffs ?? [])]
+        .sort((a, b) => Math.abs(a.to_weight - decisionImpact.targetWeight!) - Math.abs(b.to_weight - decisionImpact.targetWeight!))[0] ?? null;
+    const lowerTaxDate = timingCliff?.days != null
+      ? (() => {
+        const date = new Date();
+        date.setUTCDate(date.getUTCDate() + Math.max(0, Math.round(timingCliff.days)));
+        return date.toISOString().slice(0, 10);
+      })()
+      : null;
+    const scenario = decisionImpact.replacement.scenario;
+    const copy = activeDecisionCandidate ? decisionContextCopy(activeDecisionCandidate) : null;
+    return {
+      version: 1,
+      stage,
+      hasTarget: hasTarget || decisionImpact.targetSelected,
+      hasDecisionIntent: Boolean(decisionIntent),
+      focusTaxCostMap,
+      candidateId: activeDecisionCandidate?.id ?? null,
+      candidateType: activeDecisionCandidate?.type ?? null,
+      title: activeDecisionCandidate?.title ?? null,
+      question: copy?.question ?? null,
+      symbol: decisionImpact.symbol,
+      action: activeDecisionCandidate?.type === "whole_mix" ? "reshape" : action,
+      currentWeight: decisionImpact.currentWeight,
+      targetWeight: decisionImpact.targetSelected ? decisionImpact.targetWeight : null,
+      portfolioValue: decisionImpact.portfolioValue,
+      currency: decisionImpact.currency,
+      dollarsMoved: decisionImpact.changeWeight != null && decisionImpact.changeWeight > 0
+        ? decisionImpact.dollarsAdded
+        : decisionImpact.dollarsReduced,
+      dollarsKept: decisionImpact.dollarsKept,
+      drawdownBefore: decisionImpact.drawdownBefore,
+      drawdownAfter: decisionImpact.drawdownAfter,
+      replacement: {
+        mode: decisionImpact.replacement.mode,
+        label: decisionImpact.replacement.label,
+        summary: decisionImpact.replacement.read,
+        candidateSymbols: scenario?.candidates.map((candidate) => candidate.symbol) ?? [],
+        avoidSymbols: scenario?.avoid ?? [],
+      },
+      research: {
+        label: decisionImpact.evidence.label,
+        detail: decisionImpact.evidence.detail,
+        state: decisionImpact.evidence.state ?? decisionImpact.evidence.tone,
+        driverId: decisionImpact.evidence.driverId ?? null,
+        driverLabel: decisionImpact.evidence.driverLabel ?? null,
+        priceNeeds: decisionImpact.evidence.priceNeeds ?? null,
+        trend: decisionImpact.evidence.trend ?? null,
+        lastPrint: decisionImpact.evidence.lastPrint ?? null,
+        source: "Decision-specific company read",
+      },
+      tax: {
+        available: taxCostMap?.ok === true,
+        estimatedTax: selectedRouteChoice?.estimatedTax ?? decisionImpact.taxPoint?.estimated_tax ?? null,
+        totalCost: selectedRouteChoice?.totalCost ?? decisionImpact.taxPoint?.total_cost ?? null,
+        sellValue: decisionImpact.taxPoint?.sell_value ?? null,
+        lotCoverage: decisionImpact.taxCoverage,
+        lotsUsed: decisionImpact.taxPoint?.lots_used ?? null,
+        waitDays: timingCliff?.days ?? null,
+        lowerTaxDate,
+      },
+      relatedExposure: {
+        themeLabel: decisionImpact.hidden.themeLabel,
+        themeWeight: decisionImpact.hidden.themeWeight,
+        correlatedWeight: decisionImpact.hidden.correlatedWeight,
+        correlatedNames: decisionImpact.hidden.correlatedNames,
+        sectorLabel: decisionImpact.hidden.sectorLabel,
+        sectorWeight: decisionImpact.hidden.sectorWeight,
+      },
+      route: selectedRouteChoice ? {
+        label: selectedRouteChoice.label,
+        years: selectedRouteChoice.years,
+        totalCost: selectedRouteChoice.totalCost,
+        estimatedTax: selectedRouteChoice.estimatedTax,
+        exposureNote: selectedRouteChoice.exposureNote,
+      } : null,
+      hasRecord: decisionRecordSignal.hasRecord,
+      missingData: decisionImpact.dataGaps,
+    };
+  }, [
+    activeDecisionCandidate,
+    decisionImpact,
+    decisionIntent,
+    decisionRecordSignal.hasRecord,
+    focusTaxCostMap,
+    hasTarget,
+    selectedRouteChoice,
+    stage,
+    taxCostMap,
+  ]);
+
   const decisionWorkspaceSnapshot = React.useMemo(() => {
     if (!activeDecisionCandidate) return null;
     const copy = decisionContextCopy(activeDecisionCandidate);
@@ -857,9 +958,11 @@ export function PlanScreen({
       researchState: decisionImpact.evidence.state ?? decisionImpact.evidence.tone,
       routeYears: selectedRouteChoice?.years ?? null,
       hasRecord: decisionRecordSignal.hasRecord,
+      assistantContext: decisionAssistantContext,
     } as const;
   }, [
     activeDecisionCandidate,
+    decisionAssistantContext,
     decisionImpact.changeWeight,
     decisionImpact.currentWeight,
     decisionImpact.evidence.label,
@@ -1065,18 +1168,8 @@ export function PlanScreen({
   }, [goTo, onOpenResearch, openDecisionResearch, selectDecisionCandidate, stage]);
 
   React.useEffect(() => {
-    onAssistantContextChange?.({
-      stage,
-      hasTarget,
-      hasDecisionIntent: Boolean(decisionIntent),
-      focusTaxCostMap,
-      candidateId: activeDecisionCandidate?.id ?? null,
-      symbol: decisionImpact.symbol,
-      currentWeight: decisionImpact.currentWeight,
-      targetWeight: decisionImpact.targetSelected ? decisionImpact.targetWeight : null,
-      question: activeDecisionCandidate ? decisionContextCopy(activeDecisionCandidate).question : null,
-    });
-  }, [activeDecisionCandidate, decisionImpact.currentWeight, decisionImpact.symbol, decisionImpact.targetSelected, decisionImpact.targetWeight, decisionIntent, focusTaxCostMap, hasTarget, onAssistantContextChange, stage]);
+    onAssistantContextChange?.(decisionAssistantContext);
+  }, [decisionAssistantContext, onAssistantContextChange]);
 
   if (loading && (focusTaxCostMap || decisionIntent)) {
     return (

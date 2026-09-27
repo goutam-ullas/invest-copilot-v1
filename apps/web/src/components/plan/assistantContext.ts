@@ -1,16 +1,7 @@
 import type { StageKey } from "./StageRail";
+import type { DecisionAssistantContext } from "@/lib/advisorContext";
 
-export type PlanAssistantContext = {
-  stage: StageKey;
-  hasTarget: boolean;
-  hasDecisionIntent?: boolean;
-  focusTaxCostMap?: boolean;
-  candidateId?: string | null;
-  symbol?: string | null;
-  currentWeight?: number | null;
-  targetWeight?: number | null;
-  question?: string | null;
-};
+export type PlanAssistantContext = DecisionAssistantContext & { stage: StageKey };
 
 export function planStageName(stage: StageKey): string {
   if (stage === "lab") return "Exposure";

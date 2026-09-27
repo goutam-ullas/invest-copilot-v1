@@ -28,6 +28,11 @@ import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { formatDeployAmount } from "@/lib/deployIntent";
 import type { PlanAssistantContext } from "@/components/plan/assistantContext";
+import {
+  decisionContextAppliesToSymbol,
+  decisionContextSummary,
+  normalizeDecisionAssistantContext,
+} from "@/lib/advisorContext";
 
 // Phase 8.1 — names of the agentic structural tools. These don't render
 // as generic "Running ... ✓" rows; they render as dedicated cards or
@@ -548,6 +553,14 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       : artifact && artifact.type === "stock_research" && (artifact as any).symbol
         ? String((artifact as any).symbol).toUpperCase()
         : null;
+  const activeDecisionContext = useMemo(
+    () => normalizeDecisionAssistantContext(planAssistantContext),
+    [planAssistantContext],
+  );
+  const attachedDecisionContext = decisionContextAppliesToSymbol(activeDecisionContext, currentSymbolForChat)
+    ? activeDecisionContext
+    : null;
+  const activeDecisionSummary = decisionContextSummary(attachedDecisionContext);
 
   // Auto-promote whitelisted tool results to the working surface (right panel),
   // once each. Desktop only — mobile has no side panel, results stay inline.
@@ -623,13 +636,14 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       sendMessage(text, {
         ...extra,
         screen,
-        currentSymbol: currentSymbolForChat ?? undefined,
+        currentSymbol: currentSymbolForChat ?? attachedDecisionContext?.symbol ?? undefined,
+        decisionContext: attachedDecisionContext ?? undefined,
         // M2.1 — attach the parsed file (if any) as context for this message.
         documentContext: attachedDoc?.text,
       });
       if (attachedDoc) setAttachedDoc(null);
     },
-    [sendMessage, screen, currentSymbolForChat, attachedDoc],
+    [sendMessage, screen, currentSymbolForChat, attachedDecisionContext, attachedDoc],
   );
 
   // Wire palette select handler now that sendWithContext is available
@@ -2125,6 +2139,36 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
           can cancel runaway agentic flows. */}
       {/* "Dawo is working" banner removed — streaming is already visible
           in the message stream and stop button is in the input area. */}
+
+      {activeDecisionSummary && (
+        <div
+          data-ask-dawo-context
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "space-between",
+            gap: 10,
+            padding: "9px 12px",
+            borderTop: "1px solid var(--border)",
+            borderBottom: "1px solid var(--border)",
+            background: "var(--card2)",
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: "0.66rem", fontWeight: 750, color: "var(--muted)", textTransform: "uppercase" }}>
+              Active decision attached
+            </div>
+            <div style={{ marginTop: 2, fontSize: "0.74rem", lineHeight: 1.45, color: "var(--text-2)" }}>
+              {activeDecisionSummary}
+            </div>
+          </div>
+          {attachedDecisionContext?.missingData?.length ? (
+            <span style={{ flexShrink: 0, fontSize: "0.68rem", color: "var(--tone-warn)", whiteSpace: "nowrap" }}>
+              {attachedDecisionContext.missingData.length} data {attachedDecisionContext.missingData.length === 1 ? "gap" : "gaps"}
+            </span>
+          ) : null}
+        </div>
+      )}
 
       <div className="copilotChips">
         {contextualSuggestions({

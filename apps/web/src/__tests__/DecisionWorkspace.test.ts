@@ -30,6 +30,17 @@ describe("decision workspace", () => {
       targetWeight: 0.15,
       action: "reduce",
       replacementMode: "diversify",
+      assistantContext: {
+        version: 1,
+        stage: "target",
+        hasTarget: true,
+        candidateId: "single:META",
+        symbol: "meta",
+        currentWeight: 0.261,
+        targetWeight: 0.15,
+        research: { label: "Growth must clear the valuation bar." },
+        tax: { available: false },
+      },
     }, storage);
 
     expect(readDecisionWorkspace(storage)).toMatchObject({
@@ -40,6 +51,12 @@ describe("decision workspace", () => {
       currentWeight: 0.261,
       targetWeight: 0.15,
       action: "reduce",
+      assistantContext: {
+        symbol: "META",
+        targetWeight: 0.15,
+        research: { label: "Growth must clear the valuation bar." },
+        tax: { available: false },
+      },
     });
   });
 

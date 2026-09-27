@@ -1,5 +1,10 @@
 "use client";
 
+import {
+  normalizeDecisionAssistantContext,
+  type DecisionAssistantContext,
+} from "@/lib/advisorContext";
+
 export const DECISION_WORKSPACE_KEY = "dawo_decision_workspace_v1";
 export const DECISION_WORKSPACE_EVENT = "dawo-decision-workspace-changed";
 
@@ -23,6 +28,7 @@ export type DecisionWorkspace = {
   researchState: string | null;
   routeYears: number | null;
   hasRecord: boolean;
+  assistantContext: DecisionAssistantContext | null;
   updatedAt: string;
 };
 
@@ -81,6 +87,7 @@ function normalize(value: unknown): DecisionWorkspace | null {
       ? Math.round(raw.routeYears)
       : null,
     hasRecord: raw.hasRecord === true,
+    assistantContext: normalizeDecisionAssistantContext(raw.assistantContext),
     updatedAt,
   };
 }
@@ -121,6 +128,7 @@ export function rememberDecisionWorkspace(
     researchState: null,
     routeYears: null,
     hasRecord: false,
+    assistantContext: null,
     updatedAt: new Date().toISOString(),
   };
   const next = normalize({ ...candidateBase, ...input, version: 1, updatedAt: new Date().toISOString() });

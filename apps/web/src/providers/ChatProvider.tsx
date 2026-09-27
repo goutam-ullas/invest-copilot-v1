@@ -15,6 +15,18 @@ import { usePlan, type PlanStepStatus } from "@/components/chat/PlanContext";
 import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { trackEvent } from "@/providers/PostHogProvider";
 import { fallbackMessageForContext } from "@/lib/chatFallback";
+import type { DecisionAssistantContext } from "@/lib/advisorContext";
+
+type ChatSendOptions = {
+  hidden?: boolean;
+  investigationId?: string;
+  depth?: string;
+  screen?: string;
+  currentSymbol?: string;
+  greeting?: boolean;
+  documentContext?: string;
+  decisionContext?: DecisionAssistantContext;
+};
 
 function genId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -104,7 +116,7 @@ type ChatContextValue = {
   chatDrawerOpen: boolean;
   chatLimitReached: boolean;
   investigationId: string | null;
-  sendMessage: (text: string, opts?: { hidden?: boolean; investigationId?: string; depth?: string; screen?: string; currentSymbol?: string; greeting?: boolean; documentContext?: string }) => void;
+  sendMessage: (text: string, opts?: ChatSendOptions) => void;
   addLocalMessage: (role: "user" | "assistant", content: string) => void;
   /** Post the board greeting as a Today-style card (no network). */
   postGreeting: (g: { headline: string; view?: string; conviction?: string | null; chips?: GreetingChip[] }) => void;
@@ -224,6 +236,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [streamError, setStreamError] = useState<string | null>(null);
   const [chatLimitReached, setChatLimitReached] = useState(false);
   const lastUserMessageRef = useRef<string>("");
+  const lastUserOptionsRef = useRef<ChatSendOptions | undefined>(undefined);
   const mountedRef = useRef(false);
   const thinkingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const firstAnswerTimerRef = useRef<number | null>(null);
@@ -496,7 +509,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   // ── Send message via agentic stream ─────────────────────────────────
   const sendMessage = useCallback(
-    (text: string, opts?: { hidden?: boolean; investigationId?: string; depth?: string; screen?: string; currentSymbol?: string; greeting?: boolean; documentContext?: string }) => {
+    (text: string, opts?: ChatSendOptions) => {
       if (!text.trim() || streaming) return;
       const effectiveInvId = opts?.investigationId ?? investigationId;
 
@@ -525,6 +538,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setThinkingSlow(false);
       setThinkingText("");
       lastUserMessageRef.current = text.trim();
+      lastUserOptionsRef.current = opts;
       if (thinkingTimerRef.current) clearTimeout(thinkingTimerRef.current);
       // 8s was too long — if the first token doesn't arrive within
       // ~3s the user starts wondering whether the request died. Flip
@@ -829,8 +843,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         },
         opts?.depth,
         undefined, // accountId — auto-read from localStorage inside streamAnalysis
-        opts?.screen || opts?.currentSymbol || opts?.greeting || opts?.documentContext
-          ? { screen: opts?.screen, currentSymbol: opts?.currentSymbol, greeting: opts?.greeting, documentContext: opts?.documentContext }
+        opts?.screen || opts?.currentSymbol || opts?.greeting || opts?.documentContext || opts?.decisionContext
+          ? {
+              screen: opts?.screen,
+              currentSymbol: opts?.currentSymbol,
+              greeting: opts?.greeting,
+              documentContext: opts?.documentContext,
+              decisionContext: opts?.decisionContext,
+            }
           : undefined,
         // onSources — attach the verdict-backed evidence trail to the current
         // assistant message. Emitted after the text, before done; onDone's
@@ -906,7 +926,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const retryLastMessage = useCallback(() => {
     if (lastUserMessageRef.current) {
       setStreamError(null);
-      sendMessage(lastUserMessageRef.current);
+      sendMessage(lastUserMessageRef.current, lastUserOptionsRef.current);
     }
   }, [sendMessage]);
 

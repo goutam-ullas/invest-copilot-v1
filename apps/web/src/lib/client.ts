@@ -51,6 +51,7 @@ import type { ConvictionCoverage,
   ACCSummary,
 } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
+import type { DecisionAssistantContext } from "@/lib/advisorContext";
 
 // All API calls go through /api proxy (Vercel rewrites to Fly backend).
 // Same-origin = no CORS issues, auth headers pass naturally.
@@ -3428,7 +3429,13 @@ export function streamAnalysis(
   onThinking?: (text: string) => void,
   depth?: string,
   accountId?: string | null,
-  viewContext?: { screen?: string; currentSymbol?: string; greeting?: boolean; documentContext?: string },
+  viewContext?: {
+    screen?: string;
+    currentSymbol?: string;
+    greeting?: boolean;
+    documentContext?: string;
+    decisionContext?: DecisionAssistantContext;
+  },
   onSources?: (payload: any) => void,
   // A1/A2 (2026-06-29) — stream meta events: { type: 'stream_id'|'steer_ack'|'agent_step', ... }.
   // Appended last to stay backward-compatible with existing positional callers.
@@ -3464,6 +3471,7 @@ export function streamAnalysis(
       if (viewContext?.currentSymbol) payload.current_symbol = viewContext.currentSymbol;
       if (viewContext?.greeting) payload.greeting = true;
       if (viewContext?.documentContext) payload.document_context = viewContext.documentContext;
+      if (viewContext?.decisionContext) payload.decision_context = viewContext.decisionContext;
       const body = JSON.stringify(payload);
       const streamUrl = typeof window !== "undefined" && window.location.hostname !== "localhost"
         ? "https://api-morning-silence-6501.fly.dev/advisor/analysis-stream"

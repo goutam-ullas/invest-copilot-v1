@@ -58,8 +58,14 @@ import {
 import { CompareScreen } from "@/components/symbol/CompareScreen";
 import { requestTaxCostMapFocus, TAX_COST_MAP_HASH } from "@/lib/taxCostFocus";
 import { requestPlanDecisionFocus, type DecisionPathIntent } from "@/lib/planDecisionIntent";
-import { rememberDecisionWorkspace, type DecisionWorkspaceAction } from "@/lib/decisionWorkspace";
+import {
+  DECISION_WORKSPACE_EVENT,
+  readDecisionWorkspace,
+  rememberDecisionWorkspace,
+  type DecisionWorkspaceAction,
+} from "@/lib/decisionWorkspace";
 import type { PlanAssistantContext } from "@/components/plan/assistantContext";
+import { decisionContextAppliesToSymbol } from "@/lib/advisorContext";
 // BetaWelcomeModal retired — Pro trial now auto-activated during onboarding
 
 export type Screen = HashScreen;
@@ -539,12 +545,30 @@ export function AppLayout() {
   });
   const proofFirstDemoPortfolio =
     isDemoSession && screen === "portfolio" && rightView === "portfolio" && !boardSymbol && !selectedSymbol && !compareSyms;
-  const activePlanAssistantContext =
-    (rightView === "plan" || screen === "strategy") ? planAssistantContext : null;
+  const activePlanAssistantContext = planAssistantContext;
+  const decisionContextForSymbol = useCallback((symbol?: string | null) => (
+    decisionContextAppliesToSymbol(activePlanAssistantContext, symbol)
+      ? activePlanAssistantContext ?? undefined
+      : undefined
+  ), [activePlanAssistantContext]);
 
+  // The active decision follows the investor through Portfolio, Research and
+  // Watch. Rehydrate it after refresh and keep it in sync with the durable
+  // workspace snapshot instead of discarding it when the visible tab changes.
   useEffect(() => {
-    if (rightView !== "plan" && screen !== "strategy") setPlanAssistantContext(null);
-  }, [rightView, screen]);
+    const sync = (event?: Event) => {
+      const detail = (event as CustomEvent | undefined)?.detail;
+      if (detail === null) {
+        setPlanAssistantContext(null);
+        return;
+      }
+      const saved = readDecisionWorkspace();
+      if (saved?.assistantContext) setPlanAssistantContext(saved.assistantContext);
+    };
+    sync();
+    window.addEventListener(DECISION_WORKSPACE_EVENT, sync);
+    return () => window.removeEventListener(DECISION_WORKSPACE_EVENT, sync);
+  }, []);
 
   // The chat is a persistent analyst sidebar, not the primary canvas. Keep the
   // default compact enough that Portfolio, Decisions and Watch own the first
@@ -1127,11 +1151,12 @@ export function AppLayout() {
     setMobileAskExpanded(false);
     sendMessage(text, {
       screen,
-      currentSymbol: selectedSymbol?.symbol ?? boardSymbol ?? undefined,
+      currentSymbol: selectedSymbol?.symbol ?? boardSymbol ?? activePlanAssistantContext?.symbol ?? undefined,
+      decisionContext: decisionContextForSymbol(selectedSymbol?.symbol ?? boardSymbol),
     });
     trackEvent("chat_message_sent", { source: "mobile_inline_dock" });
     if (!chatDrawerOpen) toggleChatDrawer();
-  }, [mobileAskExpanded, mobileAskText, streaming, sendMessage, screen, selectedSymbol?.symbol, boardSymbol, chatDrawerOpen, toggleChatDrawer, openMobileAskDock]);
+  }, [mobileAskExpanded, mobileAskText, streaming, sendMessage, screen, selectedSymbol?.symbol, boardSymbol, activePlanAssistantContext?.symbol, decisionContextForSymbol, chatDrawerOpen, toggleChatDrawer, openMobileAskDock]);
 
   const [brokerGateOpen, setBrokerGateOpen] = useState(false);
   const startBrokerRedirect = useCallback(async () => {
@@ -1203,7 +1228,11 @@ export function AppLayout() {
       onBack={handleSymbolBack}
       onRefresh={() => window.dispatchEvent(new Event("portfolio-imported"))}
       onAskDawo={(prompt) => {
-        sendMessage(prompt);
+        sendMessage(prompt, {
+          screen: "research",
+          currentSymbol: selectedSymbol.symbol,
+          decisionContext: decisionContextForSymbol(selectedSymbol.symbol),
+        });
         if (!copilotOpen) setCopilotOpen(true);
       }}
       onCompare={openCompare}
@@ -1220,7 +1249,11 @@ export function AppLayout() {
           onOpenResearch={(sym, context) => openResearch(sym, context)}
           onUploadCSV={() => setShowCsvModal(true)}
           onConnectBroker={handleConnectBroker}
-          onAskDawo={(prompt) => sendMessage(prompt)}
+          onAskDawo={(prompt) => sendMessage(prompt, {
+            screen: "strategy",
+            currentSymbol: activePlanAssistantContext?.symbol ?? undefined,
+            decisionContext: activePlanAssistantContext ?? undefined,
+          })}
           onAssistantContextChange={setPlanAssistantContext}
         />
       )}
@@ -1450,7 +1483,11 @@ export function AppLayout() {
                 onOpenResearch={openBoard}
                 onUploadCSV={() => setShowCsvModal(true)}
                 onConnectBroker={handleConnectBroker}
-                onAskDawo={(prompt) => sendMessage(prompt)}
+                onAskDawo={(prompt) => sendMessage(prompt, {
+                  screen: "strategy",
+                  currentSymbol: activePlanAssistantContext?.symbol ?? undefined,
+                  decisionContext: activePlanAssistantContext ?? undefined,
+                })}
                 onAssistantContextChange={setPlanAssistantContext}
               />
             )}
