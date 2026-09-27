@@ -42,6 +42,47 @@ function toneColor(tone: CardTone): string {
   }
 }
 
+function displayDate(value: unknown, includeTime = false): string {
+  if (typeof value !== "string" || !value) return "not available";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("en", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    ...(includeTime ? { hour: "2-digit", minute: "2-digit", hour12: false } : {}),
+    timeZone: "UTC",
+    timeZoneName: includeTime ? "short" : undefined,
+  }).format(date);
+}
+
+function forensicProvenance(forensic: Record<string, unknown>) {
+  const provenance = forensic.fact_provenance && typeof forensic.fact_provenance === "object"
+    ? forensic.fact_provenance as Record<string, unknown>
+    : {};
+  let latestPeriod: string | null = null;
+  let latestFiled: string | null = null;
+  let sourceTable: string | null = null;
+  for (const value of Object.values(provenance)) {
+    if (!value || typeof value !== "object") continue;
+    const item = value as Record<string, unknown>;
+    if (!sourceTable && typeof item.source_table === "string") sourceTable = item.source_table;
+    if (!Array.isArray(item.rows)) continue;
+    for (const rawRow of item.rows) {
+      if (!rawRow || typeof rawRow !== "object") continue;
+      const row = rawRow as Record<string, unknown>;
+      if (typeof row.period_end === "string" && (!latestPeriod || row.period_end > latestPeriod)) latestPeriod = row.period_end;
+      if (typeof row.filed === "string" && (!latestFiled || row.filed > latestFiled)) latestFiled = row.filed;
+    }
+  }
+  return {
+    source: sourceTable === "company_facts_canonical" ? "SEC company facts" : sourceTable ? sourceTable.replace(/_/g, " ") : "Sourced company filings",
+    period: latestPeriod,
+    filed: latestFiled,
+    checked: typeof forensic.run_ts === "string" ? forensic.run_ts : null,
+  };
+}
+
 function ForensicCard({
   label,
   value,
@@ -235,6 +276,37 @@ export function ForensicsGrid({ forensic }: ForensicsGridProps) {
       : fcfq >= 0.5
       ? { value: fcfq.toFixed(2), status: "Moderate", tone: "warn" as CardTone }
       : { value: fcfq.toFixed(2), status: "Weak", tone: "bad" as CardTone };
+  const provenance = forensicProvenance(forensic);
+  const fcfBasis = typeof forensic.fcf_quality === "number" || typeof forensic.fcf_to_ni === "number"
+    ? "net income"
+    : "operating income";
+  const concern = beneish.tone === "warn" || beneish.tone === "bad"
+    ? {
+        signal: bComplete
+          ? `The Beneish screen is ${beneish.status.toLowerCase()} at ${beneish.value}; its input pattern crossed the model's -2.22 review threshold.`
+          : `The Beneish screen is incomplete at ${beneish.value}, so the result needs a coverage check before interpretation.`,
+        limitation: "This is a screening heuristic, not proof of manipulation. Rapid growth, acquisitions, and business-model shifts can move the inputs.",
+        inspect: "Inspect receivables versus sales, gross-margin direction, asset quality, depreciation, and total accruals in the latest filing.",
+      }
+    : piotroski.tone === "warn" || piotroski.tone === "bad"
+      ? {
+          signal: `The Piotroski score is ${piotroski.status.toLowerCase()} at ${piotroski.value}, showing a mixed financial-strength scorecard.`,
+          limitation: "The score compresses nine backward-looking binary checks and does not measure valuation or future competitive strength.",
+          inspect: "Inspect the failed profitability, leverage/liquidity, and operating-efficiency sub-signals before relying on the headline score.",
+        }
+      : altman.tone === "warn" || altman.tone === "bad"
+        ? {
+            signal: `The Altman screen is in the ${altman.status.toLowerCase()} at ${altman.value}.`,
+            limitation: "The classic model was built for public manufacturers and can mislead when market value or sector economics dominate its inputs.",
+            inspect: "Inspect liquidity, retained earnings, operating profit, liabilities, and whether the model is applicable to this company.",
+          }
+        : fcfQuality.tone === "warn" || fcfQuality.tone === "bad"
+          ? {
+              signal: `Free-cash-flow conversion is ${fcfQuality.status.toLowerCase()} at ${fcfQuality.value} versus ${fcfBasis}.`,
+              limitation: "A single period can be distorted by working-capital and capital-spending timing.",
+              inspect: "Inspect operating cash flow, capital expenditure, receivables, inventory, and payables across several periods.",
+            }
+          : null;
 
   return (
     <div>
@@ -266,6 +338,7 @@ export function ForensicsGrid({ forensic }: ForensicsGridProps) {
           value={piotroski.value}
           status={piotroski.status}
           tone={piotroski.tone}
+          hint="Nine checks across profitability, leverage, liquidity, and efficiency; a score summarizes direction, not the whole business."
           term="piotroski_f"
         />
         <ForensicCard
@@ -273,6 +346,7 @@ export function ForensicsGrid({ forensic }: ForensicsGridProps) {
           value={beneish.value}
           status={beneish.status}
           tone={beneish.tone}
+          hint="An eight-input accounting screen; a flag is a prompt to inspect filings, not proof of manipulation."
           term="beneish_m"
         />
         <ForensicCard
@@ -280,6 +354,9 @@ export function ForensicsGrid({ forensic }: ForensicsGridProps) {
           value={altman.value}
           status={altman.status}
           tone={altman.tone}
+          hint={az == null && forensic.altman_applicability?.status === "market_cap_dominated"
+            ? "Not shown because market value dominates the classic manufacturing model."
+            : "A classic public-manufacturer distress screen; applicability matters across sectors."}
           term="altman_z"
         />
         <ForensicCard
@@ -287,9 +364,34 @@ export function ForensicsGrid({ forensic }: ForensicsGridProps) {
           value={fcfQuality.value}
           status={fcfQuality.status}
           tone={fcfQuality.tone}
+          hint={`Cash conversion versus ${fcfBasis}; working-capital and capital-spending timing can move one period.`}
           term="cash_conversion"
         />
       </div>
+      <div style={{ marginTop: 9, color: "var(--muted)", fontSize: "0.66rem", lineHeight: 1.45 }}>
+        Source: {provenance.source} · Period: {displayDate(provenance.period)} · Filed: {displayDate(provenance.filed)} · Checked: {displayDate(provenance.checked, true)}
+      </div>
+      {concern && (
+        <section
+          data-testid="forensic-interpretation"
+          aria-label="Forensic warning interpretation"
+          style={{ marginTop: 12, borderTop: "1px solid var(--tone-warn-border, var(--border))", paddingTop: 12, display: "grid", gap: 9 }}
+        >
+          <strong style={{ color: "var(--text)", fontSize: "0.86rem" }}>What this warning means</strong>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 12 }}>
+            {[
+              ["Signal", concern.signal],
+              ["Limitation", concern.limitation],
+              ["Inspect next", concern.inspect],
+            ].map(([label, copy]) => (
+              <div key={label}>
+                <div style={{ color: "var(--muted)", fontSize: "0.64rem", fontWeight: 750, textTransform: "uppercase", marginBottom: 3 }}>{label}</div>
+                <div style={{ color: "var(--text-2, var(--text))", fontSize: "0.76rem", lineHeight: 1.5 }}>{copy}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

@@ -547,7 +547,7 @@ export function SymbolPage({
               catalysts, the demand composition -- lives under "Show your work". */}
           <div data-rail-section="overview" data-section-label="Overview" style={{ scrollMarginTop: 96, paddingTop: 8 }} />
           <div ref={tabContentRef} style={{ paddingTop: 4 }}>
-            <ConsultationPage symbol={symbol} holding={holding} onDecisionAction={onDecisionAction}>
+            <ConsultationPage symbol={symbol} holding={holding} decision={context?.decision} onDecisionAction={onDecisionAction}>
               {actionCluster}
               <LazyMount>
                 <div style={{ display: "grid", gap: 14, marginTop: 12 }}>

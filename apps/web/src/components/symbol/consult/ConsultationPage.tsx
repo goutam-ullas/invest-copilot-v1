@@ -18,6 +18,7 @@ import { makeRankedInsight, type RankedInsight } from "@/lib/insightPolicy";
 import { InsightFeedback } from "@/components/insights/InsightFeedback";
 import { RefreshCw } from "lucide-react";
 import { cacheResearchRead, readCachedResearchRead } from "@/lib/researchReadCache";
+import type { ResearchContext } from "@/lib/researchContext";
 
 /** Rates typed into the landing page's hero table, carried into the You
  *  column when the visitor follows "record it in the demo". */
@@ -151,6 +152,175 @@ function positionCopy(symbol: string, holding?: HoldingSnapshot | null, isDemo =
   const weight = holding.weight_pct != null ? `${Number(holding.weight_pct).toFixed(1)}% of portfolio` : "a held position";
   const pnl = holding.unrealized_pnl_pct != null ? `, ${fmtPct(Number(holding.unrealized_pnl_pct) / 100, 0)} on cost` : "";
   return `${symbol} is ${weight}${pnl}; use your own driver values below to decide whether the position still matches the plan.`;
+}
+
+type ActiveDecision = NonNullable<ResearchContext["decision"]>;
+
+function readableDate(value: unknown, includeTime = false): string {
+  if (typeof value !== "string" || !value) return "Not available";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("en", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    ...(includeTime ? { hour: "2-digit", minute: "2-digit", hour12: false } : {}),
+    timeZone: "UTC",
+    timeZoneName: includeTime ? "short" : undefined,
+  }).format(date);
+}
+
+function sourceName(value: unknown): string {
+  const source = typeof value === "string" ? value.toLowerCase() : "";
+  if (source === "press_release") return "Company press release";
+  if (source === "xbrl") return "SEC filing (XBRL)";
+  if (source === "transcript") return "Company earnings call";
+  if (source === "company_facts_canonical") return "SEC company facts";
+  return source ? humanize(source) : "Sourced company reporting";
+}
+
+function decisionWeight(value: number | null | undefined): string | null {
+  return value == null || !Number.isFinite(value) ? null : `${(value * 100).toFixed(1)}%`;
+}
+
+function DecisionEvidenceBrief({
+  c,
+  decision,
+  symbol,
+}: {
+  c: DriverConsultation;
+  decision: ActiveDecision;
+  symbol: string;
+}) {
+  const driverId = executiveDriverId(c);
+  const row = driverId ? c.drivers?.[driverId] : null;
+  const label = row?.label || (driverId ? humanize(driverId) : "lead operating driver");
+  const blocked = Boolean(row?.analysis_admission?.status && row.analysis_admission.status !== "admitted");
+  const need = blocked ? null : finite(row?.price_implied?.value ?? c.expectations?.sentence?.parts?.bar);
+  const trend = finite(row?.trend?.path?.[0] ?? c.expectations?.sentence?.parts?.trend);
+  const latest = finite(row?.reported?.value ?? c.expectations?.sentence?.parts?.last_print);
+  const period = row?.reported?.period_end ?? c.expectations?.sentence?.parts?.last_print_period ?? null;
+  const source = sourceName(row?.reported?.source ?? row?.history_source);
+  const checkedAt = c.audit?.gate?.checked_at ?? c.audit?.audited_at ?? c.case?.created_at ?? null;
+  const checked = readableDate(checkedAt, true);
+  const quality = qualityCopy(c);
+  const gap = need != null && latest != null ? need - latest : null;
+  const cleared = gap != null ? gap <= 0.005 : null;
+  const current = decisionWeight(decision.current_weight);
+  const target = decisionWeight(decision.target_weight);
+  const isTrim = decision.current_weight != null && decision.target_weight != null && decision.target_weight < decision.current_weight;
+  const isIncrease = decision.current_weight != null && decision.target_weight != null && decision.target_weight > decision.current_weight;
+  const metricMeta = `Source: ${source} · Period: ${readableDate(period)} · Checked: ${checked}`;
+  const modelMeta = `Source: Dawo price-needs model using ${source.toLowerCase()} · Period: ${readableDate(period)} · Checked: ${checked}`;
+
+  const verdict = cleared == null
+    ? "The evidence cannot be compared with the market's bar yet."
+    : cleared
+      ? `The latest ${label} print cleared the price's bar${gap != null ? ` by ${Math.abs(gap * 100).toFixed(1)} points` : ""}.`
+      : `The latest ${label} print missed the price's bar by ${(gap! * 100).toFixed(1)} points.`;
+
+  const position = (() => {
+    const weights = current && target ? ` from ${current} to the investor-authored ${target} target` : target ? ` toward the investor-authored ${target} target` : "";
+    if (cleared === false && isIncrease) {
+      return `${symbol}'s operating evidence does not currently support increasing the position${weights}.`;
+    }
+    if (cleared === false && isTrim) {
+      return `${symbol}'s operating evidence does not currently support adding to an already ${current} position. The investor-authored ${target} target reduces concentration while the latest print remains below the price's bar.`;
+    }
+    if (cleared === true && isIncrease) {
+      return `The latest print supports the operating case, but increasing${weights} still raises portfolio dependence on one name.`;
+    }
+    if (cleared === true && isTrim) {
+      return `The latest print supports the operating case; reducing${weights} is therefore a concentration choice, not an evidence-gap conclusion.`;
+    }
+    if (current) {
+      return `${symbol} is currently ${current} of the portfolio. The evidence read above shows whether that concentration is earning its place.`;
+    }
+    return `Use this evidence to set ${symbol}'s size in the context of the whole portfolio, not as a standalone stock verdict.`;
+  })();
+
+  const invalidation = cleared === false
+    ? `This evidence-gap conclusion weakens if the next sourced ${label} print reaches ${fmtLevel(need, row?.unit ?? "pct")} and the supporting evidence remains durable.`
+    : cleared === true
+      ? `This support weakens if the next sourced ${label} print falls back below ${fmtLevel(need, row?.unit ?? "pct")} or the tagged evidence reverses.`
+      : `A clean sourced ${label} print and an admitted price-needs solve are required before this conclusion can change.`;
+  const authoredWatch = driverId ? (c.case?.watch || []).find((item) => item.driver_id === driverId) : null;
+  const nextObservable = authoredWatch?.observable
+    ? labelDriverIds(authoredWatch.observable, c)
+    : `the next sourced ${label} print`;
+  const items = [
+    {
+      label: "What current price requires",
+      value: need == null ? "No defensible standalone bar" : `${label} at ${fmtLevel(need, row?.unit ?? "pct")}`,
+      detail: `Trend ${fmtLevel(trend, row?.unit ?? "pct")} · Last print ${fmtLevel(latest, row?.unit ?? "pct")}`,
+      meta: modelMeta,
+    },
+    {
+      label: "What the latest reported result delivered",
+      value: `${label} ${fmtLevel(latest, row?.unit ?? "pct")}`,
+      detail: period ? `Reported for the period ended ${readableDate(period)}.` : "The reporting period is not available in this feed.",
+      meta: metricMeta,
+    },
+    {
+      label: "Did the evidence clear the bar?",
+      value: cleared == null ? "Not testable" : cleared ? "Cleared" : "Missed",
+      detail: verdict,
+      meta: modelMeta,
+    },
+    {
+      label: "What could invalidate this conclusion",
+      value: invalidation,
+      detail: evidenceCopy(row),
+      meta: `Source: Sourced driver evidence · Period: Current read · Checked: ${checked}`,
+    },
+    {
+      label: "How the evidence affects proposed size",
+      value: position,
+      detail: current && target ? `Current position ${current} · Proposed target ${target}` : current ? `Current position ${current}` : target ? `Proposed target ${target}` : "No position weights are attached to this decision.",
+      meta: "Source: Active portfolio decision · Period: Current decision · Checked: this session",
+    },
+    {
+      label: "When new evidence is expected",
+      value: nextObservable.charAt(0).toUpperCase() + nextObservable.slice(1),
+      detail: "The next report date is not published in this feed; the monitor updates when a sourced print lands.",
+      meta: `Source: Research monitor · Period: Next reported period · Checked: ${checked}`,
+    },
+  ];
+
+  return (
+    <section
+      data-decision-evidence-brief
+      aria-label="Decision evidence brief"
+      style={{ border: "1px solid var(--accent-border, var(--border))", borderRadius: 8, background: "var(--card)", overflow: "hidden" }}
+    >
+      <div style={{ padding: "14px 16px", background: "var(--accent-bg, var(--card2))", display: "grid", gap: 5 }}>
+        <div style={{ fontSize: "0.68rem", color: "var(--accent-text)", textTransform: "uppercase", fontWeight: 760 }}>
+          Decision evidence
+        </div>
+        <h2 style={{ margin: 0, color: "var(--text)", fontSize: "1.05rem", lineHeight: 1.35 }}>
+          Does the evidence justify owning this much?
+        </h2>
+        <p style={{ margin: 0, color: "var(--text-2)", fontSize: "0.8rem", lineHeight: 1.5 }}>{decision.question}</p>
+        {quality && (
+          <p style={{ margin: "3px 0 0", color: "var(--tone-warn, var(--text-2))", fontSize: "0.74rem", lineHeight: 1.45 }}>
+            Read quality: {quality}
+          </p>
+        )}
+      </div>
+      <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(250px, 1fr))" }}>
+        {items.map((item) => (
+          <div key={item.label} style={{ padding: "13px 16px", borderTop: "1px solid var(--border-soft, var(--border))", minWidth: 0 }}>
+            <dt style={{ fontSize: "0.66rem", color: "var(--text-2, var(--muted))", textTransform: "uppercase", fontWeight: 750, marginBottom: 5 }}>
+              {item.label}
+            </dt>
+            <dd style={{ margin: 0, color: "var(--text)", fontSize: "0.88rem", fontWeight: 670, lineHeight: 1.45 }}>{item.value}</dd>
+            <dd style={{ margin: "4px 0 0", color: "var(--text-2)", fontSize: "0.77rem", lineHeight: 1.45 }}>{item.detail}</dd>
+            <dd style={{ margin: "7px 0 0", color: "var(--muted)", fontSize: "0.66rem", lineHeight: 1.4 }}>{item.meta}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
 }
 
 function researchLeadInsight(c: DriverConsultation, symbol: string): RankedInsight {
@@ -347,12 +517,13 @@ function DecisionPaths({
   );
 }
 
-export function ConsultationPage({ symbol, holding, region = "us", initial, children, onDecisionAction }: {
+export function ConsultationPage({ symbol, holding, region = "us", initial, children, decision, onDecisionAction }: {
   symbol: string; holding?: HoldingSnapshot | null; region?: string;
   /** Test seam: skip the fetch and render this. */
   initial?: DriverConsultation | null;
   /** Rendered inside "Show your work", below the model card. */
   children?: React.ReactNode;
+  decision?: ActiveDecision | null;
   onDecisionAction?: (intent: DecisionPathIntent) => void;
 }) {
   const [c, setC] = useState<DriverConsultation | null>(initial ?? null);
@@ -591,7 +762,11 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
         </p>
       )}
       <OccasionLede occasion={c.occasion ?? null} holding={held} capture={c.capture ?? null} />
-      <ExecutiveReadSummary c={c} holding={held} symbol={symbol} isDemo={isDemoSession} />
+      {decision ? (
+        <DecisionEvidenceBrief c={c} decision={decision} symbol={symbol} />
+      ) : (
+        <ExecutiveReadSummary c={c} holding={held} symbol={symbol} isDemo={isDemoSession} />
+      )}
       <ReadProofStrip c={c} history={history} />
       <DecisionPaths c={c} holding={held} symbol={symbol} userValues={userValues} onDecisionAction={onDecisionAction} />
       {/* What the Price Needs (release 1): the sentence, the ruler, the path and

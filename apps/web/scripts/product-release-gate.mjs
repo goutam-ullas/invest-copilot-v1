@@ -582,6 +582,7 @@ function checkSourceProductShape() {
   const planPath = "apps/web/src/components/screens/PlanScreen.tsx";
   const consultationPath = "apps/web/src/components/symbol/consult/ConsultationPage.tsx";
   const symbolPagePath = "apps/web/src/components/symbol/SymbolPage.tsx";
+  const forensicsPath = "apps/web/src/components/symbol/financials/ForensicsGrid.tsx";
   const decisionWorkspacePath = "apps/web/src/lib/decisionWorkspace.ts";
   const researchReadCachePath = "apps/web/src/lib/researchReadCache.ts";
 
@@ -690,6 +691,7 @@ function checkSourceProductShape() {
   const planScreen = readSource(planPath);
   const consultation = readSource(consultationPath);
   const symbolPage = readSource(symbolPagePath);
+  const forensics = readSource(forensicsPath);
   const decisionWorkspace = readSource(decisionWorkspacePath);
   const researchReadCache = readSource(researchReadCachePath);
   assertBlock(
@@ -850,6 +852,26 @@ function checkSourceProductShape() {
     "decision_research_round_trip",
     "Research opened from a decision must retain the decision question and provide a reliable return path.",
     { files: [rel(path.join(repoRoot, planPath)), rel(path.join(repoRoot, symbolPagePath)), rel(path.join(repoRoot, appLayoutPath))] }
+  );
+  assertBlock(
+    symbolPage.includes("decision={context?.decision}") &&
+      consultation.includes("data-decision-evidence-brief") &&
+      consultation.includes("Does the evidence justify owning this much?") &&
+      consultation.includes("What current price requires") &&
+      consultation.includes("What the latest reported result delivered") &&
+      consultation.includes("Did the evidence clear the bar?") &&
+      consultation.includes("What could invalidate this conclusion") &&
+      consultation.includes("How the evidence affects proposed size") &&
+      consultation.includes("When new evidence is expected") &&
+      consultation.includes("Source:") &&
+      consultation.includes("Period:") &&
+      consultation.includes("Checked:") &&
+      forensics.includes('data-testid="forensic-interpretation"') &&
+      forensics.includes("This is a screening heuristic, not proof of manipulation") &&
+      forensics.includes("Inspect next"),
+    "decision_specific_research_contract",
+    "Decision research must answer the sizing question with six sourced steps, and forensic warnings must explain their signal, limitation, and next inspection.",
+    { files: [rel(path.join(repoRoot, consultationPath)), rel(path.join(repoRoot, symbolPagePath)), rel(path.join(repoRoot, forensicsPath))] }
   );
   assertBlock(
     researchReadCache.includes("readCachedResearchRead") &&
@@ -1014,6 +1036,21 @@ async function checkBrowserJourneys() {
     await openResearch.click();
     await journeyPage.locator('[data-decision-research-context]:visible').first().waitFor({ timeout: 75_000 });
     await journeyPage.getByText(/Current target: 15%/i).filter({ visible: true }).first().waitFor({ timeout: 15_000 });
+    const evidenceBrief = journeyPage.locator('[data-decision-evidence-brief]:visible').first();
+    await evidenceBrief.waitFor({ timeout: 75_000 });
+    const evidenceBriefText = await evidenceBrief.innerText();
+    assertBlock(
+      /Does the evidence justify owning this much\?/i.test(evidenceBriefText) &&
+        /What current price requires/i.test(evidenceBriefText) &&
+        /Did the evidence clear the bar\?/i.test(evidenceBriefText) &&
+        /Current position [\d.]+% · Proposed target 15\.0%/i.test(evidenceBriefText) &&
+        /Source:/i.test(evidenceBriefText) &&
+        /Period:/i.test(evidenceBriefText) &&
+        /Checked:/i.test(evidenceBriefText),
+      "journey_decision_evidence_brief",
+      "Live research must translate the sourced operating evidence into the active 15% portfolio decision.",
+      { excerpt: evidenceBriefText.slice(0, 1200) }
+    );
     const researchUrl = journeyPage.url();
     assertBlock(
       researchUrl.includes("#symbol/META"),

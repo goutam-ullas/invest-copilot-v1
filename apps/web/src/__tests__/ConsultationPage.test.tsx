@@ -112,6 +112,50 @@ describe("ConsultationPage states", () => {
       driverId: "revenue_growth",
     }));
   });
+  it("turns an active portfolio decision into a six-part sourced evidence brief", () => {
+    const decisionRead: DriverConsultation = {
+      ...base,
+      audit: { flags: [], n_high: 0, n_medium: 0, audited_at: "2026-09-27T19:24:02Z", gate: { status: "pass", checked_at: "2026-09-27T19:24:02Z" } },
+      drivers: {
+        ...base.drivers,
+        revenue_growth: row("Revenue growth", {
+          reported: { value: 0.14, period_end: "2026-06-30", source: "press_release", n_observations: 8 },
+          trend: { path: [0.14, 0.1, 0.08], basis: "fading" },
+          price_implied: { value: 0.33, basis: "solved alone", price_at: 100 },
+        }),
+      },
+    };
+    render(<ConsultationPage
+      symbol="ACME"
+      initial={decisionRead}
+      decision={{
+        candidate_id: "position_meta",
+        title: "Right-size ACME",
+        question: "Should ACME remain this large?",
+        symbols: ["ACME"],
+        current_weight: 0.26,
+        target_weight: 0.15,
+        stage: "target",
+      }}
+    />);
+
+    expect(screen.getByText("Does the evidence justify owning this much?")).toBeTruthy();
+    expect(screen.getByText("What current price requires")).toBeTruthy();
+    expect(screen.getByText("Revenue growth at +33.0%")).toBeTruthy();
+    expect(screen.getByText("Trend +14.0% · Last print +14.0%")).toBeTruthy();
+    expect(screen.getByText("What the latest reported result delivered")).toBeTruthy();
+    expect(screen.getByText("Did the evidence clear the bar?")).toBeTruthy();
+    expect(screen.getByText(/missed the price's bar by 19\.0 points/)).toBeTruthy();
+    expect(screen.getByText("What could invalidate this conclusion")).toBeTruthy();
+    expect(screen.getByText("How the evidence affects proposed size")).toBeTruthy();
+    expect(screen.getByText(/does not currently support adding to an already 26\.0% position/)).toBeTruthy();
+    expect(screen.getByText(/investor-authored 15\.0% target reduces concentration/)).toBeTruthy();
+    expect(screen.getByText("Current position 26.0% · Proposed target 15.0%")).toBeTruthy();
+    expect(screen.getByText("When new evidence is expected")).toBeTruthy();
+    expect(screen.getAllByText(/Source: Company press release · Period: Jun 30, 2026 · Checked:/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/next report date is not published in this feed/i)).toBeTruthy();
+    expect(screen.queryByTestId("executive-read")).toBeNull();
+  });
   it("unreviewed structure is labelled", () => {
     render(<ConsultationPage symbol="ACME" initial={base} />);
     expect(screen.getByText(/Unreviewed structure/)).toBeTruthy();
