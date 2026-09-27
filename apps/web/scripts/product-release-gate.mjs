@@ -923,10 +923,14 @@ function checkSourceProductShape() {
 }
 
 async function dismissCookieBanner(page) {
-  const essentialOnly = page.locator("button:visible").filter({ hasText: /^Essential only$/ }).first();
-  if (await essentialOnly.count()) {
-    await essentialOnly.click({ timeout: 5_000 }).catch(() => {});
-  }
+  const banner = page.getByRole("dialog", { name: "Cookie preferences" });
+  const essentialOnly = banner.getByRole("button", { name: "Essential only", exact: true });
+  const appeared = await essentialOnly.waitFor({ state: "visible", timeout: 5_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!appeared) return;
+  await essentialOnly.click({ timeout: 5_000 });
+  await banner.waitFor({ state: "hidden", timeout: 5_000 });
 }
 
 async function checkBrowserJourneys() {
@@ -958,6 +962,7 @@ async function checkBrowserJourneys() {
 
     await page.goto(`${siteBase}/demo#${TAX_COST_MAP_HASH}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
     await page.locator('[data-tax-cost-map-ready="true"]:visible').first().waitFor({ timeout: 30_000 });
+    await dismissCookieBanner(page);
     const demoTaxUrl = page.url();
     assertBlock(
       demoTaxUrl.includes(`#${TAX_COST_MAP_HASH}`),
