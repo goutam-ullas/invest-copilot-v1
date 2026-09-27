@@ -50,4 +50,21 @@ describe("ForensicsGrid", () => {
 
     expect(screen.queryByTestId("forensic-interpretation")).toBeNull();
   });
+
+  it("does not present an impossible filing date as provenance", () => {
+    render(<ForensicsGrid forensic={{
+      beneish_m: -2.8,
+      beneish_flag: false,
+      beneish_coverage: { complete: true },
+      run_ts: "2026-09-26T04:00:00Z",
+      fact_provenance: {
+        revenue: {
+          source_table: "company_facts_canonical",
+          rows: [{ filed: "2021-01-28", period_end: "2025-12-31" }],
+        },
+      },
+    }} />);
+
+    expect(screen.getByText(/Period: Dec 31, 2025 · Filed: not available · Checked:/)).toBeTruthy();
+  });
 });

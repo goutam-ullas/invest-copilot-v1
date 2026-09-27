@@ -71,15 +71,25 @@ function forensicProvenance(forensic: Record<string, unknown>) {
     for (const rawRow of item.rows) {
       if (!rawRow || typeof rawRow !== "object") continue;
       const row = rawRow as Record<string, unknown>;
-      if (typeof row.period_end === "string" && (!latestPeriod || row.period_end > latestPeriod)) latestPeriod = row.period_end;
-      if (typeof row.filed === "string" && (!latestFiled || row.filed > latestFiled)) latestFiled = row.filed;
+      if (typeof row.period_end !== "string") continue;
+      const filed = typeof row.filed === "string" ? row.filed : null;
+      if (!latestPeriod || row.period_end > latestPeriod) {
+        latestPeriod = row.period_end;
+        latestFiled = filed;
+      } else if (row.period_end === latestPeriod && filed && (!latestFiled || filed > latestFiled)) {
+        latestFiled = filed;
+      }
     }
   }
+  const checked = typeof forensic.run_ts === "string" ? forensic.run_ts : null;
+  const validFiled = latestFiled && latestPeriod && latestFiled >= latestPeriod && (!checked || latestFiled <= checked.slice(0, 10))
+    ? latestFiled
+    : null;
   return {
     source: sourceTable === "company_facts_canonical" ? "SEC company facts" : sourceTable ? sourceTable.replace(/_/g, " ") : "Sourced company filings",
     period: latestPeriod,
-    filed: latestFiled,
-    checked: typeof forensic.run_ts === "string" ? forensic.run_ts : null,
+    filed: validFiled,
+    checked,
   };
 }
 
