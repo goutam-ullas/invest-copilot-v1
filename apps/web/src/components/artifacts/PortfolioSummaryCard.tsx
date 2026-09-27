@@ -946,7 +946,7 @@ export function PortfolioSummaryCard() {
             <div style={labelStyle}>
               Performance
               <div style={subLabelStyle}>
-                {returnType === "twr" ? "Time-Weighted" : "Money-Weighted"} Return:{" "}
+                {returnType === "twr" ? "Market return" : "Your return"}:{" "}
                 <span style={{ color: pnlColor(perfMetrics?.[returnType] ?? null), fontWeight: 700 }}>
                   {perfMetrics?.[returnType] != null ? fmtPct(perfMetrics[returnType]!) : "Coming soon"}
                 </span>
@@ -958,11 +958,11 @@ export function PortfolioSummaryCard() {
                 <button
                   className={`pfReturnToggle ${returnType === "twr" ? "active" : ""}`}
                   onClick={() => setReturnType("twr")}
-                >TWR</button>
+                >Market return</button>
                 <button
                   className={`pfReturnToggle ${returnType === "mwr" ? "active" : ""}`}
                   onClick={() => setReturnType("mwr")}
-                >MWR</button>
+                >My return</button>
               </div>
             </div>
           </div>

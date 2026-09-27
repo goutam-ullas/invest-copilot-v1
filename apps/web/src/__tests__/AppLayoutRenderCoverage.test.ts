@@ -198,16 +198,16 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(zone![1].trim().length).toBeGreaterThan(0);
   });
 
-  it("marks the inactive desktop/mobile surface inert so hidden duplicate CTAs are not interactive", () => {
-    const mobileZone = SRC.slice(SRC.indexOf('className="mobileContentZone"'), SRC.indexOf('{canvasDefaultScreen}'));
+  it("does not mount hidden duplicate desktop/mobile product surfaces", () => {
+    const mobileZone = SRC.slice(SRC.indexOf('className="mobileContentZone"'), SRC.indexOf('{isMobileViewport ? canvasDefaultScreen'));
     expect(mobileZone).toContain("aria-hidden={!isMobileViewport}");
     expect(mobileZone).toContain("inert={!isMobileViewport ? true : undefined}");
     expect(mobileZone).toContain('data-active-surface={isMobileViewport ? "mobile" : undefined}');
+    expect(SRC).toContain("{isMobileViewport ? canvasDefaultScreen : null}");
 
-    const desktopZone = SRC.slice(SRC.indexOf('className="desktopViewCol"'), SRC.indexOf('{!focusArtifact'));
-    expect(desktopZone).toContain("aria-hidden={isMobileViewport}");
-    expect(desktopZone).toContain("inert={isMobileViewport ? true : undefined}");
-    expect(desktopZone).toContain('data-active-surface={!isMobileViewport ? "desktop" : undefined}');
+    const desktopZone = SRC.slice(SRC.lastIndexOf("{!isMobileViewport && (", SRC.indexOf('className="desktopViewCol"')), SRC.indexOf('{!focusArtifact'));
+    expect(desktopZone).toContain("{!isMobileViewport && (");
+    expect(desktopZone).toContain('data-active-surface="desktop"');
   });
 
   it("actually renders canvasDefaultScreen, not just define it", () => {
@@ -234,6 +234,9 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(CLIENT_SRC).toContain('sessionStorage.removeItem("dawo_demo_landed_on_portfolio")');
     expect(CLIENT_SRC).toContain('sessionStorage.removeItem("dawo_demo_landed_on_read")');
     expect(CLIENT_SRC).toContain('sessionStorage.removeItem("dawo_demo_you")');
+    expect(CLIENT_SRC).toContain('localStorage.removeItem("dawo_decision_workspace_v1")');
+    expect(CLIENT_SRC).toContain('sessionStorage.removeItem("dawo_focus_tax_cost_map")');
+    expect(CLIENT_SRC).toContain('sessionStorage.removeItem("dawo_plan_decision_intent")');
     expect(AUTH_PROVIDER_SRC).toContain('window.history.replaceState(null, "", "/")');
     expect(AUTH_PROVIDER_SRC).toContain('window.dispatchEvent(new Event("dawo-demo-ended"))');
     expect(AUTH_LOADER_SRC).toContain('window.addEventListener("dawo-demo-ended", refreshAuthSignal)');
@@ -748,5 +751,27 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(navigateBlock).toContain("setBoardSymbol(null);");
     expect(navigateBlock).toContain("setBoardContext(null);");
     expect(navigateBlock).toContain('panelDispatch({ action: "clear_focus" })');
+  });
+
+  it("mounts only the active responsive surface and checkpoints decisions before research", () => {
+    expect(SRC).toContain("{isMobileViewport ? canvasDefaultScreen : null}");
+    expect(SRC).toContain("{!isMobileViewport && (");
+    const researchOpen = PLAN_SCREEN_SRC.slice(
+      PLAN_SCREEN_SRC.indexOf("const openDecisionResearch"),
+      PLAN_SCREEN_SRC.indexOf("React.useEffect(() =>", PLAN_SCREEN_SRC.indexOf("const openDecisionResearch")),
+    );
+    expect(researchOpen).toContain("if (decisionWorkspaceSnapshot) rememberDecisionWorkspace(decisionWorkspaceSnapshot);");
+    expect(researchOpen.indexOf("rememberDecisionWorkspace(decisionWorkspaceSnapshot)")).toBeLessThan(
+      researchOpen.indexOf("onOpenResearch(symbol"),
+    );
+    const closeBoard = SRC.slice(SRC.indexOf("const closeBoard"), SRC.indexOf("const changeView"));
+    expect(closeBoard).toContain("rememberDecisionWorkspace");
+    expect(closeBoard).toContain('const returnView = decision ? "plan"');
+  });
+
+  it("explains a selected decision when it differs from Dawo's top rank", () => {
+    expect(PLAN_SCREEN_SRC).toContain("You opened ${active.title}");
+    expect(PLAN_SCREEN_SRC).toContain("this workspace stays on ${active.title}");
+    expect(PLAN_SCREEN_SRC).not.toContain("Dawo would start with ${lead.title}");
   });
 });

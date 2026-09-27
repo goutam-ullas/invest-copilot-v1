@@ -260,21 +260,21 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
               <span className="perfChartHeadlineNote">
                 {returnMode === "mwr" ? (
                   <>
-                    MWR — accounts for your buy/sell timing
+                    Your return (MWR) includes your buy/sell timing
                     {mwrAnnualized != null && mwr != null
                       && Math.abs(mwrAnnualized - mwr) > 0.005
                       ? ` · ${mwrAnnualized >= 0 ? "+" : ""}${(mwrAnnualized * 100).toFixed(1)}% annualized` : ""}
-                    {twr != null ? ` · TWR ${twr >= 0 ? "+" : ""}${(twr * 100).toFixed(1)}%` : ""}
+                    {twr != null ? ` · Market return ${twr >= 0 ? "+" : ""}${(twr * 100).toFixed(1)}%` : ""}
                   </>
                 ) : (
-                  <>TWR — pure market performance, ignores cash-flow timing</>
+                  <>Market return (TWR) removes the effect of deposits and withdrawals</>
                 )}
               </span>
             </>
           ) : (
             <span className="perfChartHeadlineNote">
               {returnMode === "mwr"
-                ? "MWR needs your transaction history — import it to see the return your timing actually produced."
+                ? "Your return needs transaction history. Import it to include the timing of your buys, sells, and deposits."
                 : "Not enough price history to compute a return over this window."}
             </span>
           )}
@@ -315,13 +315,13 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
               className={`chartModeBtn ${returnMode === "twr" ? "chartModeBtnActive" : ""}`}
               onClick={() => setReturnMode("twr")}
               aria-label="Switch to Time-Weighted Return"
-            >TWR</button>
+            >Market return</button>
             <Jargon term="twr" iconOnly />
             <button
               className={`chartModeBtn ${returnMode === "mwr" ? "chartModeBtnActive" : ""}`}
               onClick={() => setReturnMode("mwr")}
               aria-label="Switch to Money-Weighted Return"
-            >MWR</button>
+            >My return</button>
             <Jargon term="mwr" iconOnly />
           </div>
           {/* 2026-05-19 — Benchmark pills moved up here from their own
@@ -347,8 +347,8 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
       {twr != null && mwr != null && Math.abs((mwr - twr) * 100) > 10 && (
         <div style={{ padding: "6px 12px", margin: "0 0 4px", background: "rgba(51,136,204,0.08)", borderRadius: 8, fontSize: "0.75rem", color: "var(--muted)", lineHeight: 1.4 }}>
           <strong style={{ color: "var(--text)" }}>Why the gap?</strong>{" "}
-          TWR ({(twr * 100).toFixed(1)}%) measures pure market performance.
-          MWR ({(mwr * 100).toFixed(1)}%) reflects your actual experience, accounting for contribution timing.
+          Market return ({(twr * 100).toFixed(1)}%) removes deposits and withdrawals.
+          Your return ({(mwr * 100).toFixed(1)}%) includes when your money entered or left the portfolio.
           A large gap means the timing of deposits or withdrawals significantly affected your returns.
         </div>
       )}
@@ -386,7 +386,7 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
           </div>
         ) : showMwrEmpty ? (
           <div className="perfChartEmpty">
-            <div>No transaction data available for MWR calculation</div>
+            <div>Import transaction history to calculate your return</div>
             {onUploadCSV && (
               <button className="mwrUploadBtn perfChartUploadLink" onClick={onUploadCSV}>
                 Upload transaction history

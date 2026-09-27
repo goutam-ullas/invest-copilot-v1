@@ -58,6 +58,7 @@ import {
 import { CompareScreen } from "@/components/symbol/CompareScreen";
 import { requestTaxCostMapFocus, TAX_COST_MAP_HASH } from "@/lib/taxCostFocus";
 import { requestPlanDecisionFocus, type DecisionPathIntent } from "@/lib/planDecisionIntent";
+import { rememberDecisionWorkspace, type DecisionWorkspaceAction } from "@/lib/decisionWorkspace";
 import type { PlanAssistantContext } from "@/components/plan/assistantContext";
 // BetaWelcomeModal retired — Pro trial now auto-activated during onboarding
 
@@ -301,7 +302,28 @@ export function AppLayout() {
   }, [rightView, prevView, panelDispatch]);
 
   const closeBoard = useCallback(() => {
-    const returnView = prevView === "board" ? "portfolio" : prevView;
+    const decision = boardContext?.decision;
+    if (decision) {
+      const action: DecisionWorkspaceAction = decision.current_weight == null || decision.target_weight == null
+        ? null
+        : decision.target_weight > decision.current_weight + 0.0005
+          ? "increase"
+          : decision.target_weight < decision.current_weight - 0.0005
+            ? "reduce"
+            : "hold";
+      rememberDecisionWorkspace({
+        candidateId: decision.candidate_id,
+        title: decision.title,
+        question: decision.question,
+        symbols: decision.symbols,
+        symbol: boardSymbol,
+        stage: decision.stage,
+        action,
+        currentWeight: decision.current_weight,
+        targetWeight: decision.target_weight,
+      });
+    }
+    const returnView = decision ? "plan" : prevView === "board" ? "portfolio" : prevView;
     const destination = routeForView(returnView);
     setBoardSymbol(null);
     setBoardContext(null);
@@ -312,7 +334,7 @@ export function AppLayout() {
     if (typeof window !== "undefined") {
       window.history.replaceState(null, "", `#${destination.hash}`);
     }
-  }, [panelDispatch, prevView]);
+  }, [boardContext?.decision, boardSymbol, panelDispatch, prevView]);
 
   // Switching a right-panel view tab is explicit navigation → drop focus.
   const changeView = useCallback((v: ViewId) => {
@@ -1345,7 +1367,7 @@ export function AppLayout() {
           inert={!isMobileViewport ? true : undefined}
           data-active-surface={isMobileViewport ? "mobile" : undefined}
         >
-          {canvasDefaultScreen}
+          {isMobileViewport ? canvasDefaultScreen : null}
         </div>
 
         {/* Terminal (left) — CopilotPanel, adjustable width. Hidden on mobile via CSS. */}
@@ -1378,12 +1400,11 @@ export function AppLayout() {
         <div className="resizeHandle" onMouseDown={handleResizeStart} />
 
         {/* View Panel (right half) — like Claude Code's right panel */}
-        <div
-          className="desktopViewCol"
-          aria-hidden={isMobileViewport}
-          inert={isMobileViewport ? true : undefined}
-          data-active-surface={!isMobileViewport ? "desktop" : undefined}
-        >
+        {!isMobileViewport && (
+          <div
+            className="desktopViewCol"
+            data-active-surface="desktop"
+          >
           <div
             ref={(node) => {
               desktopViewScrollRef.current = node;
@@ -1500,7 +1521,8 @@ export function AppLayout() {
             )}
             </>)}
           </div>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* 2026-05-17 — Goal form rendered as a centered modal (matches the

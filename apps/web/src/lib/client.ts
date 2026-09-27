@@ -163,11 +163,15 @@ export function clearDemoAuth(): void {
     localStorage.removeItem("dawo_demo_token");
     localStorage.removeItem("dawo_demo_user_id");
     localStorage.removeItem("dawo_demo_started_at");
+    localStorage.removeItem("dawo_decision_workspace_v1");
     sessionStorage.removeItem("dawo_demo_active");
     sessionStorage.removeItem("dawo_demo_welcomed");
     sessionStorage.removeItem("dawo_demo_landed_on_portfolio");
     sessionStorage.removeItem("dawo_demo_landed_on_read");
     sessionStorage.removeItem("dawo_demo_you");
+    sessionStorage.removeItem("dawo_focus_tax_cost_map");
+    sessionStorage.removeItem("dawo_plan_decision_intent");
+    sessionStorage.removeItem("dawo_pending_name_limit");
   } catch {}
   cachedAccessToken = null;
 }

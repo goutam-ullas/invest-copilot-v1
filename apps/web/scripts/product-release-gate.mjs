@@ -16,7 +16,8 @@ const blockTaxMs = Number(process.env.DAWO_GATE_TAX_BLOCK_MS || 40_000);
 const maxTaxUsefulReadyMs = Number(process.env.DAWO_GATE_TAX_USEFUL_READY_MS || 6000);
 const maxDriverPrintAgeDays = Number(process.env.DAWO_GATE_MAX_DRIVER_PRINT_AGE_DAYS || 135);
 const maxLowAnalyticalFlags = Number(process.env.DAWO_GATE_MAX_LOW_ANALYTICAL_FLAGS || 12);
-const requireBrowserJourney = process.env.DAWO_GATE_REQUIRE_BROWSER === "1";
+const fetchTimeoutMs = Number(process.env.DAWO_GATE_FETCH_TIMEOUT_MS || 30_000);
+const requireBrowserJourney = process.env.DAWO_GATE_REQUIRE_BROWSER !== "0";
 const fallbackSymbols = ["META", "MSFT", "AAPL", "TSM", "UBER", "GOOGL", "AMZN", "NVDA", "AVGO"];
 const TAX_COST_MAP_HASH = "tax-cost-map";
 
@@ -66,27 +67,41 @@ async function timed(label, fn) {
 }
 
 async function jsonFetch(url, init = {}) {
-  const response = await fetch(url, {
-    ...init,
-    headers: {
-      ...(init.headers || {}),
-    },
-  });
-  const text = await response.text();
-  let body = null;
-  try {
-    body = text ? JSON.parse(text) : null;
-  } catch {
-    body = { raw: text };
+  const method = String(init.method || "GET").toUpperCase();
+  const attempts = method === "GET" || method === "HEAD" ? 3 : 1;
+  let lastError = null;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      const response = await fetch(url, {
+        ...init,
+        signal: init.signal ?? AbortSignal.timeout(fetchTimeoutMs),
+        headers: {
+          ...(init.headers || {}),
+        },
+      });
+      const text = await response.text();
+      let body = null;
+      try {
+        body = text ? JSON.parse(text) : null;
+      } catch {
+        body = { raw: text };
+      }
+      if (!response.ok) {
+        const message = body?.detail || body?.error || response.statusText;
+        const error = new Error(`${response.status} ${message}`);
+        error.status = response.status;
+        error.body = body;
+        throw error;
+      }
+      return body;
+    } catch (error) {
+      lastError = error;
+      const retryableStatus = error?.status == null || error.status === 408 || error.status === 429 || error.status >= 500;
+      if (attempt >= attempts || !retryableStatus) throw error;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 750));
+    }
   }
-  if (!response.ok) {
-    const message = body?.detail || body?.error || response.statusText;
-    const error = new Error(`${response.status} ${message}`);
-    error.status = response.status;
-    error.body = body;
-    throw error;
-  }
-  return body;
+  throw lastError;
 }
 
 function api(pathname, init) {
@@ -907,7 +922,14 @@ function checkSourceProductShape() {
   );
 }
 
-async function checkOptionalBrowserJourneys() {
+async function dismissCookieBanner(page) {
+  const essentialOnly = page.locator("button:visible").filter({ hasText: /^Essential only$/ }).first();
+  if (await essentialOnly.count()) {
+    await essentialOnly.click({ timeout: 5_000 }).catch(() => {});
+  }
+}
+
+async function checkBrowserJourneys() {
   let playwright = null;
   try {
     playwright = await import("playwright");
@@ -915,7 +937,7 @@ async function checkOptionalBrowserJourneys() {
     const detail = {
       reason: "playwright_not_installed",
       requireBrowserJourney,
-      install: "Install playwright and set DAWO_GATE_REQUIRE_BROWSER=1 to make this a mandatory visual journey gate.",
+      install: "Run npm ci and npx playwright install chromium before the product release gate.",
     };
     if (requireBrowserJourney) {
       issue("blocker", "browser_journey_unavailable", "Browser journey gate is required but Playwright is unavailable.", detail);
@@ -931,10 +953,11 @@ async function checkOptionalBrowserJourneys() {
     const page = await desktop.newPage();
     await page.goto(`${siteBase}/`, { waitUntil: "domcontentloaded", timeout: 30_000 });
     await page.getByText(/The decision system for your investments/i).first().waitFor({ timeout: 15_000 });
+    await dismissCookieBanner(page);
     pass("journey_landing_desktop", "Desktop landing renders the current product promise.");
 
     await page.goto(`${siteBase}/demo#${TAX_COST_MAP_HASH}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
-    await page.locator('[data-tax-cost-map-ready="true"]').first().waitFor({ timeout: 30_000 });
+    await page.locator('[data-tax-cost-map-ready="true"]:visible').first().waitFor({ timeout: 30_000 });
     const demoTaxUrl = page.url();
     assertBlock(
       demoTaxUrl.includes(`#${TAX_COST_MAP_HASH}`),
@@ -947,6 +970,78 @@ async function checkOptionalBrowserJourneys() {
     await page.waitForURL((url) => url.origin === new URL(siteBase).origin && url.pathname === "/" && !url.hash, { timeout: 15_000 });
     pass("journey_demo_exit", "Demo exit returns to the public landing without looping.");
     await desktop.close();
+
+    const journeyDesktop = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    const journeyPage = await journeyDesktop.newPage();
+    await journeyPage.goto(`${siteBase}/demo`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    await dismissCookieBanner(journeyPage);
+    const decideSize = journeyPage.locator("button:visible").filter({ hasText: /^Decide size$/ }).first();
+    await decideSize.waitFor({ timeout: 30_000 });
+    await decideSize.click();
+
+    const chooseSize = journeyPage.locator("button:visible").filter({ hasText: /^Choose intentional size$/ }).first();
+    await chooseSize.waitFor({ timeout: 30_000 });
+    await chooseSize.click();
+
+    const targetInput = journeyPage.locator('input[aria-label="META target size number"]:visible').first();
+    await targetInput.waitFor({ timeout: 20_000 });
+    await targetInput.fill("15");
+    await targetInput.press("Enter");
+    await journeyPage.getByText(/15\.0% target/i).filter({ visible: true }).first().waitFor({ timeout: 15_000 });
+    const targetText = await journeyPage.locator('[data-active-surface="desktop"]:visible, .desktopMainCol:visible').first().innerText();
+    assertBlock(
+      /Dollars kept/i.test(targetText) && /would be freed up/i.test(targetText) && /Tax cost at target/i.test(targetText) && /30% name drawdown/i.test(targetText),
+      "journey_target_impact_visible",
+      "Changing the META target must immediately show dollars moved, estimated tax, and downside impact."
+    );
+
+    const openResearch = journeyPage.locator("button:visible").filter({ hasText: /^Open META research/ }).first();
+    await openResearch.waitFor({ timeout: 15_000 });
+    await openResearch.click();
+    await journeyPage.locator('[data-decision-research-context]:visible').first().waitFor({ timeout: 75_000 });
+    await journeyPage.getByText(/Current target: 15%/i).filter({ visible: true }).first().waitFor({ timeout: 15_000 });
+    const researchUrl = journeyPage.url();
+    assertBlock(
+      researchUrl.includes("#symbol/META"),
+      "journey_decision_research_context",
+      "Decision research must open META with the active 15% target attached.",
+      { url: researchUrl }
+    );
+
+    const returnToDecision = journeyPage.locator("button:visible").filter({ hasText: /Return to Decisions/ }).first();
+    await returnToDecision.click({ timeout: 15_000 });
+    await journeyPage.waitForURL((url) => url.hash === "#strategy", { timeout: 20_000 });
+    const restoredTargetInput = journeyPage.locator('input[aria-label="META target size number"]:visible').first();
+    await restoredTargetInput.waitFor({ state: "visible", timeout: 20_000 });
+    assertBlock(
+      await restoredTargetInput.inputValue() === "15",
+      "journey_research_round_trip_preserves_target",
+      "Returning from research must preserve the active META target."
+    );
+
+    const priceTarget = journeyPage.locator("button:visible").filter({ hasText: /^Price 15% as the target$/ }).first();
+    await priceTarget.click({ timeout: 15_000 });
+    const useRoute = journeyPage.locator("button:visible").filter({ hasText: /^Use this route$/ }).first();
+    await useRoute.waitFor({ timeout: 40_000 });
+    await useRoute.click();
+    const continueToRecord = journeyPage.locator("button:visible").filter({ hasText: /^Save decision/ }).first();
+    await continueToRecord.click({ timeout: 15_000 });
+
+    const rationale = journeyPage.locator('textarea[aria-label="Decision rationale"]:visible').first();
+    await rationale.waitFor({ timeout: 20_000 });
+    await rationale.fill("Keep META below 15% so one company cannot dominate the portfolio.");
+    const revisit = journeyPage.locator("button:visible").filter({ hasText: /^\+ META rises above/ }).first();
+    await revisit.click({ timeout: 15_000 });
+    const saveDecision = journeyPage.locator("button:visible").filter({ hasText: /^Save decision$/ }).first();
+    await saveDecision.click({ timeout: 15_000 });
+    await journeyPage.getByText(/Saved\. The watch list uses these conditions\./i).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
+    await journeyPage.reload({ waitUntil: "domcontentloaded", timeout: 30_000 });
+    await journeyPage.getByText(/Saved\. The watch list uses these conditions\./i).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
+    pass(
+      "journey_portfolio_to_watch_complete",
+      "Desktop demo completes Portfolio to target to research to compare to saved watch, and the watch survives reload."
+    );
+    await journeyDesktop.close();
 
     const mobile = await browser.newContext({
       viewport: { width: 390, height: 844 },
@@ -976,16 +1071,16 @@ async function main() {
   await checkLiveLanding().catch((error) => {
     issue("blocker", "landing_live_fetch", "Live landing page must be reachable.", { error: error.message });
   });
-  await checkDemoApiAndReads().catch((error) => {
-    issue("blocker", "demo_api_gate_crashed", "Demo API gate crashed.", { error: error.stack || error.message });
-  });
   try {
     checkSourceProductShape();
   } catch (error) {
     issue("blocker", "source_shape_gate_crashed", "Source product-shape gate crashed.", { error: error.stack || error.message });
   }
-  await checkOptionalBrowserJourneys().catch((error) => {
+  await checkBrowserJourneys().catch((error) => {
     issue("blocker", "browser_journey_gate_crashed", "Browser journey gate crashed.", { error: error.stack || error.message });
+  });
+  await checkDemoApiAndReads().catch((error) => {
+    issue("blocker", "demo_api_gate_crashed", "Demo API gate crashed.", { error: error.stack || error.message });
   });
 
   const result = {
@@ -1001,6 +1096,7 @@ async function main() {
       maxTaxUsefulReadyMs,
       maxDriverPrintAgeDays,
       maxLowAnalyticalFlags,
+      fetchTimeoutMs,
       requireBrowserJourney,
     },
     counts: {

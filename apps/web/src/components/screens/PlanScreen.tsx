@@ -829,8 +829,8 @@ export function PlanScreen({
     taxCostMap,
   ]);
 
-  React.useEffect(() => {
-    if (!activeDecisionCandidate) return;
+  const decisionWorkspaceSnapshot = React.useMemo(() => {
+    if (!activeDecisionCandidate) return null;
     const copy = decisionContextCopy(activeDecisionCandidate);
     const action = activeDecisionCandidate.type === "whole_mix"
       ? "reshape"
@@ -841,7 +841,7 @@ export function PlanScreen({
           : decisionImpact.changeWeight < -0.0005
             ? "reduce"
             : "hold";
-    rememberDecisionWorkspace({
+    return {
       candidateId: activeDecisionCandidate.id,
       candidateType: activeDecisionCandidate.type,
       title: activeDecisionCandidate.title,
@@ -857,7 +857,7 @@ export function PlanScreen({
       researchState: decisionImpact.evidence.state ?? decisionImpact.evidence.tone,
       routeYears: selectedRouteChoice?.years ?? null,
       hasRecord: decisionRecordSignal.hasRecord,
-    });
+    } as const;
   }, [
     activeDecisionCandidate,
     decisionImpact.changeWeight,
@@ -873,8 +873,13 @@ export function PlanScreen({
     stage,
   ]);
 
+  React.useEffect(() => {
+    if (decisionWorkspaceSnapshot) rememberDecisionWorkspace(decisionWorkspaceSnapshot);
+  }, [decisionWorkspaceSnapshot]);
+
   const openDecisionResearch = React.useCallback((symbol: string) => {
     if (!onOpenResearch) return;
+    if (decisionWorkspaceSnapshot) rememberDecisionWorkspace(decisionWorkspaceSnapshot);
     const copy = activeDecisionCandidate ? decisionContextCopy(activeDecisionCandidate) : null;
     onOpenResearch(symbol, {
       source: "holding",
@@ -898,7 +903,7 @@ export function PlanScreen({
       stage,
       target_weight_pct: decisionImpact.targetWeight == null ? null : Math.round(decisionImpact.targetWeight * 1000) / 10,
     });
-  }, [activeDecisionCandidate, decisionImpact.currentWeight, decisionImpact.targetSelected, decisionImpact.targetWeight, onOpenResearch, stage]);
+  }, [activeDecisionCandidate, decisionImpact.currentWeight, decisionImpact.targetSelected, decisionImpact.targetWeight, decisionWorkspaceSnapshot, onOpenResearch, stage]);
 
   React.useEffect(() => {
     const candidateId = activeDecisionCandidate?.id ?? null;
@@ -1656,6 +1661,12 @@ function DecisionQueue({
   onAsk?: (candidate: WorkspaceDecisionCandidate) => void;
 }) {
   const lead = candidates[0];
+  const active = candidates.find((candidate) => candidate.id === activeId) ?? null;
+  const rankingContext = active && lead && active.id !== lead.id
+    ? ` You opened ${active.title}. Dawo ranked ${lead.title} first, but this workspace stays on ${active.title} until you choose another decision.`
+    : lead
+      ? ` Dawo ranked ${lead.title} first.`
+      : "";
   const pinned = new Set(pinnedIds ?? []);
   return (
     <Card>
@@ -1668,7 +1679,7 @@ function DecisionQueue({
             </div>
             <div style={{ ...TYPE.caption, lineHeight: 1.55, maxWidth: "78ch" }}>
               Dawo ranked the places where size, evidence, tax, related exposure, or risk can change the next step.
-              {lead ? ` Dawo would start with ${lead.title}.` : ""}
+              {rankingContext}
             </div>
           </div>
           <div style={{ display: "grid", gap: 6, justifyItems: "end", maxWidth: 280 }}>

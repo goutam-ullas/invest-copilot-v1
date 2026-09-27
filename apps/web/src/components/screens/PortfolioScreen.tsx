@@ -1526,8 +1526,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       node: (
         <MetricTile
           key="concentration"
-          label="Effective Concentration"
-          value={hhi ? `HHI: ${hhi.toLocaleString()}` : "—"}
+          label="Portfolio concentration"
+          value={hhi ? `Score: ${hhi.toLocaleString()}` : "—"}
           status={hhiStatus}
           // Phase 7.34/Bug 1 — single source of truth for the band label.
           // Was: hhi>2500 "very concentrated" / >1500 "concentrated" / >1000 "moderate" / else "well diversified".

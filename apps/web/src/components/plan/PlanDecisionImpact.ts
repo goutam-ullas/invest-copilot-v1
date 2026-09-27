@@ -170,6 +170,12 @@ function matchSymbol<T extends { symbol?: string | null }>(rows: T[] | undefined
   return rows?.find((row) => String(row.symbol ?? "").toUpperCase() === wanted) ?? null;
 }
 
+function plainLanguageEvidence(text: string): string {
+  return text
+    .replace(/price-needed bars/gi, "growth levels the current price requires")
+    .replace(/price-needed bar/gi, "growth level the current price requires");
+}
+
 function evidenceRead(coverage: ConvictionCoverage | null, symbol: string | null): DecisionEvidenceRead {
   const row = matchSymbol(coverage?.holdings, symbol);
   const rests = row?.rests_on as any;
@@ -183,7 +189,7 @@ function evidenceRead(coverage: ConvictionCoverage | null, symbol: string | null
   if (view?.stance) {
     return {
       label: `Your ${String(view.stance).toUpperCase()} view is on file`,
-      detail: view.revisit ? `Saved view includes a revisit condition: ${view.revisit}` : "The remaining size should still match the view you recorded.",
+      detail: view.revisit ? `Saved view includes a revisit condition: ${plainLanguageEvidence(view.revisit)}` : "The remaining size should still match the view you recorded.",
       tone: "good",
       driverLabel: driver,
       priceNeeds: bar,

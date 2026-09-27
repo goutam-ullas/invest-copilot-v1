@@ -50,6 +50,13 @@ describe("performance chart header", () => {
     expect(headline()).toMatch(/price history/i);
   });
 
+  it("leads with investor language instead of unexplained return acronyms", () => {
+    expect(SRC).toContain(">Market return</button>");
+    expect(SRC).toContain(">My return</button>");
+    expect(SRC).not.toContain(">TWR</button>");
+    expect(SRC).not.toContain(">MWR</button>");
+  });
+
   it("does not gate the whole slot on one mode's value being present", () => {
     const h = headline();
     expect(h).not.toMatch(/returnMode === "mwr" && mwr != null &&/);
