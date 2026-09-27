@@ -583,10 +583,10 @@ export function buildPlanDecisionImpact({
   }));
   const selectedScenario = replacementScenarios.find((scenario) => scenario.mode === replacementMode) ?? null;
   const dataGaps: string[] = [];
-  if (!taxMap) dataGaps.push("tax-cost map");
-  if (!xray?.xray) dataGaps.push("theme and sector x-ray");
-  if (!risk?.available) dataGaps.push("correlation analytics");
-  if (!coverage?.holdings?.length) dataGaps.push("research coverage");
+  if (!taxMap) dataGaps.push("the tax estimate is not ready");
+  if (!xray?.xray) dataGaps.push("related holdings have not been mapped");
+  if (!risk?.available) dataGaps.push("co-movement history is unavailable");
+  if (!coverage?.holdings?.length) dataGaps.push("no current Dawo read is attached");
 
   return {
     symbol,

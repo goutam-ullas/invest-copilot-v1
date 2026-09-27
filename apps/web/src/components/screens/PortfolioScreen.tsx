@@ -2198,6 +2198,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
 
       {showDecisionHeader && (
         <>
+          <RevisitTriggerCenter compact />
           <PortfolioDecisionInbox
             candidates={decisionCandidates}
             activeId={activeDecisionCandidate?.id ?? null}
@@ -2236,7 +2237,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             holdingsCount={holdings.length}
             onAsk={askDawo}
           />
-          <RevisitTriggerCenter compact />
         </>
       )}
 

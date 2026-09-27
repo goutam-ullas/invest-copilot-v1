@@ -1134,7 +1134,7 @@ export function PlanScreen({
       </div>
 
       <div style={{ paddingTop: 20, paddingBottom: 64, display: "grid", gap: SPACE.lg }}>
-        {activeDecisionCandidate && !decisionIntent && (
+        {activeDecisionCandidate && !decisionIntent && !taxMapFirstMode && (
           <DecisionContinuityBar
             candidate={activeDecisionCandidate}
             impact={decisionImpact}
@@ -1145,7 +1145,7 @@ export function PlanScreen({
             onStage={(next) => void goTo(next)}
           />
         )}
-        {rawDecisionCandidates.length > 0 && !decisionIntent && (
+        {stage === "lab" && rawDecisionCandidates.length > 0 && !decisionIntent && !taxMapFirstMode && (
           <DecisionQueue
             candidates={decisionCandidates}
             activeId={activeDecisionCandidate?.id ?? null}
@@ -1159,28 +1159,32 @@ export function PlanScreen({
             onAsk={onAskDawo ? (candidate) => onAskDawo(`Why is this decision worth reviewing first?\n\nDecision: ${candidate.title}\nReason: ${candidate.reason}\nUse my portfolio, research coverage, risk, related exposure, and tax context. Research only, not advice.`) : undefined}
           />
         )}
-        <DecisionStageLede
-          stage={stage}
-          impact={decisionImpact}
-          hasTarget={hasTarget}
-          hasRecord={decisionRecordSignal.hasRecord}
-          onContinue={() => {
-            if (stage === "lab") void goTo("target");
-            else if (stage === "target" && hasTarget) void goTo("path");
-            else if (stage === "path" && selectedRouteChoice) void goTo("tracking");
-          }}
-          onReset={isDemoSession ? resetSamplePlan : undefined}
-          resetting={resettingSamplePlan}
-        />
-        <DecisionBrief
-          plan={plan}
-          impact={decisionImpact}
-          route={routeContext}
-          routeChoice={selectedRouteChoice}
-          stage={stage}
-          hasRecord={decisionRecordSignal.hasRecord}
-        />
-        {stage === "lab" && !decisionIntent && hasConcentrationDecision && (
+        {!taxMapFirstMode && (
+          <DecisionStageLede
+            stage={stage}
+            impact={decisionImpact}
+            hasTarget={hasTarget}
+            hasRecord={decisionRecordSignal.hasRecord}
+            onContinue={() => {
+              if (stage === "lab") void goTo("target");
+              else if (stage === "target" && hasTarget) void goTo("path");
+              else if (stage === "path" && selectedRouteChoice) void goTo("tracking");
+            }}
+            onReset={isDemoSession ? resetSamplePlan : undefined}
+            resetting={resettingSamplePlan}
+          />
+        )}
+        {!taxMapFirstMode && (
+          <DecisionBrief
+            plan={plan}
+            impact={decisionImpact}
+            route={routeContext}
+            routeChoice={selectedRouteChoice}
+            stage={stage}
+            hasRecord={decisionRecordSignal.hasRecord}
+          />
+        )}
+        {stage === "lab" && !decisionIntent && !taxMapFirstMode && hasConcentrationDecision && (
           <DecisionUnderstandingPanel
             impact={decisionImpact}
             taxCost={taxCostSignal}
@@ -1227,7 +1231,7 @@ export function PlanScreen({
             both are true regardless of which stage you are looking at, and
             because the concentration sentence is the reason most of these
             people are here at all. */}
-        {stage === "lab" && !decisionIntent && decisionCandidates.length === 0 && (
+        {stage === "lab" && !decisionIntent && (taxMapFirstMode || decisionCandidates.length === 0) && (
           <div ref={exposureWorkRef} tabIndex={-1} style={{ scrollMarginTop: 24, outline: "none" }}>
             <PositionHeadline taxMapOnly={taxMapFirstMode} onTaxMapReady={() => setTaxMapUsefulReady(true)} onSetLimit={(weight) => {
               // The headline's figure becomes the policy's limit (register 34):
@@ -1362,9 +1366,16 @@ function DecisionContinuityBar({
         {target && <b>{target} target</b>}
         {hasRecord && <b>watching</b>}
       </div>
-      <button type="button" onClick={() => onStage(next.stage)}>
-        {next.label}
-      </button>
+      <div className="planContinuityActions">
+        {stage !== "lab" && (
+          <button type="button" className="planContinuitySecondary" onClick={() => onStage("lab")}>
+            Change decision
+          </button>
+        )}
+        <button type="button" onClick={() => onStage(next.stage)}>
+          {next.label}
+        </button>
+      </div>
     </section>
   );
 }

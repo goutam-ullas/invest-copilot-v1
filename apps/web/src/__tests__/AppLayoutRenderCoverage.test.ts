@@ -774,4 +774,15 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PLAN_SCREEN_SRC).toContain("this workspace stays on ${active.title}");
     expect(PLAN_SCREEN_SRC).not.toContain("Dawo would start with ${lead.title}");
   });
+
+  it("keeps the full decision queue in Understand so later stages stay focused", () => {
+    expect(PLAN_SCREEN_SRC).toContain('{stage === "lab" && rawDecisionCandidates.length > 0 && !decisionIntent && !taxMapFirstMode && (');
+    expect(PLAN_SCREEN_SRC).toContain("Change decision");
+  });
+
+  it("lets an explicit tax-map deep link take priority over ranked decisions", () => {
+    expect(PLAN_SCREEN_SRC).toContain('(taxMapFirstMode || decisionCandidates.length === 0)');
+    expect(PLAN_SCREEN_SRC).toContain('activeDecisionCandidate && !decisionIntent && !taxMapFirstMode');
+    expect(PLAN_SCREEN_SRC).toContain('!decisionIntent && !taxMapFirstMode && hasConcentrationDecision');
+  });
 });

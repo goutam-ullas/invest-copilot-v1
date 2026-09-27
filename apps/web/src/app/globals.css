@@ -9916,6 +9916,7 @@ body.dawo-app-active .landing {
 .revisitCenterItem-due { border-left-color: var(--tone-warn); }
 .revisitCenterItem-upcoming { border-left-color: var(--accent); }
 .revisitCenterItem-watching { border-left-color: var(--muted); }
+.revisitCenterItem-active { border-left-color: var(--tone-good); }
 .revisitCenterItemTop {
   display: flex;
   gap: 8px;
@@ -9932,6 +9933,23 @@ body.dawo-app-active .landing {
   color: var(--text-2, var(--muted));
   font-size: 0.76rem;
   line-height: 1.5;
+}
+.revisitCenterAction {
+  min-height: 30px;
+  margin-top: 8px;
+  padding: 5px 9px;
+  border: 1px solid var(--accent);
+  border-radius: 7px;
+  background: var(--accent-bg, rgba(26,143,212,0.12));
+  color: var(--accent-text, var(--accent));
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+.revisitCenterAction:hover {
+  background: var(--accent);
+  color: #fff;
 }
 
 /* Refreshing state: dim chart while loading new data */
@@ -10119,6 +10137,12 @@ body.dawo-app-active .landing {
   white-space: nowrap;
 }
 .planContinuityFacts span { color: var(--text); }
+.planContinuityActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
 .planContinuityBar button {
   min-height: 31px;
   padding: 6px 10px;
@@ -10137,13 +10161,23 @@ body.dawo-app-active .landing {
   background: var(--accent);
   color: #fff;
 }
+.planContinuityBar .planContinuitySecondary {
+  border-color: var(--border);
+  background: transparent;
+  color: var(--text-2);
+}
+.planContinuityBar .planContinuitySecondary:hover {
+  border-color: var(--text-2);
+  background: var(--card2);
+  color: var(--text);
+}
 @media (max-width: 720px) {
   .planContinuityBar {
     grid-template-columns: 1fr;
     align-items: start;
   }
   .planContinuityFacts { justify-content: flex-start; }
-  .planContinuityBar button { justify-self: start; }
+  .planContinuityActions { justify-content: flex-start; flex-wrap: wrap; }
 }
 
 .portfolioSectionTab {

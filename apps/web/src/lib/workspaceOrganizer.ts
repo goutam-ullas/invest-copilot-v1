@@ -439,13 +439,13 @@ function decisionCandidatePriorities({
         tone: weightPct >= 20 ? "focus" : weightPct >= 10 ? "warn" : "neutral",
       },
       {
-        label: "Research",
-        value: hasView ? "View saved" : hasRead ? "Read available" : "No current view",
+        label: hasView ? "Your view" : "Dawo read",
+        value: hasView ? "Saved" : hasRead ? "Available" : "Needed",
         detail: hasView
-          ? "The decision can be compared with the user's saved view."
+          ? "The position has the investor's own recorded view."
           : hasRead
-            ? "A read exists, but the user has not recorded the decision."
-            : "The position needs a current read before the final decision is trusted.",
+            ? "Dawo has a current research read, but the investor has not recorded a view."
+            : "Open a current Dawo read before treating the final decision as fully evidenced.",
         tone: hasView ? "good" : hasRead ? "warn" : "bad",
       },
     ];
