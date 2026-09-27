@@ -138,6 +138,18 @@ function opportunitiesInitialView(view: ViewId): OppView {
   return view === "markets" ? "macro" : view as OppView;
 }
 
+function routeForView(view: ViewId): { screen: Screen; hash: string } {
+  if (view === "plan") return { screen: "strategy", hash: "strategy" };
+  if (view === "updates") return { screen: "updates", hash: "updates" };
+  if (view === "ideas") return { screen: "opportunities", hash: "research/stocks" };
+  if (view === "themes") return { screen: "opportunities", hash: "research/themes" };
+  if (view === "ipo") return { screen: "opportunities", hash: "research/ipo" };
+  if (view === "sectors") return { screen: "opportunities", hash: "research/sectors" };
+  if (view === "markets") return { screen: "opportunities", hash: "research/macro" };
+  if (view === "saved") return { screen: "opportunities", hash: "research/saved" };
+  return { screen: "portfolio", hash: "portfolio" };
+}
+
 export function AppLayout() {
   // Portfolio is the authenticated home. Explicit hashes still win, but a
   // bare app URL must not drop a returning user into the middle of Plan.
@@ -279,7 +291,28 @@ export function AppLayout() {
     setBoardSymbol(sym);
     setBoardContext(context ?? null);
     setRightView("board");
+    if (typeof window !== "undefined") {
+      const target = `#${buildSymbolHash(sym)}`;
+      if (window.location.hash !== target) {
+        suppressHashSyncRef.current = true;
+        window.location.hash = target;
+      }
+    }
   }, [rightView, prevView, panelDispatch]);
+
+  const closeBoard = useCallback(() => {
+    const returnView = prevView === "board" ? "portfolio" : prevView;
+    const destination = routeForView(returnView);
+    setBoardSymbol(null);
+    setBoardContext(null);
+    setSelectedSymbol(null);
+    setRightView(returnView);
+    setScreen(destination.screen);
+    panelDispatch({ action: "clear_focus" });
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", `#${destination.hash}`);
+    }
+  }, [panelDispatch, prevView]);
 
   // Switching a right-panel view tab is explicit navigation → drop focus.
   const changeView = useCallback((v: ViewId) => {
@@ -865,7 +898,7 @@ export function AppLayout() {
       from_screen: screen,
       is_demo: isDemoSession,
     });
-  }, [screen, pushSymbolHash, isDemoSession]);
+  }, [screen, openBoard, isDemoSession]);
 
   const handleSymbolBack = useCallback(() => {
     const sel = selectedSymbol;
@@ -1162,7 +1195,7 @@ export function AppLayout() {
           — that screen was retired and its component is gone. */}
       {screen === "strategy" && (
         <PlanScreen
-          onOpenResearch={openBoard}
+          onOpenResearch={(sym, context) => openResearch(sym, context)}
           onUploadCSV={() => setShowCsvModal(true)}
           onConnectBroker={handleConnectBroker}
           onAskDawo={(prompt) => sendMessage(prompt)}
@@ -1266,7 +1299,7 @@ export function AppLayout() {
         rightView={rightView}
         onChangeView={changeView}
         boardSymbol={boardSymbol}
-        onCloseBoard={() => { setBoardSymbol(null); setRightView(prevView); }}
+        onCloseBoard={closeBoard}
       />
 
 
@@ -1336,7 +1369,7 @@ export function AppLayout() {
             onChangeView={changeView}
             boardSymbol={boardSymbol}
             planAssistantContext={activePlanAssistantContext}
-            onCloseBoard={() => { setBoardSymbol(null); setBoardContext(null); setRightView(prevView); setSelectedSymbol(null); }}
+            onCloseBoard={closeBoard}
           />
           </div>
         </div>
@@ -1450,15 +1483,7 @@ export function AppLayout() {
             {rightView === "board" && boardSymbol && (
               <SymbolDetailScreen
                 selection={{ symbol: boardSymbol, returnTo: { screen: "portfolio", scrollY: 0 }, context: boardContext }}
-                onBack={() => {
-                  setBoardSymbol(null);
-                  setBoardContext(null);
-                  setRightView(prevView);
-                  // Clear the hash-selection too, or the deep-link bridge
-                  // considers this symbol already bridged and reopening it
-                  // from the same URL silently does nothing.
-                  setSelectedSymbol(null);
-                }}
+                onBack={closeBoard}
                 onRefresh={() => window.dispatchEvent(new Event("portfolio-imported"))}
                 onAskDawo={(prompt) => {
                   sendMessage(prompt);

@@ -76,6 +76,12 @@ import { buildWorkspaceOrganization, type WorkspaceDecisionCandidate } from "@/l
 import { applyDecisionPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
 import { rememberDemoDecisionContext } from "@/lib/demoHandoff";
 import { percentagePointsToFraction } from "@/lib/weightUnits";
+import type { ResearchContext } from "@/lib/researchContext";
+import {
+  clearDecisionWorkspace,
+  readDecisionWorkspace,
+  rememberDecisionWorkspace,
+} from "@/lib/decisionWorkspace";
 
 function intentNeedsTaxMap(intent: DecisionPathIntent | null): boolean {
   return !!intent && intent.action === "trim" && intent.held;
@@ -361,7 +367,7 @@ export function PlanScreen({
   onAskDawo,
   onAssistantContextChange,
 }: {
-  onOpenResearch?: (symbol: string) => void;
+  onOpenResearch?: (symbol: string, context?: ResearchContext) => void;
   onUploadCSV?: () => void;
   onConnectBroker?: () => void;
   onAskDawo?: (prompt: string) => void;
@@ -377,8 +383,9 @@ export function PlanScreen({
     showAllDecisionCandidates,
   } = useWorkspacePreferences();
   const initialDecisionIntent = React.useMemo(() => getPlanDecisionIntent(), []);
+  const initialDecisionWorkspace = React.useMemo(() => readDecisionWorkspace(), []);
   const [plan, setPlan] = React.useState<TransitionPlan | null>(null);
-  const [stage, setStage] = React.useState<StageKey>("lab");
+  const [stage, setStage] = React.useState<StageKey>(initialDecisionWorkspace?.stage ?? "lab");
   // The point a user said "start from this" on, carried into Build so the
   // sliders open where they were looking rather than at a default.
   const [seedPoint, setSeedPoint] = React.useState<string | null>(null);
@@ -397,9 +404,16 @@ export function PlanScreen({
   const [routeContext, setRouteContext] = React.useState<TransitionPath | null>(null);
   const [selectedRouteChoice, setSelectedRouteChoice] = React.useState<RouteChoice | null>(null);
   const [decisionRecordSignal, setDecisionRecordSignal] = React.useState({ hasRecord: false, authoredRevisitCount: 0 });
-  const [draftTargetWeight, setDraftTargetWeight] = React.useState<number | null>(null);
-  const [replacementMode, setReplacementMode] = React.useState<ReplacementMode>("de_risk");
-  const [activeDecisionCandidateId, setActiveDecisionCandidateId] = React.useState<string | null>(null);
+  const [draftTargetWeight, setDraftTargetWeight] = React.useState<number | null>(initialDecisionWorkspace?.targetWeight ?? null);
+  const [replacementMode, setReplacementMode] = React.useState<ReplacementMode>(
+    initialDecisionWorkspace?.replacementMode === "diversify" ||
+    initialDecisionWorkspace?.replacementMode === "keep_growth" ||
+    initialDecisionWorkspace?.replacementMode === "cash" ||
+    initialDecisionWorkspace?.replacementMode === "custom_mix"
+      ? initialDecisionWorkspace.replacementMode
+      : "de_risk",
+  );
+  const [activeDecisionCandidateId, setActiveDecisionCandidateId] = React.useState<string | null>(initialDecisionWorkspace?.candidateId ?? null);
   const [positionSeed, setPositionSeed] = React.useState<PositionSeed | null>(null);
   const [portfolioXrayContext, setPortfolioXrayContext] = React.useState<PortfolioXrayResponse | null>(null);
   const [riskContext, setRiskContext] = React.useState<PortfolioRiskAnalyticsResponse | null>(null);
@@ -623,7 +637,10 @@ export function PlanScreen({
           : await createTransitionPlan({ base_currency: "USD" });
         if (cancelled) return;
         setPlan(loaded.plan);
-        setStage(shouldFocusTaxCostMap ? "lab" : storedIntent ? "lab" : loaded.plan.stage as StageKey);
+        const resumedStage = storedIntent
+          ? "lab"
+          : initialDecisionWorkspace?.stage ?? loaded.plan.stage as StageKey;
+        setStage(shouldFocusTaxCostMap ? "lab" : resumedStage);
         setFocusTaxCostMap(shouldFocusTaxCostMap);
         if (shouldFocusTaxCostMap) setTaxMapUsefulReady(false);
       } catch (err) {
@@ -635,7 +652,7 @@ export function PlanScreen({
     return () => {
       cancelled = true;
     };
-  }, [initialDecisionIntent]);
+  }, [initialDecisionIntent, initialDecisionWorkspace?.stage]);
 
   React.useEffect(() => {
     const onFocusTaxCostMap = () => {
@@ -764,6 +781,7 @@ export function PlanScreen({
       setReplacementMode("de_risk");
       setFocusTaxCostMap(false);
       setTaxMapUsefulReady(false);
+      clearDecisionWorkspace();
       clearPlanDecisionIntent();
       clearTaxCostMapFocus();
       try { sessionStorage.removeItem("dawo_pending_name_limit"); } catch { /* ignore */ }
@@ -810,6 +828,77 @@ export function PlanScreen({
     riskContext,
     taxCostMap,
   ]);
+
+  React.useEffect(() => {
+    if (!activeDecisionCandidate) return;
+    const copy = decisionContextCopy(activeDecisionCandidate);
+    const action = activeDecisionCandidate.type === "whole_mix"
+      ? "reshape"
+      : !decisionImpact.targetSelected || decisionImpact.changeWeight == null
+        ? null
+        : decisionImpact.changeWeight > 0.0005
+          ? "increase"
+          : decisionImpact.changeWeight < -0.0005
+            ? "reduce"
+            : "hold";
+    rememberDecisionWorkspace({
+      candidateId: activeDecisionCandidate.id,
+      candidateType: activeDecisionCandidate.type,
+      title: activeDecisionCandidate.title,
+      question: copy.question,
+      symbols: activeDecisionCandidate.symbols,
+      symbol: activeDecisionCandidate.symbol ?? activeDecisionCandidate.symbols[0] ?? null,
+      stage,
+      action,
+      currentWeight: decisionImpact.currentWeight,
+      targetWeight: decisionImpact.targetSelected ? decisionImpact.targetWeight : null,
+      replacementMode,
+      researchLabel: decisionImpact.evidence.label,
+      researchState: decisionImpact.evidence.state ?? decisionImpact.evidence.tone,
+      routeYears: selectedRouteChoice?.years ?? null,
+      hasRecord: decisionRecordSignal.hasRecord,
+    });
+  }, [
+    activeDecisionCandidate,
+    decisionImpact.changeWeight,
+    decisionImpact.currentWeight,
+    decisionImpact.evidence.label,
+    decisionImpact.evidence.state,
+    decisionImpact.evidence.tone,
+    decisionImpact.targetSelected,
+    decisionImpact.targetWeight,
+    decisionRecordSignal.hasRecord,
+    replacementMode,
+    selectedRouteChoice?.years,
+    stage,
+  ]);
+
+  const openDecisionResearch = React.useCallback((symbol: string) => {
+    if (!onOpenResearch) return;
+    const copy = activeDecisionCandidate ? decisionContextCopy(activeDecisionCandidate) : null;
+    onOpenResearch(symbol, {
+      source: "holding",
+      channel: "decision_evidence",
+      channel_reason: copy?.question ?? "Verify the evidence before recording this portfolio decision.",
+      portfolio_tags: ["active-decision", stage],
+      why_now: copy?.question ?? undefined,
+      decision: activeDecisionCandidate ? {
+        candidate_id: activeDecisionCandidate.id,
+        title: activeDecisionCandidate.title,
+        question: copy?.question ?? "What has to be true for this position to deserve its size?",
+        symbols: activeDecisionCandidate.symbols,
+        current_weight: decisionImpact.currentWeight,
+        target_weight: decisionImpact.targetSelected ? decisionImpact.targetWeight : null,
+        stage,
+      } : undefined,
+    });
+    trackEvent("decision_research_opened", {
+      candidate_id: activeDecisionCandidate?.id ?? null,
+      symbol,
+      stage,
+      target_weight_pct: decisionImpact.targetWeight == null ? null : Math.round(decisionImpact.targetWeight * 1000) / 10,
+    });
+  }, [activeDecisionCandidate, decisionImpact.currentWeight, decisionImpact.targetSelected, decisionImpact.targetWeight, onOpenResearch, stage]);
 
   React.useEffect(() => {
     const candidateId = activeDecisionCandidate?.id ?? null;
@@ -964,11 +1053,11 @@ export function PlanScreen({
       return;
     }
     if (candidate.type === "research_gap" && candidate.symbol && onOpenResearch) {
-      onOpenResearch(candidate.symbol);
+      openDecisionResearch(candidate.symbol);
       return;
     }
     if (stage !== "lab") void goTo("lab");
-  }, [goTo, onOpenResearch, selectDecisionCandidate, stage]);
+  }, [goTo, onOpenResearch, openDecisionResearch, selectDecisionCandidate, stage]);
 
   React.useEffect(() => {
     onAssistantContextChange?.({
@@ -976,8 +1065,13 @@ export function PlanScreen({
       hasTarget,
       hasDecisionIntent: Boolean(decisionIntent),
       focusTaxCostMap,
+      candidateId: activeDecisionCandidate?.id ?? null,
+      symbol: decisionImpact.symbol,
+      currentWeight: decisionImpact.currentWeight,
+      targetWeight: decisionImpact.targetSelected ? decisionImpact.targetWeight : null,
+      question: activeDecisionCandidate ? decisionContextCopy(activeDecisionCandidate).question : null,
     });
-  }, [decisionIntent, focusTaxCostMap, hasTarget, onAssistantContextChange, stage]);
+  }, [activeDecisionCandidate, decisionImpact.currentWeight, decisionImpact.symbol, decisionImpact.targetSelected, decisionImpact.targetWeight, decisionIntent, focusTaxCostMap, hasTarget, onAssistantContextChange, stage]);
 
   if (loading && (focusTaxCostMap || decisionIntent)) {
     return (
@@ -1086,7 +1180,7 @@ export function PlanScreen({
             impact={decisionImpact}
             taxCost={taxCostSignal}
             loading={insightsLoading}
-            onOpenResearch={onOpenResearch}
+            onOpenResearch={openDecisionResearch}
             onDecide={() => void goTo("target")}
           />
         )}
@@ -1103,7 +1197,7 @@ export function PlanScreen({
             <DecisionImpactPanel
               impact={decisionImpact}
               loading={insightsLoading}
-              onOpenResearch={onOpenResearch}
+              onOpenResearch={openDecisionResearch}
             />
             {hasDraftReduction && (
               <ReplacementChoicePanel

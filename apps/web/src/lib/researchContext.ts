@@ -25,4 +25,13 @@ export type ResearchContext = {
   mkt_value?: number;
   unrealized_pnl?: number;
   weight_pct?: number;
+  decision?: {
+    candidate_id: string;
+    title: string;
+    question: string;
+    symbols: string[];
+    current_weight: number | null;
+    target_weight: number | null;
+    stage: "lab" | "target" | "path" | "tracking";
+  };
 };

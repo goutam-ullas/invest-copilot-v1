@@ -6,6 +6,7 @@ import { afterEach, describe, it, expect, vi } from "vitest";
 
 vi.mock("@/lib/client", () => ({
   getDriverConsultation: vi.fn(),
+  getPublicRead: vi.fn(),
   repriceDrivers: vi.fn(),
   recordExaminedConviction: vi.fn(),
   getDriverFrontier: vi.fn().mockResolvedValue({ ok: false }),
@@ -24,6 +25,8 @@ import type { DriverConsultation } from "@/lib/types";
 
 afterEach(() => {
   authDemo = false;
+  sessionStorage.clear();
+  vi.clearAllMocks();
 });
 
 const row = (label: string, over: Record<string, unknown> = {}) => ({
@@ -50,6 +53,17 @@ const base: DriverConsultation = {
 };
 
 describe("ConsultationPage states", () => {
+  it("turns a failed read into a recoverable state without exposing a fetch error", async () => {
+    const client = await import("@/lib/client");
+    vi.mocked(client.getPublicRead).mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.mocked(client.getDriverConsultation).mockRejectedValue(new TypeError("Failed to fetch"));
+    render(<ConsultationPage symbol="META" />);
+    expect(await screen.findByText("This read is temporarily unavailable")).toBeTruthy();
+    expect(screen.queryByText(/Failed to fetch/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry read" }));
+    await waitFor(() => expect(client.getDriverConsultation).toHaveBeenCalledTimes(2));
+  });
+
   it("no occasion: block 1 says so plainly", () => {
     render(<ConsultationPage symbol="ACME" initial={base} />);
     expect(screen.getByText(/Nothing pressing on this name/)).toBeTruthy();

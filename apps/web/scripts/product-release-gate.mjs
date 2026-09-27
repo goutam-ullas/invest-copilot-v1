@@ -252,9 +252,9 @@ async function checkLiveLanding() {
     "Live landing page must not contain retired tagline variants."
   );
   assertBlock(
-    /See it live/i.test(html),
+    /Explore a sample portfolio|See it live/i.test(html),
     "landing_demo_entry",
-    "Live landing page must expose a see-it-live demo entry."
+    "Live landing page must expose the sample-portfolio demo entry."
   );
 }
 
@@ -564,6 +564,11 @@ function checkSourceProductShape() {
   const analysisTerminalPath = "apps/web/src/components/screens/AnalysisTerminal.tsx";
   const clientPath = "apps/web/src/lib/client.ts";
   const appCssPath = "apps/web/src/app/app.css";
+  const planPath = "apps/web/src/components/screens/PlanScreen.tsx";
+  const consultationPath = "apps/web/src/components/symbol/consult/ConsultationPage.tsx";
+  const symbolPagePath = "apps/web/src/components/symbol/SymbolPage.tsx";
+  const decisionWorkspacePath = "apps/web/src/lib/decisionWorkspace.ts";
+  const researchReadCachePath = "apps/web/src/lib/researchReadCache.ts";
 
   const appLayout = readSource(appLayoutPath);
   const appRail = readSource(appRailPath);
@@ -667,6 +672,11 @@ function checkSourceProductShape() {
   const appCss = readSource(appCssPath);
   const client = readSource(clientPath);
   const demo = readSource(demoPath);
+  const planScreen = readSource(planPath);
+  const consultation = readSource(consultationPath);
+  const symbolPage = readSource(symbolPagePath);
+  const decisionWorkspace = readSource(decisionWorkspacePath);
+  const researchReadCache = readSource(researchReadCachePath);
   assertBlock(
     /preloadTaxCostMap/.test(portfolio) && /_taxCostMapInflight/.test(client) && /tax-cost-map:/.test(client),
     "tax_map_preload_and_cache_source",
@@ -806,6 +816,38 @@ function checkSourceProductShape() {
     "Background portfolio and plan fetch failures must not show unrelated global connection toasts.",
     { files: [rel(path.join(repoRoot, clientPath)), rel(path.join(repoRoot, "apps/web/src/components/shared/FetchErrorToast.tsx"))] }
   );
+  assertBlock(
+    decisionWorkspace.includes("DECISION_WORKSPACE_KEY") &&
+      planScreen.includes("rememberDecisionWorkspace") &&
+      planScreen.includes("targetWeight: decisionImpact.targetSelected") &&
+      planScreen.includes("routeYears: selectedRouteChoice?.years") &&
+      planScreen.includes("hasRecord: decisionRecordSignal.hasRecord"),
+    "decision_context_persists_across_surfaces",
+    "The active decision, target, route, and record state must survive navigation across the core journey.",
+    { files: [rel(path.join(repoRoot, decisionWorkspacePath)), rel(path.join(repoRoot, planPath))] }
+  );
+  assertBlock(
+    planScreen.includes('channel: "decision_evidence"') &&
+      symbolPage.includes("data-decision-research-context") &&
+      symbolPage.includes("Return to Decisions") &&
+      appLayout.includes("window.location.hash = target") &&
+      appLayout.includes("routeForView(returnView)"),
+    "decision_research_round_trip",
+    "Research opened from a decision must retain the decision question and provide a reliable return path.",
+    { files: [rel(path.join(repoRoot, planPath)), rel(path.join(repoRoot, symbolPagePath)), rel(path.join(repoRoot, appLayoutPath))] }
+  );
+  assertBlock(
+    researchReadCache.includes("readCachedResearchRead") &&
+      consultation.includes("This read is temporarily unavailable") &&
+      consultation.includes("Retry read") &&
+      consultation.includes("Showing the last saved read") &&
+      !consultation.includes("The consultation could not be loaded:") &&
+      client.includes("/\\/engines\\/drivers\\/[^/]+$/") &&
+      client.includes("/\\/engines\\/etf-reference\\//"),
+    "research_failure_is_recoverable",
+    "A transient research failure must fall back to a labeled saved read or a retryable state without leaking raw fetch errors.",
+    { files: [rel(path.join(repoRoot, researchReadCachePath)), rel(path.join(repoRoot, consultationPath)), rel(path.join(repoRoot, clientPath))] }
+  );
 
   const authProvider = readSource(authProviderPath);
   const authLoader = readSource(authLoaderPath);
@@ -831,8 +873,8 @@ function checkSourceProductShape() {
   const productContract = readSource(productContractPath);
   assertBlock(
     productContract.includes("The decision system for your investments.") &&
-      productContract.includes("See their health, decide what should change, understand the cost, and know what to watch next.") &&
-      productContract.includes("Dawo connects your portfolio, grants, funds, tax lots, and sourced company research") &&
+      productContract.includes("Know which positions deserve a decision, compare what each path costs, and return when the facts change.") &&
+      productContract.includes("Dawo connects portfolio health, company evidence, tax lots, and your own decisions in one record") &&
       !/Investment research that shows its work|Know your true exposure, tax cost|Know what you own|shows it math|shows it work/.test(productContract),
     "landing_source_current_copy",
     "Product contract must contain the current investment decision-system hero copy and no retired tagline variants.",

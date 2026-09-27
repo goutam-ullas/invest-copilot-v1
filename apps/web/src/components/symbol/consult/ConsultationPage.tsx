@@ -16,6 +16,8 @@ import type { DecisionPathAction, DecisionPathIntent } from "@/lib/planDecisionI
 import { fmtLevel, fmtPct, humanize } from "./format";
 import { makeRankedInsight, type RankedInsight } from "@/lib/insightPolicy";
 import { InsightFeedback } from "@/components/insights/InsightFeedback";
+import { RefreshCw } from "lucide-react";
+import { cacheResearchRead, readCachedResearchRead } from "@/lib/researchReadCache";
 
 /** Rates typed into the landing page's hero table, carried into the You
  *  column when the visitor follows "record it in the demo". */
@@ -356,6 +358,9 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
   const [c, setC] = useState<DriverConsultation | null>(initial ?? null);
   const [loading, setLoading] = useState(!initial);
   const [error, setError] = useState<string | null>(null);
+  const [readSource, setReadSource] = useState<"live" | "cached">("live");
+  const [cachedAt, setCachedAt] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [userValues, setUserValues] = useState<Record<string, number>>({});
   const [reprice, setReprice] = useState<DriverReprice | null>(null);
   const [repricing, setRepricing] = useState(false);
@@ -395,31 +400,60 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
   }, [symbol]);
 
   useEffect(() => {
-    if (initial) return;
+    if (initial) {
+      setC(initial);
+      setReadSource("live");
+      setCachedAt(null);
+      setLoading(false);
+      setError(null);
+      return;
+    }
     let alive = true;
-    let shown = false;
-    setLoading(true); setError(null); setC(null);
+    const cached = readCachedResearchRead(symbol, region);
+    let shown = Boolean(cached?.data);
+    let remaining = 2;
+    setError(null);
+    if (cached?.data) {
+      setC(cached.data);
+      setReadSource("cached");
+      setCachedAt(cached.savedAt);
+      setLoading(false);
+    } else {
+      setC(null);
+      setLoading(true);
+      setCachedAt(null);
+    }
+
+    const accept = (read: DriverConsultation | null | undefined) => {
+      if (!alive || !read) return;
+      shown = true;
+      setC(read);
+      setReadSource("live");
+      setCachedAt(null);
+      setLoading(false);
+      cacheResearchRead(symbol, region, read);
+    };
+    const finish = () => {
+      remaining -= 1;
+      if (!alive || remaining > 0) return;
+      setLoading(false);
+      if (!shown) {
+        setError("We could not refresh this sourced read right now.");
+      }
+    };
+
     getPublicRead(symbol, region)
       .then((r) => {
-        if (!alive || !r?.ok) return;
-        shown = true;
-        setC(r as DriverConsultation);
-        setLoading(false);
+        if (r?.ok) accept(r as DriverConsultation);
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(finish);
     getDriverConsultation(symbol, region)
-      .then((r) => {
-        if (!alive) return;
-        shown = true;
-        setC(r);
-        setLoading(false);
-      })
-      .catch((e) => {
-        if (alive && !shown) setError(e?.message || "could not load the consultation");
-      })
-      .finally(() => { if (alive && !shown) setLoading(false); });
+      .then(accept)
+      .catch(() => undefined)
+      .finally(finish);
     return () => { alive = false; };
-  }, [symbol, region, initial]);
+  }, [symbol, region, initial, loadAttempt]);
 
   const onUserValue = useCallback((id: string, v: number | null) => {
     setUserValues((prev) => {
@@ -473,10 +507,33 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
                             weight_pct: c.position.weight_pct ?? null, unrealized_pnl_pct: c.position.unrealized_pnl_pct ?? null } as unknown as HoldingSnapshot)
     : null;
   if (loading && !c) return <LoadingState message={`Opening the sourced read for ${symbol}…`} variant="card" showProgress />;
-  if (error || !c) return <p style={{ color: "var(--muted)", fontSize: "0.85rem" }}>The consultation could not be loaded: {error || "no data"}.</p>;
+  if (error || !c) {
+    return (
+      <section role="status" style={{ display: "grid", gap: 10, padding: 16, border: "1px solid var(--tone-warn-border, var(--border))", borderRadius: 8, background: "var(--card)" }}>
+        <strong style={{ color: "var(--text)", fontSize: "0.92rem" }}>This read is temporarily unavailable</strong>
+        <p style={{ color: "var(--text-2, var(--muted))", fontSize: "0.84rem", lineHeight: 1.55, margin: 0 }}>
+          Your portfolio decision is still intact. Retry the sourced read, or return to Decisions and continue with the evidence marked incomplete.
+        </p>
+        <button
+          type="button"
+          onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+          style={{ display: "inline-flex", alignItems: "center", gap: 6, justifySelf: "start", border: "1px solid var(--border)", borderRadius: 8, background: "var(--card2)", color: "var(--text)", padding: "7px 10px", font: "inherit", fontSize: "0.78rem", fontWeight: 700, cursor: "pointer" }}
+        >
+          <RefreshCw size={14} aria-hidden />
+          Retry read
+        </button>
+      </section>
+    );
+  }
+  const cachedNotice = readSource === "cached" ? (
+    <div role="status" style={{ padding: "9px 11px", border: "1px solid var(--tone-warn-border, var(--border))", borderRadius: 8, background: "var(--tone-warn-bg, var(--card2))", color: "var(--text-2)", fontSize: "0.78rem", lineHeight: 1.5 }}>
+      Showing the last saved read{cachedAt ? ` from ${new Date(cachedAt).toLocaleString()}` : ""}. Live refresh is unavailable, so verify new facts before recording the final decision.
+    </div>
+  ) : null;
   if (!c.ok) {
     return (
       <div style={{ display: "grid", gap: 12, gridTemplateColumns: "minmax(0, 1fr)" }}>
+        {cachedNotice}
         <OccasionLede occasion={c.occasion ?? null} holding={held} capture={c.capture ?? null} />
         <section data-rail-section="needs" data-section-label="What the price needs" style={{ padding: "14px 16px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--card)" }}>
           <p style={{ fontSize: "0.9rem", color: "var(--text-2, var(--text))", lineHeight: 1.55 }}>
@@ -492,6 +549,7 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
     const blockers = gate.blockers || [];
     return (
       <div style={{ display: "grid", gap: 12, gridTemplateColumns: "minmax(0, 1fr)" }}>
+        {cachedNotice}
         {isDemoSession && (
           <p data-testid="demo-strip" style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
             <span>
@@ -523,6 +581,7 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
   }
   return (
     <div style={{ display: "grid", gap: 12, gridTemplateColumns: "minmax(0, 1fr)" }}>
+      {cachedNotice}
       {isDemoSession && (
         <p data-testid="demo-strip" style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "baseline" }}>
           <span>

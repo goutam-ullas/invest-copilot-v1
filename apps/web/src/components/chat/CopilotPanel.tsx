@@ -95,9 +95,10 @@ const PLACEHOLDERS: Record<Screen, string> = {
 };
 
 function planPlaceholder(context?: PlanAssistantContext | null): string {
-  if (context?.stage === "target") return "Why this policy — and what changes it?";
-  if (context?.stage === "path") return "Which route costs least after tax?";
-  if (context?.stage === "tracking") return "What should bring me back?";
+  const symbol = context?.symbol ? ` ${context.symbol}` : "";
+  if (context?.stage === "target") return `What changes at this${symbol} target?`;
+  if (context?.stage === "path") return `Which${symbol} route costs least after tax?`;
+  if (context?.stage === "tracking") return `What should reopen this${symbol} decision?`;
   if (context?.focusTaxCostMap) return "What would trimming this cost?";
   return "Set a rule, price the move";
 }

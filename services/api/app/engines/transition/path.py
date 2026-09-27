@@ -420,9 +420,11 @@ def _open_lots(
                             SELECT symbol, MAX(ts) AS max_ts
                             FROM market_price_daily
                             WHERE region = :price_region
+                              AND symbol IN ({placeholders})
                             GROUP BY symbol
                         ) latest ON latest.symbol = p.symbol AND latest.max_ts = p.ts
                         WHERE p.region = :price_region
+                          AND p.symbol IN ({placeholders})
                     )
                     SELECT l.lot_id, l.account_id, l.symbol, l.price, l.trade_date,
                            COALESCE(l.remaining_qty, l.qty) AS open_qty,

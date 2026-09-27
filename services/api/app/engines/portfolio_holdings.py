@@ -39,14 +39,20 @@ def current_holdings_by_symbol(
         params["account_id"] = account_id
 
     rows = conn.execute(text(f"""
-        WITH latest_price AS (
+        WITH held_symbols AS (
+            SELECT DISTINCT UPPER(TRIM(pp.symbol)) AS symbol
+            FROM portfolio_positions pp
+            WHERE {" AND ".join(where)}
+        ),
+        latest_price AS (
             SELECT p.symbol, p.close
             FROM market_price_daily p
             JOIN (
-                SELECT symbol, MAX(ts) AS max_ts
-                FROM market_price_daily
-                WHERE region = :region
-                GROUP BY symbol
+                SELECT prices.symbol, MAX(prices.ts) AS max_ts
+                FROM market_price_daily prices
+                JOIN held_symbols held ON UPPER(prices.symbol) = held.symbol
+                WHERE prices.region = :region
+                GROUP BY prices.symbol
             ) latest ON latest.symbol = p.symbol AND latest.max_ts = p.ts
             WHERE p.region = :region
         ),

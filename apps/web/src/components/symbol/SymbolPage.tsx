@@ -48,6 +48,7 @@ import { DemandComposition } from "./DemandComposition";
 import { forwardDemand } from "@/lib/client";
 import type { ForwardDemand } from "@/lib/types";
 import type { DecisionPathIntent } from "@/lib/planDecisionIntent";
+import { ArrowLeft } from "lucide-react";
 
 type Props = {
   symbol: string;
@@ -129,6 +130,79 @@ function challengesFor(sectionId: string, symbol: string, label: string): Challe
     prompt: `On ${symbol}'s ${label}: ${c.label.replace(/\?$/, "")}? Be specific and cite the evidence.`,
   }));
 }
+
+function DecisionResearchBar({
+  context,
+  symbol,
+  onClose,
+  onAskDawo,
+}: {
+  context?: ResearchContext | null;
+  symbol: string;
+  onClose?: () => void;
+  onAskDawo?: (prompt: string) => void;
+}) {
+  const decision = context?.decision;
+  if (!decision) return null;
+  const target = decision.target_weight == null ? null : `${(decision.target_weight * 100).toFixed(0)}%`;
+  return (
+    <div
+      data-decision-research-context
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        gap: 12,
+        flexWrap: "wrap",
+        padding: "10px 12px",
+        borderBottom: "1px solid var(--accent-border, var(--border))",
+        background: "var(--accent-bg, var(--card2))",
+      }}
+    >
+      <div style={{ display: "grid", gap: 2, minWidth: 220, flex: "1 1 420px" }}>
+        <span style={{ fontSize: "0.68rem", fontWeight: 760, color: "var(--accent-text)", textTransform: "uppercase" }}>
+          Evidence for your active decision
+        </span>
+        <span style={{ fontSize: "0.82rem", color: "var(--text)", lineHeight: 1.45 }}>
+          {decision.question}{target ? ` Current target: ${target}.` : ""}
+        </span>
+      </div>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        {onAskDawo && (
+          <button
+            type="button"
+            onClick={() => onAskDawo(`For my active ${symbol} decision, answer this question using the portfolio target and this sourced read: ${decision.question}`)}
+            style={decisionContextButton}
+          >
+            Ask about this evidence
+          </button>
+        )}
+        {onClose && (
+          <button type="button" onClick={onClose} style={decisionContextButton}>
+            <ArrowLeft size={14} aria-hidden />
+            Return to Decisions
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const decisionContextButton: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 6,
+  appearance: "none",
+  border: "1px solid var(--accent-border, var(--border))",
+  borderRadius: 8,
+  background: "var(--card)",
+  color: "var(--accent-text)",
+  padding: "6px 9px",
+  font: "inherit",
+  fontSize: "0.75rem",
+  fontWeight: 700,
+  cursor: "pointer",
+};
 
 export function SymbolPage({
   symbol,
@@ -407,6 +481,7 @@ export function SymbolPage({
             yourView={yourView}
             onAdjustYourView={goCustomize}
           />
+          <DecisionResearchBar context={context} symbol={symbol} onClose={onClose} onAskDawo={onAskDawo} />
         </div>
 
       </div>
@@ -450,6 +525,8 @@ export function SymbolPage({
         onAdjustYourView={goCustomize}
         slot="header"
       />
+
+      <DecisionResearchBar context={context} symbol={symbol} onClose={onClose} onAskDawo={onAskDawo} />
 
       <AreaNav
         active={activeArea}

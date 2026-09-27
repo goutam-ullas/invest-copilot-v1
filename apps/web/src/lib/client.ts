@@ -204,6 +204,8 @@ export function shouldSuppressFetchFailureToast(path: string): boolean {
     /\/engines\/screener\//,
     /\/engines\/consensus-trend\//,
     /\/engines\/drivers\/[^/]+\/(frontier|history)/,
+    /\/engines\/drivers\/[^/]+$/,
+    /\/engines\/etf-reference\//,
     /\/engines\/public\//,
     /\/engines\/ledger\//,
     /\/engines\/ideas\//,

@@ -230,17 +230,20 @@ function researchChips(holdings: Holding[]): SuggestionChip[] {
  */
 function planChips(holdings: Holding[], context?: PlanAssistantContext | null): SuggestionChip[] {
   const largest = holdings[0]?.symbol;
+  const decisionSymbol = context?.symbol || largest;
+  const target = context?.targetWeight != null ? `${(context.targetWeight * 100).toFixed(0)}%` : "the target I chose";
+  const decisionContext = decisionSymbol ? ` for ${decisionSymbol}` : "";
   if (context?.stage === "target") {
     return [
-      { label: "Check this target", message: "Stress-test the target I chose before route pricing. What concentration, risk, or tax trade-off should I notice?" },
-      { label: "Use 10% name limit", message: "Set a 10% single-company limit as a route input and explain what that changes before pricing." },
+      { label: "Check this target", message: `Stress-test ${target}${decisionContext} before route pricing. Show the change in dollars, single-name drawdown, related exposure and estimated tax.` },
+      { label: "Use 10% name limit", message: `Set a 10% single-company limit${decisionContext} as a route input and explain what that changes before pricing.` },
       { label: "Why target first?", message: "Explain why Dawo needs a saved target before it can price the route." },
       { label: "What comes after route?", message: "After I price the route, what should I write down in Save & watch so the decision is useful later?" },
     ];
   }
   if (context?.stage === "path") {
     return [
-      { label: "Which route costs least?", message: "Compare the routes. Which one has the lowest explicit cost, and what exposure risk does it keep?" },
+      { label: "Which route costs least?", message: `Compare the routes${decisionContext} to reach ${target}. Which has the lowest explicit cost, and what exposure risk does it keep?` },
       { label: "What lot should wait?", message: "Look at the tax-aware route and tell me which lots or dates matter most before I act." },
       { label: "Why this tax bill?", message: "Explain the largest sources of cost in this transition route: realized gains, wash sale constraints, currency and trading costs." },
       { label: "Try 2 years", message: "Compare doing this over two years versus immediately. What tax relief do I get, and what concentration risk remains?" },
@@ -248,10 +251,10 @@ function planChips(holdings: Holding[], context?: PlanAssistantContext | null): 
   }
   if (context?.stage === "tracking") {
     return [
-      { label: "What should I watch?", message: "Turn this policy into watch conditions: what portfolio drift, thesis change, tax date or life change should make me revisit it?" },
+      { label: "What should I watch?", message: `Turn this ${decisionSymbol ? `${decisionSymbol} ` : ""}decision into watch conditions: what portfolio drift, thesis change, evidence print or tax date should make me revisit it?` },
       { label: "Which dates matter?", message: "Which lot dates and review dates matter most for this decision, and what should I check when they arrive?" },
       { label: "What makes this wrong?", message: "Stress-test my written policy. What facts would make it wrong or outdated?" },
-      { label: "Summarize policy", message: "Summarize my decision policy, route and watch conditions as a concise decision record." },
+      { label: "Summarize policy", message: `Summarize my ${decisionSymbol ? `${decisionSymbol} ` : ""}target, route, evidence and watch conditions as a concise decision record.` },
     ];
   }
   if (context?.stage === "lab") {
