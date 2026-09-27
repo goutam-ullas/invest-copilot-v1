@@ -929,8 +929,17 @@ async function dismissCookieBanner(page) {
     .then(() => true)
     .catch(() => false);
   if (!appeared) return;
-  await essentialOnly.click({ timeout: 5_000 });
-  await banner.waitFor({ state: "hidden", timeout: 5_000 });
+  for (const settleMs of [1_000, 5_000]) {
+    await essentialOnly.click({ timeout: 5_000 });
+    const dismissed = await banner.waitFor({ state: "hidden", timeout: settleMs })
+      .then(() => true)
+      .catch(() => false);
+    if (dismissed) return;
+    // A cold production page can paint server HTML before React has attached
+    // the click handler. Retry once; the second failure is a real blocker.
+    await page.waitForTimeout(250);
+  }
+  throw new Error("Cookie preferences remained visible after choosing Essential only.");
 }
 
 async function checkBrowserJourneys() {
