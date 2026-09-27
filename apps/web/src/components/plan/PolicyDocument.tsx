@@ -24,7 +24,8 @@ import React from "react";
 import { exportPolicyStatement, type IpsVersion } from "@/lib/client";
 import { trackEvent } from "@/providers/PostHogProvider";
 import { SPACE, TYPE } from "@/components/ds/tokens";
-import { ASSET_LABELS as SHARED_LABELS, Card, Caveat, pct } from "./shared";
+import { ASSET_LABELS as SHARED_LABELS, Card, Caveat, money, pct } from "./shared";
+import type { DecisionRecordSummary } from "@/lib/decisionWatch";
 
 const CADENCE_WORDS: Record<string, string> = {
   quarterly: "every quarter",
@@ -67,6 +68,10 @@ export function PolicyDocument({
   const weights: [string, number][] = Object.entries(
     (current.target?.weights ?? {}) as Record<string, number>
   ).sort((a, b) => b[1] - a[1]);
+  const record = (current.evidence?.decision_record ?? {}) as DecisionRecordSummary;
+  const evidenceUsed = Array.isArray(record.evidence_used) ? record.evidence_used : [];
+  const alternatives = Array.isArray(record.alternatives_considered) ? record.alternatives_considered : [];
+  const currency = String(current.evidence?.live_decision_impact?.currency ?? "USD");
 
   return (
     <Card padding="0">
@@ -114,6 +119,23 @@ export function PolicyDocument({
           </p>
         </header>
 
+        {record.statement && (
+          <Section title="Decision">
+            <blockquote
+              style={{
+                margin: 0, fontSize: "1rem", color: "var(--text)", fontWeight: 680,
+                borderLeft: "3px solid var(--accent)", paddingLeft: 14, maxWidth: "62ch",
+                lineHeight: 1.6,
+              }}
+            >
+              {record.statement}
+            </blockquote>
+            <div style={{ ...TYPE.caption, color: "var(--text-2)" }}>
+              Estimated tax cost: <strong>{record.estimated_tax_cost != null ? money(record.estimated_tax_cost, currency) : "not available from complete lots"}</strong>
+            </div>
+          </Section>
+        )}
+
         <Section title="What I will hold">
           {weights.length > 0 ? (
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem", maxWidth: 420 }}>
@@ -145,6 +167,38 @@ export function PolicyDocument({
           </blockquote>
         </Section>
 
+        {evidenceUsed.length > 0 && (
+          <Section title="Evidence used">
+            <div style={{ display: "grid", gap: 10, maxWidth: "66ch" }}>
+              {evidenceUsed.map((item, index) => (
+                <div key={`${item.label}-${index}`} style={{ display: "grid", gap: 3, paddingBottom: 9, borderBottom: "1px solid var(--border-soft)" }}>
+                  <strong style={{ ...TYPE.body, fontSize: "0.82rem" }}>{item.label}</strong>
+                  <span style={{ ...TYPE.caption, color: "var(--text-2)", lineHeight: 1.55 }}>{item.detail}</span>
+                  {item.source && <span style={{ ...TYPE.caption, color: "var(--muted)", fontSize: "0.68rem" }}>Source: {item.source}</span>}
+                </div>
+              ))}
+            </div>
+          </Section>
+        )}
+
+        {alternatives.length > 0 && (
+          <Section title="Alternatives considered">
+            <div style={{ display: "grid", gap: 9, maxWidth: "66ch" }}>
+              {alternatives.map((alternative) => (
+                <div key={alternative.id} style={{ display: "grid", gap: 3, padding: "9px 10px", border: `1px solid ${alternative.selected ? "var(--accent-border, var(--accent))" : "var(--border-soft)"}`, borderRadius: 8 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline", flexWrap: "wrap" }}>
+                    <strong style={{ ...TYPE.body, fontSize: "0.82rem" }}>{alternative.label}</strong>
+                    <span style={{ ...TYPE.caption, color: alternative.selected ? "var(--accent-text)" : "var(--muted)", fontWeight: 700 }}>
+                      {alternative.selected ? "Chosen" : alternative.estimated_tax != null ? `${money(alternative.estimated_tax, currency)} tax` : "Considered"}
+                    </span>
+                  </div>
+                  {alternative.consequence && <span style={{ ...TYPE.caption, color: "var(--text-2)", lineHeight: 1.5 }}>{alternative.consequence}</span>}
+                </div>
+              ))}
+            </div>
+          </Section>
+        )}
+
         <Section title="When I will rebalance">
           <p style={{ ...TYPE.body, margin: 0, maxWidth: "62ch", lineHeight: 1.65 }}>
             I will look at this{" "}
@@ -175,6 +229,12 @@ export function PolicyDocument({
             <Empty>Nothing recorded. This is the section worth going back to fill in.</Empty>
           )}
         </Section>
+
+        {record.personal_note && (
+          <Section title="Personal note">
+            <p style={{ ...TYPE.body, margin: 0, maxWidth: "62ch", lineHeight: 1.65 }}>{record.personal_note}</p>
+          </Section>
+        )}
 
         {history.length > 0 && (
           <Section title="What this replaced">

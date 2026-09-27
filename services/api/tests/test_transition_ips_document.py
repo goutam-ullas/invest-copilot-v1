@@ -21,7 +21,25 @@ CURRENT = {
     "id": 2, "version": 2,
     "target": {"weights": {"global_equity": 0.55, "nominal_bonds": 0.25,
                            "gold": 0.10, "cash": 0.10}},
-    "evidence": {"global_equity": "SPDR ACWI IMI, 2017-2026"},
+    "evidence": {
+        "live_decision_impact": {"currency": "USD"},
+        "decision_record": {
+            "statement": "I will hold META at no more than 15.0% of this portfolio.",
+            "estimated_tax_cost": 4200,
+            "personal_note": "I can take a year to complete this route.",
+            "evidence_used": [{
+                "label": "META operating evidence",
+                "detail": "Latest growth remains below what the price needs.",
+                "source": "Decision-specific company read",
+            }],
+            "alternatives_considered": [
+                {"id": "hold", "label": "Hold at the current size", "selected": False,
+                 "consequence": "Retains the current concentration."},
+                {"id": "route:1", "label": "Trim now", "selected": True,
+                 "consequence": "Reaches the target immediately."},
+            ],
+        },
+    },
     "rationale": "I can live through a 30% fall without selling, and I want the growth.",
     "drift_band_pct": 5.0,
     "review_cadence": "quarterly",
@@ -59,9 +77,10 @@ def test_the_document_renders_every_section(monkeypatch):
     result = ips_engine.render_markdown("u1", 7)
     assert result["ok"] is True
     md = result["markdown"]
-    for heading in ("# Investment Policy Statement", "## What I will hold",
+    for heading in ("# Investment Decision Record", "## Decision", "## What I will hold",
                     "## Why this, and not something else", "## When I will rebalance",
-                    "## What would change my mind", "## What this replaced"):
+                    "## Evidence used", "## Alternatives considered",
+                    "## What would change my mind", "## Personal note", "## What this replaced"):
         assert heading in md, heading
 
 
@@ -70,7 +89,7 @@ def test_it_is_written_in_the_users_voice(monkeypatch):
     for themselves is a record. The pronouns are the difference."""
     _patch(monkeypatch)
     md = ips_engine.render_markdown("u1", 7)["markdown"]
-    assert "This is my policy" in md
+    assert "This is my decision record" in md
     assert "I will look at this" in md
     assert "I will act when" in md
     # Nothing addresses the reader as someone being advised.
@@ -120,7 +139,7 @@ def test_a_first_version_has_no_replaced_section(monkeypatch):
 
 def test_the_filename_carries_the_version(monkeypatch):
     _patch(monkeypatch)
-    assert ips_engine.render_markdown("u1", 7)["filename"] == "investment-policy-v2.md"
+    assert ips_engine.render_markdown("u1", 7)["filename"] == "investment-decision-v2.md"
 
 
 def test_it_states_that_dawo_has_no_discretion(monkeypatch):

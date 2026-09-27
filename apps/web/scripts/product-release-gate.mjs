@@ -585,6 +585,9 @@ function checkSourceProductShape() {
   const forensicsPath = "apps/web/src/components/symbol/financials/ForensicsGrid.tsx";
   const decisionWorkspacePath = "apps/web/src/lib/decisionWorkspace.ts";
   const researchReadCachePath = "apps/web/src/lib/researchReadCache.ts";
+  const policyStagePath = "apps/web/src/components/plan/PolicyStage.tsx";
+  const policyDocumentPath = "apps/web/src/components/plan/PolicyDocument.tsx";
+  const decisionWatchPath = "apps/web/src/lib/decisionWatch.ts";
 
   const appLayout = readSource(appLayoutPath);
   const appRail = readSource(appRailPath);
@@ -680,6 +683,7 @@ function checkSourceProductShape() {
   const manualConcentration = readSource(manualConcentrationPath);
   const revisitCenter = readSource(revisitCenterPath);
   const tracking = readSource(trackingPath);
+  const opportunities = readSource(opportunitiesPath);
   const commandPalette = readSource(commandPalettePath);
   const contextualSuggestions = readSource(contextualSuggestionsPath);
   const copilotPanel = readSource(copilotPanelPath);
@@ -694,6 +698,9 @@ function checkSourceProductShape() {
   const forensics = readSource(forensicsPath);
   const decisionWorkspace = readSource(decisionWorkspacePath);
   const researchReadCache = readSource(researchReadCachePath);
+  const policyStage = readSource(policyStagePath);
+  const policyDocument = readSource(policyDocumentPath);
+  const decisionWatch = readSource(decisionWatchPath);
   assertBlock(
     /preloadTaxCostMap/.test(portfolio) && /_taxCostMapInflight/.test(client) && /tax-cost-map:/.test(client),
     "tax_map_preload_and_cache_source",
@@ -739,6 +746,31 @@ function checkSourceProductShape() {
     "revisit_triggers_fire_in_product",
     "Saved revisit triggers must surface as due/upcoming/watching in Portfolio and Tracking.",
     { files: [rel(path.join(repoRoot, portfolioPath)), rel(path.join(repoRoot, trackingPath)), rel(path.join(repoRoot, manualConcentrationPath)), rel(path.join(repoRoot, revisitCenterPath))] }
+  );
+  assertBlock(
+    policyStage.includes("decision_record") &&
+      policyStage.includes("alternatives_considered") &&
+      policyStage.includes("estimated_tax_cost") &&
+      policyStage.includes("personal_note") &&
+      policyStage.includes("watch_conditions") &&
+      policyDocument.includes('title="Evidence used"') &&
+      policyDocument.includes('title="Alternatives considered"'),
+    "decision_record_is_complete",
+    "A saved decision must keep the commitment, evidence, alternatives, tax estimate, date, conditions, and optional personal note.",
+    { files: [rel(path.join(repoRoot, policyStagePath)), rel(path.join(repoRoot, policyDocumentPath))] }
+  );
+  assertBlock(
+    decisionWatch.includes('kind === "position_max"') &&
+      decisionWatch.includes('kind === "driver_bar"') &&
+      decisionWatch.includes('kind === "cluster_max"') &&
+      decisionWatch.includes('kind === "tax_date"') &&
+      opportunities.includes("data-decision-watch-alert") &&
+      opportunities.includes("What changed:") &&
+      opportunities.includes("Why it matters:") &&
+      opportunities.includes("Action now:"),
+    "watch_evaluates_decision_conditions",
+    "Watch must evaluate saved decision conditions and explain the change, relevance, and warranted action.",
+    { files: [rel(path.join(repoRoot, decisionWatchPath)), rel(path.join(repoRoot, opportunitiesPath))] }
   );
   const visibleCopilotEntrySource = stripSourceComments([
     commandPalette,
@@ -817,7 +849,6 @@ function checkSourceProductShape() {
     "Tax-cost map must not rely on a fixed 600px+ table width that clips on mobile.",
     { file: rel(path.join(repoRoot, costPath)) }
   );
-  const opportunities = readSource(opportunitiesPath);
   assertBlock(
     opportunities.indexOf("<PortfolioResearchStarter") >= 0 &&
       opportunities.indexOf("<ScreenedCandidatesSection") >= 0 &&
@@ -1088,6 +1119,20 @@ async function checkBrowserJourneys() {
     await journeyPage.getByText(/Saved\. The watch list uses these conditions\./i).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
     await journeyPage.reload({ waitUntil: "domcontentloaded", timeout: 30_000 });
     await journeyPage.getByText(/Saved\. The watch list uses these conditions\./i).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
+    const openWatch = journeyPage.getByRole("button", { name: "Watch", exact: true }).filter({ visible: true }).first();
+    await openWatch.click({ timeout: 15_000 });
+    const watchAlert = journeyPage.locator("[data-decision-watch-alert]:visible").first();
+    await watchAlert.waitFor({ timeout: 30_000 });
+    const watchText = await journeyPage.locator('[data-active-surface="desktop"]:visible, .desktopMainCol:visible').first().innerText();
+    assertBlock(
+      /I will hold META at no more than 15\.0% of this portfolio/i.test(watchText) &&
+        /What changed:/i.test(watchText) &&
+        /Why it matters:/i.test(watchText) &&
+        /Action now:/i.test(watchText),
+      "journey_saved_record_drives_watch",
+      "The durable META record must reopen in Watch with a condition-specific change, relevance, and action read.",
+      { excerpt: watchText.slice(0, 1400) }
+    );
     pass(
       "journey_portfolio_to_watch_complete",
       "Desktop demo completes Portfolio to target to research to compare to saved watch, and the watch survives reload."

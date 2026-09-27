@@ -46,6 +46,7 @@ export type DecisionEvidenceRead = {
   label: string;
   detail: string;
   tone: "good" | "warn" | "bad" | "neutral";
+  driverId?: string | null;
   driverLabel?: string | null;
   priceNeeds?: number | null;
   trend?: number | null;
@@ -181,6 +182,7 @@ function evidenceRead(coverage: ConvictionCoverage | null, symbol: string | null
   const rests = row?.rests_on as any;
   const view = row?.view;
   const state = rests?.state ?? rests?.your_state ?? null;
+  const driverId = rests?.driver_id ?? null;
   const driver = rests?.label ?? null;
   const bar = typeof rests?.bar === "number" ? rests.bar : null;
   const trend = typeof rests?.trend === "number" ? rests.trend : null;
@@ -191,6 +193,7 @@ function evidenceRead(coverage: ConvictionCoverage | null, symbol: string | null
       label: `Your ${String(view.stance).toUpperCase()} view is on file`,
       detail: view.revisit ? `Saved view includes a revisit condition: ${plainLanguageEvidence(view.revisit)}` : "The remaining size should still match the view you recorded.",
       tone: "good",
+      driverId,
       driverLabel: driver,
       priceNeeds: bar,
       trend,
@@ -205,6 +208,7 @@ function evidenceRead(coverage: ConvictionCoverage | null, symbol: string | null
       label: "Latest read clears the bar",
       detail: driver ? `${driver} is above what the price needs on the latest mapped read.` : "The latest mapped read supports the holding.",
       tone: "good",
+      driverId,
       driverLabel: driver,
       priceNeeds: bar,
       trend,
@@ -219,6 +223,7 @@ function evidenceRead(coverage: ConvictionCoverage | null, symbol: string | null
       label: "The read does not yet clear the bar",
       detail: driver ? `${driver} is below what the price appears to need. Keeping a large size needs a stronger reason.` : "The current read is below the required bar.",
       tone: "bad",
+      driverId,
       driverLabel: driver,
       priceNeeds: bar,
       trend,
@@ -233,6 +238,7 @@ function evidenceRead(coverage: ConvictionCoverage | null, symbol: string | null
       label: "Read available, decision not recorded",
       detail: driver ? `${driver} is the driver to inspect before deciding the final size.` : "There is research context, but no user-authored decision yet.",
       tone: "warn",
+      driverId,
       driverLabel: driver,
       priceNeeds: bar,
       trend,

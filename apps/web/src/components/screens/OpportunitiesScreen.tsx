@@ -30,7 +30,7 @@ import {
 } from "@/lib/client";
 import type { Decision, MarketRead } from "@/lib/client";
 import { MarketReadCard } from "@/components/screens/MarketReadCard";
-import type { UnifiedOpportunity, OpportunitiesResponse, WatchlistItem, EnrichedHolding, IdeaCandidate, IdeaCandidateReason } from "@/lib/types";
+import type { UnifiedOpportunity, OpportunitiesResponse, WatchlistItem, EnrichedHolding, IdeaCandidate, IdeaCandidateReason, ConvictionCoverage } from "@/lib/types";
 import { IpoPanel } from "@/components/opportunities/IpoPanel";
 import { OpportunityCard, type ResearchContext } from "@/components/opportunities/OpportunityCard";
 import { useWatchlist } from "@/providers/WatchlistProvider";
@@ -52,6 +52,12 @@ import { applyDecisionPreferences, applyResearchPreferences, useWorkspacePrefere
 import { trackEvent } from "@/providers/PostHogProvider";
 import { makeRankedInsight } from "@/lib/insightPolicy";
 import { InsightFeedback } from "@/components/insights/InsightFeedback";
+import {
+  buildDecisionWatchNotifications,
+  decisionRecordSummary,
+  primaryDecisionNotification,
+  type DecisionWatchNotification,
+} from "@/lib/decisionWatch";
 
 export type OppView = "ideas" | "themes" | "saved" | "sectors" | "macro" | "ipo";
 
@@ -112,6 +118,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
   const [wlLoading, setWlLoading] = useState(false);
   const [decisionItems, setDecisionItems] = useState<Decision[]>([]);
   const [decisionsLoading, setDecisionsLoading] = useState(false);
+  const [decisionCoverage, setDecisionCoverage] = useState<ConvictionCoverage | null>(null);
   const [marketRead, setMarketRead] = useState<MarketRead | null>(null);
   const [screenedCandidateCount, setScreenedCandidateCount] = useState(0);
   const [discoveryOpen, setDiscoveryOpen] = useState(false);
@@ -242,9 +249,12 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
     if (view !== "saved") return;
     let cancelled = false;
     setDecisionsLoading(true);
-    getDecisionRecord()
-      .then((record) => { if (!cancelled) setDecisionItems(record?.decisions ?? []); })
-      .catch(() => { if (!cancelled) setDecisionItems([]); })
+    Promise.allSettled([getDecisionRecord(), getConvictionCoverage()])
+      .then(([recordResult, coverageResult]) => {
+        if (cancelled) return;
+        setDecisionItems(recordResult.status === "fulfilled" ? recordResult.value?.decisions ?? [] : []);
+        setDecisionCoverage(coverageResult.status === "fulfilled" ? coverageResult.value : null);
+      })
       .finally(() => { if (!cancelled) setDecisionsLoading(false); });
     return () => { cancelled = true; };
   }, [view]);
@@ -355,6 +365,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
       {view === "saved" && (
         <WatchSurface
           decisions={decisionItems}
+          coverage={decisionCoverage}
           savedReads={wlItems}
           loading={decisionsLoading || wlLoading}
           standalone={hideTabs}
@@ -1475,6 +1486,7 @@ function WatchStat({ label, value, detail, tone = "neutral" }: {
 
 function WatchSurface({
   decisions,
+  coverage,
   savedReads,
   loading,
   standalone,
@@ -1483,6 +1495,7 @@ function WatchSurface({
   onUpdateDecision,
 }: {
   decisions: Decision[];
+  coverage: ConvictionCoverage | null;
   savedReads: WatchlistItem[];
   loading: boolean;
   standalone: boolean;
@@ -1492,10 +1505,14 @@ function WatchSurface({
 }) {
   const userDecisions = decisions.filter((decision) => decision.decision_kind === "portfolio_policy");
   const companyViews = decisions.filter((decision) => decision.decision_kind !== "portfolio_policy");
-  const due = decisions.filter((decision) => decision.state === "due");
-  const quietUserDecisions = userDecisions.filter((decision) => decision.state === "open");
+  const notificationsFor = (decision: Decision) => buildDecisionWatchNotifications(decision, coverage);
+  const needsAttention = (decision: Decision) => decision.state === "due" || (
+    decision.state !== "resolved" && notificationsFor(decision).some((item) => item.status === "attention")
+  );
+  const due = decisions.filter(needsAttention);
+  const quietUserDecisions = userDecisions.filter((decision) => decision.state === "open" && !needsAttention(decision));
   const resolvedUserDecisions = userDecisions.filter((decision) => decision.state === "resolved");
-  const quietCompanyViews = companyViews.filter((decision) => decision.state !== "due");
+  const quietCompanyViews = companyViews.filter((decision) => !needsAttention(decision));
   const hasAnything = decisions.length > 0 || savedReads.length > 0;
   const openCount = decisions.filter((decision) => decision.state === "open").length;
   const watchCoverage = [
@@ -1512,11 +1529,14 @@ function WatchSurface({
   const priorityCompanyViews = scheduledCompanyViews.slice(0, 3);
   const priorityIds = new Set(priorityCompanyViews.map((decision) => String(decision.id)));
   const remainingCompanyViews = quietCompanyViews.filter((decision) => !priorityIds.has(String(decision.id)));
+  const firstAlert = due[0] ? primaryDecisionNotification(notificationsFor(due[0])) : null;
   const watchInsight = due.length > 0
     ? makeRankedInsight({
-      id: `watch:due:${due[0]?.id ?? "record"}`,
-      headline: `${due[0]?.symbol === "PORTFOLIO" ? "A portfolio decision" : due[0]?.symbol ?? "A saved decision"} crossed a condition and needs review.`,
-      whyItMatters: due[0]?.revisit_conditions?.[0] ?? due[0]?.revisit_condition ?? "The saved reason or target may no longer fit the latest evidence.",
+      id: `watch:due:${due[0]?.id ?? "record"}:${firstAlert?.id ?? "scheduled"}`,
+      headline: firstAlert?.title ?? `${due[0]?.symbol === "PORTFOLIO" ? "A portfolio decision" : due[0]?.symbol ?? "A saved decision"} crossed a condition and needs review.`,
+      whyItMatters: firstAlert
+        ? `${firstAlert.whyItMatters} ${firstAlert.action}`
+        : due[0]?.revisit_conditions?.[0] ?? due[0]?.revisit_condition ?? "The saved reason or target may no longer fit the latest evidence.",
       dimensions: { novelty: 0.96, materiality: 0.9, decisionLeverage: 1, confidence: 0.92, obviousness: 0 },
     })
     : nextScheduled
@@ -1581,12 +1601,12 @@ function WatchSurface({
             />
           </section>
 
-          {due.length > 0 && <DecisionWatchGroup title="Needs attention" items={due} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />}
-          {quietUserDecisions.length > 0 && <DecisionWatchGroup title="Quiet decisions" items={quietUserDecisions} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />}
-          {resolvedUserDecisions.length > 0 && <DecisionWatchGroup title="Resolved decisions" items={resolvedUserDecisions} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />}
+          {due.length > 0 && <DecisionWatchGroup title="Needs attention" items={due} coverage={coverage} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />}
+          {quietUserDecisions.length > 0 && <DecisionWatchGroup title="Quiet decisions" items={quietUserDecisions} coverage={coverage} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />}
+          {resolvedUserDecisions.length > 0 && <DecisionWatchGroup title="Resolved decisions" items={resolvedUserDecisions} coverage={coverage} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />}
 
           {priorityCompanyViews.length > 0 && (
-            <DecisionWatchGroup title="Next company checks" items={priorityCompanyViews} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />
+            <DecisionWatchGroup title="Next company checks" items={priorityCompanyViews} coverage={coverage} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />
           )}
 
           {remainingCompanyViews.length > 0 && (
@@ -1596,7 +1616,7 @@ function WatchSurface({
               </summary>
               <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
                 {remainingCompanyViews.map((decision) => (
-                  <DecisionWatchRow key={String(decision.id)} decision={decision} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />
+                  <DecisionWatchRow key={String(decision.id)} decision={decision} coverage={coverage} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />
                 ))}
               </div>
             </details>
@@ -1622,9 +1642,10 @@ function WatchSurface({
   );
 }
 
-function DecisionWatchGroup({ title, items, onOpenResearch, onUpdateDecision }: {
+function DecisionWatchGroup({ title, items, coverage, onOpenResearch, onUpdateDecision }: {
   title: string;
   items: Decision[];
+  coverage: ConvictionCoverage | null;
   onOpenResearch: (symbol: string) => void;
   onUpdateDecision: (decision: Decision, status: "quiet" | "revisited" | "resolved", outcome?: "retired" | null) => Promise<void>;
 }) {
@@ -1635,14 +1656,15 @@ function DecisionWatchGroup({ title, items, onOpenResearch, onUpdateDecision }: 
         <span style={{ color: "var(--muted)", fontSize: "0.7rem" }}>{items.length}</span>
       </div>
       <div style={{ display: "grid", gap: 8 }}>
-        {items.map((decision) => <DecisionWatchRow key={String(decision.id)} decision={decision} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />)}
+        {items.map((decision) => <DecisionWatchRow key={String(decision.id)} decision={decision} coverage={coverage} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />)}
       </div>
     </section>
   );
 }
 
-function DecisionWatchRow({ decision, onOpenResearch, onUpdateDecision }: {
+function DecisionWatchRow({ decision, coverage, onOpenResearch, onUpdateDecision }: {
   decision: Decision;
+  coverage: ConvictionCoverage | null;
   onOpenResearch: (symbol: string) => void;
   onUpdateDecision: (decision: Decision, status: "quiet" | "revisited" | "resolved", outcome?: "retired" | null) => Promise<void>;
 }) {
@@ -1650,8 +1672,12 @@ function DecisionWatchRow({ decision, onOpenResearch, onUpdateDecision }: {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const stateTone = decision.state === "due" ? "var(--tone-warn)" : decision.state === "resolved" ? "var(--tone-good)" : "var(--accent-text)";
-  const statusLabel = decision.state === "due"
+  const notifications = isPolicy ? buildDecisionWatchNotifications(decision, coverage) : [];
+  const primaryNotification = primaryDecisionNotification(notifications);
+  const recordSummary = decisionRecordSummary(decision);
+  const liveAttention = notifications.some((item) => item.status === "attention");
+  const stateTone = decision.state === "due" || liveAttention ? "var(--tone-warn)" : decision.state === "resolved" ? "var(--tone-good)" : "var(--accent-text)";
+  const statusLabel = decision.state === "due" || liveAttention
     ? "Needs review"
     : decision.state === "resolved"
       ? "Resolved"
@@ -1695,13 +1721,22 @@ function DecisionWatchRow({ decision, onOpenResearch, onUpdateDecision }: {
       </div>
       <div style={{ display: "grid", gap: 5, minWidth: 0, flex: "1 1 260px" }}>
         <div style={{ color: "var(--text)", fontSize: "0.8rem", lineHeight: 1.5 }}>
-          <strong style={{ textTransform: "capitalize" }}>{decision.action || "recorded"}</strong>
-          {target != null ? ` to ${(target * 100).toFixed(1)}%` : ""}
-          {decision.reason ? ` · ${decision.reason}` : ""}
+          {recordSummary?.statement ? (
+            <strong>{recordSummary.statement}</strong>
+          ) : (
+            <>
+              <strong style={{ textTransform: "capitalize" }}>{decision.action || "recorded"}</strong>
+              {target != null ? ` to ${(target * 100).toFixed(1)}%` : ""}
+              {decision.reason ? ` · ${decision.reason}` : ""}
+            </>
+          )}
         </div>
         <div style={{ color: conditions.length ? "var(--text-2)" : "var(--muted)", fontSize: "0.74rem", lineHeight: 1.5 }}>
           <span style={{ fontWeight: 700 }}>Next check: </span>{conditions[0] || "No revisit condition recorded."}
         </div>
+        {isPolicy && primaryNotification && (
+          <DecisionConditionAlert notification={primaryNotification} count={notifications.length} />
+        )}
       </div>
       <div style={{ display: "grid", gap: 7, justifyItems: "end", marginLeft: "auto" }}>
         <button type="button" onClick={open} style={{ font: "inherit", fontSize: "0.72rem", fontWeight: 700, color: "var(--accent-text)", background: "transparent", border: 0, padding: "3px 0", cursor: "pointer", whiteSpace: "nowrap" }}>
@@ -1729,6 +1764,42 @@ function DecisionWatchRow({ decision, onOpenResearch, onUpdateDecision }: {
         </div>
       )}
     </article>
+  );
+}
+
+function DecisionConditionAlert({ notification, count }: { notification: DecisionWatchNotification; count: number }) {
+  const tone = notification.status === "attention"
+    ? "var(--tone-warn)"
+    : notification.status === "changed"
+      ? "var(--accent-text)"
+      : notification.status === "unavailable"
+        ? "var(--tone-bad)"
+        : "var(--tone-good)";
+  const status = notification.status === "attention"
+    ? "Action warranted"
+    : notification.status === "changed"
+      ? "Changed"
+      : notification.status === "manual"
+        ? "Manual check"
+        : notification.status === "unavailable"
+          ? "Data unavailable"
+          : "Quiet";
+  return (
+    <div
+      data-decision-watch-alert
+      data-status={notification.status}
+      style={{ display: "grid", gap: 7, marginTop: 4, borderLeft: `3px solid ${tone}`, padding: "9px 10px", background: "var(--card2)", borderRadius: 6 }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline", flexWrap: "wrap" }}>
+        <strong style={{ color: "var(--text)", fontSize: "0.78rem" }}>{notification.title}</strong>
+        <span style={{ color: tone, fontSize: "0.64rem", fontWeight: 750 }}>{status} · {count} condition{count === 1 ? "" : "s"}</span>
+      </div>
+      <div style={{ display: "grid", gap: 4, color: "var(--text-2)", fontSize: "0.72rem", lineHeight: 1.5 }}>
+        <span><b style={{ color: "var(--text)" }}>What changed:</b> {notification.whatChanged}</span>
+        <span><b style={{ color: "var(--text)" }}>Why it matters:</b> {notification.whyItMatters}</span>
+        <span><b style={{ color: "var(--text)" }}>Action now:</b> {notification.action}</span>
+      </div>
+    </div>
   );
 }
 

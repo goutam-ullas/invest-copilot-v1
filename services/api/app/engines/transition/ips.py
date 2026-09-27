@@ -384,6 +384,23 @@ def render_markdown(user_id: str, plan_id: int) -> dict:
         )
         lines.append("")
 
+        evidence = current.get("evidence") or {}
+        record = evidence.get("decision_record") if isinstance(evidence, dict) else None
+        record = record if isinstance(record, dict) else {}
+        statement = str(record.get("statement") or "").strip()
+        if statement:
+            lines.append("## Decision")
+            lines.append("")
+            lines.append(f"> **{statement}**")
+            lines.append("")
+            tax_cost = record.get("estimated_tax_cost")
+            if isinstance(tax_cost, (int, float)):
+                currency = str((evidence.get("live_decision_impact") or {}).get("currency") or "USD")
+                lines.append(f"Estimated tax cost on the accepted route: **{currency} {float(tax_cost):,.0f}**.")
+            else:
+                lines.append("Estimated tax cost on the accepted route: *not available from complete lots.*")
+            lines.append("")
+
         lines.append("## What I will hold")
         lines.append("")
         if ordered:
@@ -406,6 +423,31 @@ def render_markdown(user_id: str, plan_id: int) -> dict:
         lines.append("")
         lines.append((current.get("rationale") or "").strip() or "*Not recorded.*")
         lines.append("")
+
+        evidence_used = record.get("evidence_used") or []
+        if isinstance(evidence_used, list) and evidence_used:
+            lines.append("## Evidence used")
+            lines.append("")
+            for item in evidence_used:
+                if not isinstance(item, dict):
+                    continue
+                label = str(item.get("label") or "Evidence")
+                detail = str(item.get("detail") or "").strip()
+                source = str(item.get("source") or "").strip()
+                lines.append(f"- **{label}**: {detail}" + (f" Source: {source}." if source else ""))
+            lines.append("")
+
+        alternatives = record.get("alternatives_considered") or []
+        if isinstance(alternatives, list) and alternatives:
+            lines.append("## Alternatives considered")
+            lines.append("")
+            for alternative in alternatives:
+                if not isinstance(alternative, dict):
+                    continue
+                chosen = " — **chosen**" if alternative.get("selected") else ""
+                consequence = str(alternative.get("consequence") or "").strip()
+                lines.append(f"- **{alternative.get('label') or 'Alternative'}**{chosen}" + (f": {consequence}" if consequence else ""))
+            lines.append("")
 
         lines.append("## When I will rebalance")
         lines.append("")
@@ -436,12 +478,11 @@ def render_markdown(user_id: str, plan_id: int) -> dict:
             lines.append("*Nothing recorded. This is the section worth going back to fill in.*")
         lines.append("")
 
-        evidence = current.get("evidence") or {}
-        if evidence:
-            lines.append("## What I was looking at when I decided")
+        personal_note = str(record.get("personal_note") or "").strip()
+        if personal_note:
+            lines.append("## Personal note")
             lines.append("")
-            for key, value in evidence.items():
-                lines.append(f"- **{_label(str(key))}**: {value}")
+            lines.append(personal_note)
             lines.append("")
 
         if history:

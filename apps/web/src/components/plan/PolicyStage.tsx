@@ -39,6 +39,11 @@ import { PolicyDocument } from "./PolicyDocument";
 import { Card, Caveat, ErrorNote, SectionHeading, money, pct } from "./shared";
 import { primaryButton } from "./shared";
 import { trackEvent } from "@/providers/PostHogProvider";
+import {
+  inferConditionPurpose,
+  type DecisionConditionPurpose,
+  type DecisionWatchCondition,
+} from "@/lib/decisionWatch";
 
 const CADENCES: [string, string][] = [
   ["quarterly", "Every quarter"],
@@ -55,6 +60,32 @@ const REVISIT_SUGGESTIONS = [
 ];
 
 const ROUTE_INPUT_RATIONALE = "Target selected for route pricing.";
+
+function decisionStatementFor(
+  impact: PlanDecisionImpact | null | undefined,
+  concentration: TrueConcentration | null | undefined,
+  nameLimit: number | null,
+): string {
+  const symbol = impact?.symbol ?? concentration?.symbol ?? null;
+  if (symbol && impact?.targetWeight != null) {
+    const current = impact.currentWeight;
+    if (current != null && impact.targetWeight > current + 0.0005) {
+      return `I will build ${symbol} toward ${pct(impact.targetWeight, 1)} of this portfolio, subject to the evidence and funding source in this record.`;
+    }
+    if (current != null && impact.targetWeight < current - 0.0005) {
+      return `I will hold ${symbol} at no more than ${pct(impact.targetWeight, 1)} of this portfolio.`;
+    }
+    return `I will keep ${symbol} near ${pct(impact.targetWeight, 1)} of this portfolio while the recorded evidence still holds.`;
+  }
+  if (nameLimit != null) return `I will hold no single company above ${nameLimit}% of this portfolio.`;
+  return "I will hold the target mix recorded below and revisit it only when one of my saved conditions changes.";
+}
+
+function dateAfterDays(days: number): string {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + Math.max(0, Math.round(days)));
+  return date.toISOString().slice(0, 10);
+}
 
 export function PolicyStage({
   plan,
@@ -96,6 +127,9 @@ export function PolicyStage({
   const [cadence, setCadence] = React.useState("annual");
   const [revisit, setRevisit] = React.useState<string[]>([]);
   const [draftLine, setDraftLine] = React.useState("");
+  const [draftPurpose, setDraftPurpose] = React.useState<DecisionConditionPurpose>("reconsider");
+  const [conditionPurposes, setConditionPurposes] = React.useState<Record<string, DecisionConditionPurpose>>({});
+  const [personalNote, setPersonalNote] = React.useState("");
   const [ips, setIps] = React.useState<{ current: IpsVersion; history: IpsVersion[]; note: string } | null>(null);
   const [currentMix, setCurrentMix] = React.useState<PositionSeed | null>(null);
   const [saving, setSaving] = React.useState(false);
@@ -112,6 +146,13 @@ export function PolicyStage({
         if (res.current.single_name_limit_pct != null) setNameLimit(Number(res.current.single_name_limit_pct));
         setCadence(res.current.review_cadence);
         setRevisit(res.current.revisit ?? []);
+        const savedConditions = Array.isArray(res.current.evidence?.watch_conditions)
+          ? res.current.evidence.watch_conditions as DecisionWatchCondition[]
+          : [];
+        setConditionPurposes(Object.fromEntries(savedConditions
+          .filter((condition) => condition.kind === "authored" && condition.condition)
+          .map((condition) => [condition.condition, condition.purpose])));
+        setPersonalNote(String(res.current.evidence?.decision_record?.personal_note ?? ""));
       })
       .catch(() => undefined);
     return () => { cancelled = true; };
@@ -160,14 +201,86 @@ export function PolicyStage({
     rationale.trim() || plan.rationale?.trim() || ROUTE_INPUT_RATIONALE
   ), [plan.rationale, rationale]);
 
+  const decisionStatement = decisionStatementFor(decisionImpact, concentration, nameLimit);
+  const watchConditions: DecisionWatchCondition[] = [];
+  const watchSymbol = decisionImpact?.symbol ?? concentration?.symbol ?? null;
+  if (watchSymbol && decisionImpact?.targetWeight != null) {
+    watchConditions.push({
+      id: `position:${watchSymbol}`,
+      kind: "position_max",
+      purpose: "trim",
+      label: `${watchSymbol} position size`,
+      condition: `${watchSymbol} exceeds the recorded ${pct(decisionImpact.targetWeight, 1)} maximum.`,
+      symbol: watchSymbol,
+      threshold: decisionImpact.targetWeight,
+      baseline: decisionImpact.currentWeight,
+      source: "Current portfolio and saved target",
+    });
+  }
+  if (watchSymbol && decisionImpact?.evidence.driverId && decisionImpact.evidence.driverLabel) {
+    watchConditions.push({
+      id: `driver:${watchSymbol}:${decisionImpact.evidence.driverId}`,
+      kind: "driver_bar",
+      purpose: decisionImpact.evidence.state === "below" ? "increase" : "trim",
+      label: `${decisionImpact.evidence.driverLabel} versus the price-needed bar`,
+      condition: `${decisionImpact.evidence.driverLabel} crosses the level the current price requires.`,
+      symbol: watchSymbol,
+      driver_id: decisionImpact.evidence.driverId,
+      driver_label: decisionImpact.evidence.driverLabel,
+      saved_bar: decisionImpact.evidence.priceNeeds,
+      saved_print: decisionImpact.evidence.lastPrint,
+      saved_state: decisionImpact.evidence.state,
+      source: "Decision-specific company read",
+    });
+  }
+  if (decisionImpact?.hidden.themeLabel && decisionImpact.hidden.themeWeight != null && decisionImpact.hidden.themeTopHoldings.length > 0) {
+    watchConditions.push({
+      id: `cluster:${decisionImpact.hidden.themeLabel}`,
+      kind: "cluster_max",
+      purpose: "reconsider",
+      label: `${decisionImpact.hidden.themeLabel} exposure`,
+      condition: `${decisionImpact.hidden.themeLabel} exposure re-expands through this or a correlated holding.`,
+      symbol: watchSymbol,
+      symbols: decisionImpact.hidden.themeTopHoldings,
+      baseline: decisionImpact.hidden.themeWeight,
+      threshold: Math.min(1, decisionImpact.hidden.themeWeight + 0.03),
+      source: "Portfolio exposure map",
+    });
+  }
+  (route?.lots_approaching_long_term ?? []).slice(0, 3).forEach((lot) => {
+    watchConditions.push({
+      id: `tax:${lot.symbol}:${lot.lot_id}`,
+      kind: "tax_date",
+      purpose: "reconsider",
+      label: `${lot.symbol} lower-tax date`,
+      condition: `${lot.symbol} lot ${lot.lot_id} reaches its lower-tax date.`,
+      symbol: lot.symbol,
+      due_on: dateAfterDays(lot.days_to_long_term),
+      source: "Saved tax-lot route",
+    });
+  });
+  revisit.forEach((condition, index) => {
+    watchConditions.push({
+      id: `authored:${index}`,
+      kind: "authored",
+      purpose: conditionPurposes[condition] ?? inferConditionPurpose(condition),
+      label: "Your written condition",
+      condition,
+      symbol: watchSymbol,
+      source: "Decision record",
+    });
+  });
+
   const decisionEvidence = React.useCallback(() => {
+    const capturedAt = new Date().toISOString();
     const evidence: Record<string, any> = {
       source: "plan_page",
-      captured_at: new Date().toISOString(),
+      captured_at: capturedAt,
     };
     if (decisionImpact) {
       evidence.live_decision_impact = {
         symbol: decisionImpact.symbol,
+        currency: decisionImpact.currency,
         current_weight: decisionImpact.currentWeight,
         target_weight: decisionImpact.targetWeight,
         change_weight: decisionImpact.changeWeight,
@@ -189,9 +302,16 @@ export function PolicyStage({
           evidence_backed_dollars: decisionImpact.replacement.scenario.evidenceBackedDollars,
         } : null,
         research_support: decisionImpact.evidence.label,
+        research_detail: decisionImpact.evidence.detail,
+        research_driver_id: decisionImpact.evidence.driverId ?? null,
         research_driver: decisionImpact.evidence.driverLabel ?? null,
+        research_price_needs: decisionImpact.evidence.priceNeeds ?? null,
+        research_trend: decisionImpact.evidence.trend ?? null,
+        research_last_print: decisionImpact.evidence.lastPrint ?? null,
+        research_state: decisionImpact.evidence.state ?? null,
         hidden_theme: decisionImpact.hidden.themeLabel,
         hidden_theme_weight: decisionImpact.hidden.themeWeight,
+        hidden_theme_holdings: decisionImpact.hidden.themeTopHoldings,
         correlated_weight: decisionImpact.hidden.correlatedWeight,
         data_gaps: decisionImpact.dataGaps,
       };
@@ -221,8 +341,61 @@ export function PolicyStage({
         notable: concentration.notable,
       };
     }
+    const alternatives = [
+      {
+        id: "hold",
+        label: "Hold at the current size",
+        selected: Boolean(route?.already_at_target),
+        estimated_tax: 0,
+        total_cost: 0,
+        consequence: decisionImpact?.currentWeight != null
+          ? `Keep ${pct(decisionImpact.currentWeight, 1)} in ${decisionImpact.symbol ?? "the focused holding"} and retain the current concentration risk.`
+          : "Keep the current portfolio and its existing exposure.",
+      },
+      ...(route?.routes ?? []).map((candidate) => ({
+        id: `route:${candidate.years}`,
+        label: candidate.label,
+        selected: routeChoice?.years === candidate.years,
+        estimated_tax: candidate.total_estimated_tax,
+        total_cost: candidate.total_cost_of_route,
+        consequence: candidate.exposure_note,
+      })),
+    ];
+    const evidenceUsed = [
+      decisionImpact ? {
+        label: "Portfolio size and downside",
+        detail: `${decisionImpact.symbol ?? "The focused holding"} moves from ${pct(decisionImpact.currentWeight, 1)} to ${pct(decisionImpact.targetWeight, 1)}; a 30% name drawdown changes from ${pct(Math.abs(decisionImpact.drawdownBefore ?? 0), 1)} to ${pct(Math.abs(decisionImpact.drawdownAfter ?? 0), 1)} of the portfolio.`,
+        source: "Current portfolio and target",
+      } : null,
+      decisionImpact ? {
+        label: decisionImpact.evidence.label,
+        detail: decisionImpact.evidence.driverLabel
+          ? `${decisionImpact.evidence.driverLabel}: latest ${pct(decisionImpact.evidence.lastPrint, 1)}, trend ${pct(decisionImpact.evidence.trend, 1)}, price needs ${pct(decisionImpact.evidence.priceNeeds, 1)}.`
+          : decisionImpact.evidence.detail,
+        source: "Decision-specific company read",
+      } : null,
+      routeChoice ? {
+        label: "Accepted route",
+        detail: `${routeChoice.label}${routeChoice.totalCost != null ? ` with ${money(routeChoice.totalCost, plan.base_currency)} estimated explicit cost` : ""}.`,
+        source: "Tax-lot route comparison",
+      } : null,
+      decisionImpact?.hidden.themeLabel && decisionImpact.hidden.themeWeight != null ? {
+        label: "Related exposure",
+        detail: `${pct(decisionImpact.hidden.themeWeight, 1)} remains tied to ${decisionImpact.hidden.themeLabel}.`,
+        source: "Portfolio exposure map",
+      } : null,
+    ].filter(Boolean);
+    evidence.decision_record = {
+      statement: decisionStatement,
+      decided_at: capturedAt,
+      personal_note: personalNote.trim() || null,
+      estimated_tax_cost: routeChoice?.estimatedTax ?? decisionImpact?.taxPoint?.estimated_tax ?? null,
+      evidence_used: evidenceUsed,
+      alternatives_considered: alternatives,
+    };
+    evidence.watch_conditions = watchConditions;
     return evidence;
-  }, [concentration, decisionImpact, route, routeChoice]);
+  }, [concentration, decisionImpact, decisionStatement, personalNote, plan.base_currency, route, routeChoice, watchConditions]);
 
   const dynamicRevisitSuggestions = React.useMemo(() => {
     const lines: string[] = [];
@@ -493,14 +666,16 @@ export function PolicyStage({
         <PolicyContextCard mode="final" concentration={concentration} taxCost={taxCost} route={route} routeChoice={routeChoice} currency={plan.base_currency} />
         {decisionImpact && <DecisionSummaryCard mode="final" impact={decisionImpact} />}
         <DecisionRecordPreview
+          decisionStatement={decisionStatement}
           decisionImpact={decisionImpact}
-          concentration={concentration}
           route={route}
           routeChoice={routeChoice}
           revisit={revisit}
           suggestedRevisit={dynamicRevisitSuggestions}
           nameLimit={nameLimit}
           currency={plan.base_currency}
+          personalNote={personalNote}
+          watchConditions={watchConditions}
         />
 
       <div style={{ display: "grid", gap: SPACE.xl, gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))" }}>
@@ -618,23 +793,35 @@ export function PolicyStage({
                 written honestly.
               </div>
               {revisit.map((line, index) => (
-                <div key={index} style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
+                <div key={index} style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                  <span style={{ ...TYPE.caption, color: "var(--accent-text)", border: "1px solid var(--accent-border, var(--border))", borderRadius: 999, padding: "2px 7px", whiteSpace: "nowrap", textTransform: "capitalize" }}>
+                    {conditionPurposes[line] ?? inferConditionPurpose(line)}
+                  </span>
                   <span style={{ ...TYPE.body, flex: 1 }}>{line}</span>
                   <button type="button"
-                    onClick={() => setRevisit((prev) => prev.filter((_, i) => i !== index))}
+                    onClick={() => {
+                      setRevisit((prev) => prev.filter((_, i) => i !== index));
+                      setConditionPurposes((prev) => {
+                        const next = { ...prev };
+                        delete next[line];
+                        return next;
+                      });
+                    }}
                     aria-label={`Remove: ${line}`}
                     style={{ appearance: "none", background: "none", border: "none", color: "var(--muted)", cursor: "pointer" }}>
                     ×
                   </button>
                 </div>
               ))}
-              <div style={{ display: "flex", gap: 6 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto auto", gap: 6 }}>
                 <input
                   value={draftLine}
                   onChange={(e) => setDraftLine(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && draftLine.trim()) {
-                      setRevisit((prev) => [...prev, draftLine.trim()]);
+                      const line = draftLine.trim();
+                      setRevisit((prev) => [...prev, line]);
+                      setConditionPurposes((prev) => ({ ...prev, [line]: draftPurpose }));
                       setDraftLine("");
                     }
                   }}
@@ -646,10 +833,22 @@ export function PolicyStage({
                     padding: "5px 9px", fontSize: "0.76rem",
                   }}
                 />
+                <select
+                  aria-label="What this condition could justify"
+                  value={draftPurpose}
+                  onChange={(event) => setDraftPurpose(event.target.value as DecisionConditionPurpose)}
+                  style={{ ...selectStyle, minWidth: 108 }}
+                >
+                  <option value="increase">Increase</option>
+                  <option value="trim">Trim</option>
+                  <option value="reconsider">Reconsider</option>
+                </select>
                 <button type="button"
                   onClick={() => {
                     if (!draftLine.trim()) return;
-                    setRevisit((prev) => [...prev, draftLine.trim()]);
+                    const line = draftLine.trim();
+                    setRevisit((prev) => [...prev, line]);
+                    setConditionPurposes((prev) => ({ ...prev, [line]: draftPurpose }));
                     setDraftLine("");
                   }}
                   style={{ ...chip, borderStyle: "solid" }}>
@@ -659,7 +858,10 @@ export function PolicyStage({
               <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
                 {[...dynamicRevisitSuggestions, ...REVISIT_SUGGESTIONS].filter((s, index, all) => all.indexOf(s) === index && !revisit.includes(s)).map((s) => (
                   <button key={s} type="button"
-                    onClick={() => setRevisit((prev) => [...prev, s])}
+                    onClick={() => {
+                      setRevisit((prev) => [...prev, s]);
+                      setConditionPurposes((prev) => ({ ...prev, [s]: inferConditionPurpose(s) }));
+                    }}
                     style={{ ...chip, textAlign: "left", maxWidth: 250 }}>
                     + {s}
                   </button>
@@ -670,6 +872,32 @@ export function PolicyStage({
                   Add at least one condition, so the plan has a trigger instead of “nothing recorded.”
                 </div>
               )}
+            </div>
+          </Card>
+
+          <Card>
+            <div style={{ display: "grid", gap: SPACE.sm }}>
+              <label htmlFor="decision-personal-note" style={{ display: "grid", gap: 4 }}>
+                <span style={TYPE.microLabel}>Personal note (optional)</span>
+                <span style={{ ...TYPE.caption, maxWidth: "58ch" }}>
+                  Context you will want when this decision comes back, without turning it into another rule.
+                </span>
+              </label>
+              <textarea
+                id="decision-personal-note"
+                aria-label="Optional personal note"
+                value={personalNote}
+                onChange={(event) => setPersonalNote(event.target.value)}
+                rows={3}
+                maxLength={1200}
+                placeholder="For example: I am comfortable taking a year to complete this because the cash is not needed before 2029."
+                style={{
+                  background: "var(--input-bg, var(--card2))", color: "var(--text)",
+                  border: "1px solid var(--border)", borderRadius: 8,
+                  padding: "10px 12px", fontSize: "0.8rem", lineHeight: 1.6,
+                  resize: "vertical", fontFamily: "inherit",
+                }}
+              />
             </div>
           </Card>
         </div>
@@ -900,37 +1128,30 @@ function DecisionSummaryCard({
 }
 
 function DecisionRecordPreview({
+  decisionStatement,
   decisionImpact,
-  concentration,
   route,
   routeChoice,
   revisit,
   suggestedRevisit,
   nameLimit,
   currency,
+  personalNote,
+  watchConditions,
 }: {
+  decisionStatement: string;
   decisionImpact?: PlanDecisionImpact | null;
-  concentration?: TrueConcentration | null;
   route?: TransitionPath | null;
   routeChoice?: RouteChoice | null;
   revisit: string[];
   suggestedRevisit: string[];
   nameLimit: number | null;
   currency: string;
+  personalNote: string;
+  watchConditions: DecisionWatchCondition[];
 }) {
-  const symbol = decisionImpact?.symbol ?? concentration?.symbol ?? "the selected holding";
-  const reduced = decisionImpact ? (decisionImpact.movedWeight ?? 0) > 0.0005 : false;
-  const added = decisionImpact ? (decisionImpact.addWeight ?? 0) > 0.0005 : false;
   const watchLines = revisit.length > 0 ? revisit : suggestedRevisit;
-  const decisionLine = decisionImpact
-    ? added
-      ? `${symbol} increases from ${pct(decisionImpact.currentWeight, 1)} to ${pct(decisionImpact.targetWeight, 1)}, with ${money(decisionImpact.dollarsAdded, decisionImpact.currency)} of new exposure to fund.`
-      : reduced
-        ? `${symbol} moves from ${pct(decisionImpact.currentWeight, 1)} to ${pct(decisionImpact.targetWeight, 1)}, freeing ${money(decisionImpact.dollarsReduced, decisionImpact.currency)} while keeping ${money(decisionImpact.dollarsKept, decisionImpact.currency)} invested.`
-        : `${symbol} stays at ${pct(decisionImpact.currentWeight, 1)} unless the written watch conditions are hit.`
-    : concentration?.ok && concentration.symbol
-      ? `${concentration.symbol} is ${pct(concentration.combined_weight ?? concentration.broker_weight, 1)} of the portfolio when this record is written.`
-      : "The saved record will be anchored to the target mix rather than a single company.";
+  const decisionLine = decisionStatement;
   const routeLine = routeChoice
     ? `${routeChoice.label}${routeChoice.totalCost != null ? `, with ${money(routeChoice.totalCost, currency)} estimated explicit cost` : ""}.`
     : route?.already_at_target
@@ -953,9 +1174,29 @@ function DecisionRecordPreview({
           <PreviewFact label="Decision" body={decisionLine} />
           <PreviewFact label="Route" body={routeLine} />
           <PreviewFact label="Size rule" body={limitLine} />
+          <PreviewFact
+            label="Evidence used"
+            body={decisionImpact?.evidence.driverLabel
+              ? `${decisionImpact.evidence.driverLabel}: latest ${pct(decisionImpact.evidence.lastPrint, 1)}, trend ${pct(decisionImpact.evidence.trend, 1)}, price needs ${pct(decisionImpact.evidence.priceNeeds, 1)}.`
+              : decisionImpact?.evidence.detail ?? "Portfolio target and route arithmetic are attached when saved."}
+          />
+          <PreviewFact
+            label="Alternatives considered"
+            body={route?.routes?.length
+              ? `Hold plus ${route.routes.map((candidate) => candidate.label).join(", ")}.`
+              : route?.already_at_target ? "Hold with no trade." : "Hold and the available route choices."}
+          />
+          <PreviewFact
+            label="Estimated tax"
+            body={routeChoice?.estimatedTax != null
+              ? `${money(routeChoice.estimatedTax, currency)} on the accepted route.`
+              : decisionImpact?.taxPoint?.estimated_tax != null
+                ? `${money(decisionImpact.taxPoint.estimated_tax, currency)} at the selected target.`
+                : "Not estimated from complete lots."}
+          />
         </div>
         <div style={{ display: "grid", gap: 6 }}>
-          <div style={TYPE.microLabel}>Watch conditions</div>
+          <div style={TYPE.microLabel}>Watch conditions · {watchConditions.length} monitorable or authored</div>
           {watchLines.length > 0 ? (
             <div style={{ display: "grid", gap: 6 }}>
               {watchLines.slice(0, 3).map((line) => (
@@ -970,6 +1211,7 @@ function DecisionRecordPreview({
             </div>
           )}
         </div>
+        {personalNote.trim() && <PreviewFact label="Personal note" body={personalNote.trim()} />}
       </div>
     </Card>
   );
