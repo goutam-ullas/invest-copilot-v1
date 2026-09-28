@@ -294,10 +294,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(SRC).toContain('url.hash = "portfolio"');
   });
 
-  it("routes the portfolio tax-cost CTA to the actual map, not the generic plan tab", () => {
-    expect(PORTFOLIO_SCREEN_SRC).toContain("requestTaxCostMapFocus();");
-    expect(PORTFOLIO_SCREEN_SRC).toContain("TAX_COST_MAP_HASH");
-    expect(PORTFOLIO_SCREEN_SRC).toContain("window.location.hash = TAX_COST_MAP_HASH");
+  it("routes the portfolio quick-check tax-cost CTA to the actual map, not the generic plan tab", () => {
     expect(SRC).toContain("const openTaxCostMap = useCallback");
     expect(SRC).toContain('navigate("strategy")');
     expect(SRC).toContain('changeView("plan")');
@@ -307,9 +304,8 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PLAN_SCREEN_SRC).toContain("taxMapUsefulReady");
     expect(PLAN_SCREEN_SRC).toContain("onTaxMapReady");
     expect(PLAN_SCREEN_SRC).toContain("(!taxMapFirstMode || taxMapUsefulReady)");
-    expect(PORTFOLIO_SCREEN_SRC).toContain("onOpenTaxCostMap");
-    expect(PORTFOLIO_SCREEN_SRC).toContain("portfolio_decision_header_open_tax_cost_map");
-    expect(PORTFOLIO_SCREEN_SRC).toContain("preloadTaxCostMap");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("onOpenTaxCostMap={holdings.length > 0 ? onOpenTaxCostMap : undefined}");
+    expect(PORTFOLIO_SCREEN_SRC).not.toContain("portfolio_decision_header_open_tax_cost_map");
     expect(PLAN_SCREEN_SRC).toContain("hasTaxCostMapFocus()");
     expect(PLAN_SCREEN_SRC).toContain("isTaxCostMapHash()");
     expect(PLAN_SCREEN_SRC).toContain("taxMapOnly");
@@ -368,7 +364,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(AUTH_LOADER_SRC).toContain('landing.setAttribute("inert", "")');
   });
 
-  it("keeps the portfolio-first decision header in the real product, not just demo", () => {
+  it("keeps one decision-first portfolio workspace without the legacy featured-read header", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain("function PortfolioDecisionInbox");
     expect(PORTFOLIO_SCREEN_SRC).toContain("applyDecisionPreferences(rawDecisionCandidates, preferences)");
     expect(PORTFOLIO_SCREEN_SRC).toContain("selectDecisionCandidate(candidate.id)");
@@ -387,14 +383,15 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain("portfolio_active_decision_lens");
     expect(PORTFOLIO_SCREEN_SRC).toContain("portfolio_active_decision_opened_in_plan");
     expect(GLOBALS_SRC).toContain(".portfolioActiveDecisionLens");
-    expect(PORTFOLIO_SCREEN_SRC).toContain("function PortfolioDecisionHeader");
-    expect(PORTFOLIO_SCREEN_SRC).toContain("const hasPortfolioForDecisionHeader = holdings.length > 0");
-    expect(PORTFOLIO_SCREEN_SRC).toContain("const hasRealPortfolio = !sampleActive && !isSampleHoldings(holdings) && hasPortfolioForDecisionHeader");
-    expect(PORTFOLIO_SCREEN_SRC).toContain("const showDecisionHeader = !holdingsOnly && (isDemoSession || hasPortfolioForDecisionHeader)");
-    expect(PORTFOLIO_SCREEN_SRC).toContain("isDemo={isDemoSession}");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("const hasPortfolioForDecisionWorkspace = holdings.length > 0");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("const hasRealPortfolio = !sampleActive && !isSampleHoldings(holdings) && hasPortfolioForDecisionWorkspace");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("const showDecisionWorkspace = !holdingsOnly && (isDemoSession || hasPortfolioForDecisionWorkspace)");
+    expect(PORTFOLIO_SCREEN_SRC).not.toContain("PortfolioDecisionHeader");
+    expect(PORTFOLIO_SCREEN_SRC).not.toContain("Start with the portfolio, then drill into the name that matters.");
+    expect(PORTFOLIO_SCREEN_SRC).not.toContain("Featured read");
+    expect(PORTFOLIO_SCREEN_SRC).not.toContain("portfolio_decision_header_");
     expect(PORTFOLIO_SCREEN_SRC).not.toContain("See it live");
     expect(PORTFOLIO_SCREEN_SRC).not.toContain("Portfolio first");
-    expect(PORTFOLIO_SCREEN_SRC).toContain("Start with ${focusSymbol}");
     expect(PORTFOLIO_SCREEN_SRC).toContain('holdingsCount={holdings.length}');
     expect(PORTFOLIO_SCREEN_SRC).toContain("Today's portfolio brief is preparing from your latest holdings.");
   });
@@ -427,7 +424,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
 
   it("carries the landing hero product-proof visual language into portfolio surfaces", () => {
     expect(APP_CSS_SRC).toContain("Portfolio product-proof visual language");
-    expect(APP_CSS_SRC).toContain(".portfolioDecisionHeader::before");
+    expect(APP_CSS_SRC).toContain(".portfolioActiveDecisionLens");
     expect(APP_CSS_SRC).toContain(".portfolioScreen .perfChartContainer");
     expect(APP_CSS_SRC).toContain(".portfolioScreen .coverageTableFrame");
     expect(APP_CSS_SRC).toContain("color-mix(in srgb, var(--card) 96%, var(--accent) 4%)");
@@ -657,13 +654,17 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(EXPECTATIONS_SRC).toContain("The model was refreshed on");
   });
 
-  it("keeps the demo portfolio proof-first on desktop without changing saved chat width", () => {
-    expect(SRC).toContain("proofFirstDemoPortfolio");
-    expect(SRC).toContain('proofFirstDemoPortfolio ? " demoPortfolioProofFirst" : ""');
+  it("uses one desktop canvas without changing the saved chat width", () => {
     expect(SRC).toContain('style={{ width: copilotWidth }}');
     expect(SRC).not.toContain("Math.min(copilotWidth, 380)");
     expect(SRC).not.toContain("effectiveCopilotWidth");
-    expect(GLOBALS_SRC).toContain(".demoPortfolioProofFirst .desktopCopilotCol");
+    expect(SRC).not.toContain("proofFirstDemoPortfolio");
+    const desktopSurfaces = APP_CSS_SRC.slice(
+      APP_CSS_SRC.indexOf('[data-rd="1"] .desktopCopilotCol'),
+      APP_CSS_SRC.indexOf('[data-rd="1"] .resizeHandle'),
+    );
+    expect(desktopSurfaces.match(/background:\s*var\(--workspace-canvas\)/g)).toHaveLength(2);
+    expect(desktopSurfaces).not.toContain("background: var(--workspace-panel)");
   });
 
   it("keeps Plan as a guided workspace beside stage-aware chat", () => {

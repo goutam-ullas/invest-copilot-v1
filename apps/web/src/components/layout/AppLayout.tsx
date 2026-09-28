@@ -543,8 +543,6 @@ export function AppLayout() {
     }
     return 600;
   });
-  const proofFirstDemoPortfolio =
-    isDemoSession && screen === "portfolio" && rightView === "portfolio" && !boardSymbol && !selectedSymbol && !compareSyms;
   const activePlanAssistantContext = planAssistantContext;
   const decisionContextForSymbol = useCallback((symbol?: string | null) => (
     decisionContextAppliesToSymbol(activePlanAssistantContext, symbol)
@@ -1324,7 +1322,7 @@ export function AppLayout() {
   return (
     <WatchlistProvider>
     <AnalysisRunsProvider>
-    <div className={`appLayout${leftRail ? " hasRail" : ""}${MOBILE_CHAT_HOME ? " mobileChatHome" : ""}${proofFirstDemoPortfolio ? " demoPortfolioProofFirst" : ""}`}>
+    <div className={`appLayout${leftRail ? " hasRail" : ""}${MOBILE_CHAT_HOME ? " mobileChatHome" : ""}`}>
       {/* 2026-05-20 — Phase C.1 background-mode UX. The
           AnalysisCompletionToast renders once when a backgrounded LA
           run finishes (driven by AnalysisRunsProvider). The

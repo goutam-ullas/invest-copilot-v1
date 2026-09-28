@@ -8,7 +8,7 @@ import {
   portfolioXray, portfolioImportCsv, portfolioPerformance,
   clearApiCache, getTaxUnrealized,
   fetchGoals, brokerConnections, fetchMorningBrief,
-  getExaminedConvictions, getOpenQuestions, preloadTaxCostMap,
+  getExaminedConvictions, getOpenQuestions,
 } from "@/lib/client";
 import type { EnrichedHolding, MorningBrief } from "@/lib/types";
 import { useRedesign } from "@/lib/useRedesign";
@@ -37,7 +37,6 @@ import { ManualConcentrationCheck } from "@/components/activation/ManualConcentr
 import { AnalysisTerminal, PortfolioSectionAsk } from "@/components/screens/AnalysisTerminal";
 import { PerformanceSection } from "@/components/portfolio/PerformanceSection";
 import { concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
-import { requestTaxCostMapFocus, TAX_COST_MAP_HASH } from "@/lib/taxCostFocus";
 import { buildWorkspaceOrganization, rankByWorkspacePriority, type WorkspaceDecisionCandidate, type WorkspaceHealthMetricId, type WorkspaceRead } from "@/lib/workspaceOrganizer";
 import { applyDecisionPreferences, applyHealthPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
 import { clearDemoHandoff, readDemoHandoff, type DemoHandoff } from "@/lib/demoHandoff";
@@ -154,189 +153,6 @@ function holdingWeightPct(h: EnrichedHolding | undefined, totalValue: number): n
 
 function topHolding(holdings: EnrichedHolding[], totalValue: number): EnrichedHolding | undefined {
   return [...holdings].sort((a, b) => holdingWeightPct(b, totalValue) - holdingWeightPct(a, totalValue))[0];
-}
-
-function topEffectiveExposure(holdings: EnrichedHolding[], totalValue: number, concentration: any) {
-  const lookThrough = concentration?.look_through || {};
-  const effectiveTop = Array.isArray(lookThrough?.effective_top_holdings) ? lookThrough.effective_top_holdings[0] : null;
-  if (effectiveTop?.symbol && Number.isFinite(Number(effectiveTop.weight_pct))) {
-    return {
-      symbol: String(effectiveTop.symbol).toUpperCase(),
-      weight: Number(effectiveTop.weight_pct),
-      basis: "effective exposure",
-    };
-  }
-  const maxSingle = concentration?.max_single;
-  if (maxSingle?.symbol && Number.isFinite(Number(maxSingle.weight))) {
-    const rawWeight = Number(maxSingle.weight);
-    return {
-      symbol: String(maxSingle.symbol).toUpperCase(),
-      weight: rawWeight > 1 ? rawWeight : rawWeight * 100,
-      basis: "largest holding",
-    };
-  }
-  const top = topHolding(holdings, totalValue);
-  return top
-    ? { symbol: top.symbol, weight: holdingWeightPct(top, totalValue), basis: "direct holding" }
-    : null;
-}
-
-function PortfolioDecisionHeader({
-  holdings,
-  totalValue,
-  concentration,
-  taxSplitBySymbol,
-  isDemo,
-  onOpenResearch,
-  onAsk,
-  onOpenTaxCostMap,
-}: {
-  holdings: EnrichedHolding[];
-  totalValue: number;
-  concentration?: any;
-  taxSplitBySymbol?: Record<string, { st: number; lt: number }>;
-  isDemo: boolean;
-  onOpenResearch: Props["onOpenResearch"];
-  onAsk: (prompt: string) => void;
-  onOpenTaxCostMap?: () => void;
-}) {
-  const top = topHolding(holdings, totalValue);
-  const exposure = topEffectiveExposure(holdings, totalValue, concentration);
-  const bySymbol = new Map(holdings.map((h) => [(h.symbol || "").toUpperCase(), h]));
-  const aiSymbols = ["NVDA", "TSM", "AVGO", "MSFT", "GOOGL", "META", "AMZN"];
-  const aiWeight = aiSymbols.reduce((sum, sym) => sum + Number(bySymbol.get(sym)?.current_weight || 0), 0);
-  const focusHolding = (isDemo ? bySymbol.get("NVDA") : undefined)
-    || (exposure?.symbol ? bySymbol.get(exposure.symbol) : undefined)
-    || top;
-  const focusSymbol = focusHolding?.symbol || exposure?.symbol;
-  const exposureMatchesFocus = Boolean(exposure && exposure.symbol === focusSymbol);
-  const focusWeight = exposureMatchesFocus && exposure ? exposure.weight : holdingWeightPct(focusHolding, totalValue);
-  const topWeight = holdingWeightPct(top, totalValue);
-  const demoFeaturedRead = Boolean(isDemo && focusSymbol && top?.symbol && focusSymbol !== top.symbol);
-  const taxSplit = focusSymbol ? taxSplitBySymbol?.[focusSymbol] : undefined;
-  const hasTaxLots = Boolean(taxSplit && (taxSplit.st !== 0 || taxSplit.lt !== 0));
-  const focusBasis = exposureMatchesFocus && exposure ? exposure.basis : "direct holding";
-  useEffect(() => {
-    if (!top || !focusSymbol) return;
-    try {
-      trackEvent("portfolio_decision_header_viewed", {
-        mode: isDemo ? "demo" : "real",
-        holdings: holdings.length,
-        total_value: Math.round(totalValue || 0),
-        largest_symbol: top.symbol,
-        largest_weight_pct: topWeight,
-        focus_symbol: focusSymbol,
-        focus_weight_pct: focusWeight,
-        ai_infrastructure_weight_pct: Number(aiWeight || 0),
-      });
-    } catch { /* ignore analytics failures */ }
-  }, [holdings.length, totalValue, top?.symbol, topWeight, focusSymbol, focusWeight, aiWeight, isDemo]);
-  if (!top || !focusSymbol) return null;
-  const openRead = () => {
-    try {
-      trackEvent("portfolio_decision_header_open_read", {
-        mode: isDemo ? "demo" : "real",
-        symbol: focusSymbol,
-        weight_pct: focusWeight,
-        source: isDemo ? "portfolio_first_demo" : "portfolio_first",
-      });
-    } catch { /* ignore analytics failures */ }
-    onOpenResearch(focusSymbol, {
-      source: "holding",
-      channel: isDemo ? "demo_decision_header" : "portfolio_decision_header",
-      channel_reason: isDemo
-        ? "Featured live read in the sample portfolio"
-        : "Largest portfolio exposure",
-      qty: focusHolding?.qty ?? undefined,
-      avg_cost: focusHolding?.avg_cost ?? undefined,
-      mkt_value: focusHolding?.mkt_value ?? undefined,
-      unrealized_pnl: focusHolding?.unrealized_pnl ?? undefined,
-      weight_pct: focusWeight,
-      portfolio_tags: [isDemo ? "demo" : "real", "concentration", "tax-cost-map"],
-    });
-  };
-  const openTaxCostMap = () => {
-    try {
-      trackEvent("portfolio_decision_header_open_tax_cost_map", {
-        mode: isDemo ? "demo" : "real",
-        source: isDemo ? "portfolio_first_demo" : "portfolio_first",
-        largest_symbol: top.symbol,
-        largest_weight_pct: topWeight,
-        focus_symbol: focusSymbol,
-        focus_weight_pct: focusWeight,
-      });
-    } catch { /* ignore analytics failures */ }
-    if (top?.symbol) {
-      void preloadTaxCostMap({ symbol: top.symbol });
-    }
-    if (onOpenTaxCostMap) {
-      onOpenTaxCostMap();
-      return;
-    }
-    requestTaxCostMapFocus();
-    window.location.hash = TAX_COST_MAP_HASH;
-  };
-  const askPrompt = isDemo
-    ? "What is the first decision this demo portfolio should inspect, and why?"
-    : `What is the first decision my portfolio should inspect, starting with ${focusSymbol} at ${pct(focusWeight)}?`;
-  const effectivePhrase = focusBasis === "effective exposure" ? "effective exposure" : "position";
-  const realText = focusWeight >= 20
-    ? `${focusSymbol} is your largest ${effectivePhrase} at ${pct(focusWeight)}. Dawo starts from that exposure, opens the ticker read to show what the price assumes, and keeps the tax-cost map in view before you decide whether to change the position.`
-    : `${focusSymbol} is the first position to inspect because it can move the portfolio the most. Dawo links the holding to the sourced read, then to the tax-cost map if you choose to test a change.`;
-
-  return (
-    <section className="portfolioDecisionHeader" aria-label={isDemo ? "Demo portfolio decision path" : "Portfolio decision path"}>
-      <div className="portfolioDecisionCopy">
-        <h2 className="portfolioDecisionTitle rd-display">
-          {isDemo
-            ? "Start with the portfolio, then drill into the name that matters."
-            : `Start with ${focusSymbol}, then decide with the math in front of you.`}
-        </h2>
-        <p className="portfolioDecisionText">
-          {isDemo
-            ? "This sample portfolio is concentrated in AI infrastructure. Dawo starts from exposure, then shows what the key ticker price assumes, what evidence supports each driver, and what a tax-aware cost map would show."
-            : realText}
-        </p>
-        <div className="portfolioDecisionActions">
-          <button type="button" className="portfolioDecisionPrimary" onClick={openRead}>
-            Open {focusSymbol} read
-          </button>
-          <button type="button" className="portfolioDecisionSecondary" onClick={openTaxCostMap}>
-            See tax-cost map
-          </button>
-          <button type="button" className="portfolioDecisionSecondary" onClick={() => {
-            try { trackEvent("portfolio_decision_header_ask", { mode: isDemo ? "demo" : "real", source: isDemo ? "portfolio_first_demo" : "portfolio_first", focus_symbol: focusSymbol }); } catch { /* ignore analytics failures */ }
-            onAsk(askPrompt);
-          }}>
-            Ask Dawo
-          </button>
-        </div>
-      </div>
-      <div className="portfolioDecisionFacts" aria-label={isDemo ? "Demo portfolio facts" : "Portfolio decision facts"}>
-        <div className="portfolioDecisionFact">
-          <span>Portfolio</span>
-          <strong className="rd-num">{compactMoney(totalValue)}</strong>
-          <em>{holdings.length} positions</em>
-        </div>
-        <div className="portfolioDecisionFact portfolioDecisionFactWarn">
-          <span>{exposure?.basis === "effective exposure" && exposure.symbol === top.symbol ? "Top effective exposure" : "Largest position"}</span>
-          <strong>{top.symbol} <b className="rd-num">{pct(topWeight)}</b></strong>
-          <em>{compactMoney(top.mkt_value)}</em>
-        </div>
-        <div className="portfolioDecisionFact">
-          <span>{demoFeaturedRead ? "Featured read" : isDemo ? "AI infrastructure lens" : "Tax-cost map"}</span>
-          <strong className="rd-num">{demoFeaturedRead ? `${focusSymbol} ${pct(focusWeight)}` : isDemo ? pct(aiWeight) : hasTaxLots ? "Ready" : "Check lots"}</strong>
-          <em>
-            {demoFeaturedRead
-              ? `AI lens: ${pct(aiWeight)} in ${aiSymbols.filter((s) => bySymbol.has(s)).slice(0, 5).join(", ")}`
-              : isDemo
-              ? `direct holdings in ${aiSymbols.filter((s) => bySymbol.has(s)).slice(0, 5).join(", ")}`
-              : hasTaxLots ? "short/long-term lots are available" : "uses transactions when available"}
-          </em>
-        </div>
-      </div>
-    </section>
-  );
 }
 
 function PortfolioDailyBriefPreview({
@@ -2060,9 +1876,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             );
   };
 
-  const hasPortfolioForDecisionHeader = holdings.length > 0;
-  const hasRealPortfolio = !sampleActive && !isSampleHoldings(holdings) && hasPortfolioForDecisionHeader;
-  const showDecisionHeader = !holdingsOnly && (isDemoSession || hasPortfolioForDecisionHeader);
+  const hasPortfolioForDecisionWorkspace = holdings.length > 0;
+  const hasRealPortfolio = !sampleActive && !isSampleHoldings(holdings) && hasPortfolioForDecisionWorkspace;
+  const showDecisionWorkspace = !holdingsOnly && (isDemoSession || hasPortfolioForDecisionWorkspace);
   const handleDecisionCandidateSelect = (candidate: WorkspaceDecisionCandidate) => {
     selectDecisionCandidate(candidate.id);
     const portfolioScope = candidate.type === "theme_cluster" || candidate.type === "risk_driver" || candidate.type === "whole_mix";
@@ -2232,7 +2048,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         </div>
       )}
 
-      {showDecisionHeader && (
+      {showDecisionWorkspace && (
         <>
           <RevisitTriggerCenter compact />
           <PortfolioDecisionInbox
@@ -2258,16 +2074,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               onOpenResearch={onOpenResearch}
             />
           )}
-          <PortfolioDecisionHeader
-            holdings={holdings}
-            totalValue={totalValue}
-            concentration={concentration}
-            taxSplitBySymbol={taxSplitBySymbol}
-            isDemo={isDemoSession}
-            onOpenResearch={onOpenResearch}
-            onAsk={askDawo}
-            onOpenTaxCostMap={onOpenTaxCostMap}
-          />
           <PortfolioDailyBriefPreview
             isDemo={isDemoSession}
             holdingsCount={holdings.length}
