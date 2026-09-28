@@ -236,6 +236,13 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(resizeHandleCss).toMatch(/\.resizeHandle\s*\{[\s\S]*?background:\s*transparent/);
     expect(resizeHandleCss).toMatch(/\.resizeHandle::after\s*\{[\s\S]*?background:\s*transparent/);
     expect(resizeHandleCss).toMatch(/\.resizeHandle:hover::after,[\s\S]*?background:\s*var\(--accent\)/);
+
+    const redesignedResizeHandleCss = APP_CSS_SRC.slice(
+      APP_CSS_SRC.indexOf('[data-rd="1"] .resizeHandle {'),
+      APP_CSS_SRC.indexOf('[data-rd="1"] .copilotPanel'),
+    );
+    expect(redesignedResizeHandleCss).toMatch(/\.resizeHandle::after\s*\{[\s\S]*?background:\s*transparent/);
+    expect(redesignedResizeHandleCss).toMatch(/\.resizeHandle:hover::after,[\s\S]*?background:\s*var\(--accent\)/);
   });
 
   it("exits demo by clearing cached demo auth and unmounting the demo shell", () => {

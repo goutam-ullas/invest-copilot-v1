@@ -4875,12 +4875,12 @@ select.input,
 }
 
 [data-rd="1"] .resizeHandle::after {
-  top: 0;
-  width: 1px;
-  height: 100%;
-  border-radius: 0;
-  background: var(--workspace-line);
-  transform: translateX(-50%);
+  top: 50%;
+  width: 2px;
+  height: 36px;
+  border-radius: 999px;
+  background: transparent;
+  transform: translate(-50%, -50%);
 }
 
 [data-rd="1"] .resizeHandle:hover,
@@ -4891,7 +4891,6 @@ select.input,
 
 [data-rd="1"] .resizeHandle:hover::after,
 [data-rd="1"] .resizeHandle:active::after {
-  width: 2px;
   background: var(--accent);
 }
 
