@@ -67,11 +67,18 @@ function normalize(value: unknown): DecisionWorkspace | null {
       .map((item) => cleanText(item, 16).toUpperCase())
       .filter(Boolean),
   )).slice(0, 8);
-  const symbol = cleanText(raw.symbol, 16).toUpperCase() || symbols[0] || null;
+  const candidateType = cleanText(raw.candidateType, 40);
+  const explicitPortfolioScope = raw.symbol === null && (
+    candidateType === "theme_cluster" ||
+    candidateType === "risk_driver" ||
+    candidateType === "whole_mix" ||
+    symbols.length > 1
+  );
+  const symbol = explicitPortfolioScope ? null : cleanText(raw.symbol, 16).toUpperCase() || symbols[0] || null;
   return {
     version: 1,
     candidateId,
-    candidateType: cleanText(raw.candidateType, 40),
+    candidateType,
     title: cleanText(raw.title, 180),
     question: cleanText(raw.question, 500),
     symbols: symbols.length ? symbols : symbol ? [symbol] : [],

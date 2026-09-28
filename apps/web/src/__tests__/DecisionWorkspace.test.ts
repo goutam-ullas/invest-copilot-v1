@@ -70,6 +70,46 @@ describe("decision workspace", () => {
     expect(readDecisionWorkspace(storage)).toMatchObject({ candidateId: "single:NVDA", symbol: "NVDA", targetWeight: null });
   });
 
+  it("keeps a multi-name cluster as portfolio scope instead of inventing a primary ticker", () => {
+    const storage = memoryStorage();
+    rememberDecisionWorkspace({
+      candidateId: "cluster:high-growth",
+      candidateType: "theme_cluster",
+      title: "High Growth · 42%",
+      symbols: ["TSM", "MSFT", "NVDA"],
+      symbol: null,
+      action: "reshape",
+      currentWeight: 0.42,
+    }, storage);
+
+    expect(readDecisionWorkspace(storage)).toMatchObject({
+      candidateId: "cluster:high-growth",
+      symbol: null,
+      symbols: ["TSM", "MSFT", "NVDA"],
+      action: "reshape",
+      currentWeight: 0.42,
+    });
+  });
+
+  it("keeps a one-name risk driver at portfolio scope", () => {
+    const storage = memoryStorage();
+    rememberDecisionWorkspace({
+      candidateId: "risk:beta",
+      candidateType: "risk_driver",
+      title: "Equity beta",
+      symbols: ["META"],
+      symbol: null,
+      action: "reshape",
+    }, storage);
+
+    expect(readDecisionWorkspace(storage)).toMatchObject({
+      candidateId: "risk:beta",
+      symbol: null,
+      symbols: ["META"],
+      action: "reshape",
+    });
+  });
+
   it("clears the draft when the sample decision is reset", () => {
     const storage = memoryStorage();
     rememberDecisionWorkspace({ candidateId: "single:META", symbol: "META" }, storage);

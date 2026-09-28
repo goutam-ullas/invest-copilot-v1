@@ -42,6 +42,7 @@ import { buildWorkspaceOrganization, rankByWorkspacePriority, type WorkspaceDeci
 import { applyDecisionPreferences, applyHealthPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
 import { clearDemoHandoff, readDemoHandoff, type DemoHandoff } from "@/lib/demoHandoff";
 import { InsightFeedback } from "@/components/insights/InsightFeedback";
+import { rememberDecisionWorkspace } from "@/lib/decisionWorkspace";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
@@ -2064,6 +2065,17 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const showDecisionHeader = !holdingsOnly && (isDemoSession || hasPortfolioForDecisionHeader);
   const handleDecisionCandidateSelect = (candidate: WorkspaceDecisionCandidate) => {
     selectDecisionCandidate(candidate.id);
+    const portfolioScope = candidate.type === "theme_cluster" || candidate.type === "risk_driver" || candidate.type === "whole_mix";
+    rememberDecisionWorkspace({
+      candidateId: candidate.id,
+      candidateType: candidate.type,
+      title: candidate.title,
+      question: candidate.insight?.headline ?? candidate.reason,
+      symbols: candidate.symbols,
+      symbol: portfolioScope ? null : candidate.symbol ?? candidate.symbols[0] ?? null,
+      action: portfolioScope ? "reshape" : null,
+      currentWeight: candidate.weightPct != null ? candidate.weightPct / 100 : null,
+    });
     try {
       trackEvent("portfolio_decision_candidate_selected", {
         id: candidate.id,
@@ -2089,6 +2101,17 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   };
   const openDecisionCandidateInPlan = (candidate: WorkspaceDecisionCandidate) => {
     selectDecisionCandidate(candidate.id);
+    const portfolioScope = candidate.type === "theme_cluster" || candidate.type === "risk_driver" || candidate.type === "whole_mix";
+    rememberDecisionWorkspace({
+      candidateId: candidate.id,
+      candidateType: candidate.type,
+      title: candidate.title,
+      question: candidate.insight?.headline ?? candidate.reason,
+      symbols: candidate.symbols,
+      symbol: portfolioScope ? null : candidate.symbol ?? candidate.symbols[0] ?? null,
+      action: portfolioScope ? "reshape" : null,
+      currentWeight: candidate.weightPct != null ? candidate.weightPct / 100 : null,
+    });
     try {
       trackEvent("portfolio_active_decision_opened_in_plan", {
         id: candidate.id,

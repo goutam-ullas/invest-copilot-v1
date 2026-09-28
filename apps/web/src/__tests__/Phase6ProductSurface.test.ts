@@ -72,4 +72,20 @@ describe("Phase 6 product surface", () => {
     expect(designTokens).toContain('textTransform: "none"');
     expect(designTokens).toContain("card: 8");
   });
+
+  it("keeps cluster decisions out of the single-name META fallback", () => {
+    expect(plan).toContain('if (candidate && candidate.type !== "single_name") return null;');
+    expect(plan).toContain('const decisionTaxCostMap = isPortfolioScopeDecision ? null : taxCostMap;');
+    expect(plan).toContain('available: decisionTaxCostMap?.ok === true');
+    expect(plan).toContain('if (selectedDecisionCandidateId && !insightsReady) return null;');
+    expect(plan).toContain('() => awaitingSelectedDecision');
+    expect(plan).toContain('{!taxMapFirstMode && !awaitingSelectedDecision && (');
+    expect(plan).toContain('title: `${candidate.title} is a combined exposure across');
+    expect(plan).toContain("<ActiveDecisionContext");
+    expect(plan).toContain('setReplacementMode("custom_mix")');
+    expect(plan).not.toContain("not a META sizing decision");
+    expect(portfolio).toContain("rememberDecisionWorkspace({");
+    expect(decisionBrief).toContain('label: portfolioScope ? "Combined drawdown impact" : "Position drawdown impact"');
+    expect(decisionBrief).toContain('detail: portfolioScope ? "If the combined exposure fell 30%"');
+  });
 });

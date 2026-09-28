@@ -173,8 +173,9 @@ function concentrationFromDecisionCandidate(
   fallback: TrueConcentration | null,
   holdings: EnrichedHolding[] | null,
 ): TrueConcentration | null {
-  if (candidate?.type === "whole_mix") return null;
-  if (candidate?.type !== "single_name" || !candidate.symbol) return fallback;
+  if (candidate && candidate.type !== "single_name") return null;
+  if (!candidate) return fallback;
+  if (!candidate.symbol) return null;
   const symbol = candidate.symbol.toUpperCase();
   const holding = holdings?.find((item) => item.symbol?.toUpperCase() === symbol);
   const weight = holdingWeightForFocus(holding, holdings) ?? percentagePointsToFraction(candidate.weightPct);
@@ -420,6 +421,7 @@ export function PlanScreen({
   const [enrichedHoldings, setEnrichedHoldings] = React.useState<EnrichedHolding[] | null>(null);
   const [convictionCoverage, setConvictionCoverage] = React.useState<ConvictionCoverage | null>(null);
   const [insightsLoading, setInsightsLoading] = React.useState(false);
+  const [insightsReady, setInsightsReady] = React.useState(false);
   const [pricingDraftTarget, setPricingDraftTarget] = React.useState(false);
   const [draftActionError, setDraftActionError] = React.useState<any>(null);
   const rootRef = React.useRef<HTMLDivElement | null>(null);
@@ -453,12 +455,26 @@ export function PlanScreen({
   }, [preferences.hiddenDecisionCandidateIds, rawDecisionCandidates]);
   const selectedDecisionCandidateId = activeDecisionCandidateId ?? preferences.activeDecisionCandidateId;
   const activeDecisionCandidate = React.useMemo(
-    () => decisionCandidates.find((candidate) => candidate.id === selectedDecisionCandidateId) ?? decisionCandidates[0] ?? null,
-    [decisionCandidates, selectedDecisionCandidateId],
+    () => {
+      const selected = decisionCandidates.find((candidate) => candidate.id === selectedDecisionCandidateId) ?? null;
+      if (selected) return selected;
+      if (selectedDecisionCandidateId && !insightsReady) return null;
+      return decisionCandidates[0] ?? null;
+    },
+    [decisionCandidates, insightsReady, selectedDecisionCandidateId],
   );
+  const awaitingSelectedDecision = Boolean(selectedDecisionCandidateId && !activeDecisionCandidate && !insightsReady);
+  const isPortfolioScopeDecision = activeDecisionCandidate?.type === "theme_cluster" ||
+    activeDecisionCandidate?.type === "risk_driver" ||
+    activeDecisionCandidate?.type === "whole_mix";
+  const portfolioScopeWeight = isPortfolioScopeDecision
+    ? percentagePointsToFraction(activeDecisionCandidate?.weightPct)
+    : null;
   const focusConcentration = React.useMemo(
-    () => concentrationFromDecisionCandidate(activeDecisionCandidate, concentrationContext, enrichedHoldings),
-    [activeDecisionCandidate, concentrationContext, enrichedHoldings],
+    () => awaitingSelectedDecision
+      ? null
+      : concentrationFromDecisionCandidate(activeDecisionCandidate, concentrationContext, enrichedHoldings),
+    [activeDecisionCandidate, awaitingSelectedDecision, concentrationContext, enrichedHoldings],
   );
 
   React.useEffect(() => {
@@ -469,10 +485,12 @@ export function PlanScreen({
     trackEvent("decision_started", {
       candidate_id: activeDecisionCandidate.id,
       scope: activeDecisionCandidate.type,
-      symbol: activeDecisionCandidate.symbol ?? activeDecisionCandidate.symbols[0] ?? null,
+      symbol: isPortfolioScopeDecision
+        ? null
+        : activeDecisionCandidate.symbol ?? activeDecisionCandidate.symbols[0] ?? null,
       source: "plan_queue",
     });
-  }, [activeDecisionCandidate]);
+  }, [activeDecisionCandidate, isPortfolioScopeDecision]);
 
   React.useEffect(() => {
     if (!isDemoSession || !activeDecisionCandidate) return;
@@ -481,9 +499,9 @@ export function PlanScreen({
       : null;
     rememberDemoDecisionContext({
       candidateId: activeDecisionCandidate.id,
-      symbol: activeDecisionCandidate.symbol ?? activeDecisionCandidate.symbols[0] ?? null,
+      symbol: isPortfolioScopeDecision ? null : activeDecisionCandidate.symbol ?? activeDecisionCandidate.symbols[0] ?? null,
       question: decisionContextCopy(activeDecisionCandidate).question,
-      action: activeDecisionCandidate.type === "whole_mix"
+      action: isPortfolioScopeDecision
         ? "reshape"
         : delta == null
           ? null
@@ -492,10 +510,10 @@ export function PlanScreen({
             : delta < -0.0005
               ? "reduce"
               : "hold",
-      currentWeight: focusConcentration?.combined_weight ?? focusConcentration?.broker_weight ?? null,
+      currentWeight: portfolioScopeWeight ?? focusConcentration?.combined_weight ?? focusConcentration?.broker_weight ?? null,
       targetWeight: draftTargetWeight,
     });
-  }, [activeDecisionCandidate, draftTargetWeight, focusConcentration?.broker_weight, focusConcentration?.combined_weight, isDemoSession]);
+  }, [activeDecisionCandidate, draftTargetWeight, focusConcentration?.broker_weight, focusConcentration?.combined_weight, isDemoSession, isPortfolioScopeDecision, portfolioScopeWeight]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -510,6 +528,7 @@ export function PlanScreen({
   React.useEffect(() => {
     if (!plan?.id) return;
     let cancelled = false;
+    setInsightsReady(false);
     setInsightsLoading(true);
     Promise.allSettled([
       getPositionSeed(plan.account_id),
@@ -528,7 +547,10 @@ export function PlanScreen({
         if (coverage.status === "fulfilled" && coverage.value?.ok) setConvictionCoverage(coverage.value);
       })
       .finally(() => {
-        if (!cancelled) setInsightsLoading(false);
+        if (!cancelled) {
+          setInsightsLoading(false);
+          setInsightsReady(true);
+        }
       });
     return () => { cancelled = true; };
   }, [plan?.account_id, plan?.id]);
@@ -754,6 +776,9 @@ export function PlanScreen({
   };
 
   const hasTarget = Boolean(plan?.target?.weights || pendingMix?.weights);
+  const activeDecisionHasTarget = isPortfolioScopeDecision
+    ? Boolean(pendingMix?.weights)
+    : hasTarget;
   const taxMapFirstMode = stage === "lab" && !decisionIntent && (focusTaxCostMap || isTaxCostMapHash());
 
   const resetSamplePlan = React.useCallback(async () => {
@@ -804,11 +829,12 @@ export function PlanScreen({
     if (typeof saved === "number" && Number.isFinite(saved)) setDraftTargetWeight(saved);
   }, [draftTargetWeight, focusConcentration?.symbol, plan?.target?.position_targets]);
 
+  const decisionTaxCostMap = isPortfolioScopeDecision ? null : taxCostMap;
   const decisionImpact = React.useMemo(() => buildPlanDecisionImpact({
     concentration: focusConcentration,
     targetWeight: draftTargetWeight,
     targetSelected: draftTargetWeight != null,
-    taxMap: taxCostMap,
+    taxMap: decisionTaxCostMap,
     seed: positionSeed,
     xray: portfolioXrayContext,
     risk: riskContext,
@@ -821,12 +847,12 @@ export function PlanScreen({
     draftTargetWeight,
     enrichedHoldings,
     focusConcentration,
+    decisionTaxCostMap,
     plan?.base_currency,
     portfolioXrayContext,
     positionSeed,
     replacementMode,
     riskContext,
-    taxCostMap,
   ]);
 
   const decisionAssistantContext = React.useMemo<PlanAssistantContext>(() => {
@@ -839,7 +865,7 @@ export function PlanScreen({
           : "hold";
     const timingCliff = decisionImpact.targetWeight == null
       ? null
-      : [...(taxCostMap?.timing_cliffs ?? [])]
+      : [...(decisionTaxCostMap?.timing_cliffs ?? [])]
         .sort((a, b) => Math.abs(a.to_weight - decisionImpact.targetWeight!) - Math.abs(b.to_weight - decisionImpact.targetWeight!))[0] ?? null;
     const lowerTaxDate = timingCliff?.days != null
       ? (() => {
@@ -853,7 +879,7 @@ export function PlanScreen({
     return {
       version: 1,
       stage,
-      hasTarget: hasTarget || decisionImpact.targetSelected,
+      hasTarget: activeDecisionHasTarget || decisionImpact.targetSelected,
       hasDecisionIntent: Boolean(decisionIntent),
       focusTaxCostMap,
       candidateId: activeDecisionCandidate?.id ?? null,
@@ -861,16 +887,16 @@ export function PlanScreen({
       title: activeDecisionCandidate?.title ?? null,
       question: copy?.question ?? null,
       symbol: decisionImpact.symbol,
-      action: activeDecisionCandidate?.type === "whole_mix" ? "reshape" : action,
-      currentWeight: decisionImpact.currentWeight,
+      action: isPortfolioScopeDecision ? "reshape" : action,
+      currentWeight: portfolioScopeWeight ?? decisionImpact.currentWeight,
       targetWeight: decisionImpact.targetSelected ? decisionImpact.targetWeight : null,
       portfolioValue: decisionImpact.portfolioValue,
       currency: decisionImpact.currency,
       dollarsMoved: decisionImpact.changeWeight != null && decisionImpact.changeWeight > 0
         ? decisionImpact.dollarsAdded
         : decisionImpact.dollarsReduced,
-      dollarsKept: decisionImpact.dollarsKept,
-      drawdownBefore: decisionImpact.drawdownBefore,
+      dollarsKept: isPortfolioScopeDecision ? activeDecisionCandidate?.dollarValue ?? null : decisionImpact.dollarsKept,
+      drawdownBefore: portfolioScopeWeight != null ? portfolioScopeWeight * -0.3 : decisionImpact.drawdownBefore,
       drawdownAfter: decisionImpact.drawdownAfter,
       replacement: {
         mode: decisionImpact.replacement.mode,
@@ -891,7 +917,7 @@ export function PlanScreen({
         source: "Decision-specific company read",
       },
       tax: {
-        available: taxCostMap?.ok === true,
+        available: decisionTaxCostMap?.ok === true,
         estimatedTax: selectedRouteChoice?.estimatedTax ?? decisionImpact.taxPoint?.estimated_tax ?? null,
         totalCost: selectedRouteChoice?.totalCost ?? decisionImpact.taxPoint?.total_cost ?? null,
         sellValue: decisionImpact.taxPoint?.sell_value ?? null,
@@ -901,8 +927,10 @@ export function PlanScreen({
         lowerTaxDate,
       },
       relatedExposure: {
-        themeLabel: decisionImpact.hidden.themeLabel,
-        themeWeight: decisionImpact.hidden.themeWeight,
+        themeLabel: activeDecisionCandidate?.type === "theme_cluster"
+          ? activeDecisionCandidate.title.split("·")[0]?.trim() ?? "Related exposure"
+          : decisionImpact.hidden.themeLabel,
+        themeWeight: activeDecisionCandidate?.type === "theme_cluster" ? portfolioScopeWeight : decisionImpact.hidden.themeWeight,
         correlatedWeight: decisionImpact.hidden.correlatedWeight,
         correlatedNames: decisionImpact.hidden.correlatedNames,
         sectorLabel: decisionImpact.hidden.sectorLabel,
@@ -920,20 +948,22 @@ export function PlanScreen({
     };
   }, [
     activeDecisionCandidate,
+    activeDecisionHasTarget,
     decisionImpact,
+    decisionTaxCostMap,
     decisionIntent,
     decisionRecordSignal.hasRecord,
     focusTaxCostMap,
-    hasTarget,
+    isPortfolioScopeDecision,
+    portfolioScopeWeight,
     selectedRouteChoice,
     stage,
-    taxCostMap,
   ]);
 
   const decisionWorkspaceSnapshot = React.useMemo(() => {
     if (!activeDecisionCandidate) return null;
     const copy = decisionContextCopy(activeDecisionCandidate);
-    const action = activeDecisionCandidate.type === "whole_mix"
+    const action = isPortfolioScopeDecision
       ? "reshape"
       : !decisionImpact.targetSelected || decisionImpact.changeWeight == null
         ? null
@@ -948,10 +978,10 @@ export function PlanScreen({
       title: activeDecisionCandidate.title,
       question: copy.question,
       symbols: activeDecisionCandidate.symbols,
-      symbol: activeDecisionCandidate.symbol ?? activeDecisionCandidate.symbols[0] ?? null,
+      symbol: isPortfolioScopeDecision ? null : activeDecisionCandidate.symbol ?? activeDecisionCandidate.symbols[0] ?? null,
       stage,
       action,
-      currentWeight: decisionImpact.currentWeight,
+      currentWeight: portfolioScopeWeight ?? decisionImpact.currentWeight,
       targetWeight: decisionImpact.targetSelected ? decisionImpact.targetWeight : null,
       replacementMode,
       researchLabel: decisionImpact.evidence.label,
@@ -971,6 +1001,8 @@ export function PlanScreen({
     decisionImpact.targetSelected,
     decisionImpact.targetWeight,
     decisionRecordSignal.hasRecord,
+    isPortfolioScopeDecision,
+    portfolioScopeWeight,
     replacementMode,
     selectedRouteChoice?.years,
     stage,
@@ -1146,12 +1178,19 @@ export function PlanScreen({
     });
     setActiveDecisionCandidateId(candidate.id);
     selectDecisionCandidate(candidate.id);
+    setPendingMix(null);
     setDraftActionError(null);
     setSelectedRouteChoice(null);
     if (candidate.type === "whole_mix") {
       setDraftTargetWeight(null);
       setReplacementMode("custom_mix");
       if (stage !== "target") void goTo("target");
+      return;
+    }
+    if (candidate.type === "theme_cluster" || candidate.type === "risk_driver") {
+      setDraftTargetWeight(null);
+      setReplacementMode("custom_mix");
+      if (stage !== "lab") void goTo("lab");
       return;
     }
     if (candidate.type === "single_name") {
@@ -1232,7 +1271,7 @@ export function PlanScreen({
             candidate={activeDecisionCandidate}
             impact={decisionImpact}
             stage={stage}
-            hasTarget={hasTarget}
+            hasTarget={activeDecisionHasTarget}
             hasRecord={decisionRecordSignal.hasRecord}
             routeChoice={selectedRouteChoice}
             onStage={(next) => void goTo(next)}
@@ -1255,19 +1294,39 @@ export function PlanScreen({
         {!taxMapFirstMode && (
           <DecisionStageLede
             stage={stage}
+            candidate={activeDecisionCandidate}
             impact={decisionImpact}
-            hasTarget={hasTarget}
+            hasTarget={activeDecisionHasTarget}
             hasRecord={decisionRecordSignal.hasRecord}
             onContinue={() => {
-              if (stage === "lab") void goTo("target");
-              else if (stage === "target" && hasTarget) void goTo("path");
+              if (stage === "lab") {
+                if (isPortfolioScopeDecision) setReplacementMode("custom_mix");
+                void goTo("target");
+              }
+              else if (stage === "target" && activeDecisionHasTarget) void goTo("path");
               else if (stage === "path" && selectedRouteChoice) void goTo("tracking");
             }}
             onReset={isDemoSession ? resetSamplePlan : undefined}
             resetting={resettingSamplePlan}
           />
         )}
-        {!taxMapFirstMode && (
+        {stage === "lab" && activeDecisionCandidate && isPortfolioScopeDecision && !decisionIntent && !taxMapFirstMode && (
+          <ActiveDecisionContext
+            candidate={activeDecisionCandidate}
+            onWork={() => {
+              setDraftTargetWeight(null);
+              setReplacementMode("custom_mix");
+              void goTo("target");
+            }}
+            onOpenResearch={activeDecisionCandidate.symbols[0]
+              ? () => openDecisionResearch(activeDecisionCandidate.symbols[0]!)
+              : undefined}
+            onAsk={onAskDawo
+              ? () => onAskDawo(`Help me understand this portfolio decision.\n\nDecision: ${activeDecisionCandidate.title}\nQuestion: ${decisionContextCopy(activeDecisionCandidate).question}\nUse the combined exposure and the held names, not a single-name fallback.`)
+              : undefined}
+          />
+        )}
+        {!taxMapFirstMode && !awaitingSelectedDecision && (
           <DecisionBrief
             plan={plan}
             impact={decisionImpact}
@@ -1275,6 +1334,8 @@ export function PlanScreen({
             routeChoice={selectedRouteChoice}
             stage={stage}
             hasRecord={decisionRecordSignal.hasRecord}
+            candidate={activeDecisionCandidate}
+            hasTargetOverride={activeDecisionHasTarget}
           />
         )}
         {stage === "lab" && !decisionIntent && !taxMapFirstMode && hasConcentrationDecision && (
@@ -1435,8 +1496,12 @@ function DecisionContinuityBar({
   onStage: (stage: StageKey) => void;
 }) {
   const stageLabel = STAGES.find((item) => item.key === stage)?.label ?? "Decisions";
-  const symbol = candidate.symbol ?? candidate.symbols[0] ?? impact.symbol ?? "Portfolio";
-  const current = impact.currentWeight != null ? pct(impact.currentWeight, 1) : candidate.weightPct != null ? pct(candidate.weightPct, 1) : null;
+  const portfolioScope = candidate.type === "theme_cluster" || candidate.type === "risk_driver" || candidate.type === "whole_mix";
+  const symbol = portfolioScope ? "Portfolio exposure" : candidate.symbol ?? candidate.symbols[0] ?? impact.symbol ?? "Portfolio";
+  const candidateWeight = percentagePointsToFraction(candidate.weightPct);
+  const current = portfolioScope
+    ? candidateWeight != null ? pct(candidateWeight, 1) : null
+    : impact.currentWeight != null ? pct(impact.currentWeight, 1) : candidateWeight != null ? pct(candidateWeight, 1) : null;
   const target = impact.targetSelected && impact.targetWeight != null ? pct(impact.targetWeight, 1) : null;
   const next = hasRecord
     ? { label: "Open Watch", stage: "tracking" as StageKey }
@@ -1455,7 +1520,7 @@ function DecisionContinuityBar({
       </div>
       <div className="planContinuityFacts">
         <span>{symbol}</span>
-        {current && <b>{current} today</b>}
+        {current && <b>{current} {portfolioScope ? "combined" : "today"}</b>}
         {target && <b>{target} target</b>}
         {hasRecord && <b>watching</b>}
       </div>
@@ -1475,6 +1540,7 @@ function DecisionContinuityBar({
 
 function DecisionStageLede({
   stage,
+  candidate,
   impact,
   hasTarget,
   hasRecord,
@@ -1483,6 +1549,7 @@ function DecisionStageLede({
   resetting = false,
 }: {
   stage: StageKey;
+  candidate: WorkspaceDecisionCandidate | null;
   impact: ReturnType<typeof buildPlanDecisionImpact>;
   hasTarget: boolean;
   hasRecord: boolean;
@@ -1492,7 +1559,20 @@ function DecisionStageLede({
 }) {
   const symbol = impact.symbol ?? "this portfolio";
   const current = impact.currentWeight != null ? pct(impact.currentWeight, 1) : null;
-  const copy = stage === "lab"
+  const clusterNames = candidate?.symbols.slice(0, 4).join(", ") ?? "";
+  const copy = stage === "lab" && candidate?.type === "theme_cluster"
+    ? {
+        eyebrow: "Understand the decision",
+        title: `${candidate.title} is a combined exposure across ${clusterNames || "several holdings"}.`,
+        body: "Start with whether the combined exposure is intentional. Changing one ticker may leave the same portfolio bet in place, so the next step is to shape the mix before choosing any single-name target.",
+      }
+    : stage === "lab" && candidate?.type === "risk_driver"
+      ? {
+          eyebrow: "Understand the decision",
+          title: `${candidate.title} is a portfolio-behavior decision, not a single-name sizing decision.`,
+          body: "Start with the holdings driving the measured behavior, then decide whether the portfolio mix or one concentration should change.",
+        }
+    : stage === "lab"
     ? {
         eyebrow: "Understand the decision",
         title: current ? `${symbol} is ${current} of this portfolio. See what that really means before choosing a size.` : "Start with the portfolio facts that make this decision worth reviewing.",
@@ -1525,7 +1605,9 @@ function DecisionStageLede({
       <p style={{ ...TYPE.body, margin: 0, color: "var(--text-2)", lineHeight: 1.6, maxWidth: "76ch" }}>{copy.body}</p>
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 2 }}>
         {stage === "lab" && (
-          <button type="button" onClick={onContinue} style={cta}>Choose intentional size</button>
+          <button type="button" onClick={onContinue} style={cta}>
+            {candidate?.type === "theme_cluster" || candidate?.type === "risk_driver" ? "Shape this exposure" : "Choose intentional size"}
+          </button>
         )}
         {onReset && (
           <button type="button" onClick={onReset} disabled={resetting} style={{ ...inlineAction, color: "var(--muted)", opacity: resetting ? 0.55 : 1 }}>

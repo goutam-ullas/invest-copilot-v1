@@ -7,9 +7,11 @@ import type { StageKey } from "./StageRail";
 import type { PlanDecisionImpact } from "./PlanDecisionImpact";
 import type { RouteChoice } from "./PathStage";
 import { money, pct } from "./shared";
+import type { WorkspaceDecisionCandidate } from "@/lib/workspaceOrganizer";
 
-function nextStep(stage: StageKey, hasTarget: boolean, routeChoice: RouteChoice | null, hasRecord: boolean): string {
+function nextStep(stage: StageKey, hasTarget: boolean, routeChoice: RouteChoice | null, hasRecord: boolean, portfolioScope: boolean): string {
   if (hasRecord) return "Dawo has enough context to monitor this decision and bring it back when a condition changes.";
+  if (stage === "lab" && !hasTarget && portfolioScope) return "Review the combined exposure, then shape the portfolio mix you intend Dawo to price.";
   if (stage === "lab" && !hasTarget) return "Review what the portfolio and research say, then decide the position size you intend to hold.";
   if (stage === "target") return "Confirm exactly what should change before comparing execution routes.";
   if (stage === "path" && !routeChoice) return "Choose the tax and exposure trade-off you are willing to accept.";
@@ -34,6 +36,8 @@ export function DecisionBrief({
   routeChoice,
   stage,
   hasRecord,
+  candidate = null,
+  hasTargetOverride,
 }: {
   plan: TransitionPlan;
   impact: PlanDecisionImpact;
@@ -41,14 +45,19 @@ export function DecisionBrief({
   routeChoice: RouteChoice | null;
   stage: StageKey;
   hasRecord: boolean;
+  candidate?: WorkspaceDecisionCandidate | null;
+  hasTargetOverride?: boolean;
 }) {
   const symbol = impact.symbol;
+  const portfolioScope = candidate?.type === "theme_cluster" || candidate?.type === "risk_driver" || candidate?.type === "whole_mix";
   const positionTarget = symbol ? plan.target?.position_targets?.[symbol] : null;
-  const hasTarget = impact.targetSelected || positionTarget != null || Boolean(plan.target?.weights);
+  const hasTarget = hasTargetOverride ?? (impact.targetSelected || positionTarget != null || Boolean(plan.target?.weights));
   const moved = (impact.movedWeight ?? 0) > 0.0005;
   const added = (impact.addWeight ?? 0) > 0.0005;
   const targetWeight = impact.targetWeight ?? positionTarget ?? impact.currentWeight;
-  const scope = positionTarget != null || (symbol && impact.targetSelected)
+  const scope = portfolioScope && candidate
+    ? candidate.title
+    : positionTarget != null || (symbol && impact.targetSelected)
     ? `${symbol} position`
     : plan.target?.weights
       ? "Whole portfolio"
@@ -63,7 +72,12 @@ export function DecisionBrief({
     : moved
       ? "Tax lots incomplete"
       : "No sale cost";
-  const risk = impact.drawdownBefore != null && impact.drawdownAfter != null
+  const clusterDrawdown = portfolioScope && candidate?.weightPct != null
+    ? -(candidate.weightPct / 100) * 0.3
+    : null;
+  const risk = clusterDrawdown != null
+    ? `${pct(clusterDrawdown, 1)} estimated portfolio impact`
+    : impact.drawdownBefore != null && impact.drawdownAfter != null
     ? `${pct(impact.drawdownBefore, 1)} to ${pct(impact.drawdownAfter, 1)}`
     : "Not measured yet";
   const routeText = routeChoice
@@ -94,7 +108,11 @@ export function DecisionBrief({
     },
     capital: { label: "Capital affected", value: capital, detail: impact.dollarsKept != null && symbol ? `${money(impact.dollarsKept, impact.currency)} remains in ${symbol}` : null },
     cost: { label: "Estimated cost", value: cost, detail: impact.taxCoverage != null ? `${pct(impact.taxCoverage, 0)} of lots mapped` : null },
-    risk: { label: "Position drawdown impact", value: risk, detail: "If the selected company fell 30%" },
+    risk: {
+      label: portfolioScope ? "Combined drawdown impact" : "Position drawdown impact",
+      value: risk,
+      detail: portfolioScope ? "If the combined exposure fell 30%" : "If the selected company fell 30%",
+    },
     research: { label: "Research read", value: impact.evidence.label, detail: impact.evidence.driverLabel ?? impact.evidence.detail },
     destination: { label: "Destination", value: impact.replacement.label, detail: impact.replacement.read },
     route: { label: "Route", value: routeText, detail: routeChoice?.exposureNote ?? null },
@@ -114,11 +132,13 @@ export function DecisionBrief({
         <div style={{ display: "grid", gap: 5, maxWidth: "72ch" }}>
           <div style={TYPE.microLabel}>Live decision brief</div>
           <h2 style={{ margin: 0, color: "var(--text)", fontSize: "1.08rem", lineHeight: 1.35, letterSpacing: 0 }}>
-            {symbol && impact.currentWeight != null
+            {portfolioScope && candidate
+              ? `${candidate.title} across ${candidate.symbols.slice(0, 4).join(", ") || "the portfolio"}.`
+              : symbol && impact.currentWeight != null
               ? `${symbol}: ${pct(impact.currentWeight, 1)} today${targetWeight != null ? `, ${pct(targetWeight, 1)} after this decision` : ""}.`
               : "Define the portfolio change Dawo should price and watch."}
           </h2>
-          <p style={{ ...TYPE.caption, margin: 0, color: "var(--text-2)", lineHeight: 1.55 }}>{nextStep(stage, hasTarget, routeChoice, hasRecord)}</p>
+          <p style={{ ...TYPE.caption, margin: 0, color: "var(--text-2)", lineHeight: 1.55 }}>{nextStep(stage, hasTarget, routeChoice, hasRecord, portfolioScope)}</p>
         </div>
         <span style={{ ...TYPE.caption, color: hasRecord ? "var(--tone-good)" : "var(--accent-text)", fontWeight: 750, border: "1px solid var(--border)", borderRadius: 999, padding: "5px 9px", whiteSpace: "nowrap" }}>{status}</span>
       </div>
