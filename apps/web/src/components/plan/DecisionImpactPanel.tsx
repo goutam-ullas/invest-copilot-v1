@@ -192,9 +192,9 @@ function decisionChecklist(impact: PlanDecisionImpact): DecisionChecklistItem[] 
           : "Set a target size to turn this from a review into a decision record.",
     },
     {
-      label: "Save readiness",
+      label: "Decision record",
       status: recordStatus,
-      value: !changed ? "Not ready" : impact.dataGaps.length ? `${impact.dataGaps.length} gaps` : "Ready to write",
+      value: !changed ? "Choose a target" : impact.dataGaps.length ? `Resolve ${impact.dataGaps.length} gaps` : "Ready to record",
       body: !changed
         ? "Choose a target or route before saving; otherwise Dawo only knows you reviewed the position."
         : impact.dataGaps.length

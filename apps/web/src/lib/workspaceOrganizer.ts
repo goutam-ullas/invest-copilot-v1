@@ -79,6 +79,7 @@ export type WorkspaceDecisionCandidate = {
   symbols: string[];
   symbol?: string | null;
   weightPct?: number | null;
+  dollarValue?: number | null;
   score: number;
   reason: string;
   evidence: WorkspaceReadInsight[];
@@ -584,7 +585,7 @@ function decisionCandidatePriorities({
       },
       {
         label: "Target",
-        value: "Not chosen",
+        value: "Choose a mix",
         detail: "A route cannot be priced until the destination is explicit.",
         tone: "warn",
       },
@@ -594,7 +595,29 @@ function decisionCandidatePriorities({
   const ranked = rankInsights(
     dedupeDecisionCandidates(candidates).map((candidate) => {
       const insight = decisionCandidateInsight(candidate);
-      return { ...candidate, score: insight.score, insight };
+      const dollarValue = candidate.weightPct != null
+        ? totalValue * (candidate.weightPct / 100)
+        : candidate.type === "risk_driver" || candidate.type === "whole_mix"
+          ? totalValue
+          : null;
+      const dollarEvidence: WorkspaceReadInsight | null = dollarValue != null && dollarValue > 0
+        ? {
+            label: candidate.type === "risk_driver" || candidate.type === "whole_mix"
+              ? "Portfolio value"
+              : candidate.type === "single_name" || candidate.type === "research_gap"
+                ? "Position value"
+                : "Capital affected",
+            value: formatDollars(dollarValue),
+            detail: candidate.weightPct != null
+              ? `${formatDollars(dollarValue)} is tied to ${formatPct(candidate.weightPct)} of the current portfolio.`
+              : "This decision affects the current portfolio as a whole.",
+            tone: "focus" as const,
+          }
+        : null;
+      const evidence = dollarEvidence
+        ? [dollarEvidence, ...candidate.evidence.filter((item) => item.label !== "Held dollars")].slice(0, 3)
+        : candidate.evidence;
+      return { ...candidate, dollarValue, evidence, score: insight.score, insight };
     }),
   );
   return ranked
@@ -1314,6 +1337,13 @@ function firstFinite(...values: unknown[]): number | null {
 function finite(value: unknown): number | null {
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
+}
+
+function formatDollars(value: number): string {
+  const abs = Math.abs(value);
+  if (abs >= 1_000_000) return `$${(value / 1_000_000).toFixed(abs >= 10_000_000 ? 0 : 1)}M`;
+  if (abs >= 1_000) return `$${(value / 1_000).toFixed(abs >= 10_000 ? 0 : 1)}K`;
+  return `$${Math.round(value).toLocaleString("en-US")}`;
 }
 
 function formatPct(value: number): string {

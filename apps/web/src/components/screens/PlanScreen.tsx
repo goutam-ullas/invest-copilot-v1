@@ -1496,7 +1496,7 @@ function DecisionStageLede({
     ? {
         eyebrow: "Understand the decision",
         title: current ? `${symbol} is ${current} of this portfolio. See what that really means before choosing a size.` : "Start with the portfolio facts that make this decision worth reviewing.",
-        body: "Dawo brings the direct position, related exposure, research support, tax-data readiness, and downside contribution into one frame. Nothing below chooses a target for you.",
+        body: "Dawo brings the direct position, related exposure, research support, available tax-lot data, and downside contribution into one frame. Nothing below chooses a target for you.",
       }
     : stage === "target"
       ? {
@@ -1582,7 +1582,7 @@ function DecisionUnderstandingPanel({
           />
           <DecisionContextTile label="Related exposure" body={hiddenValue} />
           <DecisionContextTile label="Research support" body={`${impact.evidence.label}. ${impact.evidence.detail}`} />
-          <DecisionContextTile label="Tax readiness" body={taxValue} />
+          <DecisionContextTile label="Tax cost data" body={taxValue} />
           <DecisionContextTile
             label="What is still uncertain"
             body={impact.dataGaps.length ? impact.dataGaps.join(", ") : "The core portfolio inputs are available"}
@@ -1772,14 +1772,16 @@ function DecisionQueue({
       ? ` Dawo ranked ${lead.title} first.`
       : "";
   const pinned = new Set(pinnedIds ?? []);
+  const priorityCandidates = candidates.slice(0, 3);
+  const reviewCandidates = candidates.slice(3);
   return (
     <Card>
       <div style={{ display: "grid", gap: SPACE.md }}>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
           <div style={{ display: "grid", gap: 5, minWidth: 260, flex: "1 1 520px" }}>
-            <div style={TYPE.microLabel}>Decisions worth reviewing</div>
+            <div style={TYPE.microLabel}>Needs attention</div>
             <div style={{ ...TYPE.bodyStrong, fontSize: "1rem", lineHeight: 1.4 }}>
-              Pick the decision you want Dawo to work through.
+              Choose from the three decisions most likely to change the portfolio.
             </div>
             <div style={{ ...TYPE.caption, lineHeight: 1.55, maxWidth: "78ch" }}>
               Dawo ranked the places where size, evidence, tax, related exposure, or risk can change the next step.
@@ -1803,13 +1805,14 @@ function DecisionQueue({
             All current decision candidates are set aside for now. Restore them when you want Dawo to rebuild the starting queue.
           </div>
         ) : (
+        <>
          <div
            className="planDecisionQueueGrid"
            role="list"
            aria-label="Ranked plan decisions"
            tabIndex={0}
          >
-          {candidates.map((candidate, index) => {
+          {priorityCandidates.map((candidate, index) => {
             const active = activeId === candidate.id;
             const isPinned = pinned.has(candidate.id);
             return (
@@ -1829,7 +1832,7 @@ function DecisionQueue({
                 <div style={{ display: "grid", gap: 3 }}>
                   <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                     <span style={{ ...TYPE.microLabel, color: active ? "var(--accent-text)" : "var(--muted)" }}>
-                      {index === 0 ? "Dawo's first" : candidate.subtitle}
+                      {index === 0 ? "Dawo's first" : `Priority ${index + 1}`}
                     </span>
                     {active && (
                       <span style={{ ...queueTag, color: "var(--accent-text)", borderColor: "var(--accent-border, rgba(26,143,212,0.32))" }}>
@@ -1891,6 +1894,29 @@ function DecisionQueue({
             );
           })}
         </div>
+        {reviewCandidates.length > 0 && (
+          <details className="planReviewQueue">
+            <summary>
+              <span>Review queue</span>
+              <b>{reviewCandidates.length}</b>
+              <small>Useful context, not an immediate decision</small>
+            </summary>
+            <div className="planReviewQueueList" role="list" aria-label="Decision review queue">
+              {reviewCandidates.map((candidate) => (
+                <div key={candidate.id} className="planReviewQueueRow" role="listitem">
+                  <div>
+                    <strong>{candidate.title}</strong>
+                    <span>{candidate.reason}</span>
+                  </div>
+                  <button type="button" onClick={() => onSelect(candidate)} style={queueButtonSecondary}>
+                    {candidate.actionLabel}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
+        </>
         )}
       </div>
     </Card>

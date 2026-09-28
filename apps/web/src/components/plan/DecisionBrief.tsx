@@ -52,7 +52,7 @@ export function DecisionBrief({
     ? `${symbol} position`
     : plan.target?.weights
       ? "Whole portfolio"
-      : "Not chosen yet";
+      : "Choose a position or portfolio mix";
   const capital = added
     ? `${money(impact.dollarsAdded, impact.currency)} added`
     : moved
@@ -83,7 +83,15 @@ export function DecisionBrief({
           ? "In progress"
           : "Needs a target";
   const facts = {
-    scope: { label: "Decision scope", value: scope, detail: scope === "Whole portfolio" ? "Applies through the target mix or recorded decision" : "Other holdings are not given this target" },
+    scope: {
+      label: "Decision",
+      value: scope,
+      detail: scope === "Whole portfolio"
+        ? "Applies through the target mix or recorded decision"
+        : scope === "Choose a position or portfolio mix"
+          ? "Start with the holding or mix whose outcome matters most"
+          : "Other holdings are not given this target",
+    },
     capital: { label: "Capital affected", value: capital, detail: impact.dollarsKept != null && symbol ? `${money(impact.dollarsKept, impact.currency)} remains in ${symbol}` : null },
     cost: { label: "Estimated cost", value: cost, detail: impact.taxCoverage != null ? `${pct(impact.taxCoverage, 0)} of lots mapped` : null },
     risk: { label: "Position drawdown impact", value: risk, detail: "If the selected company fell 30%" },

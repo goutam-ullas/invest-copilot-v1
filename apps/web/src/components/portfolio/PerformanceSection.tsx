@@ -16,6 +16,7 @@
 
 import React from "react";
 import { useFormat } from "@/lib/useFormat";
+import { fmtCurrencyCompact } from "@/lib/format";
 import { Jargon } from "@/components/shared/Jargon";
 import type { GlossaryTerm } from "@/lib/glossary";
 
@@ -28,6 +29,8 @@ type Props = {
    * row pre-merge and lost in the consolidation.
    */
   divYield?: number | null;
+  /** Current market value, used only when the performance response has no NAV series yet. */
+  totalValue?: number | null;
   /**
    * CTA plan 2b — sends a PORTFOLIO-level prompt to the chat rail. Present so
    * the Performance section is no longer a read-only dead-end; mirrors the
@@ -61,13 +64,33 @@ function fmtPctDelta(v: number): string {
   return v >= 0 ? `+${p}%` : `${p}%`;
 }
 
-export function PerformanceSection({ perfData, divYield, onAskDawo }: Props) {
+export function PerformanceSection({ perfData, divYield, totalValue, onAskDawo }: Props) {
   const { fmtDS: _fmtDS } = useFormat();
   void _fmtDS; // available for future formatting; unused for now
 
   if (!perfData?.metrics) return null;
 
   const m = perfData.metrics;
+  const navSeries = Array.isArray(perfData.portfolio_nav)
+    ? perfData.portfolio_nav.filter((value: unknown): value is number => typeof value === "number" && Number.isFinite(value))
+    : [];
+  const startValue = navSeries[0] ?? null;
+  const endValue = navSeries[navSeries.length - 1] ?? totalValue ?? null;
+  const periodDollarChange = startValue != null && endValue != null
+    ? endValue - startValue
+    : endValue != null && typeof m.total_return === "number"
+      ? endValue * m.total_return
+      : null;
+  let peakValue = navSeries[0] ?? null;
+  let largestFallDollars: number | null = null;
+  for (const value of navSeries) {
+    peakValue = peakValue == null ? value : Math.max(peakValue, value);
+    const fall = peakValue - value;
+    largestFallDollars = largestFallDollars == null ? fall : Math.max(largestFallDollars, fall);
+  }
+  if ((largestFallDollars == null || largestFallDollars === 0) && endValue != null && typeof m.max_drawdown === "number") {
+    largestFallDollars = Math.abs(m.max_drawdown) * endValue;
+  }
 
   // Track which years carry data so the heatmap can render per-year rows.
   const heatmapYears: number[] = [];
@@ -156,7 +179,29 @@ export function PerformanceSection({ perfData, divYield, onAskDawo }: Props) {
 
   return (
     <div style={{ marginTop: 20 }}>
-      <div className="anPerfMetrics">
+      <div className="portfolioPerformanceImpact" aria-label="Portfolio performance impact in dollars">
+        <div>
+          <span>Portfolio value</span>
+          <strong className="rd-num">{endValue != null ? fmtCurrencyCompact(endValue) : "—"}</strong>
+          <p>Latest value in this performance window</p>
+        </div>
+        <div>
+          <span>Period change</span>
+          <strong className="rd-num">{periodDollarChange != null ? fmtCurrencyCompact(periodDollarChange) : "—"}</strong>
+          <p>{typeof m.total_return === "number" ? fmtPctDelta(m.total_return) : "Return is still being calculated"}</p>
+        </div>
+        <div>
+          <span>Largest fall</span>
+          <strong className="rd-num">{largestFallDollars != null ? fmtCurrencyCompact(largestFallDollars) : "—"}</strong>
+          <p>{typeof m.max_drawdown === "number" ? `${(Math.abs(m.max_drawdown) * 100).toFixed(1)}% peak to trough` : "Waiting for enough history"}</p>
+        </div>
+      </div>
+      <details className="portfolioMeasurementDetails portfolioPerformanceDetails">
+        <summary>
+          <span>Performance detail</span>
+          <b>Ratios, risk, and income</b>
+        </summary>
+        <div className="anPerfMetrics portfolioPerformanceMetricGrid">
         {([
           // 2026-05-19 (round 3) — Return moved here from the chart
           // header chip. Lands as the first tile so the 8-tile grid
@@ -204,7 +249,8 @@ export function PerformanceSection({ perfData, divYield, onAskDawo }: Props) {
             </div>
           );
         })}
-      </div>
+        </div>
+      </details>
       {heatmapYears.length > 0 && (
         <div style={{ marginTop: 20 }}>
           <div className="rptChartLabel rptChartLabel--title" style={{ marginBottom: 8 }}>Monthly returns</div>

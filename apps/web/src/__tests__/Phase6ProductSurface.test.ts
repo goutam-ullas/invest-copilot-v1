@@ -1,0 +1,62 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { buildWorkspaceOrganization } from "@/lib/workspaceOrganizer";
+
+function source(path: string): string {
+  return readFileSync(join(__dirname, "..", ...path.split("/")), "utf8");
+}
+
+const portfolio = source("components/screens/PortfolioScreen.tsx");
+const plan = source("components/screens/PlanScreen.tsx");
+const performance = source("components/portfolio/PerformanceSection.tsx");
+const findings = source("components/screens/AnalysisTerminal.tsx");
+const decisionBrief = source("components/plan/DecisionBrief.tsx");
+const decisionImpact = source("components/plan/DecisionImpactPanel.tsx");
+
+describe("Phase 6 product surface", () => {
+  it("leads with dollars while keeping ratios and diagnostics behind detail views", () => {
+    expect(portfolio).toContain('className="portfolioImpactSummary"');
+    expect(portfolio).toContain("largestHoldingForImpact");
+    expect(portfolio).toContain('className="portfolioMeasurementDetails"');
+    expect(portfolio).toContain("How Dawo measured this");
+    expect(performance).toContain('className="portfolioPerformanceImpact"');
+    expect(performance).toContain("Period change");
+    expect(performance).toContain('className="portfolioMeasurementDetails portfolioPerformanceDetails"');
+    expect(performance).toContain("Performance detail");
+  });
+
+  it("makes three decisions dominant and moves the remainder into a review queue", () => {
+    expect(portfolio).toContain("const priorityCandidates = candidates.slice(0, 3)");
+    expect(portfolio).toContain("const reviewCandidates = candidates.slice(3)");
+    expect(portfolio).toContain("Top three portfolio decisions");
+    expect(plan).toContain("const priorityCandidates = candidates.slice(0, 3)");
+    expect(plan).toContain("const reviewCandidates = candidates.slice(3)");
+    expect(plan).toContain("Review queue");
+  });
+
+  it("separates action from information and uses direct decision language", () => {
+    expect(findings).toContain("const needsAttention");
+    expect(findings).toContain("Interesting information");
+    expect(findings).toContain("Review queue");
+    expect(decisionImpact).not.toContain("Save readiness");
+    expect(decisionImpact).toContain('label: "Decision record"');
+    expect(decisionBrief).not.toContain("Not chosen yet");
+    expect(decisionBrief).toContain("Choose a position or portfolio mix");
+  });
+
+  it("puts portfolio dollars first in every ranked decision", () => {
+    const workspace = buildWorkspaceOrganization({
+      totalValue: 100_000,
+      holdings: [
+        { symbol: "META", mkt_value: 40_000, current_weight: 40 },
+        { symbol: "MSFT", mkt_value: 35_000, current_weight: 35 },
+        { symbol: "AAPL", mkt_value: 25_000, current_weight: 25 },
+      ] as any,
+    });
+
+    const meta = workspace.decisions.candidates.find((candidate) => candidate.id === "single:META");
+    expect(meta?.dollarValue).toBe(40_000);
+    expect(meta?.evidence[0]).toEqual(expect.objectContaining({ label: "Position value", value: "$40K" }));
+  });
+});

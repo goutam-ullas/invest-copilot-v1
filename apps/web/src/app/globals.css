@@ -9186,18 +9186,26 @@ body.dawo-app-active .landing {
   line-height: 1.5;
   background: var(--card2);
 }
+.portfolioDecisionGroupLabel {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  flex-wrap: wrap;
+  color: var(--text);
+}
+.portfolioDecisionGroupLabel strong {
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+.portfolioDecisionGroupLabel span {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
 .portfolioDecisionInboxGrid,
 .planDecisionQueueGrid {
   display: grid;
-  grid-template-columns: none;
-  grid-auto-flow: column;
-  grid-auto-columns: clamp(230px, 22vw, 280px);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
-  overflow-x: auto;
-  overscroll-behavior-inline: contain;
-  scroll-snap-type: inline proximity;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--muted) 38%, transparent) transparent;
   padding: 1px 1px 8px;
 }
 .portfolioDecisionInboxGrid:focus-visible,
@@ -9205,23 +9213,214 @@ body.dawo-app-active .landing {
   outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent);
   outline-offset: 3px;
 }
-.portfolioDecisionInboxGrid > *,
-.planDecisionQueueGrid > * {
-  scroll-snap-align: start;
+.portfolioReviewQueue,
+.planReviewQueue,
+.portfolioMeasurementDetails {
+  border-top: 1px solid var(--border-soft, var(--border));
+  padding-top: 10px;
 }
-.portfolioDecisionInboxGrid::-webkit-scrollbar,
-.planDecisionQueueGrid::-webkit-scrollbar {
-  height: 6px;
+.portfolioReviewQueue > summary,
+.planReviewQueue > summary,
+.portfolioMeasurementDetails > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 760;
 }
-.portfolioDecisionInboxGrid::-webkit-scrollbar-track,
-.planDecisionQueueGrid::-webkit-scrollbar-track {
-  background: transparent;
+.portfolioReviewQueue > summary::-webkit-details-marker,
+.planReviewQueue > summary::-webkit-details-marker,
+.portfolioMeasurementDetails > summary::-webkit-details-marker { display: none; }
+.portfolioReviewQueue > summary::before,
+.planReviewQueue > summary::before,
+.portfolioMeasurementDetails > summary::before {
+  content: "+";
+  width: 18px;
+  color: var(--accent-text, var(--accent));
+  font-size: 1rem;
 }
-.portfolioDecisionInboxGrid::-webkit-scrollbar-thumb,
-.planDecisionQueueGrid::-webkit-scrollbar-thumb {
+.portfolioReviewQueue[open] > summary::before,
+.planReviewQueue[open] > summary::before,
+.portfolioMeasurementDetails[open] > summary::before { content: "−"; }
+.portfolioReviewQueue summary b,
+.planReviewQueue summary b {
+  min-width: 19px;
+  border: 1px solid var(--border-soft, var(--border));
   border-radius: 999px;
-  background: color-mix(in srgb, var(--muted) 34%, transparent);
+  padding: 1px 5px;
+  color: var(--muted);
+  font-size: 0.64rem;
+  text-align: center;
 }
+.portfolioReviewQueue summary small,
+.planReviewQueue summary small,
+.portfolioMeasurementDetails summary b {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.69rem;
+  font-weight: 560;
+}
+.portfolioReviewQueueList,
+.planReviewQueueList {
+  display: grid;
+  gap: 0;
+  margin-top: 8px;
+  border-top: 1px solid var(--border-soft, var(--border));
+}
+.portfolioReviewQueueRow,
+.planReviewQueueRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--border-soft, var(--border));
+}
+.portfolioReviewQueueRow > div,
+.planReviewQueueRow > div { display: grid; gap: 3px; min-width: 0; }
+.portfolioReviewQueueRow strong,
+.planReviewQueueRow strong { color: var(--text); font-size: 0.78rem; }
+.portfolioReviewQueueRow span,
+.planReviewQueueRow span { color: var(--muted); font-size: 0.72rem; line-height: 1.4; }
+.portfolioReviewQueueRow button {
+  appearance: none;
+  border: 1px solid var(--border-soft, var(--border));
+  border-radius: 7px;
+  background: transparent;
+  color: var(--accent-text, var(--accent));
+  padding: 6px 9px;
+  font: inherit;
+  font-size: 0.71rem;
+  font-weight: 720;
+  cursor: pointer;
+}
+.portfolioImpactSummary,
+.portfolioPerformanceImpact {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  margin: 2px 0 12px;
+}
+.portfolioImpactSummary > div,
+.portfolioPerformanceImpact > div { padding: 12px 14px; min-width: 0; }
+.portfolioImpactSummary > div + div,
+.portfolioPerformanceImpact > div + div { border-left: 1px solid var(--border-soft, var(--border)); }
+.portfolioImpactSummary span,
+.portfolioPerformanceImpact span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.64rem;
+  font-weight: 760;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.portfolioImpactSummary strong,
+.portfolioPerformanceImpact strong {
+  display: block;
+  margin-top: 4px;
+  color: var(--text);
+  font-size: 1.18rem;
+  line-height: 1.15;
+}
+.portfolioImpactSummary p,
+.portfolioPerformanceImpact p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+.portfolioMeasurementDetails { margin-top: 4px; }
+.portfolioMeasurementDetailsBody { display: grid; gap: 10px; padding-top: 12px; }
+.portfolioMeasurementLead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.portfolioMeasurementLead p,
+.portfolioMeasurementMethod {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+.portfolioMeasurementLead button {
+  appearance: none;
+  border: 1px solid var(--border-soft, var(--border));
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.portfolioPerformanceDetails { margin-top: 10px; }
+.portfolioPerformanceMetricGrid { padding-top: 10px; }
+.portfolioFindingGroupHeader {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  flex-wrap: wrap;
+  margin: 12px 0 8px;
+}
+.portfolioFindingGroupHeader h3,
+.portfolioFindingQueueGroup h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 780;
+  letter-spacing: 0;
+}
+.portfolioFindingGroupHeader span {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+.portfolioFindingQueue {
+  margin-top: 12px;
+  border-top: 1px solid var(--border-soft, var(--border));
+  padding-top: 10px;
+}
+.portfolioFindingQueue > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 760;
+}
+.portfolioFindingQueue > summary::-webkit-details-marker { display: none; }
+.portfolioFindingQueue > summary::before {
+  content: "+";
+  width: 18px;
+  color: var(--accent-text, var(--accent));
+  font-size: 1rem;
+}
+.portfolioFindingQueue[open] > summary::before { content: "−"; }
+.portfolioFindingQueue summary b {
+  min-width: 19px;
+  border: 1px solid var(--border-soft, var(--border));
+  border-radius: 999px;
+  padding: 1px 5px;
+  color: var(--muted);
+  font-size: 0.64rem;
+  text-align: center;
+}
+.portfolioFindingQueue summary small {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.69rem;
+  font-weight: 560;
+}
+.portfolioFindingQueueGroup { display: grid; gap: 8px; padding-top: 14px; }
 .portfolioDecisionCard {
   min-width: 0;
   display: grid;
@@ -9735,6 +9934,8 @@ body.dawo-app-active .landing {
   .portfolioActiveDecisionLens {
     grid-template-columns: 1fr;
   }
+  .portfolioDecisionInboxGrid,
+  .planDecisionQueueGrid { grid-template-columns: 1fr; }
   .portfolioDecisionHeader { grid-template-columns: 1fr; }
 }
 @media (max-width: 620px) {
@@ -9743,7 +9944,7 @@ body.dawo-app-active .landing {
     margin-bottom: 10px;
     border-radius: 8px;
   }
-  .portfolioDecisionInboxGrid { grid-auto-columns: minmax(220px, 84vw); }
+  .portfolioDecisionInboxGrid { grid-template-columns: 1fr; }
   .portfolioDecisionCardActions { display: grid; grid-template-columns: 1fr 1fr; }
   .portfolioActiveDecisionLens {
     padding: 12px;
@@ -10057,17 +10258,19 @@ body.dawo-app-active .landing {
   .sectionNavActiveHint { white-space: normal; }
   .portfolioDecisionInboxGrid,
   .planDecisionQueueGrid {
-    grid-template-columns: none !important;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(220px, 84vw);
-    overflow-x: auto;
-    overscroll-behavior-inline: contain;
-    scroll-snap-type: inline proximity;
-    scrollbar-width: none;
+    grid-template-columns: 1fr !important;
     padding-bottom: 2px;
   }
-  .portfolioDecisionInboxGrid::-webkit-scrollbar,
-  .planDecisionQueueGrid::-webkit-scrollbar { display: none; }
+  .portfolioImpactSummary,
+  .portfolioPerformanceImpact { grid-template-columns: 1fr; }
+  .portfolioImpactSummary > div + div,
+  .portfolioPerformanceImpact > div + div { border-left: none; border-top: 1px solid var(--border-soft, var(--border)); }
+  .portfolioReviewQueueRow,
+  .planReviewQueueRow { grid-template-columns: 1fr; }
+  .portfolioReviewQueue summary small,
+  .planReviewQueue summary small,
+  .portfolioMeasurementDetails summary b,
+  .portfolioFindingQueue summary small { display: none; }
 }
 
 .planContinuityBar {

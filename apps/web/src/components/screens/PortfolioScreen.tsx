@@ -1518,6 +1518,19 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     decisionCandidates.find((candidate) => candidate.id === preferences.activeDecisionCandidateId)
     ?? decisionCandidates[0]
     ?? null;
+  const maxSingleWeightPct = typeof maxSingle === "object" && maxSingle
+    ? (Number(maxSingle.weight) > 1 ? Number(maxSingle.weight) : Number(maxSingle.weight) * 100)
+    : null;
+  const capitalInFocus = activeDecisionCandidate?.dollarValue
+    ?? (activeDecisionCandidate?.weightPct != null ? totalValue * activeDecisionCandidate.weightPct / 100 : null);
+  const largestHoldingForImpact = topHolding(holdings, totalValue);
+  const largestPositionDollars = maxSingleWeightPct != null && totalValue > 0
+    ? totalValue * maxSingleWeightPct / 100
+    : Number(largestHoldingForImpact?.mkt_value) || null;
+  const largestPositionLabel = maxSingleStr || (largestHoldingForImpact
+    ? `${largestHoldingForImpact.symbol} at ${holdingWeightPct(largestHoldingForImpact, totalValue).toFixed(1)}%`
+    : "Position value will appear when holdings are ready");
+  const dailyDownsideDollars = var95 > 0 && totalValue > 0 ? var95 * totalValue : null;
   const healthPriorities = applyHealthPreferences(workspace.portfolio.healthMetrics, preferences);
   const leadHealthMetric = healthPriorities[0] ?? workspace.portfolio.lead;
   const healthMetricTiles = rankByWorkspacePriority([
@@ -2285,6 +2298,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         <PerformanceSection
           perfData={livePerfData ?? perfData}
           divYield={xray?.income?.div_yield ?? null}
+          totalValue={totalValue}
           onAskDawo={askDawo}
         />
       </section>
@@ -2301,37 +2315,49 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           read={workspace.read}
           onAsk={() => askDawo(`${workspace.read.question}\n\nUse my portfolio, current research coverage, risk metrics, and planning context to explain what I should understand next. Research only, not advice.`)}
         />
-        <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", flexWrap: "wrap", margin: "0 0 10px" }}>
-          <p style={{ margin: 0, color: "var(--text-2)", fontSize: "var(--fs-app-small, 0.82rem)", lineHeight: 1.5, maxWidth: "76ch" }}>
-            Dawo is leading with {leadHealthMetric.id.replace("_", " ")} because {leadHealthMetric.reason}
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              if (preferences.pinnedHealthMetric === leadHealthMetric.id) clearHealthMetricPin();
-              else pinHealthMetric(leadHealthMetric.id);
-            }}
-            style={{
-              appearance: "none",
-              border: "1px solid var(--border-soft)",
-              background: "transparent",
-              color: preferences.pinnedHealthMetric === leadHealthMetric.id ? "var(--accent-text)" : "var(--text-2)",
-              borderRadius: 999,
-              padding: "4px 9px",
-              fontSize: "0.7rem",
-              fontWeight: 700,
-              cursor: "pointer",
-            }}
-          >
-            {preferences.pinnedHealthMetric === leadHealthMetric.id ? "Let Dawo choose" : "Keep this first"}
-          </button>
+        <div className="portfolioImpactSummary" aria-label="Portfolio impact in dollars">
+          <div>
+            <span>Capital in focus</span>
+            <strong className="rd-num">{capitalInFocus != null ? compactMoney(capitalInFocus) : "—"}</strong>
+            <p>{activeDecisionCandidate?.title ?? "Choose a decision to see the capital affected"}</p>
+          </div>
+          <div>
+            <span>Largest position</span>
+            <strong className="rd-num">{largestPositionDollars != null ? compactMoney(largestPositionDollars) : "—"}</strong>
+            <p>{largestPositionLabel}</p>
+          </div>
+          <div>
+            <span>Typical bad-day estimate</span>
+            <strong className="rd-num">{dailyDownsideDollars != null ? compactMoney(dailyDownsideDollars) : "—"}</strong>
+            <p>{dailyDownsideDollars != null ? "At current portfolio value" : "Waiting for enough price history"}</p>
+          </div>
         </div>
-        <div className="healthScorecard">
-          {healthMetricTiles.map((item) => item.node)}
-        </div>
-        <p style={{ margin: "8px 0 0", color: "var(--muted)", fontSize: "var(--fs-app-small, 0.82rem)", lineHeight: 1.45 }}>
-          Risk method: VaR and correlation use daily close history from the risk engine; when that is unavailable, Dawo falls back to one-year annualized volatility and drawdown from portfolio x-ray. Low measured beta is not treated as defensive when concentration is high.
-        </p>
+        <details className="portfolioMeasurementDetails">
+          <summary>
+            <span>How Dawo measured this</span>
+            <b>{healthMetricTiles.length} diagnostics</b>
+          </summary>
+          <div className="portfolioMeasurementDetailsBody">
+            <div className="portfolioMeasurementLead">
+              <p>Dawo leads with {leadHealthMetric.id.replace("_", " ")} because {leadHealthMetric.reason}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  if (preferences.pinnedHealthMetric === leadHealthMetric.id) clearHealthMetricPin();
+                  else pinHealthMetric(leadHealthMetric.id);
+                }}
+              >
+                {preferences.pinnedHealthMetric === leadHealthMetric.id ? "Let Dawo choose" : "Keep this first"}
+              </button>
+            </div>
+            <div className="healthScorecard">
+              {healthMetricTiles.map((item) => item.node)}
+            </div>
+            <p className="portfolioMeasurementMethod">
+              VaR and correlation use daily close history. When that is unavailable, Dawo uses one-year volatility and drawdown. Low measured beta is not treated as defensive when concentration is high.
+            </p>
+          </div>
+        </details>
         {/* CTA plan 2b — the Health scorecard was a dead-end (read six tiles,
             no next move). Mount the same Ask/Challenge footer the diagnostic
             sections use, with a portfolio-health-level prompt. rd-gated;
@@ -2637,6 +2663,8 @@ function PortfolioDecisionInbox({
   if (candidates.length === 0 && hiddenCount === 0) return null;
   const pinned = new Set(pinnedIds);
   const lead = candidates[0];
+  const priorityCandidates = candidates.slice(0, 3);
+  const reviewCandidates = candidates.slice(3);
   return (
     <section className="portfolioDecisionInbox" aria-label="Portfolio decisions worth reviewing">
       <div className="portfolioDecisionInboxHeader">
@@ -2665,96 +2693,110 @@ function PortfolioDecisionInbox({
           All current suggestions are set aside. Restore them when you want Dawo to rebuild the starting queue.
         </div>
       ) : (
-        <div
-          className="portfolioDecisionInboxGrid"
-          role="list"
-          aria-label="Ranked portfolio decisions"
-          tabIndex={0}
-        >
-          {candidates.slice(0, 5).map((candidate, index) => {
-            const active = activeId === candidate.id;
-            const isPinned = pinned.has(candidate.id);
-            const actionLabel = candidate.type === "research_gap" ? "Open read" : candidate.actionLabel;
-            return (
-              <article
-                key={candidate.id}
-                role="listitem"
-                className={`portfolioDecisionCard${active ? " portfolioDecisionCardActive" : ""}`}
-              >
-                <div className="portfolioDecisionCardTop">
-                  <div>
-                    <div className="portfolioDecisionCardKicker">
-                      {index === 0 ? "Most decision-changing" : candidate.subtitle}
+        <>
+          <div className="portfolioDecisionGroupLabel">
+            <strong>Needs attention</strong>
+            <span>The three decisions most likely to change the portfolio.</span>
+          </div>
+          <div className="portfolioDecisionInboxGrid" role="list" aria-label="Top three portfolio decisions">
+            {priorityCandidates.map((candidate, index) => {
+              const active = activeId === candidate.id;
+              const isPinned = pinned.has(candidate.id);
+              const actionLabel = candidate.type === "research_gap" ? "Open read" : candidate.actionLabel;
+              return (
+                <article
+                  key={candidate.id}
+                  role="listitem"
+                  className={`portfolioDecisionCard${active ? " portfolioDecisionCardActive" : ""}`}
+                >
+                  <div className="portfolioDecisionCardTop">
+                    <div>
+                      <div className="portfolioDecisionCardKicker">
+                        {index === 0 ? "Most decision-changing" : `Priority ${index + 1}`}
+                      </div>
+                      <h3 className="portfolioDecisionCardTitle">{candidate.title}</h3>
                     </div>
-                    <h3 className="portfolioDecisionCardTitle">{candidate.title}</h3>
+                    {active && <span className="portfolioDecisionCardBadge">Selected</span>}
+                    {isPinned && <span className="portfolioDecisionCardBadge">Kept first</span>}
                   </div>
-                  {active && <span className="portfolioDecisionCardBadge">Selected</span>}
-                  {isPinned && <span className="portfolioDecisionCardBadge">Kept first</span>}
-                </div>
-                <p className="portfolioDecisionCardReason">
-                  {candidate.insight?.headline ?? candidate.reason}
-                </p>
-                {candidate.insight && (
-                  <p className="portfolioDecisionCardConsequence">{candidate.insight.whyItMatters}</p>
-                )}
-                <div className="portfolioDecisionEvidence">
-                  {candidate.evidence.slice(0, 3).map((item) => (
-                    <span
-                      key={`${candidate.id}-${item.label}`}
-                      className={`portfolioDecisionEvidenceChip portfolioDecisionEvidenceChip-${item.tone}`}
-                      title={item.detail}
-                    >
-                      {item.label}: <b>{item.value}</b>
-                    </span>
-                  ))}
-                </div>
-                {candidate.insight && (
-                  <InsightFeedback
-                    insightId={candidate.insight.id}
-                    surface="portfolio"
-                    score={candidate.insight.score}
-                  />
-                )}
-                <div className="portfolioDecisionCardActions">
-                  <button type="button" className="portfolioDecisionActionPrimary" onClick={() => onSelect(candidate)}>
-                    {active ? "Open in Decisions" : actionLabel}
-                  </button>
-                  {candidate.symbol && candidate.type !== "research_gap" && (
-                    <button
-                      type="button"
-                      className="portfolioDecisionActionSecondary"
-                      onClick={() => onOpenResearch(candidate.symbol!, {
-                        source: "holding",
-                        channel: "portfolio_decision_queue",
-                        channel_reason: candidate.reason,
-                        portfolio_tags: ["decision-candidate"],
-                      })}
-                    >
-                      Open read
-                    </button>
+                  <p className="portfolioDecisionCardReason">
+                    {candidate.insight?.headline ?? candidate.reason}
+                  </p>
+                  {candidate.insight && (
+                    <p className="portfolioDecisionCardConsequence">{candidate.insight.whyItMatters}</p>
                   )}
-                  <details className="portfolioDecisionMore">
-                    <summary>More</summary>
-                    <div className="portfolioDecisionMoreMenu">
-                      <button type="button" onClick={() => onAsk(candidate)}>
-                        Ask why
-                      </button>
+                  <div className="portfolioDecisionEvidence">
+                    {candidate.evidence.slice(0, 3).map((item) => (
+                      <span
+                        key={`${candidate.id}-${item.label}`}
+                        className={`portfolioDecisionEvidenceChip portfolioDecisionEvidenceChip-${item.tone}`}
+                        title={item.detail}
+                      >
+                        {item.label}: <b>{item.value}</b>
+                      </span>
+                    ))}
+                  </div>
+                  {candidate.insight && (
+                    <InsightFeedback
+                      insightId={candidate.insight.id}
+                      surface="portfolio"
+                      score={candidate.insight.score}
+                    />
+                  )}
+                  <div className="portfolioDecisionCardActions">
+                    <button type="button" className="portfolioDecisionActionPrimary" onClick={() => onSelect(candidate)}>
+                      {active ? "Open in Decisions" : actionLabel}
+                    </button>
+                    {candidate.symbol && candidate.type !== "research_gap" && (
                       <button
                         type="button"
-                        onClick={() => isPinned ? onUnpin(candidate) : onPin(candidate)}
+                        className="portfolioDecisionActionSecondary"
+                        onClick={() => onOpenResearch(candidate.symbol!, {
+                          source: "holding",
+                          channel: "portfolio_decision_queue",
+                          channel_reason: candidate.reason,
+                          portfolio_tags: ["decision-candidate"],
+                        })}
                       >
-                        {isPinned ? "Let Dawo choose" : "Keep first"}
+                        Open read
                       </button>
-                      <button type="button" onClick={() => onHide(candidate)}>
-                        Not now
-                      </button>
+                    )}
+                    <details className="portfolioDecisionMore">
+                      <summary>More</summary>
+                      <div className="portfolioDecisionMoreMenu">
+                        <button type="button" onClick={() => onAsk(candidate)}>Ask why</button>
+                        <button type="button" onClick={() => isPinned ? onUnpin(candidate) : onPin(candidate)}>
+                          {isPinned ? "Let Dawo choose" : "Keep first"}
+                        </button>
+                        <button type="button" onClick={() => onHide(candidate)}>Not now</button>
+                      </div>
+                    </details>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+          {reviewCandidates.length > 0 && (
+            <details className="portfolioReviewQueue">
+              <summary>
+                <span>Review queue</span>
+                <b>{reviewCandidates.length}</b>
+                <small>Useful context, not an immediate decision</small>
+              </summary>
+              <div className="portfolioReviewQueueList" role="list" aria-label="Portfolio review queue">
+                {reviewCandidates.map((candidate) => (
+                  <div key={candidate.id} className="portfolioReviewQueueRow" role="listitem">
+                    <div>
+                      <strong>{candidate.title}</strong>
+                      <span>{candidate.insight?.headline ?? candidate.reason}</span>
                     </div>
-                  </details>
-                </div>
-              </article>
-            );
-          })}
-        </div>
+                    <button type="button" onClick={() => onSelect(candidate)}>{candidate.actionLabel}</button>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
+        </>
       )}
     </section>
   );

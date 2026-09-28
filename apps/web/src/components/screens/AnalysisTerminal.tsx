@@ -128,8 +128,6 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
   const isMobile = useIsMobile();
 
   const [activeSection, setActiveSection] = useState<Section>("snapshot");
-  // Legibility pass 2 (P3): the three highest findings show; the rest fold.
-  const [findingsOpen, setFindingsOpen] = useState(false);
   const [reviewData, setReviewData] = useState<any>(null);
   const [xray, setXray] = useState<any>(null);
   const [risk, setRisk] = useState<any>(null);
@@ -1361,6 +1359,11 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
     const distinct = dedupedFindings.length;
     const medCount = dedupedFindings.filter((f) => f.severity === "medium").length;
     const infoCount = dedupedFindings.filter((f) => f.severity === "info").length;
+    const needsAttention = dedupedFindings.filter((finding) => finding.severity !== "info");
+    const priorityFindings = needsAttention.slice(0, 3);
+    const deferredAttention = needsAttention.slice(3);
+    const interestingInformation = dedupedFindings.filter((finding) => finding.severity === "info");
+    const reviewCount = deferredAttention.length + interestingInformation.length;
     return (
       <section className="rptSection">
         <h2 className="rptSectionTitle rd-display">
@@ -1378,8 +1381,12 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
             {infoCount > 0 ? `${highCount > 0 || medCount > 0 ? "," : " —"} ${infoCount} for awareness` : ""}.
           </p>
         )}
-        <div className="anAttentionGrid">
-          {dedupedFindings.slice(0, findingsOpen ? dedupedFindings.length : 3).map((f, i) => (
+        <div className="portfolioFindingGroupHeader">
+          <h3>Needs attention</h3>
+          <span>{priorityFindings.length > 0 ? "The issues most likely to change a decision" : "No immediate portfolio decision is blocked"}</span>
+        </div>
+        {priorityFindings.length > 0 && <div className="anAttentionGrid">
+          {priorityFindings.map((f, i) => (
             <FindingCard
               key={`${findingKey(f)}-${i}`}
               finding={f}
@@ -1388,12 +1395,47 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
               disabled={streaming}
             />
           ))}
-        </div>
-        {distinct > 3 && (
-          <button type="button" onClick={() => setFindingsOpen((v) => !v)} data-testid="findings-toggle"
-                  style={{ appearance: "none", background: "transparent", border: "1px solid var(--border)", color: "var(--accent-text, var(--accent))", borderRadius: 8, padding: "6px 12px", fontSize: "var(--fs-app-small, 0.85rem)", fontWeight: 600, cursor: "pointer", marginTop: 10 }}>
-            {findingsOpen ? "Show the three that matter most" : `Show all ${distinct} findings`}
-          </button>
+        </div>}
+        {reviewCount > 0 && (
+          <details className="portfolioFindingQueue">
+            <summary>
+              <span>Review queue</span>
+              <b>{reviewCount}</b>
+              <small>Context that does not outrank the decisions above</small>
+            </summary>
+            {deferredAttention.length > 0 && (
+              <div className="portfolioFindingQueueGroup">
+                <h3>Worth reviewing</h3>
+                <div className="anAttentionGrid">
+                  {deferredAttention.map((f, i) => (
+                    <FindingCard
+                      key={`${findingKey(f)}-deferred-${i}`}
+                      finding={f}
+                      onInvestigate={(prompt) => investigate(prompt)}
+                      onOpenResearch={onOpenResearch}
+                      disabled={streaming}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+            {interestingInformation.length > 0 && (
+              <div className="portfolioFindingQueueGroup">
+                <h3>Interesting information</h3>
+                <div className="anAttentionGrid">
+                  {interestingInformation.map((f, i) => (
+                    <FindingCard
+                      key={`${findingKey(f)}-info-${i}`}
+                      finding={f}
+                      onInvestigate={(prompt) => investigate(prompt)}
+                      onOpenResearch={onOpenResearch}
+                      disabled={streaming}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+          </details>
         )}
       </section>
     );

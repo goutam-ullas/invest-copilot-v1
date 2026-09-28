@@ -566,6 +566,10 @@ function checkSourceProductShape() {
   const demoPath = "apps/web/src/app/demo/page.tsx";
   const expectationsPath = "apps/web/src/components/symbol/consult/expectations.tsx";
   const portfolioPath = "apps/web/src/components/screens/PortfolioScreen.tsx";
+  const performanceSectionPath = "apps/web/src/components/portfolio/PerformanceSection.tsx";
+  const decisionImpactPanelPath = "apps/web/src/components/plan/DecisionImpactPanel.tsx";
+  const decisionBriefPath = "apps/web/src/components/plan/DecisionBrief.tsx";
+  const workspaceOrganizerPath = "apps/web/src/lib/workspaceOrganizer.ts";
   const welcomePath = "apps/web/src/components/onboarding/WelcomeCard.tsx";
   const manualCheckPath = "apps/web/src/components/activation/ManualConcentrationCheck.tsx";
   const manualConcentrationPath = "apps/web/src/lib/manualConcentration.ts";
@@ -681,6 +685,10 @@ function checkSourceProductShape() {
     { file: rel(path.join(repoRoot, costPath)) }
   );
   const portfolio = readSource(portfolioPath);
+  const performanceSection = readSource(performanceSectionPath);
+  const decisionImpactPanel = readSource(decisionImpactPanelPath);
+  const decisionBrief = readSource(decisionBriefPath);
+  const workspaceOrganizer = readSource(workspaceOrganizerPath);
   const welcome = readSource(welcomePath);
   const manualCheck = readSource(manualCheckPath);
   const manualConcentration = readSource(manualConcentrationPath);
@@ -727,6 +735,51 @@ function checkSourceProductShape() {
     "portfolio_guided_section_spine",
     "Portfolio sections must read as a guided investor workflow, not raw dashboard modules.",
     { file: rel(path.join(repoRoot, portfolioPath)) }
+  );
+  assertBlock(
+    portfolio.includes('className="portfolioImpactSummary"') &&
+      portfolio.includes('className="portfolioMeasurementDetails"') &&
+      performanceSection.includes('className="portfolioPerformanceImpact"') &&
+      performanceSection.includes('className="portfolioMeasurementDetails portfolioPerformanceDetails"') &&
+      performanceSection.includes("Period change") &&
+      workspaceOrganizer.includes("dollarValue?: number | null") &&
+      workspaceOrganizer.includes("Position value"),
+    "core_surfaces_lead_with_dollar_impact",
+    "Portfolio must lead with capital and dollar impact while keeping HHI, beta, Sharpe, and Sortino in detail views.",
+    { files: [
+      rel(path.join(repoRoot, portfolioPath)),
+      rel(path.join(repoRoot, performanceSectionPath)),
+      rel(path.join(repoRoot, workspaceOrganizerPath)),
+    ] }
+  );
+  assertBlock(
+    portfolio.includes("const priorityCandidates = candidates.slice(0, 3)") &&
+      portfolio.includes("const reviewCandidates = candidates.slice(3)") &&
+      portfolio.includes('aria-label="Top three portfolio decisions"') &&
+      planScreen.includes("const priorityCandidates = candidates.slice(0, 3)") &&
+      planScreen.includes("const reviewCandidates = candidates.slice(3)") &&
+      analysisTerminal.includes("const needsAttention") &&
+      analysisTerminal.includes("Interesting information") &&
+      analysisTerminal.includes("Review queue"),
+    "top_three_decisions_dominate",
+    "The top three decisions must remain dominant, with lower-priority findings separated into a review queue and informational context.",
+    { files: [
+      rel(path.join(repoRoot, portfolioPath)),
+      rel(path.join(repoRoot, planPath)),
+      rel(path.join(repoRoot, analysisTerminalPath)),
+    ] }
+  );
+  assertBlock(
+    !/Save readiness/i.test(decisionImpactPanel) &&
+      !/Not chosen yet/i.test(decisionBrief) &&
+      decisionImpactPanel.includes('label: "Decision record"') &&
+      decisionBrief.includes("Choose a position or portfolio mix"),
+    "decision_language_is_direct",
+    "Decision surfaces must use direct target and record language instead of abstract scope or readiness labels.",
+    { files: [
+      rel(path.join(repoRoot, decisionImpactPanelPath)),
+      rel(path.join(repoRoot, decisionBriefPath)),
+    ] }
   );
   assertBlock(
     portfolio.includes("ManualConcentrationCheck") &&
