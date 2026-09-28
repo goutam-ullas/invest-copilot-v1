@@ -30,12 +30,7 @@ export function LandingNav({ current }: { current?: NavPage }) {
           Dawo
         </a>
         <span
-          style={{
-            fontSize: "0.6rem", fontWeight: 700, letterSpacing: "0.08em",
-            textTransform: "uppercase", color: "var(--accent-text, #1A8FD4)",
-            border: "1px solid var(--accent-border, rgba(26,143,212,0.4))", borderRadius: 4,
-            padding: "1px 5px", lineHeight: 1.4,
-          }}
+          className="landingBetaTag"
           title="Dawo is in beta — features and coverage are still evolving."
         >
           Beta

@@ -518,7 +518,7 @@ export function HeroDriverPlay() {
       <p className="landingProofNote" aria-live="polite">
         {touched ? (
           <>
-            At your rates the model prices <b className="rd-num" style={{ color: "var(--text)" }}>${value}</b>, {vsToday >= 0 ? "above" : "below"} today&apos;s ${HERO_TODAY} by {Math.abs(vsToday)}%. The rest stayed at trend. Whether that is a hold is yours to say — <a href="/demo" onClick={carry} style={{ color: "var(--accent-text)" }}>record it in the demo</a>.
+            At your rates the model prices <b className="rd-num" style={{ color: "var(--text)" }}>${value}</b>, {vsToday >= 0 ? "above" : "below"} today&apos;s ${HERO_TODAY} by {Math.abs(vsToday)}%. The rest stayed at trend. Whether that is a hold is yours to say — <a href="/demo" onClick={carry} className="landingInlineAction">record it in the demo</a>.
           </>
         ) : (
           <>Type your own rate for any driver and the model reprices on it; the rest stay at trend. At trend it prices ${HERO_AT_TREND} against today&apos;s ${HERO_TODAY}.</>

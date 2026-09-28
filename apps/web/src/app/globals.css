@@ -1664,9 +1664,11 @@ body.dawo-app-active .landing {
   font-size: 0.78rem; color: var(--muted); margin-top: 10px; text-align: center;
 }
 .landingHeroSecondary {
-  font-size: 0.9rem; color: var(--accent-text); font-weight: 600; text-decoration: none;
+  font-size: 0.9rem; color: var(--text); font-weight: 650; text-decoration: none;
 }
-.landingHeroSecondary:hover { text-decoration: underline; }
+.landingHeroSecondary:hover { color: var(--text); text-decoration: underline; }
+.landingInlineAction { color: var(--text); font-weight: 650; }
+.landingInlineAction:hover { color: var(--text); }
 /* Peer column titles (two side-by-side titled halves). min-heights keep the
    images aligned when the two titles/blurbs differ in length; reset on mobile
    where the columns stack. */
@@ -2488,9 +2490,9 @@ body.dawo-app-active .landing {
   display: inline-block;
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(var(--accent-rgb), 0.12);
-  border: 1px solid rgba(var(--accent-rgb), 0.35);
-  color: var(--accent-text);
+  background: var(--card2);
+  border: 1px solid var(--border);
+  color: var(--muted);
   font-size: 0.66rem;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -2512,18 +2514,32 @@ body.dawo-app-active .landing {
   display: inline-block;
   padding: 2px 8px;
   border-radius: 4px;
-  background: var(--accent);
-  color: #fff;
+  background: var(--card2);
+  border: 1px solid var(--border);
+  color: var(--muted);
   font-size: 0.66rem;
   font-weight: 700;
   letter-spacing: 0.08em;
 }
 .landingFooterBetaLink {
-  color: var(--accent-text);
+  color: var(--text-2);
   text-decoration: none;
   font-weight: 600;
 }
-.landingFooterBetaLink:hover { text-decoration: underline; }
+.landingFooterBetaLink:hover { color: var(--text); text-decoration: underline; }
+
+.landingBetaTag {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--card2);
+  color: var(--muted);
+  padding: 1px 5px;
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
 
 /* Mobile menu — hamburger button hidden on desktop */
 .landingMobileMenuBtn {
@@ -15528,6 +15544,9 @@ body:has(.landingFocused) .consentBannerBtnPrimary:hover {
   background: color-mix(in srgb, var(--text) 88%, var(--accent)) !important;
   box-shadow: none;
 }
+body:has(.landingFocused) .consentBannerLink {
+  color: var(--text-2);
+}
 .landingFocused .landingHero {
   max-width: 1280px;
   padding-top: 48px;
@@ -15770,10 +15789,12 @@ body:has(.landingFocused) .consentBannerBtnPrimary:hover {
 }
 .manualCheckAdvanced summary,
 .manualCheckTriggerDisclosure > summary {
-  color: var(--accent-text);
+  color: var(--text-2);
   font-size: 0.78rem;
   font-weight: 720;
 }
+.manualCheckAdvanced summary:hover,
+.manualCheckTriggerDisclosure > summary:hover { color: var(--text); }
 .manualCheckAdvancedGrid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -15984,8 +16005,8 @@ body:has(.landingFocused) .consentBannerBtnPrimary:hover {
   gap: 22px;
   margin-top: 22px;
 }
-.landingTrustLinks a { color: var(--accent-text); font-size: 0.82rem; font-weight: 650; text-decoration: none; }
-.landingTrustLinks a:hover { text-decoration: underline; }
+.landingTrustLinks a { color: var(--text-2); font-size: 0.82rem; font-weight: 650; text-decoration: none; }
+.landingTrustLinks a:hover { color: var(--text); text-decoration: underline; }
 .landingFocused .landingFaqList { max-width: 760px; }
 .landingClosingCta {
   text-align: center;

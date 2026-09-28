@@ -58,6 +58,11 @@ const PUBLIC_FOOTER = readFileSync(
   "utf8",
 );
 
+const LANDING_NAV = readFileSync(
+  join(__dirname, "..", "components", "landing", "LandingNav.tsx"),
+  "utf8",
+);
+
 const INTERNAL_ACCURACY = readFileSync(
   join(__dirname, "..", "app", "accuracy", "internal", "page.tsx"),
   "utf8",
@@ -143,11 +148,25 @@ describe("the public site has one nav", () => {
 });
 
 describe("the landing page stays lean", () => {
-  it("uses dark fills for landing commands and reserves blue for information", () => {
+  it("uses dark fills and neutral links for landing actions", () => {
     expect(GLOBAL_CSS).toContain(".landingFocused .landingNavCta");
     expect(GLOBAL_CSS).toContain(".landingFocused .manualCheckPrimary");
     expect(GLOBAL_CSS).toContain("body:has(.landingFocused) .consentBannerBtnPrimary");
     expect(GLOBAL_CSS).toContain("background: var(--text) !important");
+    expect(GLOBAL_CSS).toMatch(/\.landingHeroSecondary \{[^}]*color: var\(--text\)/);
+    expect(GLOBAL_CSS).toMatch(/\.landingInlineAction \{[^}]*color: var\(--text\)/);
+    expect(GLOBAL_CSS).toMatch(/\.landingTrustLinks a \{[^}]*color: var\(--text-2\)/);
+    expect(GLOBAL_CSS).toMatch(/\.landingFooterBetaLink \{[^}]*color: var\(--text-2\)/);
+    expect(INTERACTIVE).not.toContain('style={{ color: "var(--accent-text)" }}');
+  });
+
+  it("keeps beta labels neutral and blue for product meaning", () => {
+    expect(LANDING_NAV).toContain('className="landingBetaTag"');
+    expect(LANDING_NAV).not.toContain('color: "var(--accent-text');
+    expect(GLOBAL_CSS).toMatch(/\.landingBetaTag \{[^}]*color: var\(--muted\)/);
+    expect(GLOBAL_CSS).toMatch(/\.landingFooterBetaTag \{[^}]*color: var\(--muted\)/);
+    expect(GLOBAL_CSS).toMatch(/\.landingDecisionBadge \{[^}]*color: var\(--accent-text\)/);
+    expect(GLOBAL_CSS).toMatch(/\.landingDecisionPreviewRowHead b \{[^}]*color: var\(--accent-text\)/);
   });
 
   it("contains the island offset inside the landing canvas", () => {
