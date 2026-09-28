@@ -216,7 +216,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(uses.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("keeps the desktop chat/right-panel divider user-resizable", () => {
+  it("keeps the desktop chat/right-panel boundary user-resizable", () => {
     expect(SRC).toContain('style={{ width: copilotWidth }}');
     expect(SRC).toContain('className="resizeHandle"');
     expect(SRC).toContain("onMouseDown={handleResizeStart}");
@@ -226,6 +226,16 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(SRC).not.toContain("Math.min(copilotWidth, 380)");
     expect(GLOBALS_SRC).toContain(".resizeHandle");
     expect(GLOBALS_SRC).toContain("cursor: col-resize");
+  });
+
+  it("keeps the chat/right-panel resize target visually quiet at rest", () => {
+    const resizeHandleCss = GLOBALS_SRC.slice(
+      GLOBALS_SRC.indexOf(".resizeHandle {"),
+      GLOBALS_SRC.indexOf("/* ── Copilot Panel"),
+    );
+    expect(resizeHandleCss).toMatch(/\.resizeHandle\s*\{[\s\S]*?background:\s*transparent/);
+    expect(resizeHandleCss).toMatch(/\.resizeHandle::after\s*\{[\s\S]*?background:\s*transparent/);
+    expect(resizeHandleCss).toMatch(/\.resizeHandle:hover::after,[\s\S]*?background:\s*var\(--accent\)/);
   });
 
   it("exits demo by clearing cached demo auth and unmounting the demo shell", () => {
