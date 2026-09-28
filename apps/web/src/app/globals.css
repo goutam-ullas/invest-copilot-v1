@@ -15592,29 +15592,18 @@ summary:hover { color: var(--text); }
   background: var(--bg);
   background-image: none;
 }
-.landingFocused::before { display: none; }
-[data-theme="light"] .landingFocused { background: #f6f7f9; }
 .landingFocused .landingNav {
-  top: 0;
-  width: 100%;
-  max-width: 1280px;
-  margin-top: 0;
-  border-width: 0 0 1px;
-  border-radius: 0;
-  background: color-mix(in srgb, var(--bg) 88%, transparent) !important;
-  box-shadow: none;
-  backdrop-filter: saturate(120%) blur(18px);
-  -webkit-backdrop-filter: saturate(120%) blur(18px);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--card) 96%, transparent) !important;
+  box-shadow: 0 10px 30px -24px rgba(var(--overlay-rgb), 0.55);
 }
-.landingFocused .landingCtaPrimary,
-.landingFocused .landingNavCta {
+.landingFocused .landingCtaPrimary {
   border-color: var(--text) !important;
   background: var(--text) !important;
   color: var(--card) !important;
   box-shadow: none;
 }
-.landingFocused .landingCtaPrimary:hover,
-.landingFocused .landingNavCta:hover {
+.landingFocused .landingCtaPrimary:hover {
   background: color-mix(in srgb, var(--text) 88%, var(--accent)) !important;
   box-shadow: none;
 }
@@ -16141,7 +16130,7 @@ summary:hover { color: var(--text); }
 }
 
 @media (max-width: 700px) {
-  .landingFocused .landingNav { width: 100%; margin-top: 0; }
+  .landingFocused .landingNav { width: calc(100% - 20px); margin-top: 10px; }
   .landingFocused .landingHero { padding-top: 34px; }
   .landingFocused .landingHeroGrid .landingH1 {
     max-width: 9em;
