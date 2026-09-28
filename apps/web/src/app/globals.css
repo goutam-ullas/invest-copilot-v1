@@ -15591,19 +15591,31 @@ summary:hover { color: var(--text); }
 .landingFocused {
   background: var(--bg);
   background-image: none;
+  padding-top: 12px;
 }
 .landingFocused .landingNav {
+  margin-top: 0;
   border-radius: 10px;
   background: color-mix(in srgb, var(--card) 96%, transparent) !important;
   box-shadow: 0 10px 30px -24px rgba(var(--overlay-rgb), 0.55);
 }
-.landingFocused .landingCtaPrimary {
+.landingFocused .landingCtaPrimary,
+.landingFocused .landingNavCta,
+.landingFocused .landingDecisionNext a,
+.landingFocused .manualCheckPrimary,
+.landingFocused .manualCheckSave:not(:disabled),
+body:has(.landingFocused) .consentBannerBtnPrimary {
   border-color: var(--text) !important;
   background: var(--text) !important;
   color: var(--card) !important;
   box-shadow: none;
 }
-.landingFocused .landingCtaPrimary:hover {
+.landingFocused .landingCtaPrimary:hover,
+.landingFocused .landingNavCta:hover,
+.landingFocused .landingDecisionNext a:hover,
+.landingFocused .manualCheckPrimary:hover,
+.landingFocused .manualCheckSave:not(:disabled):hover,
+body:has(.landingFocused) .consentBannerBtnPrimary:hover {
   background: color-mix(in srgb, var(--text) 88%, var(--accent)) !important;
   box-shadow: none;
 }
@@ -16130,7 +16142,8 @@ summary:hover { color: var(--text); }
 }
 
 @media (max-width: 700px) {
-  .landingFocused .landingNav { width: calc(100% - 20px); margin-top: 10px; }
+  .landingFocused { padding-top: 10px; }
+  .landingFocused .landingNav { width: calc(100% - 20px); margin-top: 0; }
   .landingFocused .landingHero { padding-top: 34px; }
   .landingFocused .landingHeroGrid .landingH1 {
     max-width: 9em;

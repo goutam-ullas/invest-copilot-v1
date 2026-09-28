@@ -32,6 +32,11 @@ const CONTRACT_SRC = readFileSync(
   "utf8",
 );
 
+const GLOBAL_CSS = readFileSync(
+  join(__dirname, "..", "app", "globals.css"),
+  "utf8",
+);
+
 /** The nav and mobile menu live here; they link into LandingPage's sections. */
 const INTERACTIVE = readFileSync(
   join(__dirname, "..", "components", "landing", "LandingInteractive.tsx"),
@@ -138,6 +143,19 @@ describe("the public site has one nav", () => {
 });
 
 describe("the landing page stays lean", () => {
+  it("uses dark fills for landing commands and reserves blue for information", () => {
+    expect(GLOBAL_CSS).toContain(".landingFocused .landingNavCta");
+    expect(GLOBAL_CSS).toContain(".landingFocused .manualCheckPrimary");
+    expect(GLOBAL_CSS).toContain("body:has(.landingFocused) .consentBannerBtnPrimary");
+    expect(GLOBAL_CSS).toContain("background: var(--text) !important");
+  });
+
+  it("contains the island offset inside the landing canvas", () => {
+    expect(GLOBAL_CSS).toContain("padding-top: 12px");
+    expect(GLOBAL_CSS).toContain(".landingFocused .landingNav");
+    expect(GLOBAL_CSS).toContain("margin-top: 0");
+  });
+
   it("labels every block of illustrative data as illustrative", () => {
     // The demo sections show the product, which is their job. What must not
     // happen is fabricated numbers presented as live ones — the disclaimer
