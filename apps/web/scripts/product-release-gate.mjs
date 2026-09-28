@@ -716,10 +716,14 @@ function checkSourceProductShape() {
   const chatProvider = readSource(chatProviderPath);
   const advisorRoute = readSource(advisorRoutePath);
   assertBlock(
-    /preloadTaxCostMap/.test(portfolio) && /_taxCostMapInflight/.test(client) && /tax-cost-map:/.test(client),
+    /onOpenTaxCostMap=\{holdings\.length > 0 \? onOpenTaxCostMap : undefined\}/.test(portfolio) &&
+      /requestTaxCostMapFocus\(\)/.test(appLayout) &&
+      /window\.history\.replaceState\(null, "", `#\$\{TAX_COST_MAP_HASH\}`\)/.test(appLayout) &&
+      /_taxCostMapInflight/.test(client) &&
+      /tax-cost-map:/.test(client),
     "tax_map_preload_and_cache_source",
-    "Portfolio tax-cost CTA must preload a deduped cached tax map request.",
-    { files: [rel(path.join(repoRoot, portfolioPath)), rel(path.join(repoRoot, clientPath))] }
+    "Portfolio quick check must route to the focused, deduped tax-cost map workflow.",
+    { files: [rel(path.join(repoRoot, portfolioPath)), rel(path.join(repoRoot, appLayoutPath)), rel(path.join(repoRoot, clientPath))] }
   );
   assertBlock(
     /window\.location\.hash\.replace/.test(demo) &&
@@ -921,9 +925,10 @@ function checkSourceProductShape() {
   );
   assertBlock(
     /Portfolio product-proof visual language/.test(appCss) &&
-      /portfolioDecisionHeader::before/.test(appCss) &&
+      /portfolioActiveDecisionLens/.test(appCss) &&
       /portfolioScreen \.perfChartContainer/.test(appCss) &&
-      /portfolioScreen \.coverageTableFrame/.test(appCss),
+      /portfolioScreen \.coverageTableFrame/.test(appCss) &&
+      !/PortfolioDecisionHeader/.test(portfolio),
     "portfolio_uses_landing_product_visual_language",
     "Portfolio surfaces must share the landing hero's clean product-proof visual language.",
     { files: [rel(path.join(repoRoot, appCssPath)), rel(path.join(repoRoot, portfolioPath))] }
