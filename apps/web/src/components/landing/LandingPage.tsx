@@ -87,10 +87,10 @@ function HeroDecisionPreview() {
       </div>
 
       <div className="landingDecisionPreviewGrid">
-        <div className="landingDecisionPreviewFact">
-          <span>Evidence path</span>
-          <strong>4 held names to inspect</strong>
-          <small>Use the reads to decide what still deserves capital.</small>
+        <div className="landingDecisionPreviewFact landingExpectationFact">
+          <span>What the price assumes</span>
+          <strong>AVGO needs <b className="rd-num">34.7%</b> annual revenue growth</strong>
+          <small>Five-year path · p95 versus its reference group.</small>
         </div>
         <div className="landingDecisionPreviewFact">
           <span>Tax and trading cost</span>
@@ -114,13 +114,6 @@ function HeroDecisionPreview() {
 }
 
 function ProductWorkflow() {
-  const steps = [
-    ["Portfolio ranks the decisions", "See the single names, related exposures, and whole-portfolio choices most likely to change the outcome."],
-    ["Understand the real question", "Review the capital affected, evidence path, and whether the decision belongs to one name or a cluster."],
-    ["Choose before Dawo prices", "Set the intended weight or target mix first; then compare the tax and execution routes that can reach it."],
-    ["Record the call and watch", "Keep the reason, evidence, and next reported trigger attached so the decision returns only when it should."],
-  ];
-
   return (
     <div className="landingWorkflowFocus">
       <div className="landingWorkflowVisual">
@@ -128,24 +121,13 @@ function ProductWorkflow() {
           <source media="(max-width: 700px)" srcSet="/dawo-landing-hero-mobile.png" />
           <img
             src="/dawo-landing-hero.png"
-            alt="Dawo sample Portfolio ranking the decisions most likely to change the portfolio."
+            alt="Dawo sample portfolio ranking hidden bets by decision impact."
             width="1440"
             height="900"
           />
         </picture>
-        <p>The current sample workspace, with decision-changing findings ranked before any target is chosen.</p>
+        <p>One decision queue, ranked by capital at stake and what can actually change.</p>
       </div>
-      <ol className="landingWorkflowSteps">
-        {steps.map(([title, body], index) => (
-          <li key={title}>
-            <span>{index + 1}</span>
-            <div>
-              <strong>{title}</strong>
-              <p>{body}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
     </div>
   );
 }
@@ -166,9 +148,9 @@ export function LandingPage() {
               <p className="landingHeroLead">{HERO_PROMISE}</p>
               <p className="landingSub">{HERO_SUBCOPY}</p>
               <div className="landingHeroProofs" aria-label="What Dawo helps you do">
-                <span>Rank the portfolio decisions that matter</span>
-                <span>Understand the evidence, then choose the target</span>
-                <span>Compare the route and keep the next trigger attached</span>
+                <span>Find the holdings and hidden bets driving your portfolio</span>
+                <span>Backsolve what today&apos;s price already assumes</span>
+                <span>Compare tax and execution costs and know what would change the decision</span>
               </div>
               <div className="landingCtas">
                 <TrackedLandingLink href="/demo" className="landingCtaPrimary" event={{ source: "hero", intent: "explore_sample_portfolio" }}>
@@ -204,30 +186,30 @@ export function LandingPage() {
         </section>
 
         <section id="portfolio" className="landingSection landingWorkflowSection">
-          <h2 className="landingSectionTitle">From portfolio signal to decision record.</h2>
+          <h2 className="landingSectionTitle">Start with the portfolio, not a watchlist.</h2>
           <p className="landingSectionSub">
-            Dawo starts with the whole portfolio, ranks what can change a decision, and carries the selected question through one explicit workflow.
+            Dawo groups related holdings, ranks the decisions with the most capital at stake, and opens the evidence only when it can change the call.
           </p>
           <div className="landingScopeStrip" aria-label="Dawo product scope">
             <div>
               <span>Portfolio</span>
-              <strong>Rank what can change a decision</strong>
-              <p>Single names, related exposures, whole-portfolio choices, and the capital each one affects.</p>
+              <strong>Find the hidden bet</strong>
+              <p>Single names, related exposures, and the capital each decision affects.</p>
             </div>
             <div>
               <span>Decisions</span>
-              <strong>Understand, choose, compare</strong>
-              <p>Move from the decision brief to a target, then price tax and execution routes.</p>
+              <strong>Choose the destination</strong>
+              <p>Set the intended position size or target mix before pricing the route.</p>
             </div>
             <div>
               <span>Research</span>
-              <strong>Test what the price assumes</strong>
-              <p>Reported drivers, sourced evidence, scenarios, and the view behind the decision.</p>
+              <strong>Backsolve what price assumes</strong>
+              <p>Translate today&apos;s valuation into the operating path the business must deliver.</p>
             </div>
             <div>
               <span>Watch</span>
-              <strong>Return when the facts change</strong>
-              <p>Keep the reason, next print, date, or policy band attached to the saved call.</p>
+              <strong>Return only when it changes</strong>
+              <p>Keep the reason, next print, and saved threshold attached to the call.</p>
             </div>
           </div>
           <ProductWorkflow />
@@ -267,15 +249,15 @@ export function LandingPage() {
               <p>Figures come from the lots and rates supplied for the sample. Tax-cost maps are estimates, not tax advice.</p>
             </div>
             <div className="landingOutcomePanel landingOutcomeWatch">
-              <div className="landingProofLabel">Record &amp; watch</div>
+              <div className="landingProofLabel">Illustrative saved record</div>
               <h3>Only changed facts come back.</h3>
               <div className="landingBriefItem">
                 <span className="landingBriefDot landingBriefDotWarn" />
-                <div><b>Next reported driver</b><p>Bring the decision back when the evidence crosses the saved bar.</p></div>
+                <div><b>AVGO&apos;s five-year growth requirement rises above 40%</b><p>Bring the decision back when the price demands more than the saved ceiling.</p></div>
               </div>
               <div className="landingBriefItem">
                 <span className="landingBriefDot landingBriefDotQuiet" />
-                <div><b>No change on the rest</b><p>Dawo checks the record and keeps the daily list short.</p></div>
+                <div><b>No saved threshold crossed</b><p>Keep the rest out of the daily list until the evidence changes.</p></div>
               </div>
             </div>
           </div>
@@ -285,13 +267,23 @@ export function LandingPage() {
           <div className="landingLedgerCopy">
             <div className="landingProofLabel">Public Ledger</div>
             <h2>A read should be testable later.</h2>
-            <p>Dawo records what the price needed, what the company reported next, and how the stock moved after the print. The result stays visible whether the original read held up or not.</p>
-            <a href="/ledger" className="landingHeroSecondary">Review resolved reads →</a>
+            <p>Dawo seals what the price needed before the outcome is known, then adds the next company print and market response. Validated, challenged, or still waiting, the record stays visible.</p>
+            <a href="/ledger" className="landingHeroSecondary">Inspect the public ledger →</a>
           </div>
-          <div className="landingLedgerSequence" aria-label="How a Dawo read is checked">
-            <div><span>1</span><small>At analysis</small><strong>What the price needed</strong></div>
-            <div><span>2</span><small>Next print</small><strong>What the driver delivered</strong></div>
-            <div><span>3</span><small>Market response</small><strong>How the stock moved</strong></div>
+          <div className="landingLedgerExample" aria-label="Illustrative resolved Dawo ledger row">
+            <div className="landingLedgerExampleHead">
+              <div>
+                <span className="landingProofLabel">Illustrative ledger row</span>
+                <strong>NVDA · GAAP gross margin</strong>
+              </div>
+              <span className="landingLedgerStatus">Validated</span>
+            </div>
+            <div className="landingLedgerSequence" aria-label="How the illustrative read was checked">
+              <div><span>1</span><small>At analysis</small><strong className="rd-num">72.0% needed</strong><p>Sealed before the next print</p></div>
+              <div><span>2</span><small>Next print</small><strong className="rd-num">74.0% reported</strong><p>The business cleared the bar</p></div>
+              <div><span>3</span><small>Market response</small><strong className="rd-num">+8.3% in 5 days</strong><p>+5.6% versus SPY</p></div>
+            </div>
+            <p className="landingLedgerExampleNote">Example format with illustrative values. Live rows remain pending until the evidence arrives.</p>
           </div>
         </section>
 
