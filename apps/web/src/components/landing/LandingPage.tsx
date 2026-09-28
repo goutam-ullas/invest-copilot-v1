@@ -24,6 +24,33 @@ const SAMPLE_TAX_TIMING = [
   { label: "In 47 days", value: "$3,180", amt: 3180, tone: "var(--accent)" },
 ];
 
+const SAMPLE_DECISION_QUEUE = [
+  {
+    rank: "Most decision-changing",
+    title: "High Growth · 42.3%",
+    insight: "Four holdings combine into one $43K portfolio bet.",
+    capital: "$42.8K",
+    next: "Set target mix",
+    active: true,
+  },
+  {
+    rank: "Priority 2",
+    title: "META · 26.1%",
+    insight: "The largest single-name position needs lot detail before route costs are comparable.",
+    capital: "$26.3K",
+    next: "Add tax lots",
+    active: false,
+  },
+  {
+    rank: "Priority 3",
+    title: "AVGO expectation",
+    insight: "Today's price implies 34.7% annual revenue growth over five years.",
+    capital: "$3.5K",
+    next: "Test the path",
+    active: false,
+  },
+] as const;
+
 const INPUT_LADDER_STEPS = [
   ["Rough position", "Ticker, approximate value, and any employer grants. Enough to see whether the position deserves a closer look."],
   ["Holdings upload", "A CSV, screenshot, or statement adds account and fund context without connecting a broker."],
@@ -117,16 +144,38 @@ function ProductWorkflow() {
   return (
     <div className="landingWorkflowFocus">
       <div className="landingWorkflowVisual">
-        <picture>
-          <source media="(max-width: 700px)" srcSet="/dawo-landing-hero-mobile.png" />
-          <img
-            src="/dawo-landing-hero.png"
-            alt="Dawo sample portfolio ranking hidden bets by decision impact."
-            width="1440"
-            height="900"
-          />
-        </picture>
-        <p>One decision queue, ranked by capital at stake and what can actually change.</p>
+        <div className="landingDecisionQueue" aria-label="Illustrative Dawo decision queue ranked by portfolio impact">
+          <div className="landingDecisionQueueHeader">
+            <div>
+              <span>Decision queue</span>
+              <strong>Needs attention</strong>
+            </div>
+            <small>3 ranked decisions</small>
+          </div>
+          <div className="landingDecisionQueueGrid">
+            {SAMPLE_DECISION_QUEUE.map((decision) => (
+              <article className={`landingDecisionQueueCard${decision.active ? " is-active" : ""}`} key={decision.title}>
+                <span className="landingDecisionQueueRank">{decision.rank}</span>
+                <h3>{decision.title}</h3>
+                <p>{decision.insight}</p>
+                <div className="landingDecisionQueueFacts">
+                  <div>
+                    <span>Capital</span>
+                    <strong className="rd-num">{decision.capital}</strong>
+                  </div>
+                  <div>
+                    <span>Next</span>
+                    <strong>{decision.next}</strong>
+                  </div>
+                </div>
+                <a className="landingDecisionQueueAction" href="/demo">
+                  Open decision <span aria-hidden>→</span>
+                </a>
+              </article>
+            ))}
+          </div>
+        </div>
+        <p>Illustrative sample portfolio. One queue, ranked by capital at stake and what can actually change.</p>
       </div>
     </div>
   );
@@ -190,28 +239,6 @@ export function LandingPage() {
           <p className="landingSectionSub">
             Dawo groups related holdings, ranks the decisions with the most capital at stake, and opens the evidence only when it can change the call.
           </p>
-          <div className="landingScopeStrip" aria-label="Dawo product scope">
-            <div>
-              <span>Portfolio</span>
-              <strong>Find the hidden bet</strong>
-              <p>Single names, related exposures, and the capital each decision affects.</p>
-            </div>
-            <div>
-              <span>Decisions</span>
-              <strong>Choose the destination</strong>
-              <p>Set the intended position size or target mix before pricing the route.</p>
-            </div>
-            <div>
-              <span>Research</span>
-              <strong>Backsolve what price assumes</strong>
-              <p>Translate today&apos;s valuation into the operating path the business must deliver.</p>
-            </div>
-            <div>
-              <span>Watch</span>
-              <strong>Return only when it changes</strong>
-              <p>Keep the reason, next print, and saved threshold attached to the call.</p>
-            </div>
-          </div>
           <ProductWorkflow />
         </section>
 

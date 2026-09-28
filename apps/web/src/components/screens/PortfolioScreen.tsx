@@ -2498,23 +2498,19 @@ function PortfolioDecisionInbox({
     <section className="portfolioDecisionInbox" aria-label="Portfolio decisions worth reviewing">
       <div className="portfolioDecisionInboxHeader">
         <div className="portfolioDecisionInboxCopy">
-          <div className="portfolioDecisionInboxKicker">Decisions worth reviewing</div>
+          <div className="portfolioDecisionInboxKicker">Decision queue</div>
           <h2 className="portfolioDecisionInboxTitle rd-display">
-            What did Dawo find that can change a decision?
+            What can change a decision?
           </h2>
           <p className="portfolioDecisionInboxText">
-            Ranked by what is new, material, decision-relevant, and supported by the available data.
-            {lead?.insight ? ` Start here: ${lead.insight.headline}` : lead ? ` Start with ${lead.title}.` : ""}
+            {lead?.insight?.headline ?? (lead ? lead.reason : "Restore hidden decisions to rebuild the queue.")}
           </p>
         </div>
-        <div className="portfolioDecisionInboxAside">
-          <span>Choose a finding. Decisions and Research adapt around the question it raises.</span>
-          {hiddenCount > 0 && (
-            <button type="button" className="portfolioDecisionInboxGhost" onClick={onRestore}>
-              Restore {hiddenCount}
-            </button>
-          )}
-        </div>
+        {hiddenCount > 0 && (
+          <button type="button" className="portfolioDecisionInboxGhost" onClick={onRestore}>
+            Restore {hiddenCount}
+          </button>
+        )}
       </div>
 
       {candidates.length === 0 ? (
@@ -2525,7 +2521,7 @@ function PortfolioDecisionInbox({
         <>
           <div className="portfolioDecisionGroupLabel">
             <strong>Needs attention</strong>
-            <span>The three decisions most likely to change the portfolio.</span>
+            <span>{priorityCandidates.length} ranked</span>
           </div>
           <div className="portfolioDecisionInboxGrid" role="list" aria-label="Top three portfolio decisions">
             {priorityCandidates.map((candidate, index) => {

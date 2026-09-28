@@ -4993,8 +4993,8 @@ select.input,
 }
 
 [data-rd="1"] .portfolioDecisionInbox {
-  gap: 13px;
-  padding: 16px;
+  gap: 9px;
+  padding: 14px 16px;
   border-color: var(--workspace-line);
   border-radius: 8px;
   background: var(--workspace-panel);
@@ -5016,17 +5016,13 @@ select.input,
 }
 
 [data-rd="1"] .portfolioDecisionInboxTitle {
-  font-size: 1.18rem;
+  font-size: 1.12rem;
   font-weight: 650;
 }
 
 [data-rd="1"] .portfolioDecisionInboxText {
-  max-width: 760px;
-  line-height: 1.48;
-}
-
-[data-rd="1"] .portfolioDecisionInboxAside {
-  max-width: 260px;
+  max-width: 72ch;
+  line-height: 1.4;
 }
 
 [data-rd="1"] .portfolioDecisionCard {

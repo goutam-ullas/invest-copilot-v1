@@ -190,8 +190,10 @@ describe("the landing page stays lean", () => {
     const renderedSrc = betaBranchOnly(SRC);
     expect(renderedSrc).not.toContain("dawo-hero.png");
     expect(renderedSrc).not.toContain('className="landingHeroArtifact"');
-    expect(renderedSrc).toContain("/dawo-landing-hero.png");
-    expect(renderedSrc).toContain("/dawo-landing-hero-mobile.png");
+    expect(renderedSrc).not.toContain("/dawo-landing-hero.png");
+    expect(renderedSrc).not.toContain("/dawo-landing-hero-mobile.png");
+    expect(renderedSrc).toContain('className="landingDecisionQueue"');
+    expect(renderedSrc).toContain("SAMPLE_DECISION_QUEUE.map");
   });
 
   it("offers one way in, not a chooser", () => {
@@ -242,9 +244,7 @@ describe("the landing page stays lean", () => {
     expect(SRC).not.toContain("Maps lot-level tax cost");
     expect(SRC).not.toContain("Watches the decision trigger");
     expect(SRC).toContain("Start with the portfolio, not a watchlist.");
-    expect(SRC).toContain("Find the hidden bet");
-    expect(SRC).toContain("Backsolve what price assumes");
-    expect(SRC).toContain("Return only when it changes");
+    expect(SRC).not.toContain("landingScopeStrip");
     expect(SRC).not.toContain("landingWorkflowSteps");
     expect(SRC).toContain("Illustrative ledger row");
     expect(SRC).toContain("Inspect the public ledger");

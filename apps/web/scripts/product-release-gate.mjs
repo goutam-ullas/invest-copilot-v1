@@ -1040,11 +1040,15 @@ function checkSourceProductShape() {
   );
   const landing = readSource(landingPath);
   assertBlock(
-    landing.includes("/dawo-landing-hero.png") &&
-      landing.includes("/dawo-landing-hero-mobile.png") &&
+    landing.includes('className="landingDecisionQueue"') &&
+      landing.includes("SAMPLE_DECISION_QUEUE.map") &&
+      landing.includes("What the price assumes") &&
+      landing.includes("Tax and trading cost") &&
+      !landing.includes("/dawo-landing-hero.png") &&
+      !landing.includes("/dawo-landing-hero-mobile.png") &&
       !landing.includes("/dawo-valuation-hero.png"),
     "landing_hero_product_system_visual",
-    "Landing hero must use the current portfolio + read + tax-cost product visual on desktop and mobile.",
+    "Landing must render the current portfolio queue plus read and tax-cost proof without stale screenshots.",
     { file: rel(path.join(repoRoot, landingPath)) }
   );
   const expectations = readSource(expectationsPath);

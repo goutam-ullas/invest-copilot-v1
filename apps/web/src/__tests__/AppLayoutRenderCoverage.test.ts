@@ -369,8 +369,9 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain("applyDecisionPreferences(rawDecisionCandidates, preferences)");
     expect(PORTFOLIO_SCREEN_SRC).toContain("selectDecisionCandidate(candidate.id)");
     expect(PORTFOLIO_SCREEN_SRC).toContain('window.location.hash = "strategy"');
-    expect(PORTFOLIO_SCREEN_SRC).toContain("What did Dawo find that can change a decision?");
-    expect(PORTFOLIO_SCREEN_SRC).toContain("Decisions and Research adapt around the question it raises.");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("What can change a decision?");
+    expect(PORTFOLIO_SCREEN_SRC).not.toContain("Decisions and Research adapt around the question it raises.");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("{priorityCandidates.length} ranked");
     expect(PORTFOLIO_SCREEN_SRC).toContain("InsightFeedback");
     expect(GLOBALS_SRC).toContain(".portfolioDecisionInbox");
     expect(PORTFOLIO_SCREEN_SRC).toContain('aria-label="Top three portfolio decisions"');
