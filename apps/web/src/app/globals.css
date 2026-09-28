@@ -15592,25 +15592,46 @@ summary:hover { color: var(--text); }
   background: var(--bg);
   background-image: none;
 }
+.landingFocused::before { display: none; }
+[data-theme="light"] .landingFocused { background: #f6f7f9; }
 .landingFocused .landingNav {
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--card) 96%, transparent);
-  box-shadow: 0 10px 30px -24px rgba(var(--overlay-rgb), 0.55);
+  top: 0;
+  width: 100%;
+  max-width: 1280px;
+  margin-top: 0;
+  border-width: 0 0 1px;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--bg) 88%, transparent) !important;
+  box-shadow: none;
+  backdrop-filter: saturate(120%) blur(18px);
+  -webkit-backdrop-filter: saturate(120%) blur(18px);
+}
+.landingFocused .landingCtaPrimary,
+.landingFocused .landingNavCta {
+  border-color: var(--text) !important;
+  background: var(--text) !important;
+  color: var(--card) !important;
+  box-shadow: none;
+}
+.landingFocused .landingCtaPrimary:hover,
+.landingFocused .landingNavCta:hover {
+  background: color-mix(in srgb, var(--text) 88%, var(--accent)) !important;
+  box-shadow: none;
 }
 .landingFocused .landingHero {
   max-width: 1280px;
-  padding-top: 64px;
-  padding-bottom: 40px;
+  padding-top: 48px;
+  padding-bottom: 30px;
 }
 .landingHeroGridFocused {
-  grid-template-columns: minmax(360px, 0.88fr) minmax(520px, 1.12fr);
-  gap: clamp(40px, 5vw, 72px);
+  grid-template-columns: minmax(350px, 0.86fr) minmax(520px, 1.14fr);
+  gap: clamp(36px, 4.5vw, 64px);
   align-items: center;
 }
 .landingFocused .landingHeroGrid .landingH1 {
-  max-width: 620px;
+  max-width: 570px;
   margin: 0 0 18px;
-  font-size: clamp(2.45rem, 4.1vw, 3.75rem);
+  font-size: clamp(2.35rem, 3.75vw, 3.45rem);
   line-height: 1.02;
   letter-spacing: 0;
 }
@@ -15650,8 +15671,31 @@ summary:hover { color: var(--text); }
   border: 1px solid var(--border-strong, var(--border));
   border-radius: 8px;
   background: var(--card);
-  box-shadow: 0 28px 70px -46px rgba(var(--overlay-rgb), 0.65);
+  box-shadow: 0 16px 38px -30px rgba(var(--overlay-rgb), 0.5);
   overflow: hidden;
+}
+.landingDecisionStages {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  padding: 5px;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--card2);
+}
+.landingDecisionStages span {
+  min-width: 0;
+  border-radius: 5px;
+  padding: 7px 5px;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 650;
+  text-align: center;
+  white-space: nowrap;
+}
+.landingDecisionStages .is-active {
+  background: var(--card);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(var(--overlay-rgb), 0.08);
 }
 .landingDecisionPreviewTop {
   display: flex;
@@ -15690,7 +15734,7 @@ summary:hover { color: var(--text); }
 }
 .landingDecisionPreviewRowHead span,
 .landingDecisionPreviewFact span,
-.landingDecisionWatch span {
+.landingDecisionNext span {
   display: block;
   margin-bottom: 3px;
   color: var(--muted);
@@ -15701,7 +15745,7 @@ summary:hover { color: var(--text); }
 }
 .landingDecisionPreviewRowHead strong,
 .landingDecisionPreviewFact strong,
-.landingDecisionWatch strong {
+.landingDecisionNext strong {
   display: block;
   color: var(--text);
   font-size: 0.94rem;
@@ -15727,25 +15771,40 @@ summary:hover { color: var(--text); }
   color: var(--text-2);
   font-size: 0.76rem;
 }
-.landingDecisionWatch {
+.landingDecisionNext {
   display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) minmax(150px, 0.8fr);
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 18px;
   align-items: center;
   padding: 17px 22px;
-  background: color-mix(in srgb, var(--accent-bg) 42%, var(--card));
+  background: var(--card2);
 }
-.landingDecisionWatchDot {
-  width: 8px;
-  height: 8px;
-  margin: 0;
-  border-radius: 50%;
-  background: var(--tone-warn);
-}
-.landingDecisionWatch small {
+.landingDecisionNext small {
+  display: block;
+  margin-top: 4px;
   color: var(--text-2);
   font-size: 0.76rem;
-  line-height: 1.45;
+  line-height: 1.4;
+}
+.landingDecisionNext a {
+  border: 1px solid var(--text);
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--card);
+  padding: 8px 11px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.landingDecisionNext a:hover { opacity: 0.86; }
+.landingDecisionNext a span {
+  display: inline;
+  margin: 0 0 0 3px;
+  color: inherit;
+  font: inherit;
+  letter-spacing: 0;
+  text-transform: none;
 }
 .landingDecisionPreviewNote {
   margin: 0;
@@ -15756,9 +15815,14 @@ summary:hover { color: var(--text); }
 }
 
 .landingFocused .landingTrustStrip {
-  margin-top: 42px;
-  padding-top: 20px;
+  margin-top: 0;
+  padding-top: 16px;
   gap: 24px;
+}
+.landingTrustBand {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0 24px 28px;
 }
 .landingFocused .landingSection {
   padding-top: 56px;
@@ -15819,7 +15883,7 @@ summary:hover { color: var(--text); }
 }
 .landingScopeStrip {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   margin-top: 26px;
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
@@ -15849,8 +15913,8 @@ summary:hover { color: var(--text); }
 .landingScopeStrip + .landingWorkflowFocus { margin-top: 32px; }
 .landingWorkflowFocus {
   display: grid;
-  grid-template-columns: minmax(0, 1.22fr) minmax(300px, 0.78fr);
-  gap: clamp(30px, 4vw, 56px);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
   align-items: center;
   margin-top: 30px;
 }
@@ -15870,18 +15934,22 @@ summary:hover { color: var(--text); }
   text-align: center;
 }
 .landingWorkflowSteps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   list-style: none;
   margin: 0;
   padding: 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
 }
 .landingWorkflowSteps li {
   display: grid;
   grid-template-columns: 28px minmax(0, 1fr);
   gap: 12px;
-  padding: 15px 0;
-  border-top: 1px solid var(--border-soft);
+  padding: 16px;
+  border: 0;
 }
-.landingWorkflowSteps li:last-child { border-bottom: 1px solid var(--border-soft); }
+.landingWorkflowSteps li + li { border-left: 1px solid var(--border); }
 .landingWorkflowSteps li > span,
 .landingLedgerSequence span {
   display: inline-flex;
@@ -16064,11 +16132,17 @@ summary:hover { color: var(--text); }
   .landingFocused .landingHeroGrid .landingH1 { max-width: 700px; }
   .landingFocused .landingHeroGrid .landingCtas { justify-content: flex-start; }
   .landingFocused .landingHeroProofs { margin-left: 0; margin-right: 0; }
+  .landingScopeStrip,
+  .landingWorkflowSteps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .landingScopeStrip > div:nth-child(3),
+  .landingWorkflowSteps li:nth-child(3) { border-left: none; border-top: 1px solid var(--border); }
+  .landingScopeStrip > div:nth-child(4),
+  .landingWorkflowSteps li:nth-child(4) { border-top: 1px solid var(--border); }
 }
 
 @media (max-width: 700px) {
-  .landingFocused .landingNav { width: calc(100% - 20px); margin-top: 10px; }
-  .landingFocused .landingHero { padding-top: 40px; }
+  .landingFocused .landingNav { width: 100%; margin-top: 0; }
+  .landingFocused .landingHero { padding-top: 34px; }
   .landingFocused .landingHeroGrid .landingH1 {
     max-width: 9em;
     font-size: clamp(2rem, 9.5vw, 2.65rem);
@@ -16082,14 +16156,15 @@ summary:hover { color: var(--text); }
   .landingDecisionPreviewTop,
   .landingDecisionPreviewRow,
   .landingDecisionPreviewFact,
-  .landingDecisionWatch { padding-left: 16px; padding-right: 16px; }
+  .landingDecisionNext { padding-left: 16px; padding-right: 16px; }
   .landingDecisionPreviewTop { display: grid; }
   .landingDecisionBadge { width: fit-content; }
   .landingDecisionPreviewGrid { grid-template-columns: 1fr; }
   .landingDecisionPreviewFact + .landingDecisionPreviewFact { border-left: none; border-top: 1px solid var(--border-soft); }
-  .landingDecisionWatch { grid-template-columns: 10px minmax(0, 1fr); }
-  .landingDecisionWatch small { grid-column: 2; }
-  .landingFocused .landingTrustStrip { margin-top: 30px; }
+  .landingDecisionNext { grid-template-columns: minmax(0, 1fr); }
+  .landingDecisionNext a { width: fit-content; }
+  .landingFocused .landingTrustStrip { margin-top: 0; }
+  .landingTrustBand { padding: 0 16px 24px; }
   .landingFocused .landingSection { padding-top: 42px; padding-bottom: 42px; }
   .landingQuickCheckIntro { grid-template-columns: 1fr; }
   .landingFocused .landingSectionSubLeft { text-align: left; margin-left: 0; }
@@ -16097,13 +16172,17 @@ summary:hover { color: var(--text); }
   .landingFocused .manualCheckResultGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .manualCheckAdvancedGrid { grid-template-columns: 1fr; }
   .landingWorkflowFocus { gap: 24px; }
-  .landingWorkflowVisual picture { aspect-ratio: 1.02; }
-  .landingWorkflowVisual img { width: 100%; height: 100%; object-fit: cover; object-position: center; }
+  .landingWorkflowVisual picture { aspect-ratio: 0.72; }
+  .landingWorkflowVisual img { width: 100%; height: 100%; object-fit: cover; object-position: top center; }
   .landingPathChoices,
   .landingScopeStrip,
+  .landingWorkflowSteps,
   .landingOutcomeGrid,
   .landingLedgerSequence { grid-template-columns: 1fr; }
   .landingScopeStrip > div + div { border-left: none; border-top: 1px solid var(--border); }
+  .landingWorkflowSteps li + li,
+  .landingWorkflowSteps li:nth-child(3),
+  .landingWorkflowSteps li:nth-child(4) { border-left: none; border-top: 1px solid var(--border); }
   .landingPathChoices > div + div,
   .landingLedgerSequence > div + div { border-left: none; border-top: 1px solid var(--border); }
   .landingPathChoices > div { padding-left: 4px; padding-right: 4px; }

@@ -12,9 +12,11 @@ const HERO_HEADLINE = PRODUCT_CONTRACT.headline;
 const HERO_PROMISE = PRODUCT_CONTRACT.audience;
 const HERO_SUBCOPY = PRODUCT_CONTRACT.promise;
 
-const SAMPLE_EXPOSURE_PARTS = [
-  { label: "Direct NVDA", value: "28.1%", pct: 28.1, swatch: "var(--accent)" },
-  { label: "Through funds", value: "+3.1%", pct: 3.1, swatch: "var(--tone-warn)" },
+const SAMPLE_CLUSTER_PARTS = [
+  { label: "TSM", value: "17.9%", pct: 17.9, swatch: "var(--accent)" },
+  { label: "MSFT", value: "15.4%", pct: 15.4, swatch: "var(--tone-info)" },
+  { label: "NVDA", value: "5.6%", pct: 5.6, swatch: "var(--tone-warn)" },
+  { label: "AVGO", value: "3.5%", pct: 3.5, swatch: "var(--tone-good)" },
 ];
 
 const SAMPLE_TAX_TIMING = [
@@ -36,7 +38,7 @@ const FAQS = [
   },
   {
     q: "What does Dawo cost?",
-    a: "Nothing during beta. Research, portfolio work, planning, and tax-cost maps are free with no credit card or trial clock. A paid plan will come later, but the final structure has not been set.",
+    a: "Nothing during beta. Portfolio analysis, research, decision work, and tax-cost maps are free with no credit card or trial clock. A paid plan will come later, but the final structure has not been set.",
   },
   {
     q: "Why do I need an account?",
@@ -54,63 +56,69 @@ const FAQS = [
 
 function HeroDecisionPreview() {
   return (
-    <div className="landingDecisionPreview" aria-label="Illustrative Dawo analysis of an NVDA portfolio decision">
+    <div className="landingDecisionPreview" aria-label="Illustrative Dawo decision brief for a High Growth portfolio exposure">
+      <div className="landingDecisionStages" aria-label="Decision workflow">
+        <span className="is-active">Understand</span>
+        <span>Decide</span>
+        <span>Compare</span>
+        <span>Record &amp; watch</span>
+      </div>
       <div className="landingDecisionPreviewTop">
         <div>
-          <span className="landingProofLabel">Dawo found</span>
-          <h2>NVDA is larger than it looks. Waiting 47 days could save about $1k.</h2>
+          <span className="landingProofLabel">Live decision brief</span>
+          <h2>High Growth · 42% across TSM, MSFT, NVDA, AVGO.</h2>
         </div>
-        <span className="landingDecisionBadge">Demo portfolio</span>
+        <span className="landingDecisionBadge">Needs a target</span>
       </div>
 
       <div className="landingDecisionPreviewRow landingDecisionExposure">
         <div className="landingDecisionPreviewRowHead">
           <div>
-            <span>Hidden exposure</span>
-            <strong>3.1% more NVDA through funds</strong>
+            <span>Combined exposure</span>
+            <strong>$43K is tied to one related portfolio bet</strong>
           </div>
-          <b className="rd-num">31.2%</b>
+          <b className="rd-num">42.3%</b>
         </div>
         <BuildBar
-          parts={SAMPLE_EXPOSURE_PARTS}
-          total="31.2%"
-          label="NVDA is 28.1% directly held and 3.1% through funds, for 31.2% all in"
+          parts={SAMPLE_CLUSTER_PARTS}
+          total="42.3%"
+          label="TSM, MSFT, NVDA, and AVGO make up 42.3% of the sample portfolio"
         />
       </div>
 
       <div className="landingDecisionPreviewGrid">
         <div className="landingDecisionPreviewFact">
-          <span>What the thesis needs</span>
-          <strong>Price needs +46% data-center growth</strong>
-          <small>Last print +117% · trend +40%</small>
+          <span>Evidence path</span>
+          <strong>4 held names to inspect</strong>
+          <small>Use the reads to decide what still deserves capital.</small>
         </div>
         <div className="landingDecisionPreviewFact">
-          <span>What timing changes</span>
-          <strong>About $1k less in 47 days</strong>
-          <small>$4.2k today · $3.2k then · estimated</small>
+          <span>Tax and trading cost</span>
+          <strong>Priced after target</strong>
+          <small>Choose the target mix first; route comparison follows.</small>
         </div>
       </div>
 
-      <div className="landingDecisionWatch">
-        <span className="landingDecisionWatchDot" aria-hidden />
+      <div className="landingDecisionNext">
         <div>
-          <span>What could change the view</span>
-          <strong>Next data-center revenue print</strong>
+          <span>Next</span>
+          <strong>Choose the target mix</strong>
+          <small>Tax and execution routes come next.</small>
         </div>
-        <small>Revisit only when the reported driver changes.</small>
+        <a href="/demo">Shape target mix <span aria-hidden>→</span></a>
       </div>
 
-      <p className="landingDecisionPreviewNote">Illustrative figures. Dawo supplies the record; you choose the path.</p>
+      <p className="landingDecisionPreviewNote">Illustrative sample portfolio. Dawo supplies the record; you choose the path.</p>
     </div>
   );
 }
 
 function ProductWorkflow() {
   const steps = [
-    ["Scan the whole portfolio", "See concentration, correlated bets, performance, health, and the questions worth opening first."],
-    ["Open the holding or idea that matters", "Compare what the price needs with the latest print, the trend, and the sourced evidence."],
-    ["Compare paths and costs", "Change the target and compare hold, trim now, or wait for a tax date without executing anything."],
-    ["Keep the next check attached", "Save the reported driver, date, or policy band that should bring the decision back."],
+    ["Portfolio ranks the decisions", "See the single names, related exposures, and whole-portfolio choices most likely to change the outcome."],
+    ["Understand the real question", "Review the capital affected, evidence path, and whether the decision belongs to one name or a cluster."],
+    ["Choose before Dawo prices", "Set the intended weight or target mix first; then compare the tax and execution routes that can reach it."],
+    ["Record the call and watch", "Keep the reason, evidence, and next reported trigger attached so the decision returns only when it should."],
   ];
 
   return (
@@ -120,12 +128,12 @@ function ProductWorkflow() {
           <source media="(max-width: 700px)" srcSet="/dawo-landing-hero-mobile.png" />
           <img
             src="/dawo-landing-hero.png"
-            alt="Dawo sample workspace connecting portfolio exposure, price-implied research, and a tax-cost map."
-            width="2200"
-            height="1447"
+            alt="Dawo sample Portfolio ranking the decisions most likely to change the portfolio."
+            width="1440"
+            height="900"
           />
         </picture>
-        <p>One illustrative sample portfolio carried from exposure to a decision record.</p>
+        <p>The current sample workspace, with decision-changing findings ranked before any target is chosen.</p>
       </div>
       <ol className="landingWorkflowSteps">
         {steps.map(([title, body], index) => (
@@ -158,9 +166,9 @@ export function LandingPage() {
               <p className="landingHeroLead">{HERO_PROMISE}</p>
               <p className="landingSub">{HERO_SUBCOPY}</p>
               <div className="landingHeroProofs" aria-label="What Dawo helps you do">
-                <span>Find the holdings and ideas that need a closer look</span>
-                <span>Compare hold, trim, and wait after tax</span>
-                <span>Revisit only when the evidence changes</span>
+                <span>Rank the portfolio decisions that matter</span>
+                <span>Understand the evidence, then choose the target</span>
+                <span>Compare the route and keep the next trigger attached</span>
               </div>
               <div className="landingCtas">
                 <TrackedLandingLink href="/demo" className="landingCtaPrimary" event={{ source: "hero", intent: "explore_sample_portfolio" }}>
@@ -178,7 +186,9 @@ export function LandingPage() {
             </div>
             <HeroDecisionPreview />
           </div>
+        </section>
 
+        <section className="landingTrustBand" aria-label="How Dawo handles data and analysis">
           <ul className="landingTrustStrip" aria-label="How Dawo handles data and analysis">
             {[
               ["Inputs are sourced; outputs are labeled.", "Reported facts stay separate from Dawo calculations."],
@@ -196,23 +206,28 @@ export function LandingPage() {
         <section id="portfolio" className="landingSection landingWorkflowSection">
           <h2 className="landingSectionTitle">From portfolio signal to decision record.</h2>
           <p className="landingSectionSub">
-            Dawo starts with the whole portfolio, then goes deep only where a holding, an idea, or a target deserves a decision.
+            Dawo starts with the whole portfolio, ranks what can change a decision, and carries the selected question through one explicit workflow.
           </p>
           <div className="landingScopeStrip" aria-label="Dawo product scope">
             <div>
               <span>Portfolio</span>
-              <strong>See what deserves attention</strong>
-              <p>Exposure, performance, health, correlations, themes, and open questions.</p>
+              <strong>Rank what can change a decision</strong>
+              <p>Single names, related exposures, whole-portfolio choices, and the capital each one affects.</p>
+            </div>
+            <div>
+              <span>Decisions</span>
+              <strong>Understand, choose, compare</strong>
+              <p>Move from the decision brief to a target, then price tax and execution routes.</p>
             </div>
             <div>
               <span>Research</span>
               <strong>Test what the price assumes</strong>
-              <p>Reported drivers, sourced evidence, scenarios, and the view you choose to record.</p>
+              <p>Reported drivers, sourced evidence, scenarios, and the view behind the decision.</p>
             </div>
             <div>
-              <span>Decisions</span>
-              <strong>Compare paths and keep watch</strong>
-              <p>Targets, tax costs, timing, decision triggers, and the daily brief.</p>
+              <span>Watch</span>
+              <strong>Return when the facts change</strong>
+              <p>Keep the reason, next print, date, or policy band attached to the saved call.</p>
             </div>
           </div>
           <ProductWorkflow />
@@ -235,32 +250,32 @@ export function LandingPage() {
         </section>
 
         <section id="plan" className="landingSection landingPathsSection">
-          <h2 className="landingSectionTitle">Compare the paths before you choose one.</h2>
+          <h2 className="landingSectionTitle">Choose the target before Dawo prices the route.</h2>
           <p className="landingSectionSub">
-            Dawo changes the arithmetic as you change the target, timing, or assumptions. Nothing is sold and no path is chosen for you.
+            Whether the decision is one holding or the whole portfolio, the destination comes first. Tax, timing, and execution become comparable only after Dawo knows what should change.
           </p>
-          <div className="landingPathChoices" aria-label="Illustrative paths for a large position">
-            <div><span>Hold</span><strong>31.2% remains</strong><small>Keep the thesis and next print attached.</small></div>
-            <div><span>Trim today</span><strong>Move toward 20%</strong><small>See the lots, gain, and estimated tax now.</small></div>
-            <div><span>Wait 47 days</span><strong>About $1k less cost</strong><small>Keep the exposure longer to cross a lot date.</small></div>
+          <div className="landingPathChoices" aria-label="Dawo decision workflow">
+            <div><span>Understand</span><strong>Name the real decision</strong><small>One holding, a related cluster, or the whole portfolio mix.</small></div>
+            <div><span>Decide</span><strong>Choose the destination</strong><small>Set the intended position size or target portfolio mix.</small></div>
+            <div><span>Compare</span><strong>Price the route</strong><small>Compare lots, tax, timing, and execution without placing a trade.</small></div>
           </div>
           <div className="landingOutcomeGrid">
             <div className="landingOutcomePanel">
-              <div className="landingProofLabel">Estimated cost by timing</div>
-              <h3>A tax date changes the comparison.</h3>
+              <div className="landingProofLabel">After a target exists</div>
+              <h3>Tax and timing become comparable.</h3>
               <CompareBars rows={SAMPLE_TAX_TIMING} label="Estimated all-in cost is $4,210 trimming today and $3,180 in 47 days" />
               <p>Figures come from the lots and rates supplied for the sample. Tax-cost maps are estimates, not tax advice.</p>
             </div>
             <div className="landingOutcomePanel landingOutcomeWatch">
-              <div className="landingProofLabel">Daily brief</div>
-              <h3>One thesis needs a look.</h3>
+              <div className="landingProofLabel">Record &amp; watch</div>
+              <h3>Only changed facts come back.</h3>
               <div className="landingBriefItem">
                 <span className="landingBriefDot landingBriefDotWarn" />
-                <div><b>NVDA data-center print</b><p>Still above the price-needed bar; the gross-margin watch is unchanged.</p></div>
+                <div><b>Next reported driver</b><p>Bring the decision back when the evidence crosses the saved bar.</p></div>
               </div>
               <div className="landingBriefItem">
                 <span className="landingBriefDot landingBriefDotQuiet" />
-                <div><b>No action on the rest</b><p>Dawo checked the portfolio and kept the list short.</p></div>
+                <div><b>No change on the rest</b><p>Dawo checks the record and keeps the daily list short.</p></div>
               </div>
             </div>
           </div>
@@ -319,8 +334,8 @@ export function LandingPage() {
         </section>
 
         <section className="landingSection landingClosingCta">
-          <h2>See one portfolio decision from start to watch.</h2>
-          <p>Open the sample, change the target, inspect the cost map, and see what Dawo keeps attached.</p>
+          <h2>See one portfolio decision from signal to watch.</h2>
+          <p>Open the sample, choose a ranked finding, shape the target, compare the route, and see what Dawo keeps attached.</p>
           <div className="landingCtas">
             <TrackedLandingLink href="/demo" className="landingCtaPrimary" event={{ source: "final_cta", intent: "explore_sample_portfolio" }}>
               Explore a sample portfolio
