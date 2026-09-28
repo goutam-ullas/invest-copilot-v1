@@ -69,13 +69,13 @@ export const TYPE = {
     lineHeight: 1.5,
   } as React.CSSProperties,
 
-  /** Tiny uppercase label above a value or group (the only "micro" size). */
+  /** Quiet label above a value or group. Keep it sentence-case for scanability. */
   microLabel: {
     fontSize: "var(--fs-app-eyebrow, 0.7rem)",
-    fontWeight: 700,
+    fontWeight: 600,
     color: "var(--text-2, var(--muted))",
-    textTransform: "uppercase",
-    letterSpacing: "0.06em",
+    textTransform: "none",
+    letterSpacing: 0,
   } as React.CSSProperties,
 
   /** Mixin for any number that should align in columns. Spread onto a value. */
@@ -96,9 +96,9 @@ export const SPACE = {
 
 // ─── Radius — one card radius ───────────────────────────────────────
 export const RADIUS = {
-  card: 12,
+  card: 8,
   /** Inner elements (tiles, chips inside a card). */
-  inner: 8,
+  inner: 6,
   pill: 999,
 } as const;
 

@@ -13,6 +13,8 @@ const performance = source("components/portfolio/PerformanceSection.tsx");
 const findings = source("components/screens/AnalysisTerminal.tsx");
 const decisionBrief = source("components/plan/DecisionBrief.tsx");
 const decisionImpact = source("components/plan/DecisionImpactPanel.tsx");
+const appCss = source("app/app.css");
+const designTokens = source("components/ds/tokens.ts");
 
 describe("Phase 6 product surface", () => {
   it("leads with dollars while keeping ratios and diagnostics behind detail views", () => {
@@ -58,5 +60,16 @@ describe("Phase 6 product surface", () => {
     const meta = workspace.decisions.candidates.find((candidate) => candidate.id === "single:META");
     expect(meta?.dollarValue).toBe(40_000);
     expect(meta?.evidence[0]).toEqual(expect.objectContaining({ label: "Position value", value: "$40K" }));
+  });
+
+  it("keeps the workspace visually quiet and tool-first", () => {
+    expect(appCss).toContain("Workspace refinement v3: quiet, tool-first application surface");
+    expect(appCss).toContain("background-image: none !important");
+    expect(appCss).toContain("--workspace-primary: #20201e");
+    expect(appCss).toContain("box-shadow: inset 3px 0 0 var(--accent)");
+    expect(appCss).toContain(".portfolioDecisionInboxKicker");
+    expect(appCss).toContain("text-transform: none");
+    expect(designTokens).toContain('textTransform: "none"');
+    expect(designTokens).toContain("card: 8");
   });
 });

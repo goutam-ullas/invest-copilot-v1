@@ -4729,6 +4729,523 @@ select.input,
   }
 }
 
+/* Workspace refinement v3: quiet, tool-first application surface.
+   The assistant pane is the working canvas and the right pane is the document.
+   Neutral structure does the organizing; accent is reserved for focus/intent. */
+[data-rd="1"] .appLayout {
+  --workspace-canvas: #101112;
+  --workspace-panel: #151617;
+  --workspace-raised: #1b1c1e;
+  --workspace-line: rgba(255, 255, 255, 0.10);
+  --workspace-line-soft: rgba(255, 255, 255, 0.065);
+  --workspace-primary: #f1f1ef;
+  --workspace-primary-text: #171717;
+  --bg: var(--workspace-canvas);
+  --card: var(--workspace-panel);
+  --card2: var(--workspace-raised);
+  --border: var(--workspace-line);
+  --border-soft: var(--workspace-line-soft);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  font-family: var(--font-text, "Source Sans 3"), ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: 0;
+  background: var(--workspace-canvas) !important;
+  background-image: none !important;
+}
+
+[data-rd="1"][data-theme="light"] .appLayout {
+  --workspace-canvas: #f5f5f3;
+  --workspace-panel: #fbfbfa;
+  --workspace-raised: #f0f0ed;
+  --workspace-line: #deded9;
+  --workspace-line-soft: #e9e9e5;
+  --workspace-primary: #20201e;
+  --workspace-primary-text: #ffffff;
+  --bg: var(--workspace-canvas);
+  --card: var(--workspace-panel);
+  --card2: var(--workspace-raised);
+  --card-hover: #ebebe7;
+  --text: #20201e;
+  --text-2: #51514d;
+  --muted: #75756f;
+  --fg: #20201e;
+  --border: var(--workspace-line);
+  --border-soft: var(--workspace-line-soft);
+  --border-strong: #c9c9c3;
+  --input-bg: #ffffff;
+  --accent: #2563c9;
+  --accent-rgb: 37, 99, 201;
+  --accent-hover: #1f55ae;
+  --accent-text: #1f55ae;
+  --accent-bg: #e8eef9;
+  --accent-subtle: #edf2fa;
+  --accent-border: #b9c9e7;
+  --elev-1: 0 1px 2px rgba(20, 20, 18, 0.045);
+  --elev-2: 0 6px 18px rgba(20, 20, 18, 0.055);
+  --elev-3: 0 14px 36px rgba(20, 20, 18, 0.10);
+}
+
+[data-rd="1"] .appLayout .rd-display,
+[data-rd="1"] .appLayout .rd-num,
+[data-rd="1"] .appLayout .rd-sechead {
+  letter-spacing: 0 !important;
+}
+
+[data-rd="1"] .appLayout .rd-display {
+  font-family: inherit !important;
+}
+
+[data-rd="1"] .appLayoutBody {
+  background: var(--workspace-canvas);
+}
+
+[data-rd="1"] .navRail {
+  width: 52px;
+  padding: 8px 6px 0;
+  gap: 2px;
+  background: var(--workspace-canvas);
+  border-right: 1px solid var(--workspace-line-soft);
+}
+
+[data-rd="1"] .navRailTop,
+[data-rd="1"] .navRailBottom,
+[data-rd="1"] .navRailGroup {
+  gap: 2px;
+}
+
+[data-rd="1"] .navRailLogo,
+[data-rd="1"] .navRailBtn {
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  border-radius: 6px;
+}
+
+[data-rd="1"] .navRailWordmark,
+[data-rd="1"] .navRailGroupLabel {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+[data-rd="1"] .navRailBtn:hover,
+[data-rd="1"] .navRailLogo:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+[data-rd="1"] .navRailBtnActive {
+  color: var(--text);
+  background: var(--workspace-raised);
+  box-shadow: inset 0 0 0 1px var(--workspace-line-soft);
+}
+
+[data-rd="1"] .navRailDivider {
+  width: 20px;
+  margin: 6px 0;
+  background: var(--workspace-line-soft);
+}
+
+[data-rd="1"] .navRailAvatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  background: var(--workspace-primary);
+  color: var(--workspace-primary-text);
+}
+
+[data-rd="1"] .navRailPopover {
+  left: 58px;
+  border-radius: 8px;
+  border-color: var(--workspace-line);
+  background: var(--workspace-panel);
+  box-shadow: var(--elev-3);
+}
+
+[data-rd="1"] .desktopCopilotCol {
+  background: var(--workspace-canvas);
+}
+
+[data-rd="1"] .desktopViewCol {
+  background: var(--workspace-panel);
+}
+
+[data-rd="1"] .resizeHandle {
+  width: 8px;
+  margin: 0 -4px;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-rd="1"] .resizeHandle::after {
+  top: 0;
+  width: 1px;
+  height: 100%;
+  border-radius: 0;
+  background: var(--workspace-line);
+  transform: translateX(-50%);
+}
+
+[data-rd="1"] .resizeHandle:hover,
+[data-rd="1"] .resizeHandle:active {
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-rd="1"] .resizeHandle:hover::after,
+[data-rd="1"] .resizeHandle:active::after {
+  width: 2px;
+  background: var(--accent);
+}
+
+[data-rd="1"] .copilotPanel {
+  background: var(--workspace-canvas);
+}
+
+[data-rd="1"] .copilotMetricsStrip,
+[data-rd="1"] .viewHeader {
+  min-height: 38px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  border-bottom-color: var(--workspace-line-soft);
+  background: var(--workspace-canvas);
+}
+
+[data-rd="1"] .viewHeader {
+  background: var(--workspace-panel);
+}
+
+[data-rd="1"] .copilotMetricsStrip .cmsValue,
+[data-rd="1"] .viewHeaderTitle {
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+[data-rd="1"] .copilotMessages {
+  padding: 14px 14px 24px;
+}
+
+[data-rd="1"] .copilotInputArea,
+[data-rd="1"] .copilotInputBottom,
+[data-rd="1"] .copilotChips,
+[data-rd="1"] .copilotToolShortcuts {
+  padding-left: 12px;
+  padding-right: 12px;
+}
+
+[data-rd="1"] .copilotComposer {
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--input-bg, var(--workspace-panel));
+  box-shadow: none;
+}
+
+[data-rd="1"] .copilotComposer:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+[data-rd="1"] .copilotChip,
+[data-rd="1"] .dawoChip,
+[data-rd="1"] .copilotToolShortcut {
+  border-radius: 6px;
+  background: transparent;
+  border-color: var(--workspace-line);
+  color: var(--text-2);
+  letter-spacing: 0;
+}
+
+[data-rd="1"] .copilotChip:hover,
+[data-rd="1"] .dawoChip:hover,
+[data-rd="1"] .copilotToolShortcut:hover {
+  background: var(--workspace-raised);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+[data-rd="1"] .tabStickyHeader,
+[data-rd="1"] .tabStickyHeader .portfolioTabRow,
+[data-rd="1"] .tabStickyHeader .portfolioSectionTabs,
+[data-rd="1"] .tabStickyHeader .portfolioSectionTabsScroller {
+  background: var(--workspace-panel) !important;
+  background-image: none !important;
+}
+
+[data-rd="1"] .portfolioTabRow {
+  min-height: 38px;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--workspace-line-soft);
+  align-items: center;
+}
+
+[data-rd="1"] .portfolioSectionTab {
+  position: relative;
+  padding: 4px 8px;
+  border-radius: 5px;
+  letter-spacing: 0;
+}
+
+[data-rd="1"] .portfolioSectionTab:hover {
+  background: var(--workspace-raised);
+}
+
+[data-rd="1"] .portfolioSectionTabActive {
+  color: var(--text);
+  background: transparent;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+[data-rd="1"] .portfolioDecisionInbox {
+  gap: 13px;
+  padding: 16px;
+  border-color: var(--workspace-line);
+  border-radius: 8px;
+  background: var(--workspace-panel);
+  background-image: none;
+  box-shadow: none;
+}
+
+[data-rd="1"] .portfolioDecisionInboxKicker,
+[data-rd="1"] .portfolioDecisionCardKicker,
+[data-rd="1"] .portfolioActiveDecisionKicker,
+[data-rd="1"] .portfolioActiveDecisionFact span,
+[data-rd="1"] .portfolioImpactSummary span,
+[data-rd="1"] .portfolioPerformanceImpact span,
+[data-rd="1"] .portfolioDailyBriefKicker,
+[data-rd="1"] .revisitCenterKicker {
+  letter-spacing: 0;
+  text-transform: none;
+  font-weight: 650;
+}
+
+[data-rd="1"] .portfolioDecisionInboxTitle {
+  font-size: 1.18rem;
+  font-weight: 650;
+}
+
+[data-rd="1"] .portfolioDecisionInboxText {
+  max-width: 760px;
+  line-height: 1.48;
+}
+
+[data-rd="1"] .portfolioDecisionInboxAside {
+  max-width: 260px;
+}
+
+[data-rd="1"] .portfolioDecisionCard {
+  gap: 9px;
+  padding: 12px;
+  border-color: var(--workspace-line-soft);
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+}
+
+[data-rd="1"] .portfolioDecisionCard:hover {
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--workspace-raised) 56%, transparent);
+}
+
+[data-rd="1"] .portfolioDecisionCardActive {
+  border-color: var(--workspace-line);
+  background: var(--workspace-raised);
+  background-image: none;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+[data-rd="1"] .portfolioDecisionCardTitle {
+  font-size: 0.94rem;
+  font-weight: 650;
+}
+
+[data-rd="1"] .portfolioDecisionCardReason {
+  font-weight: 600;
+}
+
+[data-rd="1"] .portfolioDecisionCardBadge,
+[data-rd="1"] .portfolioDecisionEvidenceChip,
+[data-rd="1"] .portfolioReviewQueue summary b,
+[data-rd="1"] .planReviewQueue summary b,
+[data-rd="1"] .portfolioFindingQueue summary b,
+[data-rd="1"] .portfolioActiveDecisionNames button {
+  border-radius: 5px;
+  letter-spacing: 0;
+}
+
+[data-rd="1"] .portfolioDecisionEvidenceChip {
+  background: transparent;
+}
+
+[data-rd="1"] .portfolioDecisionActionPrimary,
+[data-rd="1"] .portfolioDecisionCardActive .portfolioDecisionActionPrimary,
+[data-rd="1"] .portfolioActiveDecisionPrimary,
+[data-rd="1"] .portfolioDecisionPrimary,
+[data-rd="1"] .portfolioDailyBriefPrimary,
+[data-rd="1"] .portfolioDemoHandoffActions button {
+  border-color: var(--workspace-primary);
+  border-radius: 6px;
+  background: var(--workspace-primary);
+  color: var(--workspace-primary-text);
+  box-shadow: none;
+}
+
+[data-rd="1"] .portfolioDecisionInboxGhost,
+[data-rd="1"] .portfolioDecisionActionSecondary,
+[data-rd="1"] .portfolioDecisionActionQuiet,
+[data-rd="1"] .portfolioDecisionMore summary,
+[data-rd="1"] .portfolioActiveDecisionSecondary,
+[data-rd="1"] .portfolioDecisionSecondary,
+[data-rd="1"] .portfolioDailyBriefSecondary,
+[data-rd="1"] .portfolioMeasurementLead button {
+  border-radius: 6px;
+  background: transparent;
+}
+
+[data-rd="1"] .portfolioActiveDecisionLens,
+[data-rd="1"] .portfolioDecisionHeader,
+[data-rd="1"] .portfolioDailyBriefPreview,
+[data-rd="1"] .portfolioDemoHandoff,
+[data-rd="1"] .revisitCenter {
+  border-color: var(--workspace-line);
+  border-radius: 8px;
+  background: var(--workspace-panel);
+  background-image: none;
+  box-shadow: none;
+}
+
+[data-rd="1"] .portfolioActiveDecisionFact,
+[data-rd="1"] .portfolioDecisionFact {
+  border-color: var(--workspace-line-soft);
+  border-radius: 6px;
+  background: transparent;
+}
+
+[data-rd="1"] .portfolioScreen .perfChartContainer,
+[data-rd="1"] .portfolioScreen .metricTile,
+[data-rd="1"] .portfolioScreen .rptMetric,
+[data-rd="1"] .portfolioScreen .rptAttentionCard,
+[data-rd="1"] .portfolioScreen .allocationChart,
+[data-rd="1"] .portfolioScreen .coverageTableFrame,
+[data-rd="1"] .portfolioScreen .vizSection,
+[data-rd="1"] .portfolioScreen .portfolioNarrative,
+[data-rd="1"] .portfolioScreen .portfolioStatCardHighlight {
+  border-color: var(--workspace-line) !important;
+  border-radius: 8px !important;
+  background: var(--workspace-panel) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+[data-rd="1"] .portfolioDecisionHeader::before {
+  display: none;
+}
+
+[data-rd="1"] .portfolioImpactSummary,
+[data-rd="1"] .portfolioPerformanceImpact,
+[data-rd="1"] .portfolioReviewQueue,
+[data-rd="1"] .planReviewQueue,
+[data-rd="1"] .portfolioMeasurementDetails,
+[data-rd="1"] .portfolioFindingQueue {
+  border-color: var(--workspace-line-soft);
+}
+
+[data-rd="1"] .portfolioImpactSummary > div + div,
+[data-rd="1"] .portfolioPerformanceImpact > div + div {
+  border-color: var(--workspace-line-soft);
+}
+
+[data-rd="1"] .feedbackFab,
+[data-rd="1"] .feedbackFabDemo {
+  box-shadow: var(--elev-2) !important;
+}
+
+[data-rd="1"] .settingsCard,
+[data-rd="1"] .opsPanel,
+[data-rd="1"] .opsMetricCard,
+[data-rd="1"] .opsStageCard {
+  border-radius: 8px !important;
+  background: var(--workspace-panel) !important;
+  background-image: none !important;
+  border-color: var(--workspace-line) !important;
+  box-shadow: none !important;
+}
+
+[data-rd="1"] .settingsTitle,
+[data-rd="1"] .opsTitle {
+  font-size: 2.25rem;
+  letter-spacing: 0;
+}
+
+@media (max-width: 768px) {
+  [data-rd="1"] .topNav,
+  [data-rd="1"] .mobileContentZone,
+  [data-rd="1"] .mobileChatScreen,
+  [data-rd="1"] .mobileChatScreen .copilotPanel {
+    background: var(--workspace-panel) !important;
+    background-image: none !important;
+  }
+
+  [data-rd="1"] .topNav {
+    border-bottom-color: var(--workspace-line-soft) !important;
+    box-shadow: none !important;
+  }
+
+  [data-rd="1"] .portfolioTabRow {
+    gap: 8px;
+  }
+
+  [data-rd="1"] .portfolioSectionTabs {
+    gap: 2px;
+  }
+
+  [data-rd="1"] .portfolioSectionTab {
+    min-height: 30px;
+    padding: 5px 9px;
+    border-radius: 5px;
+  }
+
+  [data-rd="1"] .portfolioSectionTabActive {
+    background: var(--workspace-raised);
+  }
+
+  [data-rd="1"] .mobileAskDock {
+    left: 10px;
+    right: 10px;
+    border-radius: 10px;
+    border-color: var(--border-strong);
+    background: var(--input-bg, var(--workspace-panel));
+    box-shadow: var(--elev-2);
+  }
+
+  [data-rd="1"] .mobileAskDockExpanded {
+    border-radius: 10px;
+  }
+
+  [data-rd="1"] .settingsTitle,
+  [data-rd="1"] .opsTitle {
+    font-size: 1.8rem;
+  }
+}
+
+@media (max-width: 620px) {
+  [data-rd="1"] .portfolioDecisionInbox {
+    padding: 12px;
+  }
+
+  [data-rd="1"] .portfolioDecisionCard {
+    padding: 11px;
+  }
+
+  [data-rd="1"] .portfolioImpactSummary,
+  [data-rd="1"] .portfolioPerformanceImpact {
+    grid-template-columns: 1fr;
+  }
+
+  [data-rd="1"] .portfolioImpactSummary > div + div,
+  [data-rd="1"] .portfolioPerformanceImpact > div + div {
+    border-left: 0;
+    border-top: 1px solid var(--workspace-line-soft);
+  }
+}
+
 /* Scenario grid */
 .scenarioGrid  { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
 .scenarioRow   { display: grid; grid-template-columns: 48px 32px 56px 52px; gap: 8px; align-items: center; font-size: 12px; }
@@ -7337,5 +7854,97 @@ textarea.input:focus {
   .settingsTitle,
   .opsTitle {
     font-size: clamp(1.8rem, 10vw, 2.55rem);
+  }
+}
+
+/* Cascade lock for the quiet workspace layer. These few legacy premium
+   overrides sit late in this file, so keep the final application states flat. */
+[data-rd="1"] .portfolioDecisionHeader {
+  border-color: var(--workspace-line) !important;
+  border-radius: 8px !important;
+  background: var(--workspace-panel) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+[data-rd="1"] .btnPrimary,
+[data-rd="1"] .settingsPage .btnPrimary {
+  border-color: var(--workspace-primary) !important;
+  border-radius: 6px !important;
+  background: var(--workspace-primary) !important;
+  color: var(--workspace-primary-text) !important;
+  box-shadow: none !important;
+  transform: none;
+}
+
+[data-rd="1"] .btnPrimary:hover,
+[data-rd="1"] .settingsPage .btnPrimary:hover {
+  opacity: 0.88;
+  transform: none;
+  box-shadow: none !important;
+}
+
+[data-rd="1"] .topNavTabActive,
+[data-rd="1"] .cardTab.cardTabActive,
+[data-rd="1"] .pfWindowBtn.active,
+[data-rd="1"] .pfBenchmarkChip.active,
+[data-rd="1"] .pfReturnToggle.active,
+[data-rd="1"] .settingsNavItemActive {
+  border-color: var(--workspace-line) !important;
+  background: var(--workspace-raised) !important;
+  background-image: none !important;
+  color: var(--text) !important;
+  box-shadow: none !important;
+}
+
+[data-rd="1"] .chatEmptyCard,
+[data-rd="1"] .demoPortfolioCard,
+[data-rd="1"] .morningBriefCard {
+  border-color: var(--workspace-line) !important;
+  border-radius: 8px !important;
+  background: var(--workspace-panel) !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+@media (min-width: 769px) {
+  [data-rd="1"] .feedbackContainer {
+    left: 8px;
+    right: auto;
+    bottom: 86px;
+  }
+
+  [data-rd="1"] .feedbackFab {
+    width: 36px;
+    height: 36px;
+    justify-content: center;
+    padding: 0;
+    gap: 0;
+    border: 1px solid var(--workspace-line-soft);
+    border-radius: 6px;
+    background: var(--workspace-raised);
+    color: var(--text-2);
+    animation: none;
+    box-shadow: none !important;
+  }
+
+  [data-rd="1"] .feedbackFab:hover {
+    border-color: var(--border-strong);
+    background: var(--workspace-panel);
+    color: var(--text);
+    transform: none;
+  }
+
+  [data-rd="1"] .feedbackFabLabel {
+    display: none;
+  }
+
+  [data-rd="1"] .feedbackPopover {
+    left: 44px;
+    right: auto;
+    bottom: 0;
+    border-radius: 8px;
+    border-color: var(--workspace-line);
+    box-shadow: var(--elev-3);
   }
 }
