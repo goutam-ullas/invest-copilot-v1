@@ -555,6 +555,7 @@ export function buildPlanDecisionImpact({
   coverage,
   replacementMode,
   currency,
+  taxRequired = true,
 }: {
   concentration: TrueConcentration | null;
   targetWeight: number | null;
@@ -567,6 +568,7 @@ export function buildPlanDecisionImpact({
   coverage: ConvictionCoverage | null;
   replacementMode: ReplacementMode;
   currency: string;
+  taxRequired?: boolean;
 }): PlanDecisionImpact {
   const symbol = concentration?.symbol ?? taxMap?.symbol ?? null;
   const currentWeight = firstFinite(concentration?.combined_weight, concentration?.broker_weight, taxMap?.current_weight);
@@ -589,7 +591,7 @@ export function buildPlanDecisionImpact({
   }));
   const selectedScenario = replacementScenarios.find((scenario) => scenario.mode === replacementMode) ?? null;
   const dataGaps: string[] = [];
-  if (!taxMap) dataGaps.push("the tax estimate is not ready");
+  if (taxRequired && !taxMap) dataGaps.push("the tax estimate is not ready");
   if (!xray?.xray) dataGaps.push("related holdings have not been mapped");
   if (!risk?.available) dataGaps.push("co-movement history is unavailable");
   if (!coverage?.holdings?.length) dataGaps.push("no current Dawo read is attached");

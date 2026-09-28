@@ -82,6 +82,25 @@ describe("Phase 2 decision experience", () => {
     ]);
   });
 
+  it("does not call tax an unresolved gap before a portfolio target exists", () => {
+    const impact = buildPlanDecisionImpact({
+      concentration: null,
+      targetWeight: null,
+      targetSelected: false,
+      taxMap: null,
+      seed: null,
+      xray: { xray: {} } as any,
+      risk: { available: true } as any,
+      holdings: null,
+      coverage: { holdings: [{ symbol: "TSM" }] } as any,
+      replacementMode: "custom_mix",
+      currency: "USD",
+      taxRequired: false,
+    });
+
+    expect(impact.dataGaps).not.toContain("the tax estimate is not ready");
+  });
+
   it("puts a completed decision back on the Portfolio watch surface", async () => {
     const user = userEvent.setup();
     rememberDecisionWorkspace({

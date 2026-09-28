@@ -87,5 +87,8 @@ describe("Phase 6 product surface", () => {
     expect(portfolio).toContain("rememberDecisionWorkspace({");
     expect(decisionBrief).toContain('label: portfolioScope ? "Combined drawdown impact" : "Position drawdown impact"');
     expect(decisionBrief).toContain('detail: portfolioScope ? "If the combined exposure fell 30%"');
+    expect(decisionBrief).toContain('value: "Priced after target"');
+    expect(decisionBrief).toContain("Next: choose the target mix");
+    expect(decisionBrief).toContain("Shape target mix");
   });
 });

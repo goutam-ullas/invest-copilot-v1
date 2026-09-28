@@ -8,6 +8,7 @@ import type { PlanDecisionImpact } from "./PlanDecisionImpact";
 import type { RouteChoice } from "./PathStage";
 import { money, pct } from "./shared";
 import type { WorkspaceDecisionCandidate } from "@/lib/workspaceOrganizer";
+import { ArrowRight } from "lucide-react";
 
 function nextStep(stage: StageKey, hasTarget: boolean, routeChoice: RouteChoice | null, hasRecord: boolean, portfolioScope: boolean): string {
   if (hasRecord) return "Dawo has enough context to monitor this decision and bring it back when a condition changes.";
@@ -38,6 +39,7 @@ export function DecisionBrief({
   hasRecord,
   candidate = null,
   hasTargetOverride,
+  onChooseTarget,
 }: {
   plan: TransitionPlan;
   impact: PlanDecisionImpact;
@@ -47,6 +49,7 @@ export function DecisionBrief({
   hasRecord: boolean;
   candidate?: WorkspaceDecisionCandidate | null;
   hasTargetOverride?: boolean;
+  onChooseTarget?: () => void;
 }) {
   const symbol = impact.symbol;
   const portfolioScope = candidate?.type === "theme_cluster" || candidate?.type === "risk_driver" || candidate?.type === "whole_mix";
@@ -96,24 +99,39 @@ export function DecisionBrief({
         : hasTarget
           ? "In progress"
           : "Needs a target";
+  const scopeDetail = portfolioScope
+    ? "Applies to the combined exposure, not a single ticker"
+    : scope === "Whole portfolio"
+      ? "Applies through the target mix or recorded decision"
+      : scope === "Choose a position or portfolio mix"
+        ? "Start with the holding or mix whose outcome matters most"
+        : "Other holdings are not given this target";
   const facts = {
     scope: {
       label: "Decision",
       value: scope,
-      detail: scope === "Whole portfolio"
-        ? "Applies through the target mix or recorded decision"
-        : scope === "Choose a position or portfolio mix"
-          ? "Start with the holding or mix whose outcome matters most"
-          : "Other holdings are not given this target",
+      detail: scopeDetail,
     },
     capital: { label: "Capital affected", value: capital, detail: impact.dollarsKept != null && symbol ? `${money(impact.dollarsKept, impact.currency)} remains in ${symbol}` : null },
-    cost: { label: "Estimated cost", value: cost, detail: impact.taxCoverage != null ? `${pct(impact.taxCoverage, 0)} of lots mapped` : null },
+    cost: portfolioScope && !hasTarget
+      ? {
+          label: "Tax and trading cost",
+          value: "Priced after target",
+          detail: "Choose the target mix first. Dawo then compares tax and execution routes for the change.",
+        }
+      : { label: "Estimated cost", value: cost, detail: impact.taxCoverage != null ? `${pct(impact.taxCoverage, 0)} of lots mapped` : null },
     risk: {
       label: portfolioScope ? "Combined drawdown impact" : "Position drawdown impact",
       value: risk,
       detail: portfolioScope ? "If the combined exposure fell 30%" : "If the selected company fell 30%",
     },
-    research: { label: "Research read", value: impact.evidence.label, detail: impact.evidence.driverLabel ?? impact.evidence.detail },
+    research: portfolioScope && candidate
+      ? {
+          label: "Evidence path",
+          value: `${candidate.symbols.length} held name${candidate.symbols.length === 1 ? "" : "s"} to inspect`,
+          detail: "Use the held-name reads to decide which parts of the combined exposure still deserve capital.",
+        }
+      : { label: "Research read", value: impact.evidence.label, detail: impact.evidence.driverLabel ?? impact.evidence.detail },
     destination: { label: "Destination", value: impact.replacement.label, detail: impact.replacement.read },
     route: { label: "Route", value: routeText, detail: routeChoice?.exposureNote ?? null },
     watch: { label: "Watch record", value: hasRecord ? "Saved" : "Not saved yet", detail: hasRecord ? "Reason and revisit conditions are on file" : "Save the reason and what would change it" },
@@ -146,6 +164,23 @@ export function DecisionBrief({
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: "14px 20px" }}>
         {visibleFacts.map((fact) => <BriefFact key={fact.label} {...fact} />)}
       </div>
+
+      {portfolioScope && stage === "lab" && !hasTarget && onChooseTarget ? (
+        <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 14, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14, flexWrap: "wrap" }}>
+          <div style={{ display: "grid", gap: 3 }}>
+            <div style={{ ...TYPE.body, color: "var(--text)", fontWeight: 700 }}>Next: choose the target mix</div>
+            <div style={{ ...TYPE.caption, color: "var(--text-2)", lineHeight: 1.45 }}>Tax and route comparisons come immediately after Dawo knows what should change.</div>
+          </div>
+          <button
+            type="button"
+            onClick={onChooseTarget}
+            style={{ minHeight: 36, padding: "8px 12px", border: "1px solid var(--accent)", borderRadius: 7, background: "var(--accent)", color: "#fff", font: "inherit", fontSize: "0.78rem", fontWeight: 750, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 7 }}
+          >
+            Shape target mix
+            <ArrowRight size={14} aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
 
       {impact.dataGaps.length > 0 ? (
         <div style={{ ...TYPE.caption, color: "var(--tone-warn)", lineHeight: 1.5 }}>

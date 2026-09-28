@@ -842,7 +842,9 @@ export function PlanScreen({
     coverage: convictionCoverage,
     replacementMode,
     currency: plan?.base_currency ?? "USD",
+    taxRequired: !isPortfolioScopeDecision || activeDecisionHasTarget,
   }), [
+    activeDecisionHasTarget,
     convictionCoverage,
     draftTargetWeight,
     enrichedHoldings,
@@ -1336,6 +1338,13 @@ export function PlanScreen({
             hasRecord={decisionRecordSignal.hasRecord}
             candidate={activeDecisionCandidate}
             hasTargetOverride={activeDecisionHasTarget}
+            onChooseTarget={isPortfolioScopeDecision
+              ? () => {
+                  setDraftTargetWeight(null);
+                  setReplacementMode("custom_mix");
+                  void goTo("target");
+                }
+              : undefined}
           />
         )}
         {stage === "lab" && !decisionIntent && !taxMapFirstMode && hasConcentrationDecision && (
