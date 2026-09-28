@@ -44,7 +44,7 @@ from .portfolio_performance import _fetch_positions, _fetch_price_series, _windo
 
 log = logging.getLogger(__name__)
 
-ENGINE_VERSION = "portfolio_moves:v1"
+ENGINE_VERSION = "portfolio_moves:v2"
 
 # A day has to move at least this much to be worth explaining.
 MIN_MOVE = float(os.getenv("PORTFOLIO_MOVE_MIN_PCT", "1.5")) / 100.0
@@ -77,7 +77,7 @@ def portfolio_moves(
     user_id: str,
     account_id: str | None = None,
     region: str = "us",
-    window: str = "1y",
+    window: str = "ytd",
     limit: int = 8,
 ) -> dict:
     """The days that moved this portfolio, and what moved them. Never raises."""
@@ -193,7 +193,10 @@ def portfolio_moves(
                 },
             })
 
-        moves.sort(key=lambda m: -abs(m["change"]))
+        # This list sits directly below the selected performance chart. Lead
+        # with the latest significant day so an older, larger move cannot look
+        # like the current event. Magnitude still determines inclusion.
+        moves.sort(key=lambda m: m["date"], reverse=True)
         return {
             "ok": True,
             "engine_version": ENGINE_VERSION,

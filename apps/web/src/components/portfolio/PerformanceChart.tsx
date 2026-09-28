@@ -23,7 +23,7 @@ const WINDOWS = [
   { key: "all", label: "All" },
 ] as const;
 
-type WindowKey = typeof WINDOWS[number]["key"];
+export type WindowKey = typeof WINDOWS[number]["key"];
 type ChartMode = "value" | "growth";
 type ReturnMode = "twr" | "mwr";
 
@@ -95,9 +95,11 @@ interface Props {
    * other call sites (e.g. PortfolioSummaryCard) ignore it.
    */
   onPerfDataLoaded?: (perfData: any) => void;
+  /** Keeps chart-adjacent explanations on the same time period. */
+  onWindowChange?: (window: WindowKey) => void;
 }
 
-export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
+export function PerformanceChart({ onUploadCSV, onPerfDataLoaded, onWindowChange }: Props) {
   const { fmtC, fmtCC, fmtD, fmtDS } = useFormat();
   const { isDemoSession } = useAuth();
   const [window, setWindow] = useState<WindowKey>("ytd");
@@ -290,7 +292,10 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded }: Props) {
               <button
                 key={w.key}
                 className={`perfChartWindowBtn ${window === w.key ? "perfChartWindowActive" : ""}`}
-                onClick={() => setWindow(w.key)}
+                onClick={() => {
+                  setWindow(w.key);
+                  onWindowChange?.(w.key);
+                }}
               >
                 {w.label}
               </button>

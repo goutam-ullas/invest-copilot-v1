@@ -84,4 +84,9 @@ describe("performance chart header", () => {
     // The old layout put the return in its own strip under the controls.
     expect(SRC).not.toMatch(/background: "var\(--card2, rgba\(51,136,204,0\.06\)\)"/);
   });
+
+  it("shares period changes with chart-adjacent explanations", () => {
+    expect(SRC).toContain("onWindowChange?: (window: WindowKey) => void");
+    expect(SRC).toContain("onWindowChange?.(w.key)");
+  });
 });

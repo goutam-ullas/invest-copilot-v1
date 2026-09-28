@@ -322,6 +322,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   // the user picked. Falls back to `perfData` on first paint before
   // the chart's first load resolves.
   const [livePerfData, setLivePerfData] = useState<any>(null);
+  const [performanceWindow, setPerformanceWindow] = useState("ytd");
   const [loading, setLoading] = useState(true);
   const [metricsReady, setMetricsReady] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>("weight");
@@ -2111,6 +2112,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           // its `load()` resolves; PortfolioScreen stores the payload
           // in `livePerfData` and threads it to PerformanceSection.
           onPerfDataLoaded={setLivePerfData}
+          onWindowChange={setPerformanceWindow}
         />
         {/* 2026-05-19 — Performance metrics + monthly heatmap moved
             inline here (was a separate "Performance" section). The
@@ -2122,7 +2124,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             chart; the portfolio chart offered a line and nothing else, so the
             most common question anyone has looking at it had no answer on the
             screen. */}
-        <WhatMovedYou />
+        <WhatMovedYou window={performanceWindow} />
 
         <PerformanceSection
           perfData={livePerfData ?? perfData}

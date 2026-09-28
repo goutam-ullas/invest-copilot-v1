@@ -176,14 +176,15 @@ def test_breadth_separates_one_name_from_everything(monkeypatch):
     assert move["breadth"]["broad"] is False
 
 
-def test_moves_are_ordered_by_size(monkeypatch):
+def test_moves_are_ordered_newest_first(monkeypatch):
     prices = {
-        "ACME": {"2026-01-01": 100.0, "2026-01-02": 95.0, "2026-01-03": 70.0},
+        "ACME": {"2026-01-01": 100.0, "2026-01-02": 70.0, "2026-01-03": 72.8},
         "BEE":  {"2026-01-01": 100.0, "2026-01-02": 100.0, "2026-01-03": 100.0},
     }
     _wire(monkeypatch, POSITIONS, prices)
     moves = pm.portfolio_moves("u1")["moves"]
-    assert abs(moves[0]["change"]) > abs(moves[1]["change"])
+    assert [move["date"] for move in moves] == ["2026-01-03", "2026-01-02"]
+    assert abs(moves[0]["change"]) < abs(moves[1]["change"])
 
 
 def test_no_positions_is_refused(monkeypatch):

@@ -5816,8 +5816,8 @@ export type PortfolioMoves = {
 
 /** What moved the portfolio, and which holdings did it — the whole-book
  *  answer to the question a symbol chart already answers. */
-export async function getPortfolioMoves(window = "1y"): Promise<PortfolioMoves> {
-  return fetchJson(`/engines/portfolio/moves?window=${encodeURIComponent(window)}`);
+export async function getPortfolioMoves(window = "ytd"): Promise<PortfolioMoves> {
+  return fetchJson(`/engines/portfolio/moves?window=${encodeURIComponent(window)}&limit=60`);
 }
 
 export type TodayCheck = {

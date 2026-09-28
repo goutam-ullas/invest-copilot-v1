@@ -9474,7 +9474,7 @@ def _days_since_year_start() -> int:
 
 @router.get("/portfolio/moves")
 async def portfolio_moves_route(
-    window: str = "1y",
+    window: str = "ytd",
     account_id: str | None = None,
     region: str = "us",
     limit: int = 8,
@@ -9484,7 +9484,8 @@ async def portfolio_moves_route(
 
     The whole-book answer to the question the per-symbol chart already
     answers. Exact arithmetic on closing prices — a day's return split into
-    weight-yesterday times return-today, per holding.
+    weight-yesterday times return-today, per holding. Significant days are
+    returned newest first for the selected chart period.
     """
     from app.engines.portfolio_moves import portfolio_moves
     result = portfolio_moves(user_id, account_id=account_id, region=region,

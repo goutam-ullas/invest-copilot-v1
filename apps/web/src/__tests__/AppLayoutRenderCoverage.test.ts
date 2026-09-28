@@ -412,6 +412,12 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(ANALYSIS_TERMINAL_SRC).toContain('embedded ? "Stress & risk"');
   });
 
+  it("keeps the move timeline on the performance chart's selected period", () => {
+    expect(PORTFOLIO_SCREEN_SRC).toContain('const [performanceWindow, setPerformanceWindow] = useState("ytd")');
+    expect(PORTFOLIO_SCREEN_SRC).toContain("onWindowChange={setPerformanceWindow}");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("<WhatMovedYou window={performanceWindow} />");
+  });
+
   it("keeps the portfolio scroll-spy in the same order as the section menu", () => {
     const sectionEls = PORTFOLIO_SCREEN_SRC.slice(
       PORTFOLIO_SCREEN_SRC.indexOf("const sectionEls"),
