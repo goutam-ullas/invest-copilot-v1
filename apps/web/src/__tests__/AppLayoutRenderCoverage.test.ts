@@ -765,7 +765,9 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
   });
 
   it("keeps Plan gates actionable instead of dead-ending", () => {
-    expect(STAGE_RAIL_SRC).toContain("lockedNotice");
+    expect(STAGE_RAIL_SRC).toContain("Review the evidence, then choose a target to unlock Compare and Record & watch.");
+    expect(STAGE_RAIL_SRC).not.toContain("notice={lockedNotice}");
+    expect(STAGE_RAIL_SRC).not.toContain("Choose a target before Compare can price it or Record & watch can save it.");
     expect(POLICY_STAGE_SRC).toContain("const needsRevisit = revisit.length === 0");
     expect(POLICY_STAGE_SRC).toContain("Use 10% as a single-company limit");
     expect(POLICY_STAGE_SRC).toContain("Build target mix");

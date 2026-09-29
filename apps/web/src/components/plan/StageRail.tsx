@@ -38,9 +38,6 @@ export function StageRail({
   onSelect: (stage: StageKey) => void;
 }) {
   const reachedIndex = STAGES.findIndex((s) => s.key === reached);
-  const lockedNotice = !hasTarget
-    ? "Choose a target before Compare can price it or Record & watch can save it."
-    : undefined;
 
   return (
     <SectionNav
@@ -50,7 +47,6 @@ export function StageRail({
       title={VIEW_TITLES.plan}
       active={active}
       onSelect={(key) => onSelect(key as StageKey)}
-      notice={lockedNotice}
       items={STAGES.map((stage, index) => {
         // The one gate that survives the move to a shared nav, and the only
         // one that should: a path to a target nobody has chosen is not a
@@ -60,7 +56,11 @@ export function StageRail({
           key: stage.key as StageKey,
           label: stage.label,
           disabled: gated || index > Math.max(reachedIndex + 1, 0),
-          hint: gated ? "Choose the intended size or mix first; there is nothing to compare yet." : stage.blurb,
+          hint: gated
+            ? "Choose the intended size or mix first; there is nothing to compare yet."
+            : stage.key === "lab" && !hasTarget
+              ? "Review the evidence, then choose a target to unlock Compare and Record & watch."
+              : stage.blurb,
         };
       })}
     />
