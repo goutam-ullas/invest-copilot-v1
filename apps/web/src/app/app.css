@@ -7914,9 +7914,16 @@ textarea.input:focus {
 [data-rd="1"] .portfolioActiveDecisionLens {
   border: 0;
   border-top: 1px solid var(--workspace-line);
-  border-bottom: 1px solid var(--workspace-line);
+  border-bottom: 0;
   border-radius: 0;
   background: transparent;
+}
+
+[data-rd="1"] .portfolioActiveDecisionSummary,
+[data-rd="1"] .portfolioImpactSummary,
+[data-rd="1"] .portfolioPerformanceImpact,
+[data-rd="1"] .planContinuityBar {
+  border-bottom: 0;
 }
 
 [data-rd="1"] .portfolioActiveDecisionSummary,

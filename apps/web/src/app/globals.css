@@ -9940,8 +9940,8 @@ body.dawo-app-active .landing {
   justify-content: space-between;
   gap: 12px;
   min-width: 0;
-  padding: 0 0 10px;
-  border-bottom: 1px solid var(--border-soft, var(--border));
+  padding: 0;
+  border: 0;
 }
 .planDecisionSwitcherStatus {
   display: flex;
@@ -9963,6 +9963,7 @@ body.dawo-app-active .landing {
 }
 .planDecisionSwitcherControls {
   min-width: 0;
+  flex: 1 1 auto;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -9989,21 +9990,61 @@ body.dawo-app-active .landing {
   opacity: 0.35;
   cursor: default;
 }
-.planDecisionSwitcherSelect {
-  width: min(360px, 36vw);
-  min-width: 210px;
-  min-height: 30px;
+.planDecisionSwitcherTrack {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+.planDecisionSwitcherTrack::-webkit-scrollbar { display: none; }
+.planDecisionSwitcherCard {
+  appearance: none;
+  min-width: 150px;
+  max-width: 230px;
+  min-height: 34px;
+  flex: 1 0 150px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
   border: 1px solid var(--border-soft, var(--border));
   border-radius: 7px;
-  background: var(--card);
-  color: var(--text);
-  padding: 5px 9px;
+  background: transparent;
+  color: var(--text-2);
   font: inherit;
-  font-size: 0.76rem;
-  font-weight: 690;
+  text-align: left;
   cursor: pointer;
+  scroll-snap-align: start;
 }
-.planDecisionSwitcherSelect:focus-visible,
+.planDecisionSwitcherCard > span {
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 760;
+}
+.planDecisionSwitcherCard > strong {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.74rem;
+  font-weight: 680;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.planDecisionSwitcherCard:hover {
+  border-color: var(--border);
+  color: var(--text);
+}
+.planDecisionSwitcherCardActive {
+  border-color: var(--border);
+  background: var(--card2);
+  color: var(--text);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.planDecisionSwitcherCard:focus-visible,
 .planDecisionSwitcherArrow:focus-visible,
 .planDecisionSwitcherRestore:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent);
@@ -10059,12 +10100,9 @@ body.dawo-app-active .landing {
     display: grid;
     grid-template-columns: 30px minmax(0, 1fr) 30px;
   }
-  .planDecisionSwitcherSelect {
-    width: 100%;
-    min-width: 0;
-  }
+  .planDecisionSwitcherCard { min-width: 180px; flex-basis: 180px; }
   .planDecisionSwitcherRestore {
-    grid-column: 2;
+    grid-column: 1 / -1;
     justify-self: start;
   }
 }
@@ -10239,19 +10277,20 @@ body.dawo-app-active .landing {
 }
 /* ── SectionNav — contextual mode switcher shared by product surfaces. ── */
 .sectionNav {
-  display: flex;
-  flex-wrap: wrap;
+  width: 100%;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 18px;
-  padding: 7px 2px 11px;
+  gap: 7px 14px;
+  padding: 7px 0 11px;
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
 }
 .sectionNavContext {
-  flex: 1 1 190px;
+  width: max-content;
+  max-width: min(220px, 28vw);
   min-width: 0;
   display: grid;
   gap: 2px;
@@ -10268,16 +10307,22 @@ body.dawo-app-active .landing {
   white-space: nowrap;
 }
 .sectionNavItems {
-  flex: 0 1 auto;
+  width: auto;
+  max-width: 100%;
   min-width: 0;
   display: flex;
   justify-content: flex-start;
+  justify-self: end;
   gap: 14px;
   flex-wrap: nowrap;
   padding: 0;
   border-radius: 0;
   background: transparent;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
 }
+.sectionNavItems::-webkit-scrollbar { display: none; }
 .sectionNavItem {
   appearance: none;
   position: relative;
@@ -10319,7 +10364,7 @@ body.dawo-app-active .landing {
 .sectionNavItemActive::after { background: var(--text); }
 .sectionNavItemLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sectionNavNotice {
-  flex: 1 0 100%;
+  grid-column: 1 / -1;
   color: var(--text-2, var(--muted));
   font-size: 0.78rem;
   line-height: 1.45;
@@ -10330,6 +10375,8 @@ body.dawo-app-active .landing {
     gap: 8px;
     padding: 6px 0 10px;
   }
+  .sectionNavContext { max-width: 96px; }
+  .sectionNavActiveHint { display: none; }
   .sectionNavItems {
     justify-content: flex-start;
     gap: 12px;
@@ -10338,7 +10385,6 @@ body.dawo-app-active .landing {
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
   }
-  .sectionNavItems::-webkit-scrollbar { display: none; }
   .sectionNavItem {
     flex: 0 0 auto;
     min-height: 30px;
@@ -16396,7 +16442,7 @@ body:has(.landingFocused) .consentBannerLink {
   padding: 18px 0;
   border: 0;
   border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 0;
   border-radius: 0;
   background: transparent;
 }
@@ -16406,7 +16452,7 @@ body:has(.landingFocused) .consentBannerLink {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin-top: 2px;
   border-top: 1px solid var(--border-soft, var(--border));
-  border-bottom: 1px solid var(--border-soft, var(--border));
+  border-bottom: 0;
 }
 .portfolioActiveDecisionSummary > div {
   min-width: 0;
@@ -16610,7 +16656,7 @@ body:has(.landingFocused) .consentBannerLink {
   padding: 11px 2px;
   border: 0;
   border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 0;
   border-radius: 0;
   background: transparent;
 }

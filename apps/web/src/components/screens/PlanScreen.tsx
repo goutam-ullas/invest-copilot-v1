@@ -2013,9 +2013,19 @@ function DecisionPrioritySwitcher({
   onSelect: (candidate: WorkspaceDecisionCandidate) => void;
   onRestore?: () => void;
 }) {
+  const carouselRef = React.useRef<HTMLDivElement>(null);
   const activeIndex = candidates.findIndex((candidate) => candidate.id === activeId);
   const resolvedIndex = activeIndex >= 0 ? activeIndex : candidates.length > 0 ? 0 : -1;
   const activeCandidate = resolvedIndex >= 0 ? candidates[resolvedIndex] : null;
+  React.useEffect(() => {
+    const carousel = carouselRef.current;
+    const activeCard = carousel?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!carousel || !activeCard) return;
+    carousel.scrollTo({
+      left: activeCard.offsetLeft - carousel.offsetLeft,
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
+  }, [activeCandidate?.id]);
   const selectAt = (index: number) => {
     const candidate = candidates[index];
     if (candidate) onSelect(candidate);
@@ -2040,21 +2050,26 @@ function DecisionPrioritySwitcher({
           >
             <ChevronLeft size={15} aria-hidden="true" />
           </button>
-          <select
-            className="planDecisionSwitcherSelect"
+          <div
+            ref={carouselRef}
+            className="planDecisionSwitcherTrack"
+            role="group"
             aria-label="Choose a portfolio decision"
-            value={activeCandidate.id}
-            onChange={(event) => {
-              const candidate = candidates.find((item) => item.id === event.target.value);
-              if (candidate) onSelect(candidate);
-            }}
           >
             {candidates.map((candidate, index) => (
-              <option key={candidate.id} value={candidate.id}>
-                {index + 1}. {candidate.title}
-              </option>
+              <button
+                key={candidate.id}
+                type="button"
+                className={`planDecisionSwitcherCard${candidate.id === activeCandidate.id ? " planDecisionSwitcherCardActive" : ""}`}
+                aria-pressed={candidate.id === activeCandidate.id}
+                title={candidate.reason}
+                onClick={() => onSelect(candidate)}
+              >
+                <span>{index + 1}</span>
+                <strong>{candidate.title}</strong>
+              </button>
             ))}
-          </select>
+          </div>
           <button
             type="button"
             className="planDecisionSwitcherArrow"

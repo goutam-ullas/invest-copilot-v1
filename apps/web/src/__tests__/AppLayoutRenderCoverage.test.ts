@@ -386,6 +386,9 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain('aria-label="Top portfolio insights"');
     expect(PLAN_SCREEN_SRC).toContain('aria-label="Switch decision priority"');
     expect(PLAN_SCREEN_SRC).toContain('aria-label="Choose a portfolio decision"');
+    expect(PLAN_SCREEN_SRC).toContain('className="planDecisionSwitcherTrack"');
+    expect(PLAN_SCREEN_SRC).toContain("planDecisionSwitcherCardActive");
+    expect(PLAN_SCREEN_SRC).not.toContain("planDecisionSwitcherSelect");
     expect(PORTFOLIO_SCREEN_SRC).toContain("priorityCandidates = candidates.slice(0, 3)");
     expect(PLAN_SCREEN_SRC).not.toContain("priorityCandidates = candidates.slice(0, 3)");
     expect(PLAN_SCREEN_SRC).not.toContain("Decision queue");
@@ -862,7 +865,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PLAN_SCREEN_SRC).toContain("const rankIndex = candidates.findIndex");
     expect(PLAN_SCREEN_SRC).toContain("Understanding priority {rank}");
     expect(PLAN_SCREEN_SRC).toContain("Portfolio priority");
-    expect(PLAN_SCREEN_SRC).toContain("value={activeCandidate.id}");
+    expect(PLAN_SCREEN_SRC).toContain('aria-pressed={candidate.id === activeCandidate.id}');
     expect(PLAN_SCREEN_SRC).not.toContain("Dawo would start with ${lead.title}");
   });
 

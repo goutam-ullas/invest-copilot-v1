@@ -126,4 +126,14 @@ describe("SectionNav", () => {
 
     expect(css).toMatch(/\[data-rd="1"\] \.tabStickyHeader,[\s\S]*?background: var\(--workspace-canvas\) !important;/);
   });
+
+  it("keeps every tab title and its section menu on one compact row", () => {
+    const { readFileSync } = require("node:fs") as typeof import("node:fs");
+    const { join } = require("node:path") as typeof import("node:path");
+    const css = readFileSync(join(__dirname, "..", "app", "globals.css"), "utf8");
+
+    expect(css).toMatch(/\.sectionNav\s*\{[\s\S]*?grid-template-columns: max-content minmax\(0, 1fr\);/);
+    expect(css).toMatch(/\.sectionNavItems\s*\{[\s\S]*?justify-self: end;/);
+    expect(css).toMatch(/\.sectionNavNotice\s*\{[\s\S]*?grid-column: 1 \/ -1;/);
+  });
 });

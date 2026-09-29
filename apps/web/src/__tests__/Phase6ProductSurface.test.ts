@@ -35,6 +35,8 @@ describe("Phase 6 product surface", () => {
     expect(portfolio).toContain("Top portfolio insights");
     expect(plan).toContain("function DecisionPrioritySwitcher");
     expect(plan).toContain('aria-label="Choose a portfolio decision"');
+    expect(plan).toContain('className="planDecisionSwitcherTrack"');
+    expect(plan).not.toContain("planDecisionSwitcherSelect");
     expect(plan).not.toContain("function DecisionQueue");
     expect(plan).not.toContain("Review queue");
   });
