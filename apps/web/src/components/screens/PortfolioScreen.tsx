@@ -68,6 +68,7 @@ type SortDir = "asc" | "desc";
 // divs rendered by <AnalysisTerminal embedded /> (by id, not ref) so
 // we don't need refs for them here.
 type SectionId =
+  | "priorities"
   | "overview"
   | "exposure"
   | "risk"
@@ -265,8 +266,7 @@ function PortfolioDailyBriefPreview({
 // customer has heard without necessarily knowing, and "Breakdown" is the same
 // idea in a word nobody has to be taught.
 const SECTIONS: { id: SectionId; label: string }[] = [
-  // The priorities workspace above this navigation is the action hub. These
-  // sections are the supporting timeline and verification layers beneath it.
+  { id: "priorities", label: "Priorities" },
   { id: "overview", label: "What changed" },
   { id: "holdings", label: "Holdings & reads" },
   { id: "exposure", label: "Exposure map" },
@@ -308,7 +308,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeSection, setActiveSection] = useState<SectionId>("overview");
+  const [activeSection, setActiveSection] = useState<SectionId>("priorities");
   const [holdingsView, setHoldingsView] = useState<HoldingsView>("all");
 
   // Add position form + CSV import + account filter
@@ -333,6 +333,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   // "Something went wrong". Sync from localStorage in a useEffect
   // instead — runs only after hydration.
   const [sampleActive, setSampleActive] = useState<boolean>(false);
+  const hasPortfolioForDecisionWorkspace = holdings.length > 0;
+  const hasRealPortfolio = !sampleActive && !isSampleHoldings(holdings) && hasPortfolioForDecisionWorkspace;
+  const showDecisionWorkspace = !holdingsOnly && (isDemoSession || hasPortfolioForDecisionWorkspace);
   const [accounts, setAccounts] = useState<string[]>([]);
   const [accountTypeMap, setAccountTypeMap] = useState<Record<string, string>>({});
   const [accountNameMap, setAccountNameMap] = useState<Record<string, string>>({});
@@ -417,6 +420,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   // Section refs for scroll-to and the active-section tracker. The embedded
   // AnalysisTerminal owns the Exposure and Risk divs, which we resolve within
   // this PortfolioScreen instance after they mount.
+  const prioritiesRef = useRef<HTMLElement>(null);
   const overviewRef = useRef<HTMLElement>(null);
   const holdingsRef = useRef<HTMLElement>(null);
   const coverageRef = useRef<HTMLElement | null>(null);   // the holdings coverage table on the tab
@@ -440,6 +444,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     // itself) and offset the landing via CSS scroll-margin-top. Retry briefly so
     // a click during the embedded sections' load still lands once they mount.
     const ownedRefs: Partial<Record<SectionId, React.RefObject<HTMLElement | null>>> = {
+      priorities: prioritiesRef,
       overview: overviewRef,
       holdings: holdingsOnly ? holdingsRef : coverageRef,   // the visible one: the coverage table on the tab, the editing table in Positions
     };
@@ -479,6 +484,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   useEffect(() => {
     const q = (sel: string) => rootRef.current?.querySelector<HTMLElement>(sel) ?? null;
     const sectionEls = (): { id: SectionId; el: HTMLElement | null }[] => [
+      { id: "priorities", el: prioritiesRef.current },
       { id: "overview", el: overviewRef.current },
       { id: "holdings", el: coverageRef.current ?? holdingsRef.current },
       { id: "exposure", el: q("#exposure") },
@@ -500,7 +506,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       const stickyBottom = stickyHeaderRef.current?.getBoundingClientRect().bottom ?? 0;
       const offset = Math.max(88, stickyBottom + 10);
       const entries = sectionEls();
-      let active: SectionId = "overview";
+      let active: SectionId = showDecisionWorkspace ? "priorities" : "overview";
       for (let i = entries.length - 1; i >= 0; i--) {
         const el = entries[i].el;
         if (el && el.offsetParent !== null && el.getBoundingClientRect().height > 0) {
@@ -530,7 +536,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       window.removeEventListener("scroll", scheduleActiveSectionUpdate, { capture: true } as EventListenerOptions);
       window.removeEventListener("resize", scheduleActiveSectionUpdate);
     };
-  }, [loading]);
+  }, [loading, showDecisionWorkspace]);
 
   // Keep the scroll-spy active tab centered in the horizontally-scrollable
   // mobile tab strip so the user always sees which section they're in.
@@ -1527,9 +1533,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             );
   };
 
-  const hasPortfolioForDecisionWorkspace = holdings.length > 0;
-  const hasRealPortfolio = !sampleActive && !isSampleHoldings(holdings) && hasPortfolioForDecisionWorkspace;
-  const showDecisionWorkspace = !holdingsOnly && (isDemoSession || hasPortfolioForDecisionWorkspace);
   const rememberPortfolioDecisionCandidate = (candidate: WorkspaceDecisionCandidate) => {
     selectDecisionCandidate(candidate.id);
     const portfolioScope = candidate.type === "theme_cluster" || candidate.type === "risk_driver" || candidate.type === "whole_mix";
@@ -1643,7 +1646,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   title={holdingsOnly ? VIEW_TITLES.positions : VIEW_TITLES.portfolio}
                   active={activeSection}
                   onSelect={(id) => { setActiveSection(id as SectionId); scrollToSection(id as SectionId); }}
-                  items={SECTIONS.map((sec) => ({ key: sec.id, label: sec.label }))}
+                  items={SECTIONS
+                    .filter((sec) => sec.id !== "priorities" || showDecisionWorkspace)
+                    .map((sec) => ({ key: sec.id, label: sec.label }))}
                 />
               </div>
             </ScrollHint>
@@ -1697,7 +1702,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       )}
 
       {showDecisionWorkspace && (
-        <>
+        <section
+          id="priorities"
+          className="portfolioPrioritySection portfolioScrollAnchor"
+          ref={prioritiesRef}
+          aria-label="Portfolio priorities"
+        >
           <RevisitTriggerCenter compact />
           <PortfolioDecisionInbox
             candidates={decisionCandidates}
@@ -1727,7 +1737,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               />
             ) : null}
           />
-        </>
+        </section>
       )}
 
       {/* Data warming banner — below sticky header so it's never overlapped */}
@@ -2104,7 +2114,6 @@ function PortfolioDecisionInbox({
     <section className="portfolioDecisionInbox" aria-label="Portfolio decisions worth reviewing">
       <div className="portfolioDecisionInboxHeader">
         <div className="portfolioDecisionInboxCopy">
-          <div className="portfolioDecisionInboxKicker">Portfolio priorities</div>
           <h2 className="portfolioDecisionInboxTitle rd-display">
             The insights most likely to change a decision
           </h2>

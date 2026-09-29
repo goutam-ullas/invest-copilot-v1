@@ -118,4 +118,12 @@ describe("SectionNav", () => {
     expect(css).toMatch(/\.sectionNavItemActive\s*\{[\s\S]*?background: transparent;[\s\S]*?box-shadow: none;/);
     expect(css).toContain(".sectionNavItemActive::after { background: var(--text); }");
   });
+
+  it("keeps shared sticky menus on the same canvas as their pages", () => {
+    const { readFileSync } = require("node:fs") as typeof import("node:fs");
+    const { join } = require("node:path") as typeof import("node:path");
+    const css = readFileSync(join(__dirname, "..", "app", "app.css"), "utf8");
+
+    expect(css).toMatch(/\[data-rd="1"\] \.tabStickyHeader,[\s\S]*?background: var\(--workspace-canvas\) !important;/);
+  });
 });

@@ -4963,7 +4963,7 @@ select.input,
 [data-rd="1"] .tabStickyHeader .portfolioTabRow,
 [data-rd="1"] .tabStickyHeader .portfolioSectionTabs,
 [data-rd="1"] .tabStickyHeader .portfolioSectionTabsScroller {
-  background: var(--workspace-panel) !important;
+  background: var(--workspace-canvas) !important;
   background-image: none !important;
 }
 

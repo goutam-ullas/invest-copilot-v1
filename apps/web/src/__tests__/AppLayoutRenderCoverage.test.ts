@@ -432,12 +432,14 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
   });
 
   it("keeps the portfolio page in investor workflow language", () => {
+    expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Priorities"');
     expect(PORTFOLIO_SCREEN_SRC).toContain('label: "What changed"');
     expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Holdings & reads"');
     expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Exposure map"');
     expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Stress & risk"');
     expect(PORTFOLIO_SCREEN_SRC).not.toContain('label: "What matters"');
     expect(PORTFOLIO_SCREEN_SRC).not.toContain('label: "Open questions"');
+    expect(PORTFOLIO_SCREEN_SRC).not.toContain('portfolioDecisionInboxKicker">Portfolio priorities');
     expect(PORTFOLIO_SCREEN_SRC).toContain(">What changed</h2>");
     expect(PORTFOLIO_SCREEN_SRC).toContain(">Holdings &amp; reads</h2>");
     expect(ANALYSIS_TERMINAL_SRC).toContain('embedded ? "Exposure map"');
@@ -467,7 +469,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
       PORTFOLIO_SCREEN_SRC.indexOf("const sectionEls"),
       PORTFOLIO_SCREEN_SRC.indexOf("const getScrollParents"),
     );
-    const order = ["overview", "holdings", "exposure", "risk"]
+    const order = ["priorities", "overview", "holdings", "exposure", "risk"]
       .map((id) => sectionEls.indexOf(`id: "${id}"`));
     expect(order.every((idx) => idx >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
