@@ -108,4 +108,14 @@ describe("SectionNav", () => {
     render(<SectionNav title="Research" items={ITEMS} active="a" onSelect={() => {}} />);
     expect(screen.getByRole("navigation", { name: "Research sections" })).toBeInTheDocument();
   });
+
+  it("uses one flat navigation surface instead of a tinted capsule", () => {
+    const { readFileSync } = require("node:fs") as typeof import("node:fs");
+    const { join } = require("node:path") as typeof import("node:path");
+    const css = readFileSync(join(__dirname, "..", "app", "globals.css"), "utf8");
+
+    expect(css).toMatch(/\.sectionNavItems\s*\{[\s\S]*?background: transparent;/);
+    expect(css).toMatch(/\.sectionNavItemActive\s*\{[\s\S]*?background: transparent;[\s\S]*?box-shadow: none;/);
+    expect(css).toContain(".sectionNavItemActive::after { background: var(--text); }");
+  });
 });
