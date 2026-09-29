@@ -4965,13 +4965,14 @@ select.input,
 [data-rd="1"] .tabStickyHeader .portfolioSectionTabsScroller {
   background: var(--workspace-canvas) !important;
   background-image: none !important;
+  border-bottom: 0 !important;
 }
 
 [data-rd="1"] .portfolioTabRow {
   min-height: 38px;
   padding-top: 7px;
   padding-bottom: 7px;
-  border-bottom: 1px solid var(--workspace-line-soft);
+  border-bottom: 0;
   align-items: center;
 }
 

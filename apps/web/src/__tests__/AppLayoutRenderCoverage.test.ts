@@ -629,6 +629,13 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(portfolioThemeOverride).toContain("background: var(--bg)");
     expect(portfolioThemeOverride).toContain("border-bottom: 0");
     expect(portfolioThemeOverride).not.toContain("rgba(var(--card-rgb)");
+
+    const sharedThemeHeader = APP_CSS_SRC.slice(
+      APP_CSS_SRC.indexOf('[data-rd="1"] .tabStickyHeader,'),
+      APP_CSS_SRC.indexOf('[data-rd="1"] .portfolioSectionTab'),
+    );
+    expect(sharedThemeHeader).toContain("border-bottom: 0 !important");
+    expect(sharedThemeHeader).not.toContain("border-bottom: 1px");
   });
 
   it("fades scrolled content beneath the sticky tab menu instead of hard-clipping it", () => {
