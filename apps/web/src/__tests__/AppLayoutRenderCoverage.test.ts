@@ -389,6 +389,8 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain('id="portfolio-priority-workspace"');
     expect(PORTFOLIO_SCREEN_SRC).toContain('detail?: ReactNode');
     expect(PORTFOLIO_SCREEN_SRC).toContain('Explore insight');
+    expect(PORTFOLIO_SCREEN_SRC).toContain('data-candidate-id={candidate.id}');
+    expect(PORTFOLIO_SCREEN_SRC).toContain('activeCard.offsetLeft - carousel.offsetLeft');
     expect(PORTFOLIO_SCREEN_SRC).toContain('How the names relate');
     expect(PORTFOLIO_SCREEN_SRC).toContain('Why Dawo prioritised it');
     expect(PORTFOLIO_SCREEN_SRC).toContain('onOpenTaxCostMap={() => openDecisionCandidateTaxMap(activeDecisionCandidate)}');

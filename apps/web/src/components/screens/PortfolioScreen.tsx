@@ -2494,6 +2494,18 @@ function PortfolioDecisionInbox({
   detail?: ReactNode;
 }) {
   const carouselRef = useRef<HTMLDivElement>(null);
+  const priorityCandidateOrder = candidates.slice(0, 3).map((candidate) => candidate.id).join("|");
+  useEffect(() => {
+    const carousel = carouselRef.current;
+    if (!carousel || !activeId || typeof window === "undefined" || !window.matchMedia("(max-width: 900px)").matches) return;
+    const activeCard = Array.from(carousel.querySelectorAll<HTMLElement>("[data-candidate-id]"))
+      .find((card) => card.dataset.candidateId === activeId);
+    if (!activeCard) return;
+    carousel.scrollTo({
+      left: activeCard.offsetLeft - carousel.offsetLeft,
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
+  }, [activeId, priorityCandidateOrder]);
   if (candidates.length === 0 && hiddenCount === 0) return null;
   const pinned = new Set(pinnedIds);
   const lead = candidates[0];
@@ -2548,6 +2560,7 @@ function PortfolioDecisionInbox({
                 <article
                   key={candidate.id}
                   role="listitem"
+                  data-candidate-id={candidate.id}
                   className={`portfolioDecisionCard${active ? " portfolioDecisionCardActive" : ""}`}
                 >
                   <div className="portfolioDecisionCardTop">
