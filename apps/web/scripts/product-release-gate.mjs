@@ -1136,9 +1136,13 @@ async function checkBrowserJourneys() {
     const journeyPage = await journeyDesktop.newPage();
     await journeyPage.goto(`${siteBase}/demo`, { waitUntil: "domcontentloaded", timeout: 30_000 });
     await dismissCookieBanner(journeyPage);
-    const decideSize = journeyPage.locator("button:visible").filter({ hasText: /^Decide size$/ }).first();
-    await decideSize.waitFor({ timeout: 30_000 });
-    await decideSize.click();
+    const metaInsight = journeyPage.locator(".portfolioDecisionCard:visible").filter({ hasText: /META · 26%/ }).first();
+    await metaInsight.waitFor({ timeout: 30_000 });
+    const exploreMeta = metaInsight.locator("button:visible").filter({ hasText: /^Explore insight$/ }).first();
+    await exploreMeta.click();
+    const testDecision = journeyPage.locator(".portfolioActiveDecisionActions button:visible").filter({ hasText: /^Test the decision/ }).first();
+    await testDecision.waitFor({ timeout: 15_000 });
+    await testDecision.click();
 
     const chooseSize = journeyPage.locator("button:visible").filter({ hasText: /^Choose intentional size$/ }).first();
     await chooseSize.waitFor({ timeout: 30_000 });
