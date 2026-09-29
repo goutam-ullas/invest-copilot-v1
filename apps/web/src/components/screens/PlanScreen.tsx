@@ -17,6 +17,7 @@
  */
 
 import React from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   createTransitionPlan,
   getConvictionCoverage,
@@ -378,9 +379,6 @@ export function PlanScreen({
   const {
     preferences,
     selectDecisionCandidate,
-    pinDecisionCandidate,
-    unpinDecisionCandidate,
-    hideDecisionCandidate,
     showAllDecisionCandidates,
   } = useWorkspacePreferences();
   const initialDecisionIntent = React.useMemo(() => getPlanDecisionIntent(), []);
@@ -488,7 +486,7 @@ export function PlanScreen({
       symbol: isPortfolioScopeDecision
         ? null
         : activeDecisionCandidate.symbol ?? activeDecisionCandidate.symbols[0] ?? null,
-      source: "plan_queue",
+      source: "decision_switcher",
     });
   }, [activeDecisionCandidate, isPortfolioScopeDecision]);
 
@@ -1176,7 +1174,7 @@ export function PlanScreen({
       candidate_id: candidate.id,
       scope: candidate.type,
       symbol: candidate.symbol ?? null,
-      source: "plan_queue",
+      source: "decision_switcher",
     });
     setActiveDecisionCandidateId(candidate.id);
     selectDecisionCandidate(candidate.id);
@@ -1270,41 +1268,38 @@ export function PlanScreen({
           />
         )}
         {stage === "lab" && rawDecisionCandidates.length > 0 && !decisionIntent && !taxMapFirstMode && (
-          <DecisionQueue
-            candidates={decisionCandidates}
-            activeId={activeDecisionCandidate?.id ?? null}
-            pinnedIds={preferences.pinnedDecisionCandidateIds}
-            hiddenCount={hiddenDecisionCandidateCount}
-            onSelect={handleDecisionCandidateSelect}
-            onPin={(candidate) => pinDecisionCandidate(candidate.id)}
-            onUnpin={(candidate) => unpinDecisionCandidate(candidate.id)}
-            onHide={(candidate) => hideDecisionCandidate(candidate.id)}
-            onRestore={showAllDecisionCandidates}
-            onAsk={onAskDawo ? (candidate) => onAskDawo(`Why is this decision worth reviewing first?\n\nDecision: ${candidate.title}\nReason: ${candidate.reason}\nUse my portfolio, research coverage, risk, related exposure, and tax context. Research only, not advice.`) : undefined}
-          />
-        )}
-        {stage === "lab" && activeDecisionCandidate && !decisionIntent && !taxMapFirstMode && (
-          <DecisionFocusWorkspace
-            candidate={activeDecisionCandidate}
-            candidates={decisionCandidates}
-            impact={decisionImpact}
-            holdings={enrichedHoldings}
-            risk={riskContext}
-            hasTarget={activeDecisionHasTarget}
-            onChooseTarget={() => {
-              if (isPortfolioScopeDecision) {
-                setDraftTargetWeight(null);
-                setReplacementMode("custom_mix");
-              }
-              void goTo("target");
-            }}
-            onOpenResearch={onOpenResearch ? openDecisionResearch : undefined}
-            onAsk={onAskDawo
-              ? () => onAskDawo(`Help me examine this portfolio decision before I act.\n\nDecision: ${activeDecisionCandidate.title}\nQuestion: ${decisionContextCopy(activeDecisionCandidate).question}\nShow the portfolio evidence, what is still uncertain, and what would change the conclusion. Research only, not advice.`)
-              : undefined}
-            onReset={isDemoSession ? resetSamplePlan : undefined}
-            resetting={resettingSamplePlan}
-          />
+          <div className="planDecisionWorkbench">
+            <DecisionPrioritySwitcher
+              candidates={decisionCandidates}
+              activeId={activeDecisionCandidate?.id ?? null}
+              hiddenCount={hiddenDecisionCandidateCount}
+              onSelect={handleDecisionCandidateSelect}
+              onRestore={showAllDecisionCandidates}
+            />
+            {activeDecisionCandidate && (
+              <DecisionFocusWorkspace
+                candidate={activeDecisionCandidate}
+                candidates={decisionCandidates}
+                impact={decisionImpact}
+                holdings={enrichedHoldings}
+                risk={riskContext}
+                hasTarget={activeDecisionHasTarget}
+                onChooseTarget={() => {
+                  if (isPortfolioScopeDecision) {
+                    setDraftTargetWeight(null);
+                    setReplacementMode("custom_mix");
+                  }
+                  void goTo("target");
+                }}
+                onOpenResearch={onOpenResearch ? openDecisionResearch : undefined}
+                onAsk={onAskDawo
+                  ? () => onAskDawo(`Help me examine this portfolio decision before I act.\n\nDecision: ${activeDecisionCandidate.title}\nQuestion: ${decisionContextCopy(activeDecisionCandidate).question}\nShow the portfolio evidence, what is still uncertain, and what would change the conclusion. Research only, not advice.`)
+                  : undefined}
+                onReset={isDemoSession ? resetSamplePlan : undefined}
+                resetting={resettingSamplePlan}
+              />
+            )}
+          </div>
         )}
         {!activeDecisionCandidate && !taxMapFirstMode && (
           <DecisionStageLede
@@ -2005,152 +2000,86 @@ function DecisionContextTile({ label, body }: { label: string; body: string }) {
   );
 }
 
-function DecisionQueue({
+function DecisionPrioritySwitcher({
   candidates,
   activeId,
-  pinnedIds,
   hiddenCount = 0,
   onSelect,
-  onPin,
-  onUnpin,
-  onHide,
   onRestore,
-  onAsk,
 }: {
   candidates: WorkspaceDecisionCandidate[];
   activeId: string | null;
-  pinnedIds?: string[];
   hiddenCount?: number;
   onSelect: (candidate: WorkspaceDecisionCandidate) => void;
-  onPin?: (candidate: WorkspaceDecisionCandidate) => void;
-  onUnpin?: (candidate: WorkspaceDecisionCandidate) => void;
-  onHide?: (candidate: WorkspaceDecisionCandidate) => void;
   onRestore?: () => void;
-  onAsk?: (candidate: WorkspaceDecisionCandidate) => void;
 }) {
-  const carouselRef = React.useRef<HTMLDivElement>(null);
-  const priorityCandidateOrder = candidates.slice(0, 3).map((candidate) => candidate.id).join("|");
-  React.useEffect(() => {
-    const carousel = carouselRef.current;
-    if (!carousel || !activeId || typeof window === "undefined" || !window.matchMedia("(max-width: 900px)").matches) return;
-    const activeCard = Array.from(carousel.querySelectorAll<HTMLElement>("[data-candidate-id]"))
-      .find((card) => card.dataset.candidateId === activeId);
-    if (!activeCard) return;
-    carousel.scrollTo({
-      left: activeCard.offsetLeft - carousel.offsetLeft,
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-    });
-  }, [activeId, priorityCandidateOrder]);
-  const pinned = new Set(pinnedIds ?? []);
-  const priorityCandidates = candidates.slice(0, 3);
-  const reviewCandidates = candidates.slice(3);
-  const scrollCarousel = (direction: -1 | 1) => {
-    carouselRef.current?.scrollBy({
-      left: direction * Math.max(280, carouselRef.current.clientWidth * 0.8),
-      behavior: "smooth",
-    });
+  const activeIndex = candidates.findIndex((candidate) => candidate.id === activeId);
+  const resolvedIndex = activeIndex >= 0 ? activeIndex : candidates.length > 0 ? 0 : -1;
+  const activeCandidate = resolvedIndex >= 0 ? candidates[resolvedIndex] : null;
+  const selectAt = (index: number) => {
+    const candidate = candidates[index];
+    if (candidate) onSelect(candidate);
   };
+
   return (
-    <section className="planDecisionQueue" aria-label="Portfolio decisions worth reviewing">
-      <div className="planDecisionQueueHeader">
-        <div>
-          <strong>Decision queue</strong>
-          <span>Choose any priority to examine it without committing to an action.</span>
-        </div>
-        <div className="planDecisionQueueTools">
-          {priorityCandidates.length > 1 && (
-            <div className="portfolioDecisionCarouselControls" aria-label="Browse decision priorities">
-              <button type="button" onClick={() => scrollCarousel(-1)} title="Previous priority" aria-label="Previous priority">←</button>
-              <button type="button" onClick={() => scrollCarousel(1)} title="Next priority" aria-label="Next priority">→</button>
-            </div>
-          )}
-          {hiddenCount > 0 && onRestore && (
-            <button type="button" className="portfolioDecisionInboxGhost" onClick={onRestore}>Restore {hiddenCount}</button>
-          )}
-        </div>
+    <section className="planDecisionSwitcher" aria-label="Switch decision priority">
+      <div className="planDecisionSwitcherStatus">
+        <span>Portfolio priority</span>
+        <strong>{activeCandidate ? `${resolvedIndex + 1} of ${candidates.length}` : "None in focus"}</strong>
       </div>
 
-      {candidates.length === 0 ? (
-        <div className="portfolioDecisionInboxEmpty">
-          All current decision candidates are set aside. Restore them when you want Dawo to rebuild the queue.
+      {activeCandidate ? (
+        <div className="planDecisionSwitcherControls">
+          <button
+            type="button"
+            className="planDecisionSwitcherArrow"
+            aria-label="Previous decision"
+            title="Previous decision"
+            disabled={resolvedIndex <= 0}
+            onClick={() => selectAt(resolvedIndex - 1)}
+          >
+            <ChevronLeft size={15} aria-hidden="true" />
+          </button>
+          <select
+            className="planDecisionSwitcherSelect"
+            aria-label="Choose a portfolio decision"
+            value={activeCandidate.id}
+            onChange={(event) => {
+              const candidate = candidates.find((item) => item.id === event.target.value);
+              if (candidate) onSelect(candidate);
+            }}
+          >
+            {candidates.map((candidate, index) => (
+              <option key={candidate.id} value={candidate.id}>
+                {index + 1}. {candidate.title}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="planDecisionSwitcherArrow"
+            aria-label="Next decision"
+            title="Next decision"
+            disabled={resolvedIndex >= candidates.length - 1}
+            onClick={() => selectAt(resolvedIndex + 1)}
+          >
+            <ChevronRight size={15} aria-hidden="true" />
+          </button>
+          {hiddenCount > 0 && onRestore && (
+            <button type="button" className="planDecisionSwitcherRestore" onClick={onRestore}>
+              Restore {hiddenCount} hidden
+            </button>
+          )}
         </div>
       ) : (
-        <>
-        <div
-          ref={carouselRef}
-          className="planDecisionQueueGrid portfolioDecisionInboxGrid"
-          role="list"
-          aria-label="Ranked plan decisions"
-          tabIndex={0}
-        >
-          {priorityCandidates.map((candidate, index) => {
-            const active = activeId === candidate.id;
-            const isPinned = pinned.has(candidate.id);
-            return (
-              <article
-                key={candidate.id}
-                role="listitem"
-                data-candidate-id={candidate.id}
-                className={`portfolioDecisionCard planDecisionQueueCard${active ? " portfolioDecisionCardActive" : ""}`}
-              >
-                <div className="portfolioDecisionCardTop">
-                  <div>
-                    <div className="portfolioDecisionCardKicker">{index === 0 ? "Recommended first" : `Priority ${index + 1}`}</div>
-                    <h2 className="portfolioDecisionCardTitle">{candidate.title}</h2>
-                  </div>
-                  {active && <span className="portfolioDecisionCardBadge">In focus</span>}
-                  {isPinned && <span className="portfolioDecisionCardBadge">Kept first</span>}
-                </div>
-                <p className="portfolioDecisionCardReason">{candidate.reason}</p>
-                <div className="portfolioDecisionEvidence">
-                  {candidate.evidence.slice(0, 2).map((item) => (
-                    <span key={`${candidate.id}-${item.label}`} title={item.detail} className={`portfolioDecisionEvidenceChip portfolioDecisionEvidenceChip-${item.tone}`}>
-                      {item.label}: <b>{item.value}</b>
-                    </span>
-                  ))}
-                </div>
-                <div className="portfolioDecisionCardActions">
-                  <button type="button" className="portfolioDecisionActionPrimary" aria-pressed={active} onClick={() => onSelect(candidate)}>
-                    {active ? "In focus" : "Explore"}
-                  </button>
-                  <details className="portfolioDecisionMore">
-                    <summary>More</summary>
-                    <div className="portfolioDecisionMoreMenu">
-                      {onAsk && <button type="button" onClick={() => onAsk(candidate)}>Ask why</button>}
-                      {onPin && onUnpin && (
-                        <button type="button" onClick={() => isPinned ? onUnpin(candidate) : onPin(candidate)}>
-                          {isPinned ? "Let Dawo choose" : "Keep first"}
-                        </button>
-                      )}
-                      {onHide && <button type="button" onClick={() => onHide(candidate)}>Not now</button>}
-                    </div>
-                  </details>
-                </div>
-              </article>
-            );
-          })}
+        <div>
+          <span className="planDecisionSwitcherEmpty">No visible priorities.</span>
+          {hiddenCount > 0 && onRestore && (
+            <button type="button" className="planDecisionSwitcherRestore" onClick={onRestore}>
+              Restore {hiddenCount} hidden
+            </button>
+          )}
         </div>
-        {reviewCandidates.length > 0 && (
-          <details className="planReviewQueue">
-            <summary>
-              <span>Review queue</span>
-              <b>{reviewCandidates.length}</b>
-              <small>Useful context, not an immediate decision</small>
-            </summary>
-            <div className="planReviewQueueList" role="list" aria-label="Decision review queue">
-              {reviewCandidates.map((candidate) => (
-                <div key={candidate.id} className="planReviewQueueRow" role="listitem">
-                  <div>
-                    <strong>{candidate.title}</strong>
-                    <span>{candidate.reason}</span>
-                  </div>
-                  <button type="button" onClick={() => onSelect(candidate)}>{candidate.actionLabel}</button>
-                </div>
-              ))}
-            </div>
-          </details>
-        )}
-        </>
       )}
     </section>
   );

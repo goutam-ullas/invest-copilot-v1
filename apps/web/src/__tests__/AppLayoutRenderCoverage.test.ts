@@ -384,9 +384,11 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain("InsightFeedback");
     expect(GLOBALS_SRC).toContain(".portfolioDecisionInbox");
     expect(PORTFOLIO_SCREEN_SRC).toContain('aria-label="Top portfolio insights"');
-    expect(PLAN_SCREEN_SRC).toContain('aria-label="Ranked plan decisions"');
+    expect(PLAN_SCREEN_SRC).toContain('aria-label="Switch decision priority"');
+    expect(PLAN_SCREEN_SRC).toContain('aria-label="Choose a portfolio decision"');
     expect(PORTFOLIO_SCREEN_SRC).toContain("priorityCandidates = candidates.slice(0, 3)");
-    expect(PLAN_SCREEN_SRC).toContain("priorityCandidates = candidates.slice(0, 3)");
+    expect(PLAN_SCREEN_SRC).not.toContain("priorityCandidates = candidates.slice(0, 3)");
+    expect(PLAN_SCREEN_SRC).not.toContain("Decision queue");
     expect(GLOBALS_SRC).toContain("grid-template-columns: repeat(3, minmax(0, 1fr))");
     expect(PORTFOLIO_SCREEN_SRC).toContain("PortfolioActiveDecisionLens");
     expect(PORTFOLIO_SCREEN_SRC).toContain("Exploring priority {rank} of {totalPriorities}");
@@ -842,12 +844,15 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
   it("explains a selected decision when it differs from Dawo's top rank", () => {
     expect(PLAN_SCREEN_SRC).toContain("const rankIndex = candidates.findIndex");
     expect(PLAN_SCREEN_SRC).toContain("Understanding priority {rank}");
-    expect(PLAN_SCREEN_SRC).toContain("In focus");
+    expect(PLAN_SCREEN_SRC).toContain("Portfolio priority");
+    expect(PLAN_SCREEN_SRC).toContain("value={activeCandidate.id}");
     expect(PLAN_SCREEN_SRC).not.toContain("Dawo would start with ${lead.title}");
   });
 
-  it("keeps the full decision queue in Understand so later stages stay focused", () => {
+  it("keeps a compact decision switcher in Understand so later stages stay focused", () => {
     expect(PLAN_SCREEN_SRC).toContain('{stage === "lab" && rawDecisionCandidates.length > 0 && !decisionIntent && !taxMapFirstMode && (');
+    expect(PLAN_SCREEN_SRC).toContain("<DecisionPrioritySwitcher");
+    expect(PLAN_SCREEN_SRC).not.toContain("<DecisionQueue");
     expect(PLAN_SCREEN_SRC).toContain("Change decision");
   });
 

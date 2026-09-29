@@ -763,8 +763,9 @@ function checkSourceProductShape() {
     portfolio.includes("const priorityCandidates = candidates.slice(0, 3)") &&
       portfolio.includes("const reviewCandidates = candidates.slice(3)") &&
       portfolio.includes('aria-label="Top portfolio insights"') &&
-      planScreen.includes("const priorityCandidates = candidates.slice(0, 3)") &&
-      planScreen.includes("const reviewCandidates = candidates.slice(3)") &&
+      planScreen.includes("function DecisionPrioritySwitcher") &&
+      planScreen.includes('aria-label="Choose a portfolio decision"') &&
+      !planScreen.includes("function DecisionQueue") &&
       analysisTerminal.includes("const needsAttention") &&
       analysisTerminal.includes("Interesting information") &&
       analysisTerminal.includes("Review queue"),
@@ -777,7 +778,8 @@ function checkSourceProductShape() {
     ] }
   );
   assertBlock(
-    planScreen.includes('className="planDecisionQueue"') &&
+    planScreen.includes('className="planDecisionSwitcher"') &&
+      planScreen.includes('aria-label="Switch decision priority"') &&
       planScreen.includes("DecisionFocusWorkspace") &&
       planScreen.includes("How strong is the evidence?") &&
       planScreen.includes("What still needs a choice?") &&

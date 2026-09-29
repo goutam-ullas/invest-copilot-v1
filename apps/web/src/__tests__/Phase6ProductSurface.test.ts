@@ -33,9 +33,10 @@ describe("Phase 6 product surface", () => {
     expect(portfolio).toContain("const priorityCandidates = candidates.slice(0, 3)");
     expect(portfolio).toContain("const reviewCandidates = candidates.slice(3)");
     expect(portfolio).toContain("Top portfolio insights");
-    expect(plan).toContain("const priorityCandidates = candidates.slice(0, 3)");
-    expect(plan).toContain("const reviewCandidates = candidates.slice(3)");
-    expect(plan).toContain("Review queue");
+    expect(plan).toContain("function DecisionPrioritySwitcher");
+    expect(plan).toContain('aria-label="Choose a portfolio decision"');
+    expect(plan).not.toContain("function DecisionQueue");
+    expect(plan).not.toContain("Review queue");
   });
 
   it("separates action from information and uses direct decision language", () => {

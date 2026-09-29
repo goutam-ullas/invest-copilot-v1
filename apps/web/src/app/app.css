@@ -5058,7 +5058,6 @@ select.input,
 [data-rd="1"] .portfolioDecisionCardBadge,
 [data-rd="1"] .portfolioDecisionEvidenceChip,
 [data-rd="1"] .portfolioReviewQueue summary b,
-[data-rd="1"] .planReviewQueue summary b,
 [data-rd="1"] .portfolioFindingQueue summary b,
 [data-rd="1"] .portfolioActiveDecisionNames button {
   border-radius: 5px;
@@ -5128,7 +5127,6 @@ select.input,
 [data-rd="1"] .portfolioImpactSummary,
 [data-rd="1"] .portfolioPerformanceImpact,
 [data-rd="1"] .portfolioReviewQueue,
-[data-rd="1"] .planReviewQueue,
 [data-rd="1"] .portfolioMeasurementDetails,
 [data-rd="1"] .portfolioFindingQueue {
   border-color: var(--workspace-line-soft);
