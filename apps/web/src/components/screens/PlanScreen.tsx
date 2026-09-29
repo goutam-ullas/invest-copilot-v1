@@ -1832,7 +1832,7 @@ function DecisionFocusWorkspace({
     ? correlationPairs.reduce((sum, pair) => sum + pair.correlation, 0) / correlationPairs.length
     : null;
   const evidenceLabel = averageCorrelation != null
-    ? `${averageCorrelation.toFixed(2)} average`
+    ? `${averageCorrelation.toFixed(2)} avg correlation`
     : symbols.length > 1
       ? `${symbols.length} related names`
       : impact.evidence.label;
