@@ -16392,7 +16392,7 @@ body:has(.landingFocused) .consentBannerLink {
 @media (max-width: 900px) {
   .portfolioDecisionCarouselControls { display: flex; }
   .portfolioDecisionInboxGrid {
-    grid-template-columns: none;
+    grid-template-columns: none !important;
     grid-auto-flow: column;
     grid-auto-columns: minmax(280px, 78vw);
     overflow-x: auto;
@@ -16413,7 +16413,7 @@ body:has(.landingFocused) .consentBannerLink {
 @media (max-width: 620px) {
   .portfolioDecisionInbox { padding: 0; }
   .portfolioDecisionInboxGrid {
-    grid-template-columns: none;
+    grid-template-columns: none !important;
     grid-auto-columns: minmax(268px, 88vw);
   }
   .portfolioActiveDecisionLens { padding: 15px 0; }

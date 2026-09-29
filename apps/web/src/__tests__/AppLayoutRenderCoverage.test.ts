@@ -409,6 +409,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain("portfolio_active_decision_lens");
     expect(PORTFOLIO_SCREEN_SRC).toContain("portfolio_active_decision_opened_in_plan");
     expect(GLOBALS_SRC).toContain(".portfolioActiveDecisionLens");
+    expect(GLOBALS_SRC).toContain("grid-template-columns: none !important");
     expect(PORTFOLIO_SCREEN_SRC).toContain("const hasPortfolioForDecisionWorkspace = holdings.length > 0");
     expect(PORTFOLIO_SCREEN_SRC).toContain("const hasRealPortfolio = !sampleActive && !isSampleHoldings(holdings) && hasPortfolioForDecisionWorkspace");
     expect(PORTFOLIO_SCREEN_SRC).toContain("const showDecisionWorkspace = !holdingsOnly && (isDemoSession || hasPortfolioForDecisionWorkspace)");
