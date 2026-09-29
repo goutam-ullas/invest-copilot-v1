@@ -631,6 +631,14 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(portfolioThemeOverride).not.toContain("rgba(var(--card-rgb)");
   });
 
+  it("fades scrolled content beneath the sticky tab menu instead of hard-clipping it", () => {
+    expect(SRC).toContain('pane.classList.toggle("tabContentScrolled", nextY > 8)');
+    expect(SRC).toContain('pane.classList.remove("tabContentScrolled")');
+    expect(GLOBALS_SRC).toContain(".tabStickyHeader::after");
+    expect(GLOBALS_SRC).toContain(".tabContentScrolled .tabStickyHeader::after { opacity: 1; }");
+    expect(GLOBALS_SRC).toContain(".tabMenusHidden .tabStickyHeader::after { opacity: 0; }");
+  });
+
   it("keeps the desktop rail icons specific to the investment decision workflow", () => {
     expect(ICON_SRC).toContain("portfolio: ChartNoAxesCombined");
     expect(ICON_SRC).toContain("ideas: ScanSearch");

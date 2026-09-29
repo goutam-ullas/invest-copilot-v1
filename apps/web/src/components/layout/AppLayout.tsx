@@ -393,6 +393,8 @@ export function AppLayout() {
       let hidden = false;
       let ticking = false;
 
+      pane.classList.toggle("tabContentScrolled", lastY > 8);
+
       const setHidden = (next: boolean) => {
         if (hidden === next) return;
         hidden = next;
@@ -406,6 +408,7 @@ export function AppLayout() {
         window.requestAnimationFrame(() => {
           const nextY = pane.scrollTop;
           const delta = nextY - lastY;
+          pane.classList.toggle("tabContentScrolled", nextY > 8);
           if (nextY <= 8) setHidden(false);
           else if (delta > 8) setHidden(true);
           else if (delta < -8) setHidden(false);
@@ -418,6 +421,7 @@ export function AppLayout() {
       return () => {
         pane.removeEventListener("scroll", onScroll);
         pane.classList.remove("tabMenusHidden");
+        pane.classList.remove("tabContentScrolled");
       };
     });
     return () => cleanups.forEach((cleanup) => cleanup());
