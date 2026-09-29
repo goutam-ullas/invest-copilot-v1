@@ -10312,7 +10312,7 @@ body.dawo-app-active .landing {
   min-width: 0;
   display: flex;
   justify-content: flex-start;
-  justify-self: end;
+  justify-self: start;
   gap: 14px;
   flex-wrap: nowrap;
   padding: 0;
