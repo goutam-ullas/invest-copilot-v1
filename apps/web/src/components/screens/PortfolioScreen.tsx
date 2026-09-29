@@ -4,7 +4,7 @@ import { CoverageTable } from "@/components/portfolio/CoverageTable";
 import { useEffect, useState, useMemo, useRef, useCallback, type ReactNode } from "react";
 import {
   portfolioMetrics, portfolioEnrichedHoldings, portfolioPositions,
-  portfolioRiskAnalytics, portfolioFactorExposure,
+  portfolioRiskAnalytics,
   portfolioXray, portfolioImportCsv, portfolioPerformance,
   clearApiCache, getTaxUnrealized,
   fetchGoals, brokerConnections, fetchMorningBrief,
@@ -19,7 +19,6 @@ import { RevisitTriggerCenter } from "@/components/portfolio/RevisitTriggerCente
 import { SectionNav } from "@/components/nav/SectionNav";
 import { VIEW_TITLES } from "@/components/views/viewTitles";
 import { PerformanceChart } from "@/components/portfolio/PerformanceChart";
-import { MetricTile } from "@/components/shared/MetricTile";
 import { SectorDonut, AssetClassDonut, GeographyDonut, FactorRadar } from "@/components/portfolio/AllocationCharts";
 import { Disclaimer } from "@/components/shared/Disclaimer";
 import { LoadingState } from "@/components/shared/LoadingState";
@@ -34,11 +33,10 @@ import { trackEvent } from "@/providers/PostHogProvider";
 import type { ResearchContext } from "@/lib/researchContext";
 import { WelcomeCard } from "@/components/onboarding/WelcomeCard";
 import { ManualConcentrationCheck } from "@/components/activation/ManualConcentrationCheck";
-import { AnalysisTerminal, PortfolioSectionAsk } from "@/components/screens/AnalysisTerminal";
+import { AnalysisTerminal } from "@/components/screens/AnalysisTerminal";
 import { PerformanceSection } from "@/components/portfolio/PerformanceSection";
-import { concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
-import { buildWorkspaceOrganization, rankByWorkspacePriority, type WorkspaceDecisionCandidate, type WorkspaceHealthMetricId, type WorkspaceRead } from "@/lib/workspaceOrganizer";
-import { applyDecisionPreferences, applyHealthPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
+import { buildWorkspaceOrganization, type WorkspaceDecisionCandidate } from "@/lib/workspaceOrganizer";
+import { applyDecisionPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
 import { clearDemoHandoff, readDemoHandoff, type DemoHandoff } from "@/lib/demoHandoff";
 import { InsightFeedback } from "@/components/insights/InsightFeedback";
 import { rememberDecisionWorkspace } from "@/lib/decisionWorkspace";
@@ -66,15 +64,13 @@ type Props = {
 type SortKey = "weight" | "pnl" | "dayChange" | "value" | "symbol" | "qty";
 type SortDir = "asc" | "desc";
 // 2026-05-19 — Portfolio + Analysis merged; the jump-bar covers the
-// full diagnostic flow. "exposure" / "risk" / "findings" resolve to
+// full diagnostic flow. "exposure" / "risk" resolve to
 // divs rendered by <AnalysisTerminal embedded /> (by id, not ref) so
 // we don't need refs for them here.
 type SectionId =
   | "overview"
-  | "health"
   | "exposure"
   | "risk"
-  | "findings"
   | "holdings";
 type HoldingsView = "all" | "day";
 
@@ -149,10 +145,6 @@ function holdingWeightPct(h: EnrichedHolding | undefined, totalValue: number): n
   if (Number.isFinite(direct) && direct > 0) return direct;
   const value = Number(h.mkt_value);
   return totalValue > 0 && Number.isFinite(value) ? (value / totalValue) * 100 : 0;
-}
-
-function topHolding(holdings: EnrichedHolding[], totalValue: number): EnrichedHolding | undefined {
-  return [...holdings].sort((a, b) => holdingWeightPct(b, totalValue) - holdingWeightPct(a, totalValue))[0];
 }
 
 function PortfolioDailyBriefPreview({
@@ -272,21 +264,11 @@ function PortfolioDailyBriefPreview({
 // block that is mostly the performance chart; "Exposure" is a term this
 // customer has heard without necessarily knowing, and "Breakdown" is the same
 // idea in a word nobody has to be taught.
-// FINDINGS LEADS (2026-08-31). The screen opened on a wall of quant readouts —
-// Sharpe, Sortino, beta, alpha, drawdown — with no "so what". Those are what a
-// professional interprets and a self-directed investor stares at, and nothing
-// among them can become a decision. What can is a finding: a sentence with a
-// size. So the findings come first and the metrics follow as the evidence
-// behind them. Nothing is deleted; the order changes.
 const SECTIONS: { id: SectionId; label: string }[] = [
-  // The menu follows the order the sections render in: the performance
-  // block, health, then the holdings (2026-09-07: the coverage table, which
-  // of these have you decided about), then the findings and the diagnostics
-  // behind them.
+  // The priorities workspace above this navigation is the action hub. These
+  // sections are the supporting timeline and verification layers beneath it.
   { id: "overview", label: "What changed" },
-  { id: "health", label: "What matters" },
   { id: "holdings", label: "Holdings & reads" },
-  { id: "findings", label: "Open questions" },
   { id: "exposure", label: "Exposure map" },
   { id: "risk", label: "Stress & risk" },
 ];
@@ -297,8 +279,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const { isHighlighted: panelHighlighted } = usePanelCommand();
   const {
     preferences,
-    pinHealthMetric,
-    clearHealthMetricPin,
     selectDecisionCandidate,
     pinDecisionCandidate,
     unpinDecisionCandidate,
@@ -312,7 +292,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [metrics, setMetrics] = useState<any>(null);
   const [holdings, setHoldings] = useState<EnrichedHolding[]>([]);
   const [risk, setRisk] = useState<any>(null);
-  const [factors, setFactors] = useState<any>(null);
   const [xray, setXray] = useState<any>(null);
   const [perfData, setPerfData] = useState<any>(null);
   // 2026-05-19 — Window-shared perfData. PerformanceChart fires
@@ -435,27 +414,24 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     [holdings],
   );
 
-  // Section refs for scroll-to and the active-section tracker. After the
-  // 2026-05-19 Portfolio+Analysis merge, the embedded AnalysisTerminal
-  // owns the divs for performance/exposure/risk/findings — we look
-  // those up by `document.getElementById(id)` since AnalysisTerminal
-  // attaches its own internal refs.
+  // Section refs for scroll-to and the active-section tracker. The embedded
+  // AnalysisTerminal owns the Exposure and Risk divs, which we resolve within
+  // this PortfolioScreen instance after they mount.
   const overviewRef = useRef<HTMLElement>(null);
-  const healthRef = useRef<HTMLElement>(null);
   const holdingsRef = useRef<HTMLElement>(null);
   const coverageRef = useRef<HTMLElement | null>(null);   // the holdings coverage table on the tab
   const stickyHeaderRef = useRef<HTMLDivElement>(null);
   // Root of THIS PortfolioScreen instance. PortfolioScreen is mounted in
   // multiple AppLayout containers (desktop + a display:none mobile zone), so
   // section lookups must be scoped here — a global document.getElementById can
-  // resolve to a hidden instance's #exposure/#risk/#findings and the scroll
+  // resolve to a hidden instance's #exposure/#risk and the scroll
   // would silently no-op.
   const rootRef = useRef<HTMLDivElement>(null);
   // Mobile: the section tabs share one row with the title and scroll
   // horizontally, so keep the scroll-spy active tab in view.
   const sectionTabsRef = useRef<HTMLDivElement>(null);
   const scrollToSection = (id: SectionId) => {
-    // Overview/Health/Holdings have local refs; Exposure/Risk/Findings are
+    // Overview/Holdings have local refs; Exposure/Risk are
     // rendered by the embedded <AnalysisTerminal> and resolve by id only once
     // it has finished its own data load. The previous hand-rolled
     // findScrollParent + scrollTo assumed a specific scroll container, which the
@@ -465,7 +441,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     // a click during the embedded sections' load still lands once they mount.
     const ownedRefs: Partial<Record<SectionId, React.RefObject<HTMLElement | null>>> = {
       overview: overviewRef,
-      health: healthRef,
       holdings: holdingsOnly ? holdingsRef : coverageRef,   // the visible one: the coverage table on the tab, the editing table in Positions
     };
     let attempts = 0;
@@ -499,16 +474,13 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     return () => { cancelled = true; };
   }, []);
 
-  // Active-section tracking. Mixed source: Portfolio owns refs for
-  // overview/health/holdings; embedded AnalysisTerminal contributes
-  // findings/exposure/risk via scoped id lookups.
+  // Active-section tracking. Portfolio owns Overview/Holdings; the embedded
+  // AnalysisTerminal contributes Exposure/Risk via scoped id lookups.
   useEffect(() => {
     const q = (sel: string) => rootRef.current?.querySelector<HTMLElement>(sel) ?? null;
     const sectionEls = (): { id: SectionId; el: HTMLElement | null }[] => [
       { id: "overview", el: overviewRef.current },
-      { id: "health", el: healthRef.current },
       { id: "holdings", el: coverageRef.current ?? holdingsRef.current },
-      { id: "findings", el: q("#findings") },
       { id: "exposure", el: q("#exposure") },
       { id: "risk", el: q("#risk") },
     ];
@@ -637,7 +609,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         const positionsPromise = portfolioPositions(acct);
         const secondaryPromise = Promise.allSettled([
           portfolioRiskAnalytics(acct).catch(() => null),
-          portfolioFactorExposure(acct).catch(() => null),
           portfolioXray(acct).catch(() => null),
           portfolioPerformance("year").catch(() => null),
         ]);
@@ -686,8 +657,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           if (cancelled) return;
 
           if (results[0].status === "fulfilled" && results[0].value) setRisk(results[0].value);
-          if (results[1].status === "fulfilled" && results[1].value) setFactors(results[1].value);
-          if (results[3].status === "fulfilled" && results[3].value) setPerfData(results[3].value);
+          if (results[2].status === "fulfilled" && results[2].value) setPerfData(results[2].value);
 
           // Determine if we need background retries.
           // Trigger when:
@@ -700,15 +670,14 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           // pe/roe/div_yield were ALL falsy, which false-positives for any
           // portfolio of zero-yield positions and held the warming banner
           // for the full 59s retry window.
-          const needsWarmup = results[2].status === "fulfilled" && (results[2].value as any)?.data_warming;
-          const factorsMissing = !(results[1].status === "fulfilled" && (results[1].value as any)?.tilts_json);
-          const perfMissing = !(results[3].status === "fulfilled" && results[3].value);
+          const needsWarmup = results[1].status === "fulfilled" && (results[1].value as any)?.data_warming;
+          const perfMissing = !(results[2].status === "fulfilled" && results[2].value);
 
-          if (results[2].status === "fulfilled" && results[2].value) {
-            setXray(results[2].value?.xray || results[2].value);
+          if (results[1].status === "fulfilled" && results[1].value) {
+            setXray(results[1].value?.xray || results[1].value);
           }
 
-          const xrayVal: any = results[2].status === "fulfilled" ? (results[2].value?.xray || results[2].value) : null;
+          const xrayVal: any = results[1].status === "fulfilled" ? (results[1].value?.xray || results[1].value) : null;
           const xrayMissing = !xrayVal;
           const haveSignals =
             Number.isFinite(xrayVal?.valuation?.pe) ||
@@ -719,15 +688,14 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 (s: any) => s?.sector && s.sector !== "Unknown" && (s.weight || s.weight_pct),
               ));
 
-          // 2026-05-17 — show the warming banner ONLY when the xray data
-          // (the primary content of Portfolio Health) is missing. Factors
-          // + perf are slower-loading secondary data; they get retried in
-          // the background but don't block the warming banner from
+          // Show the warming banner only while the X-ray evidence is missing.
+          // Performance history is slower secondary data; it retries in the
+          // background without blocking the portfolio surface from
           // dismissing once xray is good. Previously the banner could
           // stay up for ~70s while perf history caught up, even though
-          // the Portfolio Health tiles already had real data.
+          // the portfolio evidence was already usable.
           const xrayIncomplete = xrayMissing || (!haveSignals && !!xrayVal);
-          const needsRetry = Boolean(needsWarmup) || xrayIncomplete || factorsMissing || perfMissing;
+          const needsRetry = Boolean(needsWarmup) || xrayIncomplete || perfMissing;
           if (xrayIncomplete) setDataWarming(true);
 
           if (needsRetry && !cancelled) {
@@ -748,7 +716,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   portfolioEnrichedHoldings(acct),
                   portfolioXray(acct).catch(() => null),
                   portfolioRiskAnalytics(acct).catch(() => null),
-                  portfolioFactorExposure(acct).catch(() => null),
                   portfolioPerformance("year").catch(() => null),
                 ]).then(retry => {
                   if (cancelled) return;
@@ -762,8 +729,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                   // always called `setXray(retry value || warming flag)`, so
                   // an in-flight retry that returned `{data_warming: true}`
                   // (no xray payload yet) would clobber a previously-good
-                  // xray state, making Valuation + Quality + Concentration
-                  // tiles disappear seconds after they first appeared.
+                  // X-ray state, making portfolio evidence disappear seconds
+                  // after it first appeared.
                   if (retry[2].status === "fulfilled" && retry[2].value) {
                     const candidate = (retry[2].value as any)?.xray || retry[2].value;
                     const candidateHasSignals =
@@ -777,12 +744,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                     // Accept the retry value when (a) it has signals, or
                     // (b) we have no existing xray yet (better than nothing).
                     // Skip the overwrite when retry is degraded but we
-                    // already have a good xray cached in component state.
+                  // already have a good X-ray cached in component state.
                     setXray((prev: any) => (candidateHasSignals || !prev) ? candidate : prev);
                   }
                   if (retry[3].status === "fulfilled" && retry[3].value) setRisk(retry[3].value);
-                  if (retry[4].status === "fulfilled" && retry[4].value) setFactors(retry[4].value);
-                  if (retry[5].status === "fulfilled" && retry[5].value) setPerfData(retry[5].value);
+                  if (retry[4].status === "fulfilled" && retry[4].value) setPerfData(retry[4].value);
 
                   // Check if still warming or data incomplete
                   const stillWarming = (retry[2].status === "fulfilled" && (retry[2].value as any)?.data_warming);
@@ -796,14 +762,13 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                         (s: any) => s?.sector && s.sector !== "Unknown" && (s.weight || s.weight_pct),
                       ));
                   const stillXrayIncomplete = !stillHaveSignals;
-                  const stillMissingFactors = !(retry[4].status === "fulfilled" && (retry[4].value as any)?.tilts_json);
-                  const stillMissingPerf = !(retry[5].status === "fulfilled" && retry[5].value);
+                  const stillMissingPerf = !(retry[4].status === "fulfilled" && retry[4].value);
                   // 2026-05-17 — dismiss the warming banner as soon as
-                  // xray is complete; factors + perf retry silently in
+                  // xray is complete; performance history retries silently in
                   // the background but don't block UX. Previously the
                   // banner stayed up for ~70s waiting on perf history.
                   if (!stillXrayIncomplete) setDataWarming(false);
-                  if (stillWarming || stillXrayIncomplete || stillMissingFactors || stillMissingPerf) {
+                  if (stillWarming || stillXrayIncomplete || stillMissingPerf) {
                     attempt++;
                     doRetry();
                   }
@@ -870,16 +835,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   }, 0);
   const dayChangePct = totalValue > 0 ? (dayChange / (totalValue - dayChange)) * 100 : 0;
 
-  const concentration = xray?.concentration || {};
-  const missingSectors = xray?.missing_sectors || [];
-  const factorTilts = factors?.tilts_json || factors || {};
-  // Cascading beta lookup: performance metrics → factor tilts → risk analytics → xray → fallback null
-  let betaRaw: any = perfData?.metrics?.beta;
-  if (!betaRaw) { betaRaw = factorTilts?.beta; if (betaRaw && typeof betaRaw === "object") betaRaw = betaRaw.portfolio ?? betaRaw.tilt ?? betaRaw.value; }
-  if (!betaRaw && risk?.portfolio_beta) betaRaw = risk.portfolio_beta;
-  if (!betaRaw && xray?.risk_profile?.beta) betaRaw = xray.risk_profile.beta;
-  const beta = betaRaw && !isNaN(Number(betaRaw)) ? Number(betaRaw) : null;
-
   // Sort + filter
   const handleSort = (key: SortKey) => {
     if (key === sortKey) setSortDir(sortDir === "desc" ? "asc" : "desc");
@@ -911,28 +866,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       return (av - bv) * mult;
     });
   }, [filtered, sortKey, sortDir]);
-
-  // Sector breakdown for donut — prefer xray look-through sectors over holdings-level
-  const sectorEntries = useMemo(() => {
-    const xraySectors = xray?.sector_weights || [];
-    // Use xray sector_weights (look-through decomposed) if available and not all Unknown
-    if (xraySectors.length > 0 && !xraySectors.every((s: any) => s.sector === "Unknown")) {
-      return xraySectors
-        .filter((s: any) => s.sector && s.sector !== "Unknown")
-        .sort((a: any, b: any) => (b.weight || 0) - (a.weight || 0))
-        .map((s: any) => ({ sector: s.sector, weight: (s.weight || 0) / 100 }));
-    }
-    // Fallback: compute from enriched holdings
-    const sectors: Record<string, number> = {};
-    for (const h of holdings) {
-      const s = h.sector || "Unknown";
-      if (s === "Unknown") continue;
-      sectors[s] = (sectors[s] || 0) + ((h.current_weight || 0) / 100);
-    }
-    return Object.entries(sectors)
-      .sort((a, b) => b[1] - a[1])
-      .map(([sector, weight]) => ({ sector, weight }));
-  }, [holdings, xray]);
 
   const onHoldingClick = (h: EnrichedHolding) => {
     if (holdingsOnly) {
@@ -1207,118 +1140,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   // rankings), so holdings showed "Sell" while per-symbol showed
   // "Hold". Pass empty action so analyticalLabel takes the view path.
 
-  // Health scorecard data — prefer look-through (ETF-decomposed) over position-level
-  const lookThrough = (concentration as any).look_through || {};
-  const hhi = lookThrough.effective_hhi || concentration.hhi || 0;
-  const hhiDataAvailable = !!(lookThrough.effective_hhi || concentration.hhi);
-  // Phase 7.34/Bug 1 — single source of truth for the HHI band. Three
-  // surfaces previously labeled the same value three different ways
-  // (here, AnalysisTerminal overview prose, AnalysisTerminal risk card).
-  // `concentrationLabel` from lib/format uses the canonical 1500/2500
-  // thresholds (DOJ/FTC merger guidelines mapped to portfolio space).
-  const hhiBand = concentrationLabel(hhi);
-  const hhiStatus: "good" | "caution" | "concern" = !hhiDataAvailable
-    ? "caution"
-    : hhiBand.tone === "good"
-    ? "good"
-    : hhiBand.tone === "amber"
-    ? "caution"
-    : "concern";
-  const ltTop = lookThrough.effective_top_holdings;
-  const maxSingle = ltTop?.length
-    ? { symbol: ltTop[0].symbol, weight: ltTop[0].weight_pct }
-    : concentration.max_single;
-  const maxSingleStr = typeof maxSingle === "object" && maxSingle
-    ? `${maxSingle.symbol} at ${maxSingle.weight > 1 ? maxSingle.weight.toFixed(1) : (maxSingle.weight * 100).toFixed(1)}%`
-    : "";
-
-  // Phase 7.34/Bug 2 — single source of truth for sector counts. Helper
-  // also filters Unknown from the missing list defensively (backend
-  // already does, but the safety net protects against shape drift).
-  const sectorAgg = computeSectorCount({
-    sector_weights: xray?.sector_weights as any,
-    missing_sectors: xray?.missing_sectors as any,
-  });
-  const missCount = sectorAgg.missing.length;
-  const missStatus = missCount <= 1 ? "good" as const : missCount <= 3 ? "caution" as const : "concern" as const;
-
-  const portfolioPe = xray?.valuation?.pe;
-  const benchmarkPe = xray?.benchmarks?.pe_fwd || 21.5;
-  const peStatus = portfolioPe
-    ? (Math.abs(portfolioPe - benchmarkPe) / benchmarkPe < 0.2 ? "good" as const : "caution" as const)
-    : "caution" as const;
-
-  const betaNum = beta ? Number(beta) : null;
-  const betaStatus = betaNum
-    ? (betaNum >= 0.8 && betaNum <= 1.3 ? "good" as const : betaNum > 2 ? "concern" as const : "caution" as const)
-    : "caution" as const;
-  const betaLowButConcentrated = Boolean(
-    betaNum && betaNum < 0.9 && (hhiBand.label === "high" || hhiBand.label === "very high" || hhi > 1500),
-  );
-
-  // Quality fallback chain: ROE → EBITDA margin → quality_score
-  const roeRaw = xray?.quality?.roe;
-  const roe = roeRaw != null && isFinite(roeRaw) && roeRaw !== 0 ? roeRaw : null;
-  const ebitdaMargin = xray?.quality?.ebitda_margin || null;
-  const qualityScore = xray?.style?.quality_score || null;
-
-  const qualityValue = roe && ebitdaMargin && ebitdaMargin > 0
-    ? `ROE: ${roe.toFixed(1)}%\nMargin: ${ebitdaMargin.toFixed(1)}%`
-    : roe
-      ? `ROE: ${roe.toFixed(1)}%`
-      : ebitdaMargin
-        ? `Margin: ${ebitdaMargin.toFixed(0)}%`
-        : qualityScore
-          ? `Score: ${qualityScore.toFixed(0)}/100`
-          : "—";
-  const qualityStatus = roe
-    ? (roe > 15 ? "good" as const : roe > 10 ? "caution" as const : "concern" as const)
-    : ebitdaMargin
-      ? (ebitdaMargin > 20 ? "good" as const : ebitdaMargin > 15 ? "caution" as const : "concern" as const)
-      : qualityScore
-        ? (qualityScore > 60 ? "good" as const : qualityScore > 40 ? "caution" as const : "concern" as const)
-        : "caution" as const;
-  const qualityStatusLabel = roe
-    ? (roe > 20 ? "Excellent" : roe > 15 ? "Strong" : roe > 10 ? "Moderate" : "Weak")
-    : ebitdaMargin
-      ? (ebitdaMargin > 25 ? "Excellent" : ebitdaMargin > 20 ? "Strong" : ebitdaMargin > 15 ? "Moderate" : "Thin")
-      : qualityScore
-        ? (qualityScore > 70 ? "Strong" : qualityScore > 50 ? "Moderate" : "Weak")
-        : "No data";
-
-  // Geography — compute international % from xray data
-  const geoWeights: { country: string; weight_pct: number }[] = (() => {
-    const raw = xray?.geography_weights;
-    if (!raw) return [];
-    if (Array.isArray(raw)) return raw.filter((g: any) => (g.weight_pct || g.weight || 0) > 0).map((g: any) => ({ country: g.country || g.geography || "Unknown", weight_pct: g.weight_pct || g.weight || 0 }));
-    return Object.entries(raw).filter(([, v]) => (v as number) > 0).map(([k, v]) => ({ country: k, weight_pct: v as number }));
-  })();
-  const intlPct = geoWeights
-    .filter((g) => g.country.toLowerCase() !== "united states" && g.country.toLowerCase() !== "us")
-    .reduce((s, g) => s + g.weight_pct, 0);
-  const hasGeoData = geoWeights.length > 0;
-  const geoStatus = !hasGeoData ? "caution" as const : intlPct >= 15 ? "good" as const : intlPct >= 5 ? "caution" as const : "concern" as const;
-
-  // Risk fallback: use xray risk_profile when VaR unavailable
-  // Backend returns vol_1y/drawdown_1y as decimals (e.g. 0.42 = 42%)
-  const xrayVolRaw = xray?.risk_profile?.vol_1y;
-  const xrayDDRaw = xray?.risk_profile?.drawdown_1y;
-  const xrayVol = xrayVolRaw ? xrayVolRaw * 100 : null;
-  const xrayDD = xrayDDRaw ? xrayDDRaw * 100 : null;
-
-  // Top sector for concentration card — use xray sector_weights directly
-  const topSectorFromXray = (xray?.sector_weights || [])
-    .filter((s: any) => s.sector && s.sector !== "Unknown")
-    .sort((a: any, b: any) => (b.weight || 0) - (a.weight || 0))[0] || null;
-  const topSector = topSectorFromXray
-    ? { sector: topSectorFromXray.sector, weight: (topSectorFromXray.weight || 0) / 100 }
-    : sectorEntries.length > 0 ? sectorEntries[0] : null;
-  const topSectorPct = topSectorFromXray
-    ? topSectorFromXray.weight.toFixed(1)
-    : topSector ? (topSector.weight * 100).toFixed(1) : null;
-
-  const var95 = risk?.portfolio_var_95 || 0;
-  const varStatus = var95 < 0.03 ? "good" as const : var95 < 0.05 ? "caution" as const : "concern" as const;
   const workspace = buildWorkspaceOrganization({
     holdings,
     totalValue,
@@ -1336,177 +1157,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     decisionCandidates.find((candidate) => candidate.id === preferences.activeDecisionCandidateId)
     ?? decisionCandidates[0]
     ?? null;
-  const maxSingleWeightPct = typeof maxSingle === "object" && maxSingle
-    ? (Number(maxSingle.weight) > 1 ? Number(maxSingle.weight) : Number(maxSingle.weight) * 100)
-    : null;
-  const capitalInFocus = activeDecisionCandidate?.dollarValue
-    ?? (activeDecisionCandidate?.weightPct != null ? totalValue * activeDecisionCandidate.weightPct / 100 : null);
-  const largestHoldingForImpact = topHolding(holdings, totalValue);
-  const largestPositionDollars = maxSingleWeightPct != null && totalValue > 0
-    ? totalValue * maxSingleWeightPct / 100
-    : Number(largestHoldingForImpact?.mkt_value) || null;
-  const largestPositionLabel = maxSingleStr || (largestHoldingForImpact
-    ? `${largestHoldingForImpact.symbol} at ${holdingWeightPct(largestHoldingForImpact, totalValue).toFixed(1)}%`
-    : "Position value will appear when holdings are ready");
-  const dailyDownsideDollars = var95 > 0 && totalValue > 0 ? var95 * totalValue : null;
-  const healthPriorities = applyHealthPreferences(workspace.portfolio.healthMetrics, preferences);
-  const leadHealthMetric = healthPriorities[0] ?? workspace.portfolio.lead;
-  const healthMetricTiles = rankByWorkspacePriority([
-    {
-      id: "concentration" as WorkspaceHealthMetricId,
-      node: (
-        <MetricTile
-          key="concentration"
-          label="Portfolio concentration"
-          value={hhi ? `Score: ${hhi.toLocaleString()}` : "—"}
-          status={hhiStatus}
-          // Phase 7.34/Bug 1 — single source of truth for the band label.
-          // Was: hhi>2500 "very concentrated" / >1500 "concentrated" / >1000 "moderate" / else "well diversified".
-          statusLabel={!hhiDataAvailable
-            ? "Pending"
-            : hhiBand.label === "very high"
-            ? "Very concentrated"
-            : hhiBand.label === "high"
-            ? "Concentrated"
-            : hhiBand.label === "moderate"
-            ? "Moderate"
-            : "Well diversified"}
-          benchmark={`S&P 500: ~50`}
-          term="hhi_lookthrough"
-          explanation={maxSingleStr
-            ? `Top underlying: ${maxSingleStr}.${ltTop?.length ? ` Top 5: ${ltTop.slice(0, 5).map((t: any) => `${t.symbol} ${t.weight_pct.toFixed(1)}%`).join(", ")}.` : ` Top 5 hold ${(concentration.top_5_weight || 0).toFixed(1)}%.`}${topSectorPct && Number(topSectorPct) > 40 ? ` ${topSector!.sector} is ${topSectorPct}% of portfolio.` : ""}`
-            : "Computing concentration metrics — refresh in a moment."}
-        />
-      ),
-    },
-    {
-      id: "sector_coverage" as WorkspaceHealthMetricId,
-      node: (
-        <MetricTile
-          key="sector_coverage"
-          label="Sector coverage"
-          value={`${sectorAgg.present}/${sectorAgg.total} sectors`}
-          // 2026-05-17 — when present===0 (e.g. xray sector_weights
-          // empty because backend enrichment hasn't run yet), the
-          // previous `missCount === 0 ? "Full coverage"` evaluated
-          // true, painting "0/11 sectors / Full coverage" (a
-          // contradiction). Treat present===0 as a pending state.
-          status={sectorAgg.present === 0 ? "caution" as const : missStatus}
-          statusLabel={sectorAgg.present === 0
-            ? "Pending"
-            : missCount === 0 ? "Full coverage" : `Missing ${missCount}`}
-          term="sector_coverage"
-          explanation={(() => {
-            if (sectorAgg.present === 0) {
-              return "Sector data is being computed — refresh in a moment.";
-            }
-            // Show which sectors ARE covered (top weights) so the tile
-            // isn't asymmetric (previously only listed what's missing).
-            const top = sectorEntries.slice(0, 4)
-              .map((s: { sector: string; weight: number }) =>
-                `${s.sector} ${(s.weight * 100).toFixed(0)}%`)
-              .join(", ");
-            const covered = top
-              ? `Covered: ${top}${sectorEntries.length > 4 ? ` +${sectorEntries.length - 4} more` : ""}.`
-              : "";
-            const missing = missCount > 0
-              ? ` Missing: ${sectorAgg.missing.slice(0, 4).join(", ")}${missCount > 4 ? ` +${missCount - 4} more` : ""}.`
-              : " Exposure across all 11 GICS sectors.";
-            return `${covered}${missing}`;
-          })()}
-        />
-      ),
-    },
-    {
-      id: "valuation" as WorkspaceHealthMetricId,
-      node: (
-        <MetricTile
-          key="valuation"
-          label="Valuation"
-          value={portfolioPe ? `P/E: ${portfolioPe.toFixed(1)}` : "—"}
-          status={peStatus}
-          statusLabel={portfolioPe ? (portfolioPe > benchmarkPe * 1.2 ? "Premium" : portfolioPe < benchmarkPe * 0.8 ? "Discount" : "Fair") : "No data"}
-          benchmark={`S&P 500: ${benchmarkPe}`}
-          term="pe_ttm"
-          explanation={portfolioPe
-            ? portfolioPe > benchmarkPe
-              ? `Paying a ${((portfolioPe / benchmarkPe - 1) * 100).toFixed(0)}% premium to the market`
-              : `Trading at a ${((1 - portfolioPe / benchmarkPe) * 100).toFixed(0)}% discount to the market`
-            : "Computing valuation — refresh in a moment."}
-        />
-      ),
-    },
-    {
-      id: "beta" as WorkspaceHealthMetricId,
-      node: (
-        <MetricTile
-          key="beta"
-          label="Beta"
-          value={betaNum ? `${betaNum.toFixed(2)}×` : "—"}
-          status={betaStatus}
-          statusLabel={betaNum ? (betaNum > 1.5 ? "High volatility" : betaNum > 1.1 ? "Above market" : betaNum >= 0.9 ? "Market-like" : betaLowButConcentrated ? "Low measured beta" : "Defensive") : "No data"}
-          benchmark="Market: 1.00×"
-          term="beta"
-          explanation={betaNum
-            ? betaLowButConcentrated
-              ? `Measured daily beta implies ~${(betaNum * 10).toFixed(0)}% for a 10% S&P move, but concentration can dominate in a stress.`
-              : `If S&P drops 10%, expect a ~${(betaNum * 10).toFixed(0)}% drop`
-            : "No data yet"}
-        />
-      ),
-    },
-    {
-      id: "quality" as WorkspaceHealthMetricId,
-      node: (
-        <MetricTile
-          key="quality"
-          label="Quality"
-          value={qualityValue}
-          status={qualityStatus}
-          statusLabel={qualityStatusLabel}
-          benchmark={roe ? "Strong: >15% ROE" : ebitdaMargin ? "Strong: >20% margin" : qualityScore ? "Strong: >60/100" : "—"}
-          term={roe ? "roe" : ebitdaMargin ? "ebitda_margin" : "quality_income_composite"}
-          explanation={roe
-            ? `Weighted avg ROE: ${roe.toFixed(1)}%`
-            : ebitdaMargin
-              ? `Weighted avg EBITDA margin: ${ebitdaMargin.toFixed(0)}%`
-              : qualityScore
-                ? `Composite score: ${qualityScore.toFixed(0)}/100`
-                : "Computing quality metrics — refresh in a moment."}
-        />
-      ),
-    },
-    {
-      id: "risk" as WorkspaceHealthMetricId,
-      node: (
-        <MetricTile
-          key="risk"
-          label="Risk"
-          value={var95
-            ? `VaR: ${(var95 * 100).toFixed(1)}%`
-            : xrayVol
-              ? `Vol: ${xrayVol.toFixed(0)}%`
-              : "—"}
-          status={var95
-            ? varStatus
-            : xrayVol
-              ? (xrayVol > 30 ? "concern" as const : xrayVol > 20 ? "caution" as const : "good" as const)
-              : "caution" as const}
-          statusLabel={var95
-            ? (var95 > 0.05 ? "Elevated" : var95 > 0.03 ? "Moderate" : "Contained")
-            : xrayVol
-              ? (xrayVol > 30 ? "High volatility" : xrayVol > 20 ? "Above average" : "Moderate")
-              : "Pending"}
-          term={var95 ? "var_95" : "volatility"}
-          explanation={var95 && totalValue
-            ? `Up to ~$${Math.round(var95 * totalValue).toLocaleString("en-US")} on a typical bad day`
-            : xrayVol
-              ? `${xrayVol.toFixed(1)}% annualized swings${xrayDD ? `; max drawdown ${xrayDD.toFixed(1)}%` : ""}`
-              : "Risk analytics require sufficient price history."}
-        />
-      ),
-    },
-  ], healthPriorities);
 
   // ── Empty state for new users with no holdings ────────────────────────
   // `auto` flag distinguishes the silent first-visit preload from the
@@ -2077,11 +1727,6 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
               />
             ) : null}
           />
-          <PortfolioDailyBriefPreview
-            isDemo={isDemoSession}
-            holdingsCount={holdings.length}
-            onAsk={askDawo}
-          />
         </>
       )}
 
@@ -2128,6 +1773,12 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             screen. */}
         <WhatMovedYou window={performanceWindow} />
 
+        <PortfolioDailyBriefPreview
+          isDemo={isDemoSession}
+          holdingsCount={holdings.length}
+          onAsk={askDawo}
+        />
+
         <PerformanceSection
           perfData={livePerfData ?? perfData}
           divYield={xray?.income?.div_yield ?? null}
@@ -2136,87 +1787,19 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         />
       </section>
 
-      {/* 2026-06-14 — "Research worth a look" teaser moved to the Today surface
-          (#updates), its daily home. Portfolio stays focused on holdings. */}
-
-      {/* ══════════════════════════════════════════
-          SECTION 3: WHAT MATTERS SCORECARD
-          ══════════════════════════════════════════ */}
-      <section className="strategySection portfolioScrollAnchor" ref={healthRef}>
-        <h2 className="strategySectionTitle rd-display">What matters</h2>
-        <WorkspaceReadPanel
-          read={workspace.read}
-          onAsk={() => askDawo(`${workspace.read.question}\n\nUse my portfolio, current research coverage, risk metrics, and planning context to explain what I should understand next. Research only, not advice.`)}
-        />
-        <div className="portfolioImpactSummary" aria-label="Portfolio impact in dollars">
-          <div>
-            <span>Capital in focus</span>
-            <strong className="rd-num">{capitalInFocus != null ? compactMoney(capitalInFocus) : "—"}</strong>
-            <p>{activeDecisionCandidate?.title ?? "Choose a decision to see the capital affected"}</p>
-          </div>
-          <div>
-            <span>Largest position</span>
-            <strong className="rd-num">{largestPositionDollars != null ? compactMoney(largestPositionDollars) : "—"}</strong>
-            <p>{largestPositionLabel}</p>
-          </div>
-          <div>
-            <span>Typical bad-day estimate</span>
-            <strong className="rd-num">{dailyDownsideDollars != null ? compactMoney(dailyDownsideDollars) : "—"}</strong>
-            <p>{dailyDownsideDollars != null ? "At current portfolio value" : "Waiting for enough price history"}</p>
-          </div>
-        </div>
-        <details className="portfolioMeasurementDetails">
-          <summary>
-            <span>How Dawo measured this</span>
-            <b>{healthMetricTiles.length} diagnostics</b>
-          </summary>
-          <div className="portfolioMeasurementDetailsBody">
-            <div className="portfolioMeasurementLead">
-              <p>Dawo leads with {leadHealthMetric.id.replace("_", " ")} because {leadHealthMetric.reason}</p>
-              <button
-                type="button"
-                onClick={() => {
-                  if (preferences.pinnedHealthMetric === leadHealthMetric.id) clearHealthMetricPin();
-                  else pinHealthMetric(leadHealthMetric.id);
-                }}
-              >
-                {preferences.pinnedHealthMetric === leadHealthMetric.id ? "Let Dawo choose" : "Keep this first"}
-              </button>
-            </div>
-            <div className="healthScorecard">
-              {healthMetricTiles.map((item) => item.node)}
-            </div>
-            <p className="portfolioMeasurementMethod">
-              VaR and correlation use daily close history. When that is unavailable, Dawo uses one-year volatility and drawdown. Low measured beta is not treated as defensive when concentration is high.
-            </p>
-          </div>
-        </details>
-        {/* CTA plan 2b — the Health scorecard was a dead-end (read six tiles,
-            no next move). Mount the same Ask/Challenge footer the diagnostic
-            sections use, with a portfolio-health-level prompt. rd-gated;
-            research/second-opinion framing, never trade advice. */}
-        {rd && (
-          <PortfolioSectionAsk
-            ask="What stands out in my portfolio's health — concentration, valuation, quality, risk?"
-            challenge="Push back on Dawo's read of my portfolio health."
-            onAsk={askDawo}
-          />
-        )}
-      </section>
-
       <section id="holdings-coverage" ref={coverageRef} className="strategySection portfolioScrollAnchor">
         <h2 className="strategySectionTitle rd-display">Holdings &amp; reads</h2>
         <CoverageTable onOpen={(sym) => onOpenResearch?.(sym)} fallbackHoldings={holdings} isDemo={isDemoSession} />
       </section>
 
       {/* ══════════════════════════════════════════
-          DIAGNOSTIC BLOCK (Performance / Exposure / Risk / Findings)
+          DIAGNOSTIC BLOCK (Exposure / Risk)
           ─────────────────────────────────────────────────────────
           2026-05-19 — Portfolio + Analysis merged. AnalysisTerminal
-          renders in `embedded` mode here, contributing the four
+          renders in `embedded` mode here, contributing the two
           diagnostic sections without its own jump-bar or snapshot.
-          Each div carries an id ("performance", "exposure", "risk",
-          "findings") so this screen's active-section tracker can pick
+          Each div carries an id ("exposure", "risk") so this screen's
+          active-section tracker can pick
           them up and the jump-bar can scroll to them.
           The old Portfolio Allocation section is gone — its donuts
           live inside AnalysisTerminal's Exposure section, which is
@@ -2227,7 +1810,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         onOpenResearch={onOpenResearch}
         onDataReady={onAnalysisDataReady}
       />
-      {/* Trailing scroll room so the last section tabs (Risk / Findings) can
+      {/* Trailing scroll room so the last section tab (Risk) can
           scroll their heading up under the sticky tab bar. */}
       <div aria-hidden style={{ height: "50vh", flexShrink: 0 }} />
       </>}
@@ -2952,96 +2535,6 @@ function PortfolioActiveDecisionLens({
       </aside>
     </section>
   );
-}
-
-function WorkspaceReadPanel({ read, onAsk }: { read: WorkspaceRead; onAsk: () => void }) {
-  return (
-    <div
-      style={{
-        border: "1px solid var(--border-soft)",
-        borderRadius: 8,
-        background: "var(--card2)",
-        padding: "12px",
-        display: "grid",
-        gap: 10,
-        margin: "0 0 12px",
-      }}
-    >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
-        <div style={{ display: "grid", gap: 5, minWidth: 260, flex: "1 1 420px" }}>
-          <h3 style={{ margin: 0, fontSize: "1rem", lineHeight: 1.35, color: "var(--text)", fontWeight: 760 }}>
-            {read.headline}
-          </h3>
-          <p style={{ margin: 0, color: "var(--text-2)", fontSize: "var(--fs-app-small, 0.84rem)", lineHeight: 1.55, maxWidth: "78ch" }}>
-            {read.summary}
-          </p>
-          <p style={{ margin: 0, color: "var(--muted)", fontSize: "var(--fs-app-small, 0.78rem)", lineHeight: 1.45 }}>
-            {read.next}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onAsk}
-          style={{
-            appearance: "none",
-            border: "1px solid var(--accent-border, rgba(26,143,212,0.32))",
-            background: "var(--accent-bg, rgba(26,143,212,0.12))",
-            color: "var(--accent-text)",
-            borderRadius: 999,
-            padding: "7px 12px",
-            fontSize: "0.76rem",
-            fontWeight: 740,
-            cursor: "pointer",
-            whiteSpace: "nowrap",
-          }}
-        >
-          Ask Dawo
-        </button>
-      </div>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        {read.insights.slice(0, 3).map((insight) => (
-          <div
-            key={`${insight.label}:${insight.value}`}
-            title={insight.detail}
-            style={{
-              display: "grid",
-              gap: 2,
-              border: "1px solid var(--border-soft)",
-              borderRadius: 8,
-              background: workspaceInsightBackground(insight.tone),
-              color: workspaceInsightColor(insight.tone),
-              padding: "7px 9px",
-              minWidth: 150,
-              flex: "1 1 150px",
-            }}
-          >
-            <span style={{ fontSize: "0.62rem", fontWeight: 740, textTransform: "uppercase", letterSpacing: "0.04em" }}>
-              {insight.label}
-            </span>
-            <span className="rd-num" style={{ fontSize: "0.86rem", fontWeight: 760 }}>
-              {insight.value}
-            </span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function workspaceInsightBackground(tone: WorkspaceRead["insights"][number]["tone"]): string {
-  if (tone === "good") return "var(--tone-good-bg-1)";
-  if (tone === "warn") return "var(--tone-warn-bg)";
-  if (tone === "bad") return "var(--tone-bad-bg)";
-  if (tone === "focus") return "var(--accent-bg, rgba(26,143,212,0.12))";
-  return "var(--card)";
-}
-
-function workspaceInsightColor(tone: WorkspaceRead["insights"][number]["tone"]): string {
-  if (tone === "good") return "var(--tone-good)";
-  if (tone === "warn") return "var(--tone-warn)";
-  if (tone === "bad") return "var(--tone-bad)";
-  if (tone === "focus") return "var(--accent-text)";
-  return "var(--text-2)";
 }
 
 // ── ConvictionLens — the per-holding STATUS chip (ACC / wedge, Batch 1) ────

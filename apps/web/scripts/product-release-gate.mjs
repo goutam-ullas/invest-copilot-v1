@@ -735,14 +735,17 @@ function checkSourceProductShape() {
     { file: rel(path.join(repoRoot, demoPath)) }
   );
   assertBlock(
-    /What changed/.test(portfolio) && /What matters/.test(portfolio) && /Holdings & reads/.test(portfolio) && /Stress & risk/.test(portfolio),
+    /What changed/.test(portfolio) && /Holdings & reads/.test(portfolio) && /Exposure map/.test(portfolio) && /Stress & risk/.test(portfolio) &&
+      !/label: "What matters"/.test(portfolio) && !/label: "Open questions"/.test(portfolio),
     "portfolio_guided_section_spine",
     "Portfolio sections must read as a guided investor workflow, not raw dashboard modules.",
     { file: rel(path.join(repoRoot, portfolioPath)) }
   );
   assertBlock(
-    portfolio.includes('className="portfolioImpactSummary"') &&
-      portfolio.includes('className="portfolioMeasurementDetails"') &&
+    portfolio.includes('className="portfolioActiveDecisionSummary"') &&
+      portfolio.includes("Capital affected") &&
+      portfolio.includes('className="portfolioPriorityEvidenceStack"') &&
+      portfolio.includes("Why Dawo prioritised it") &&
       performanceSection.includes('className="portfolioPerformanceImpact"') &&
       performanceSection.includes('className="portfolioMeasurementDetails portfolioPerformanceDetails"') &&
       performanceSection.includes("Period change") &&
@@ -896,13 +899,17 @@ function checkSourceProductShape() {
       rel(path.join(repoRoot, chatEmptyStatePath)),
     ] }
   );
+  const embeddedAnalysisStart = analysisTerminal.indexOf("if (embedded)");
+  const embeddedAnalysisEnd = analysisTerminal.indexOf('<div className="anRoot">', embeddedAnalysisStart);
+  const embeddedAnalysis = embeddedAnalysisStart >= 0 && embeddedAnalysisEnd > embeddedAnalysisStart
+    ? analysisTerminal.slice(embeddedAnalysisStart, embeddedAnalysisEnd)
+    : "";
   assertBlock(
     />What changed<\/h2>/.test(portfolio) &&
-      />What matters<\/h2>/.test(portfolio) &&
       />Holdings &amp; reads<\/h2>/.test(portfolio) &&
-      /embedded \? "Open questions"/.test(analysisTerminal) &&
       /embedded \? "Exposure map"/.test(analysisTerminal) &&
-      /embedded \? "Stress & risk"/.test(analysisTerminal),
+      /embedded \? "Stress & risk"/.test(analysisTerminal) &&
+      !/renderFindings\(\)/.test(embeddedAnalysis),
     "portfolio_body_titles_match_section_nav",
     "Portfolio body section titles must exactly match the updated section menu labels.",
     { files: [rel(path.join(repoRoot, portfolioPath)), rel(path.join(repoRoot, analysisTerminalPath))] }
@@ -912,7 +919,7 @@ function checkSourceProductShape() {
   const sectionEls = sectionElsStart >= 0 && sectionElsEnd > sectionElsStart
     ? portfolio.slice(sectionElsStart, sectionElsEnd)
     : "";
-  const sectionOrder = ["overview", "health", "holdings", "findings", "exposure", "risk"]
+  const sectionOrder = ["overview", "holdings", "exposure", "risk"]
     .map((id) => sectionEls.indexOf(`id: "${id}"`));
   assertBlock(
     sectionOrder.every((idx) => idx >= 0) &&
@@ -1136,7 +1143,7 @@ async function checkBrowserJourneys() {
     const journeyPage = await journeyDesktop.newPage();
     await journeyPage.goto(`${siteBase}/demo`, { waitUntil: "domcontentloaded", timeout: 30_000 });
     await dismissCookieBanner(journeyPage);
-    const metaInsight = journeyPage.locator(".portfolioDecisionCard:visible").filter({ hasText: /META · 26%/ }).first();
+    const metaInsight = journeyPage.locator('.portfolioDecisionCard[data-candidate-id="single:META"]:visible').first();
     await metaInsight.waitFor({ timeout: 30_000 });
     const exploreMeta = metaInsight.locator("button:visible").filter({ hasText: /^Explore insight$/ }).first();
     await exploreMeta.click();

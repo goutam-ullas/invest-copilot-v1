@@ -56,6 +56,10 @@ const ANALYSIS_TERMINAL_SRC = readFileSync(
   join(__dirname, "..", "components", "screens", "AnalysisTerminal.tsx"),
   "utf8",
 );
+const COVERAGE_TABLE_SRC = readFileSync(
+  join(__dirname, "..", "components", "portfolio", "CoverageTable.tsx"),
+  "utf8",
+);
 const PLAN_SCREEN_SRC = readFileSync(
   join(__dirname, "..", "components", "screens", "PlanScreen.tsx"),
   "utf8",
@@ -427,17 +431,27 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
 
   it("keeps the portfolio page in investor workflow language", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain('label: "What changed"');
-    expect(PORTFOLIO_SCREEN_SRC).toContain('label: "What matters"');
     expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Holdings & reads"');
-    expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Open questions"');
     expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Exposure map"');
     expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Stress & risk"');
+    expect(PORTFOLIO_SCREEN_SRC).not.toContain('label: "What matters"');
+    expect(PORTFOLIO_SCREEN_SRC).not.toContain('label: "Open questions"');
     expect(PORTFOLIO_SCREEN_SRC).toContain(">What changed</h2>");
-    expect(PORTFOLIO_SCREEN_SRC).toContain(">What matters</h2>");
     expect(PORTFOLIO_SCREEN_SRC).toContain(">Holdings &amp; reads</h2>");
-    expect(ANALYSIS_TERMINAL_SRC).toContain('embedded ? "Open questions"');
     expect(ANALYSIS_TERMINAL_SRC).toContain('embedded ? "Exposure map"');
     expect(ANALYSIS_TERMINAL_SRC).toContain('embedded ? "Stress & risk"');
+    const embeddedBlock = ANALYSIS_TERMINAL_SRC.slice(
+      ANALYSIS_TERMINAL_SRC.indexOf("if (embedded)"),
+      ANALYSIS_TERMINAL_SRC.indexOf('<div className="anRoot">'),
+    );
+    expect(embeddedBlock).not.toContain("renderFindings()");
+    expect(COVERAGE_TABLE_SRC).toContain("coverageEvidenceFlag");
+  });
+
+  it("keeps the daily brief inside What changed instead of crowding the priorities workspace", () => {
+    const portfolioBody = PORTFOLIO_SCREEN_SRC.slice(PORTFOLIO_SCREEN_SRC.indexOf(">What changed</h2>"));
+    expect(portfolioBody.indexOf("<PortfolioDailyBriefPreview")).toBeGreaterThan(portfolioBody.indexOf("<WhatMovedYou"));
+    expect(portfolioBody.indexOf("<PortfolioDailyBriefPreview")).toBeLessThan(portfolioBody.indexOf(">Holdings &amp; reads</h2>"));
   });
 
   it("keeps the move timeline on the performance chart's selected period", () => {
@@ -451,7 +465,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
       PORTFOLIO_SCREEN_SRC.indexOf("const sectionEls"),
       PORTFOLIO_SCREEN_SRC.indexOf("const getScrollParents"),
     );
-    const order = ["overview", "health", "holdings", "findings", "exposure", "risk"]
+    const order = ["overview", "holdings", "exposure", "risk"]
       .map((id) => sectionEls.indexOf(`id: "${id}"`));
     expect(order.every((idx) => idx >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));

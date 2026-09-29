@@ -18,10 +18,11 @@ const designTokens = source("components/ds/tokens.ts");
 
 describe("Phase 6 product surface", () => {
   it("leads with dollars while keeping ratios and diagnostics behind detail views", () => {
-    expect(portfolio).toContain('className="portfolioImpactSummary"');
-    expect(portfolio).toContain("largestHoldingForImpact");
-    expect(portfolio).toContain('className="portfolioMeasurementDetails"');
-    expect(portfolio).toContain("How Dawo measured this");
+    expect(portfolio).toContain('className="portfolioActiveDecisionSummary"');
+    expect(portfolio).toContain("Capital affected");
+    expect(portfolio).toContain('className="portfolioPriorityEvidenceStack"');
+    expect(portfolio).toContain("Why Dawo prioritised it");
+    expect(portfolio).not.toContain(">What matters</h2>");
     expect(performance).toContain('className="portfolioPerformanceImpact"');
     expect(performance).toContain("Period change");
     expect(performance).toContain('className="portfolioMeasurementDetails portfolioPerformanceDetails"');

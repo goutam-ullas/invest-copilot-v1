@@ -1367,7 +1367,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
     return (
       <section className="rptSection">
         <h2 className="rptSectionTitle rd-display">
-          {embedded ? "Open questions" : dedupedFindings.length === 0 ? "All Clear" : "Findings"}
+          {dedupedFindings.length === 0 ? "All Clear" : "Findings"}
           {dedupedFindings.length > 0 && <span className="rptBadgeCount rd-num">{dedupedFindings.length}</span>}
         </h2>
         {dedupedFindings.length === 0 && (
@@ -1909,9 +1909,10 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
   // When `embedded` is true (PortfolioScreen is mounting us as the
   // middle sections of its unified surface), skip the jump-bar,
   // snapshot section, loading state, and outer scroll wrapper —
-  // PortfolioScreen owns all of that. We return just the four
-  // diagnostic sections so Portfolio's IntersectionObserver can pick
-  // them up by id and the jump-bar can scroll to them.
+  // PortfolioScreen owns all of that. Its priorities workspace already
+  // ranks the actionable findings, so embedded mode returns only the two
+  // deeper verification sections. The standalone Analysis screen keeps the
+  // full findings engine below.
   // ═══════════════════════════════════════════════════════════════════
   if (embedded) {
     if (dataLoading) return null;
@@ -1921,10 +1922,6 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
     // tiles sit together as one continuous "Overview" surface.
     return (
       <>
-        {/* Findings first. The metrics below are the evidence behind them,
-            not the answer — a Sharpe ratio is what a professional interprets
-            and a self-directed investor stares at. */}
-        <div id="findings" ref={setSectionRef("findings")}>{renderFindings()}</div>
         <div id="exposure" ref={setSectionRef("exposure")}>{renderExposure()}</div>
         <div id="risk" ref={setSectionRef("risk")}>{renderRiskSection()}</div>
       </>

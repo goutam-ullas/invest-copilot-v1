@@ -1337,6 +1337,27 @@ body.dawo-app-active .landing {
   line-height: 1.45;
 }
 
+.coverageEvidenceFlag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--tone-warn, #a66b00);
+  font-size: 0.72rem;
+  font-weight: 650;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.coverageEvidenceFlag::before {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+  flex: 0 0 auto;
+}
+
 @media (max-width: 768px) {
   .coverageTableFrame .landingStressTable td.coverageViewCell {
     min-width: 112px;

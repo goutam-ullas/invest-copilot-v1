@@ -20,6 +20,31 @@ const fmtDate = (d?: string | null) => {
   try { return new Date(d + "T00:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" }); } catch { return d; }
 };
 
+function forensicEvidence(detail?: string | null): { label: string; explanation: string } {
+  if (detail === "manipulation_flag") {
+    return {
+      label: "Accounting evidence",
+      explanation: "Review the receivables, margins, accruals, and sales-growth inputs before relying on reported earnings quality.",
+    };
+  }
+  if (detail === "quality_flag") {
+    return {
+      label: "Quality evidence",
+      explanation: "Review profitability, leverage, liquidity, and operating-efficiency inputs before relying on financial quality.",
+    };
+  }
+  if (detail === "accruals_flag") {
+    return {
+      label: "Cash-conversion evidence",
+      explanation: "Review cash conversion and working-capital drivers before relying on reported earnings quality.",
+    };
+  }
+  return {
+    label: "Evidence flag",
+    explanation: detail || "One of the financial-quality inputs needs a closer look.",
+  };
+}
+
 function fallbackCoverageFromHoldings(holdings?: EnrichedHolding[] | null): ConvictionCoverage | null {
   const rows = (holdings || []).filter((h) => h?.symbol);
   if (!rows.length) return null;
@@ -68,6 +93,9 @@ export function CoverageTable({
     isDemo: boolean;
   } | null>(null);
   const fallback = fallbackCoverageFromHoldings(fallbackHoldings);
+  const sourceHoldingBySymbol = new Map(
+    (fallbackHoldings || []).map((holding) => [(holding.symbol || "").toUpperCase(), holding]),
+  );
   useEffect(() => {
     if (initial) return;
     let alive = true;
@@ -118,6 +146,10 @@ export function CoverageTable({
           </thead>
           <tbody>
             {rows.map((h) => {
+              const sourceHolding = sourceHoldingBySymbol.get((h.symbol || "").toUpperCase());
+              const evidenceFlag = sourceHolding?.forensic_flag
+                ? forensicEvidence(sourceHolding.forensic_detail)
+                : null;
               const readConsistent = h.read_consistent !== false && (!h.read_consistency || h.read_consistency.status === "pass");
               const needs = readConsistent ? h.read?.common_growth_delta : null;
               const v = h.view;
@@ -159,6 +191,11 @@ export function CoverageTable({
                       {fmtW(h.weight_pct)}
                       {h.unrealized_pnl_pct != null ? <> · <span style={{ color: h.unrealized_pnl_pct >= 0 ? "var(--tone-good)" : "var(--tone-bad)" }}>{fmtPnl(h.unrealized_pnl_pct)}</span></> : null}
                     </span>
+                    {evidenceFlag ? (
+                      <span className="coverageEvidenceFlag" title={evidenceFlag.explanation}>
+                        {evidenceFlag.label}
+                      </span>
+                    ) : null}
                   </td>
                   <td style={{ minWidth: 220 }} title={needs != null ? `every priced growth line ${fmtPct(needs)} a year vs its trend for today's price to hold; at trend ${h.read?.trend_price?.toFixed(0) ?? "—"} vs spot ${h.read?.spot?.toFixed(0) ?? "—"}` : undefined}>
                     {!readConsistent ? (
