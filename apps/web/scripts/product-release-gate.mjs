@@ -777,6 +777,19 @@ function checkSourceProductShape() {
     ] }
   );
   assertBlock(
+    planScreen.includes('className="planDecisionQueue"') &&
+      planScreen.includes("DecisionFocusWorkspace") &&
+      planScreen.includes("How strong is the evidence?") &&
+      planScreen.includes("What still needs a choice?") &&
+      planScreen.includes("Examine the evidence or act when ready") &&
+      planScreen.includes("Tax and trading cost are priced after you choose what should change") &&
+      planScreen.includes('if (stage !== "lab") void goTo("lab");') &&
+      !planScreen.includes("<ActiveDecisionContext"),
+    "decisions_has_one_evidence_to_action_workspace",
+    "Decisions must keep priority selection, verification, and next steps in one focused workspace without repeating the active insight.",
+    { files: [rel(path.join(repoRoot, planPath))] }
+  );
+  assertBlock(
     !/Save readiness/i.test(decisionImpactPanel) &&
       !/Not chosen yet/i.test(decisionBrief) &&
       decisionImpactPanel.includes('label: "Decision record"') &&

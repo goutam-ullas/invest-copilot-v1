@@ -1186,27 +1186,17 @@ export function PlanScreen({
     if (candidate.type === "whole_mix") {
       setDraftTargetWeight(null);
       setReplacementMode("custom_mix");
-      if (stage !== "target") void goTo("target");
-      return;
-    }
-    if (candidate.type === "theme_cluster" || candidate.type === "risk_driver") {
+    } else if (candidate.type === "theme_cluster" || candidate.type === "risk_driver") {
       setDraftTargetWeight(null);
       setReplacementMode("custom_mix");
-      if (stage !== "lab") void goTo("lab");
-      return;
-    }
-    if (candidate.type === "single_name") {
+    } else if (candidate.type === "single_name") {
       setDraftTargetWeight(null);
       setReplacementMode("de_risk");
-      if (stage !== "lab") void goTo("lab");
-      return;
     }
-    if (candidate.type === "research_gap" && candidate.symbol && onOpenResearch) {
-      openDecisionResearch(candidate.symbol);
-      return;
-    }
+    // Selecting a priority changes the decision in focus. It should not commit
+    // the user to a target or send them away before they have examined why.
     if (stage !== "lab") void goTo("lab");
-  }, [goTo, onOpenResearch, openDecisionResearch, selectDecisionCandidate, stage]);
+  }, [goTo, selectDecisionCandidate, stage]);
 
   React.useEffect(() => {
     onAssistantContextChange?.(decisionAssistantContext);
@@ -1268,7 +1258,7 @@ export function PlanScreen({
       </div>
 
       <div style={{ paddingTop: 20, paddingBottom: 64, display: "grid", gap: SPACE.lg }}>
-        {activeDecisionCandidate && !decisionIntent && !taxMapFirstMode && (
+        {activeDecisionCandidate && stage !== "lab" && !decisionIntent && !taxMapFirstMode && (
           <DecisionContinuityBar
             candidate={activeDecisionCandidate}
             impact={decisionImpact}
@@ -1293,7 +1283,30 @@ export function PlanScreen({
             onAsk={onAskDawo ? (candidate) => onAskDawo(`Why is this decision worth reviewing first?\n\nDecision: ${candidate.title}\nReason: ${candidate.reason}\nUse my portfolio, research coverage, risk, related exposure, and tax context. Research only, not advice.`) : undefined}
           />
         )}
-        {!taxMapFirstMode && (
+        {stage === "lab" && activeDecisionCandidate && !decisionIntent && !taxMapFirstMode && (
+          <DecisionFocusWorkspace
+            candidate={activeDecisionCandidate}
+            candidates={decisionCandidates}
+            impact={decisionImpact}
+            holdings={enrichedHoldings}
+            risk={riskContext}
+            hasTarget={activeDecisionHasTarget}
+            onChooseTarget={() => {
+              if (isPortfolioScopeDecision) {
+                setDraftTargetWeight(null);
+                setReplacementMode("custom_mix");
+              }
+              void goTo("target");
+            }}
+            onOpenResearch={onOpenResearch ? openDecisionResearch : undefined}
+            onAsk={onAskDawo
+              ? () => onAskDawo(`Help me examine this portfolio decision before I act.\n\nDecision: ${activeDecisionCandidate.title}\nQuestion: ${decisionContextCopy(activeDecisionCandidate).question}\nShow the portfolio evidence, what is still uncertain, and what would change the conclusion. Research only, not advice.`)
+              : undefined}
+            onReset={isDemoSession ? resetSamplePlan : undefined}
+            resetting={resettingSamplePlan}
+          />
+        )}
+        {!activeDecisionCandidate && !taxMapFirstMode && (
           <DecisionStageLede
             stage={stage}
             candidate={activeDecisionCandidate}
@@ -1312,23 +1325,7 @@ export function PlanScreen({
             resetting={resettingSamplePlan}
           />
         )}
-        {stage === "lab" && activeDecisionCandidate && isPortfolioScopeDecision && !decisionIntent && !taxMapFirstMode && (
-          <ActiveDecisionContext
-            candidate={activeDecisionCandidate}
-            onWork={() => {
-              setDraftTargetWeight(null);
-              setReplacementMode("custom_mix");
-              void goTo("target");
-            }}
-            onOpenResearch={activeDecisionCandidate.symbols[0]
-              ? () => openDecisionResearch(activeDecisionCandidate.symbols[0]!)
-              : undefined}
-            onAsk={onAskDawo
-              ? () => onAskDawo(`Help me understand this portfolio decision.\n\nDecision: ${activeDecisionCandidate.title}\nQuestion: ${decisionContextCopy(activeDecisionCandidate).question}\nUse the combined exposure and the held names, not a single-name fallback.`)
-              : undefined}
-          />
-        )}
-        {!taxMapFirstMode && !awaitingSelectedDecision && (
+        {!activeDecisionCandidate && !taxMapFirstMode && !awaitingSelectedDecision && (
           <DecisionBrief
             plan={plan}
             impact={decisionImpact}
@@ -1347,7 +1344,7 @@ export function PlanScreen({
               : undefined}
           />
         )}
-        {stage === "lab" && !decisionIntent && !taxMapFirstMode && hasConcentrationDecision && (
+        {stage === "lab" && !activeDecisionCandidate && !decisionIntent && !taxMapFirstMode && hasConcentrationDecision && (
           <DecisionUnderstandingPanel
             impact={decisionImpact}
             taxCost={taxCostSignal}
@@ -1749,70 +1746,246 @@ function decisionContextCopy(candidate: WorkspaceDecisionCandidate): {
   };
 }
 
-function ActiveDecisionContext({
+type DecisionCorrelationPair = {
+  first: string;
+  second: string;
+  correlation: number;
+};
+
+function decisionCorrelationPairs(
+  symbols: string[],
+  matrix: PortfolioRiskAnalyticsResponse["correlation_matrix"],
+): DecisionCorrelationPair[] {
+  if (!matrix || symbols.length < 2) return [];
+  const pairs: DecisionCorrelationPair[] = [];
+  for (let firstIndex = 0; firstIndex < symbols.length; firstIndex += 1) {
+    for (let secondIndex = firstIndex + 1; secondIndex < symbols.length; secondIndex += 1) {
+      const first = symbols[firstIndex];
+      const second = symbols[secondIndex];
+      const rowKey = Object.keys(matrix).find((key) => key.toUpperCase() === first);
+      const row = rowKey ? matrix[rowKey] : null;
+      const valueKey = row ? Object.keys(row).find((key) => key.toUpperCase() === second) : null;
+      const value = valueKey && row ? Number(row[valueKey]) : Number.NaN;
+      if (Number.isFinite(value)) pairs.push({ first, second, correlation: value });
+    }
+  }
+  return pairs.sort((a, b) => b.correlation - a.correlation);
+}
+
+function decisionCorrelationRead(value: number): string {
+  if (value >= 0.8) return "Strongly related";
+  if (value >= 0.6) return "Meaningfully related";
+  if (value >= 0.3) return "Some shared movement";
+  return "Limited shared movement";
+}
+
+function decisionGapCopy(gap: string): string {
+  const normalized = gap.toLowerCase();
+  if (normalized.includes("tax estimate") || normalized.includes("tax lot")) {
+    return "Tax and trading cost are priced after you choose what should change; they do not prevent you from examining the exposure now.";
+  }
+  return gap.endsWith(".") ? gap : `${gap}.`;
+}
+
+function DecisionFocusWorkspace({
   candidate,
-  onWork,
+  candidates,
+  impact,
+  holdings,
+  risk,
+  hasTarget,
+  onChooseTarget,
   onOpenResearch,
   onAsk,
+  onReset,
+  resetting = false,
 }: {
   candidate: WorkspaceDecisionCandidate;
-  onWork: () => void;
-  onOpenResearch?: () => void;
+  candidates: WorkspaceDecisionCandidate[];
+  impact: ReturnType<typeof buildPlanDecisionImpact>;
+  holdings: EnrichedHolding[] | null;
+  risk: PortfolioRiskAnalyticsResponse | null;
+  hasTarget: boolean;
+  onChooseTarget: () => void;
+  onOpenResearch?: (symbol: string) => void;
   onAsk?: () => void;
+  onReset?: () => void;
+  resetting?: boolean;
 }) {
   const copy = decisionContextCopy(candidate);
-  const symbols = candidate.symbols.slice(0, 5);
+  const rankIndex = candidates.findIndex((item) => item.id === candidate.id);
+  const rank = rankIndex >= 0 ? rankIndex + 1 : 1;
+  const symbols = candidate.symbols.map((symbol) => symbol.toUpperCase()).filter(Boolean).slice(0, 6);
+  const bySymbol = new Map((holdings ?? []).map((holding) => [(holding.symbol || "").toUpperCase(), holding]));
+  const selectedHoldings = symbols
+    .map((symbol) => bySymbol.get(symbol))
+    .filter((holding): holding is EnrichedHolding => Boolean(holding));
+  const combinedValue = selectedHoldings.reduce((sum, holding) => sum + Number(holding.mkt_value ?? 0), 0);
+  const capitalValue = candidate.dollarValue ?? (combinedValue > 0 ? combinedValue : impact.dollarsKept);
+  const weight = candidate.weightPct != null
+    ? pct(candidate.weightPct / 100, 1)
+    : impact.currentWeight != null
+      ? pct(impact.currentWeight, 1)
+      : "Portfolio-wide";
+  const correlationPairs = decisionCorrelationPairs(symbols, risk?.correlation_matrix ?? null);
+  const averageCorrelation = correlationPairs.length > 0
+    ? correlationPairs.reduce((sum, pair) => sum + pair.correlation, 0) / correlationPairs.length
+    : null;
+  const evidenceLabel = averageCorrelation != null
+    ? `${averageCorrelation.toFixed(2)} average`
+    : symbols.length > 1
+      ? `${symbols.length} related names`
+      : impact.evidence.label;
+  const headline = candidate.insight?.headline ?? copy.title;
+  const body = candidate.insight?.whyItMatters ?? copy.body;
+  const primarySymbol = candidate.symbol ?? symbols[0] ?? null;
+  const portfolioScope = candidate.type === "theme_cluster" || candidate.type === "risk_driver" || candidate.type === "whole_mix";
+  const primaryAction = portfolioScope ? "Shape target mix" : "Choose intentional size";
+  const unresolved = hasTarget
+    ? impact.dataGaps.map(decisionGapCopy)
+    : [
+        portfolioScope
+          ? "Choose the mix you would own on purpose. Dawo can then compare the tax, timing, and exposure routes to reach it."
+          : "Choose the position size you would own on purpose. Dawo can then price the capital moved and available routes.",
+        ...impact.dataGaps.map(decisionGapCopy),
+      ];
+
   return (
-    <Card>
-      <div data-active-plan-decision style={{ display: "grid", gap: SPACE.md }}>
-        <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "start" }}>
-          <div style={{ display: "grid", gap: 5, minWidth: 260, flex: "1 1 520px" }}>
-            <div style={TYPE.microLabel}>Selected decision</div>
-            <div style={{ ...TYPE.bodyStrong, fontSize: "1.02rem", lineHeight: 1.35 }}>{copy.title}</div>
-            <div style={{ ...TYPE.caption, lineHeight: 1.55, maxWidth: "76ch" }}>{copy.body}</div>
+    <section
+      className="portfolioActiveDecisionLens planDecisionFocus"
+      aria-label="Decision in focus"
+      data-active-plan-decision
+    >
+      <div className="portfolioActiveDecisionMain">
+        <div className="portfolioActiveDecisionKicker">
+          Understanding priority {rank} of {Math.max(candidates.length, 1)}
+        </div>
+        <h1 className="portfolioActiveDecisionTitle rd-display">{headline}</h1>
+        <p className="portfolioActiveDecisionBody">{body}</p>
+
+        <div className="portfolioActiveDecisionSummary" aria-label="Decision impact summary">
+          <div>
+            <span>{portfolioScope ? "Combined weight" : "Portfolio weight"}</span>
+            <strong className="rd-num">{weight}</strong>
           </div>
-          {symbols.length > 0 && (
-            <div style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "flex-end", maxWidth: 360 }}>
-              {symbols.map((symbol) => (
-                <span key={symbol} style={{ ...queueTag, color: "var(--text)", background: "var(--card2)" }}>{symbol}</span>
-              ))}
+          <div>
+            <span>Capital affected</span>
+            <strong className="rd-num">{capitalValue != null ? money(capitalValue, impact.currency) : "—"}</strong>
+          </div>
+          <div>
+            <span>Evidence to examine</span>
+            <strong>{evidenceLabel}</strong>
+          </div>
+        </div>
+
+        <div className="portfolioPriorityEvidenceStack">
+          <details className="portfolioPriorityEvidenceSection" open>
+            <summary>
+              <span>What Dawo is seeing</span>
+              <strong>{symbols.length || 1} {symbols.length === 1 ? "name" : "names"}</strong>
+            </summary>
+            <div className="portfolioPriorityEvidenceBody">
+              <p>{candidate.reason} {copy.question}</p>
+              {symbols.length > 0 && (
+                <div className="portfolioPriorityHoldingList">
+                  {symbols.map((symbol) => {
+                    const holding = bySymbol.get(symbol);
+                    const holdingWeight = holdingWeightForFocus(holding, holdings);
+                    return (
+                      <button key={symbol} type="button" onClick={() => onOpenResearch?.(symbol)} disabled={!onOpenResearch}>
+                        <strong>{symbol}</strong>
+                        <span>{holdingWeight != null ? `${pct(holdingWeight, 1)} of portfolio` : "Open company evidence"}</span>
+                        <b className="rd-num">{holding?.mkt_value != null ? money(Number(holding.mkt_value), impact.currency) : "Read"}</b>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          )}
-        </div>
+          </details>
 
-        <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))" }}>
-          <DecisionContextTile label="Question" body={copy.question} />
-          <DecisionContextTile label="Use next" body={copy.next} />
-          <DecisionContextTile label="Watch later" body={copy.watch} />
-        </div>
+          <details className="portfolioPriorityEvidenceSection">
+            <summary>
+              <span>How strong is the evidence?</span>
+              <strong>{evidenceLabel}</strong>
+            </summary>
+            <div className="portfolioPriorityEvidenceBody">
+              {correlationPairs.length > 0 ? (
+                <>
+                  <div className="portfolioPriorityCorrelationList">
+                    {correlationPairs.slice(0, 6).map((pair) => (
+                      <div key={`${pair.first}-${pair.second}`}>
+                        <strong>{pair.first} + {pair.second}</strong>
+                        <span>{decisionCorrelationRead(pair.correlation)}</span>
+                        <b className="rd-num">{pair.correlation.toFixed(2)}</b>
+                      </div>
+                    ))}
+                  </div>
+                  <p>
+                    Daily-return correlation uses {risk?.days_used ? `${risk.days_used} trading days` : "the available overlapping history"}. The shared exposure identifies why the names belong together; correlation shows how closely they have moved.
+                  </p>
+                </>
+              ) : (
+                <p>{impact.evidence.detail} {symbols.length > 1 ? "Pair-level correlation appears when enough overlapping price history is available." : "Open the company read to inspect the assumptions and reported evidence behind the current view."}</p>
+              )}
+              <div className="portfolioActiveDecisionEvidence">
+                {candidate.evidence.map((item) => (
+                  <span key={`${candidate.id}-focus-${item.label}`} className={`portfolioDecisionEvidenceChip portfolioDecisionEvidenceChip-${item.tone}`} title={item.detail}>
+                    {item.label}: <b>{item.value}</b>
+                  </span>
+                ))}
+              </div>
+            </div>
+          </details>
 
-        {candidate.evidence.length > 0 && (
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {candidate.evidence.slice(0, 4).map((item) => (
-              <span key={`${candidate.id}-active-${item.label}`} title={item.detail} style={queueEvidenceChip(item.tone)}>
-                {item.label}: <b>{item.value}</b>
-              </span>
+          <details className="portfolioPriorityEvidenceSection">
+            <summary>
+              <span>What still needs a choice?</span>
+              <strong>{hasTarget ? (impact.dataGaps.length ? `${impact.dataGaps.length} input${impact.dataGaps.length === 1 ? "" : "s"}` : "Ready to compare") : "Target first"}</strong>
+            </summary>
+            <div className="portfolioPriorityEvidenceBody">
+              {unresolved.map((item, index) => <p key={`${candidate.id}-gap-${index}`}>{item}</p>)}
+              <p>{copy.next}</p>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <aside className="portfolioActiveDecisionActions" aria-label={`Next steps for ${candidate.title}`}>
+        <div className="portfolioPriorityActionHeader">
+          <span>Next step</span>
+          <strong>Examine the evidence or act when ready</strong>
+        </div>
+        <button type="button" className="portfolioActiveDecisionPrimary" onClick={onChooseTarget}>
+          <span>{primaryAction}</span>
+          <small>Choose what should change before Dawo prices the route</small>
+        </button>
+        {primarySymbol && onOpenResearch && (
+          <button type="button" className="portfolioActiveDecisionSecondary" onClick={() => onOpenResearch(primarySymbol)}>
+            <span>{symbols.length > 1 ? `Review ${symbols.length} company reads` : `Open ${primarySymbol} read`}</span>
+            <small>Inspect the assumptions and reported evidence behind the priority</small>
+          </button>
+        )}
+        {onAsk && (
+          <button type="button" className="portfolioActiveDecisionSecondary" onClick={onAsk}>
+            <span>Ask Dawo to explain it</span>
+            <small>Challenge the ranking, evidence, and remaining uncertainty</small>
+          </button>
+        )}
+        {symbols.length > 1 && onOpenResearch && (
+          <div className="portfolioActiveDecisionNames" aria-label="Open a company read from this decision">
+            {symbols.map((symbol) => (
+              <button key={symbol} type="button" onClick={() => onOpenResearch(symbol)}>{symbol}</button>
             ))}
           </div>
         )}
-
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-          <button type="button" onClick={onWork} style={{ ...queueButton, background: "var(--accent)", borderColor: "var(--accent)", color: "#fff" }}>
-            {copy.workLabel}
+        {onReset && (
+          <button type="button" className="planDecisionReset" onClick={onReset} disabled={resetting}>
+            {resetting ? "Resetting sample..." : "Reset sample decision"}
           </button>
-          {onOpenResearch && (
-            <button type="button" onClick={onOpenResearch} style={queueButtonSecondary}>
-              Open read
-            </button>
-          )}
-          {onAsk && (
-            <button type="button" onClick={onAsk} style={queueButtonSecondary}>
-              Ask Dawo why
-            </button>
-          )}
-        </div>
-      </div>
-    </Card>
+        )}
+      </aside>
+    </section>
   );
 }
 
@@ -1855,133 +2028,105 @@ function DecisionQueue({
   onRestore?: () => void;
   onAsk?: (candidate: WorkspaceDecisionCandidate) => void;
 }) {
-  const lead = candidates[0];
-  const active = candidates.find((candidate) => candidate.id === activeId) ?? null;
-  const rankingContext = active && lead && active.id !== lead.id
-    ? ` You opened ${active.title}. Dawo ranked ${lead.title} first, but this workspace stays on ${active.title} until you choose another decision.`
-    : lead
-      ? ` Dawo ranked ${lead.title} first.`
-      : "";
+  const carouselRef = React.useRef<HTMLDivElement>(null);
+  const priorityCandidateOrder = candidates.slice(0, 3).map((candidate) => candidate.id).join("|");
+  React.useEffect(() => {
+    const carousel = carouselRef.current;
+    if (!carousel || !activeId || typeof window === "undefined" || !window.matchMedia("(max-width: 900px)").matches) return;
+    const activeCard = Array.from(carousel.querySelectorAll<HTMLElement>("[data-candidate-id]"))
+      .find((card) => card.dataset.candidateId === activeId);
+    if (!activeCard) return;
+    carousel.scrollTo({
+      left: activeCard.offsetLeft - carousel.offsetLeft,
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
+  }, [activeId, priorityCandidateOrder]);
   const pinned = new Set(pinnedIds ?? []);
   const priorityCandidates = candidates.slice(0, 3);
   const reviewCandidates = candidates.slice(3);
+  const scrollCarousel = (direction: -1 | 1) => {
+    carouselRef.current?.scrollBy({
+      left: direction * Math.max(280, carouselRef.current.clientWidth * 0.8),
+      behavior: "smooth",
+    });
+  };
   return (
-    <Card>
-      <div style={{ display: "grid", gap: SPACE.md }}>
-        <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
-          <div style={{ display: "grid", gap: 5, minWidth: 260, flex: "1 1 520px" }}>
-            <div style={TYPE.microLabel}>Needs attention</div>
-            <div style={{ ...TYPE.bodyStrong, fontSize: "1rem", lineHeight: 1.4 }}>
-              Choose from the three decisions most likely to change the portfolio.
-            </div>
-            <div style={{ ...TYPE.caption, lineHeight: 1.55, maxWidth: "78ch" }}>
-              Dawo ranked the places where size, evidence, tax, related exposure, or risk can change the next step.
-              {rankingContext}
-            </div>
-          </div>
-          <div style={{ display: "grid", gap: 6, justifyItems: "end", maxWidth: 280 }}>
-            <div style={{ ...TYPE.caption, color: "var(--muted)", lineHeight: 1.45, textAlign: "right" }}>
-              Choose a starting point. The read and controls below update around that decision.
-            </div>
-            {hiddenCount > 0 && onRestore && (
-              <button type="button" onClick={onRestore} style={queueButtonSecondary}>
-                Restore {hiddenCount}
-              </button>
-            )}
-          </div>
+    <section className="planDecisionQueue" aria-label="Portfolio decisions worth reviewing">
+      <div className="planDecisionQueueHeader">
+        <div>
+          <strong>Decision queue</strong>
+          <span>Choose any priority to examine it without committing to an action.</span>
         </div>
+        <div className="planDecisionQueueTools">
+          {priorityCandidates.length > 1 && (
+            <div className="portfolioDecisionCarouselControls" aria-label="Browse decision priorities">
+              <button type="button" onClick={() => scrollCarousel(-1)} title="Previous priority" aria-label="Previous priority">←</button>
+              <button type="button" onClick={() => scrollCarousel(1)} title="Next priority" aria-label="Next priority">→</button>
+            </div>
+          )}
+          {hiddenCount > 0 && onRestore && (
+            <button type="button" className="portfolioDecisionInboxGhost" onClick={onRestore}>Restore {hiddenCount}</button>
+          )}
+        </div>
+      </div>
 
-        {candidates.length === 0 ? (
-          <div style={{ ...TYPE.caption, color: "var(--text-2)", lineHeight: 1.5 }}>
-            All current decision candidates are set aside for now. Restore them when you want Dawo to rebuild the starting queue.
-          </div>
-        ) : (
+      {candidates.length === 0 ? (
+        <div className="portfolioDecisionInboxEmpty">
+          All current decision candidates are set aside. Restore them when you want Dawo to rebuild the queue.
+        </div>
+      ) : (
         <>
-         <div
-           className="planDecisionQueueGrid"
-           role="list"
-           aria-label="Ranked plan decisions"
-           tabIndex={0}
-         >
+        <div
+          ref={carouselRef}
+          className="planDecisionQueueGrid portfolioDecisionInboxGrid"
+          role="list"
+          aria-label="Ranked plan decisions"
+          tabIndex={0}
+        >
           {priorityCandidates.map((candidate, index) => {
             const active = activeId === candidate.id;
             const isPinned = pinned.has(candidate.id);
             return (
-              <div
+              <article
                 key={candidate.id}
                 role="listitem"
-                style={{
-                  border: `1px solid ${active ? "var(--accent)" : "var(--border-soft)"}`,
-                  borderRadius: 8,
-                  background: active ? "var(--accent-bg, rgba(26,143,212,0.12))" : "var(--card2)",
-                  padding: 10,
-                  display: "grid",
-                  gap: 9,
-                  minWidth: 0,
-                }}
+                data-candidate-id={candidate.id}
+                className={`portfolioDecisionCard planDecisionQueueCard${active ? " portfolioDecisionCardActive" : ""}`}
               >
-                <div style={{ display: "grid", gap: 3 }}>
-                  <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                    <span style={{ ...TYPE.microLabel, color: active ? "var(--accent-text)" : "var(--muted)" }}>
-                      {index === 0 ? "Dawo's first" : `Priority ${index + 1}`}
-                    </span>
-                    {active && (
-                      <span style={{ ...queueTag, color: "var(--accent-text)", borderColor: "var(--accent-border, rgba(26,143,212,0.32))" }}>
-                        Active
-                      </span>
-                    )}
-                    {isPinned && (
-                      <span style={{ ...queueTag, color: "var(--accent-text)", borderColor: "var(--accent-border, rgba(26,143,212,0.32))" }}>
-                        Kept first
-                      </span>
-                    )}
+                <div className="portfolioDecisionCardTop">
+                  <div>
+                    <div className="portfolioDecisionCardKicker">{index === 0 ? "Recommended first" : `Priority ${index + 1}`}</div>
+                    <h2 className="portfolioDecisionCardTitle">{candidate.title}</h2>
                   </div>
-                  <div style={{ ...TYPE.bodyStrong, lineHeight: 1.35 }}>{candidate.title}</div>
-                  <div style={{ ...TYPE.caption, lineHeight: 1.45 }}>{candidate.reason}</div>
+                  {active && <span className="portfolioDecisionCardBadge">In focus</span>}
+                  {isPinned && <span className="portfolioDecisionCardBadge">Kept first</span>}
                 </div>
-
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {candidate.evidence.slice(0, 3).map((item) => (
-                    <span key={`${candidate.id}-${item.label}`} title={item.detail} style={queueEvidenceChip(item.tone)}>
+                <p className="portfolioDecisionCardReason">{candidate.reason}</p>
+                <div className="portfolioDecisionEvidence">
+                  {candidate.evidence.slice(0, 2).map((item) => (
+                    <span key={`${candidate.id}-${item.label}`} title={item.detail} className={`portfolioDecisionEvidenceChip portfolioDecisionEvidenceChip-${item.tone}`}>
                       {item.label}: <b>{item.value}</b>
                     </span>
                   ))}
                 </div>
-
-                <div style={{ display: "flex", gap: 7, flexWrap: "wrap", alignItems: "center" }}>
-                  <button
-                    type="button"
-                    onClick={() => onSelect(candidate)}
-                    style={{
-                      ...queueButton,
-                      background: active ? "var(--accent)" : "var(--accent-bg, rgba(26,143,212,0.12))",
-                      color: active ? "#fff" : "var(--accent-text)",
-                      borderColor: active ? "var(--accent)" : "var(--accent-border, rgba(26,143,212,0.32))",
-                    }}
-                  >
-                    {active ? "Selected" : candidate.actionLabel}
+                <div className="portfolioDecisionCardActions">
+                  <button type="button" className="portfolioDecisionActionPrimary" aria-pressed={active} onClick={() => onSelect(candidate)}>
+                    {active ? "In focus" : "Explore"}
                   </button>
-                  {onAsk && (
-                    <button type="button" onClick={() => onAsk(candidate)} style={queueButtonSecondary}>
-                      Ask Dawo
-                    </button>
-                  )}
-                  {onPin && onUnpin && (
-                    <button
-                      type="button"
-                      onClick={() => isPinned ? onUnpin(candidate) : onPin(candidate)}
-                      style={queueButtonSecondary}
-                    >
-                      {isPinned ? "Let Dawo choose" : "Keep first"}
-                    </button>
-                  )}
-                  {onHide && (
-                    <button type="button" onClick={() => onHide(candidate)} style={queueButtonSecondary}>
-                      Not now
-                    </button>
-                  )}
+                  <details className="portfolioDecisionMore">
+                    <summary>More</summary>
+                    <div className="portfolioDecisionMoreMenu">
+                      {onAsk && <button type="button" onClick={() => onAsk(candidate)}>Ask why</button>}
+                      {onPin && onUnpin && (
+                        <button type="button" onClick={() => isPinned ? onUnpin(candidate) : onPin(candidate)}>
+                          {isPinned ? "Let Dawo choose" : "Keep first"}
+                        </button>
+                      )}
+                      {onHide && <button type="button" onClick={() => onHide(candidate)}>Not now</button>}
+                    </div>
+                  </details>
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>
@@ -1999,69 +2144,17 @@ function DecisionQueue({
                     <strong>{candidate.title}</strong>
                     <span>{candidate.reason}</span>
                   </div>
-                  <button type="button" onClick={() => onSelect(candidate)} style={queueButtonSecondary}>
-                    {candidate.actionLabel}
-                  </button>
+                  <button type="button" onClick={() => onSelect(candidate)}>{candidate.actionLabel}</button>
                 </div>
               ))}
             </div>
           </details>
         )}
         </>
-        )}
-      </div>
-    </Card>
+      )}
+    </section>
   );
 }
-
-function queueEvidenceChip(tone: "neutral" | "focus" | "good" | "warn" | "bad"): React.CSSProperties {
-  const color =
-    tone === "good" ? "var(--tone-good)"
-      : tone === "warn" ? "var(--tone-warn)"
-        : tone === "bad" ? "var(--tone-bad)"
-          : tone === "focus" ? "var(--accent-text)"
-            : "var(--text-2)";
-  const background =
-    tone === "good" ? "var(--tone-good-bg-1)"
-      : tone === "warn" ? "var(--tone-warn-bg)"
-        : tone === "bad" ? "var(--tone-bad-bg)"
-          : tone === "focus" ? "var(--accent-bg, rgba(26,143,212,0.12))"
-            : "var(--card)";
-  return {
-    border: "1px solid var(--border-soft)",
-    borderRadius: 999,
-    background,
-    color,
-    padding: "3px 7px",
-    fontSize: "0.67rem",
-    lineHeight: 1.25,
-  };
-}
-
-const queueTag: React.CSSProperties = {
-  border: "1px solid var(--border-soft)",
-  borderRadius: 999,
-  padding: "2px 6px",
-  fontSize: "0.62rem",
-  fontWeight: 740,
-};
-
-const queueButton: React.CSSProperties = {
-  appearance: "none",
-  border: "1px solid var(--accent-border, rgba(26,143,212,0.32))",
-  borderRadius: 8,
-  padding: "7px 10px",
-  fontSize: "0.74rem",
-  fontWeight: 760,
-  cursor: "pointer",
-};
-
-const queueButtonSecondary: React.CSSProperties = {
-  ...queueButton,
-  background: "transparent",
-  borderColor: "var(--border-soft)",
-  color: "var(--text-2)",
-};
 
 function AssetMixPrompt({ onOpen }: { onOpen: () => void }) {
   return (

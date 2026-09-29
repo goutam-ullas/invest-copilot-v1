@@ -80,9 +80,11 @@ describe("Phase 6 product surface", () => {
     expect(plan).toContain('available: decisionTaxCostMap?.ok === true');
     expect(plan).toContain('if (selectedDecisionCandidateId && !insightsReady) return null;');
     expect(plan).toContain('() => awaitingSelectedDecision');
-    expect(plan).toContain('{!taxMapFirstMode && !awaitingSelectedDecision && (');
+    expect(plan).toContain('{!activeDecisionCandidate && !taxMapFirstMode && !awaitingSelectedDecision && (');
     expect(plan).toContain('title: `${candidate.title} is a combined exposure across');
-    expect(plan).toContain("<ActiveDecisionContext");
+    expect(plan).toContain("<DecisionFocusWorkspace");
+    expect(plan).toContain("How strong is the evidence?");
+    expect(plan).toContain("Tax and trading cost are priced after you choose what should change");
     expect(plan).toContain('setReplacementMode("custom_mix")');
     expect(plan).not.toContain("not a META sizing decision");
     expect(portfolio).toContain("rememberDecisionWorkspace({");

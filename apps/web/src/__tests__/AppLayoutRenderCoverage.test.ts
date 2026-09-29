@@ -727,8 +727,10 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PLAN_SCREEN_SRC).toContain("jumpToTargetBuilder");
     expect(PLAN_SCREEN_SRC).toContain("getTrueConcentration");
     expect(PLAN_SCREEN_SRC).toContain("getTransitionPath");
-    expect(PLAN_SCREEN_SRC).toContain("ActiveDecisionContext");
-    expect(PLAN_SCREEN_SRC).toContain("Selected decision");
+    expect(PLAN_SCREEN_SRC).toContain("DecisionFocusWorkspace");
+    expect(PLAN_SCREEN_SRC).toContain("Understanding priority");
+    expect(PLAN_SCREEN_SRC).toContain("How strong is the evidence?");
+    expect(PLAN_SCREEN_SRC).toContain("Examine the evidence or act when ready");
     expect(PLAN_SCREEN_SRC).toContain("data-active-plan-decision");
     expect(PLAN_ADAPTIVE_GUIDE_SRC).not.toContain("Portfolio-aware workflow");
     expect(PLAN_ADAPTIVE_GUIDE_SRC).toContain("data-plan-guide-primary");
@@ -838,8 +840,9 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
   });
 
   it("explains a selected decision when it differs from Dawo's top rank", () => {
-    expect(PLAN_SCREEN_SRC).toContain("You opened ${active.title}");
-    expect(PLAN_SCREEN_SRC).toContain("this workspace stays on ${active.title}");
+    expect(PLAN_SCREEN_SRC).toContain("const rankIndex = candidates.findIndex");
+    expect(PLAN_SCREEN_SRC).toContain("Understanding priority {rank}");
+    expect(PLAN_SCREEN_SRC).toContain("In focus");
     expect(PLAN_SCREEN_SRC).not.toContain("Dawo would start with ${lead.title}");
   });
 

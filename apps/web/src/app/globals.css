@@ -9924,6 +9924,89 @@ body.dawo-app-active .landing {
     font-size: 0.76rem;
   }
 }
+
+/* Decisions: the ranked chooser and the active decision form one workspace. */
+.planDecisionQueue {
+  display: grid;
+  gap: 9px;
+}
+.planDecisionQueueHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.planDecisionQueueHeader > div:first-child {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.planDecisionQueueHeader strong {
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+.planDecisionQueueHeader span {
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 1.4;
+}
+.planDecisionQueueTools {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.planDecisionQueueCard .portfolioDecisionCardReason {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.planDecisionFocus {
+  margin-top: 2px;
+}
+.planDecisionFocus .portfolioPriorityEvidenceBody > p + p {
+  margin-top: 2px;
+}
+.planDecisionReset {
+  appearance: none;
+  justify-self: start;
+  margin-top: 3px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.planDecisionReset:hover { color: var(--text); }
+.planDecisionReset:disabled { cursor: wait; opacity: 0.55; }
+
+@media (max-width: 900px) {
+  .planDecisionQueue .portfolioDecisionCarouselControls { display: flex; }
+  .planDecisionQueueGrid {
+    grid-template-columns: none !important;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(280px, 78vw);
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: thin;
+  }
+  .planDecisionQueueCard { scroll-snap-align: start; }
+}
+
+@media (max-width: 620px) {
+  .planDecisionQueueHeader { align-items: flex-start; }
+  .planDecisionQueueHeader > div:first-child { display: grid; gap: 2px; }
+  .planDecisionQueueGrid { grid-auto-columns: minmax(268px, 88vw); }
+}
 /* ── Portfolio Section Tabs (inside sticky header) ────────────── */
 .portfolioSectionTabs {
   display: flex;
@@ -16448,4 +16531,14 @@ body:has(.landingFocused) .consentBannerLink {
     grid-template-columns: minmax(76px, 0.7fr) minmax(0, 1fr) auto;
     gap: 8px;
   }
+}
+
+/* Keep the later-stage context strip as quiet as the portfolio workspace. */
+.planContinuityBar {
+  padding: 11px 2px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
 }
