@@ -208,6 +208,8 @@ function DecisionEvidenceBrief({
   const cleared = gap != null ? gap <= 0.005 : null;
   const current = decisionWeight(decision.current_weight);
   const target = decisionWeight(decision.target_weight);
+  const decisionSymbols = decision.symbols.filter(Boolean);
+  const isMultiNameDecision = decisionSymbols.length > 1;
   const isTrim = decision.current_weight != null && decision.target_weight != null && decision.target_weight < decision.current_weight;
   const isIncrease = decision.current_weight != null && decision.target_weight != null && decision.target_weight > decision.current_weight;
   const metricMeta = `Source: ${source} · Period: ${readableDate(period)} · Checked: ${checked}`;
@@ -232,6 +234,9 @@ function DecisionEvidenceBrief({
     }
     if (cleared === true && isTrim) {
       return `The latest print supports the operating case; reducing${weights} is therefore a concentration choice, not an evidence-gap conclusion.`;
+    }
+    if (current && isMultiNameDecision) {
+      return `${decision.title} covers ${current} of the portfolio across ${decisionSymbols.length} names. This ${symbol} read tests whether ${symbol} is earning its place inside that exposure.`;
     }
     if (current) {
       return `${symbol} is currently ${current} of the portfolio. The evidence read above shows whether that concentration is earning its place.`;
@@ -276,7 +281,15 @@ function DecisionEvidenceBrief({
     {
       label: "How the evidence affects proposed size",
       value: position,
-      detail: current && target ? `Current position ${current} · Proposed target ${target}` : current ? `Current position ${current}` : target ? `Proposed target ${target}` : "No position weights are attached to this decision.",
+      detail: current && isMultiNameDecision
+        ? `Decision exposure ${current} · ${decisionSymbols.length} names`
+        : current && target
+          ? `Current position ${current} · Proposed target ${target}`
+          : current
+            ? `Current position ${current}`
+            : target
+              ? `Proposed target ${target}`
+              : "No position weights are attached to this decision.",
       meta: "Source: Active portfolio decision · Period: Current decision · Checked: this session",
     },
     {

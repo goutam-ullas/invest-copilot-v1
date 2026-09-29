@@ -156,6 +156,26 @@ describe("ConsultationPage states", () => {
     expect(screen.getByText(/next report date is not published in this feed/i)).toBeTruthy();
     expect(screen.queryByTestId("executive-read")).toBeNull();
   });
+  it("labels a multi-name decision weight as exposure rather than the opened symbol's weight", () => {
+    render(<ConsultationPage
+      symbol="TSM"
+      initial={base}
+      decision={{
+        candidate_id: "theme_high_growth",
+        title: "High Growth · 42%",
+        question: "Does the cluster still deserve this much capital?",
+        symbols: ["TSM", "MSFT", "NVDA", "AVGO"],
+        current_weight: 0.423,
+        target_weight: null,
+        stage: "lab",
+      }}
+    />);
+
+    expect(screen.getByText(/High Growth · 42% covers 42\.3% of the portfolio across 4 names/)).toBeTruthy();
+    expect(screen.getByText(/This TSM read tests whether TSM is earning its place inside that exposure/)).toBeTruthy();
+    expect(screen.getByText("Decision exposure 42.3% · 4 names")).toBeTruthy();
+    expect(screen.queryByText(/TSM is currently 42\.3% of the portfolio/)).toBeNull();
+  });
   it("unreviewed structure is labelled", () => {
     render(<ConsultationPage symbol="ACME" initial={base} />);
     expect(screen.getByText(/Unreviewed structure/)).toBeTruthy();
