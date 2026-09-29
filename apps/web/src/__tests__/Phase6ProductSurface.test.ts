@@ -31,7 +31,7 @@ describe("Phase 6 product surface", () => {
   it("makes three decisions dominant and moves the remainder into a review queue", () => {
     expect(portfolio).toContain("const priorityCandidates = candidates.slice(0, 3)");
     expect(portfolio).toContain("const reviewCandidates = candidates.slice(3)");
-    expect(portfolio).toContain("Top three portfolio decisions");
+    expect(portfolio).toContain("Top portfolio insights");
     expect(plan).toContain("const priorityCandidates = candidates.slice(0, 3)");
     expect(plan).toContain("const reviewCandidates = candidates.slice(3)");
     expect(plan).toContain("Review queue");

@@ -16182,3 +16182,249 @@ body:has(.landingFocused) .consentBannerLink {
   .landingLedgerExampleHead { align-items: flex-start; }
   .landingTrustLinks { align-items: center; flex-direction: column; gap: 10px; }
 }
+
+/* Portfolio priorities: ranked chooser, progressive evidence, persistent actions. */
+.portfolioDecisionInbox {
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.portfolioDecisionCarouselControls {
+  display: none;
+  gap: 4px;
+  margin-left: auto;
+}
+.portfolioDecisionCarouselControls button {
+  width: 30px;
+  height: 30px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--border-soft, var(--border));
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.portfolioDecisionCarouselControls button:hover {
+  border-color: var(--border);
+  color: var(--text);
+}
+.portfolioActiveDecisionLens {
+  grid-template-columns: minmax(0, 1fr) minmax(270px, 0.34fr);
+  gap: 24px;
+  margin: 2px 0 0;
+  padding: 18px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+.portfolioActiveDecisionMain { gap: 10px; }
+.portfolioActiveDecisionSummary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 2px;
+  border-top: 1px solid var(--border-soft, var(--border));
+  border-bottom: 1px solid var(--border-soft, var(--border));
+}
+.portfolioActiveDecisionSummary > div {
+  min-width: 0;
+  padding: 10px 12px;
+}
+.portfolioActiveDecisionSummary > div + div {
+  border-left: 1px solid var(--border-soft, var(--border));
+}
+.portfolioActiveDecisionSummary span,
+.portfolioPriorityActionHeader span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.64rem;
+  font-weight: 720;
+  line-height: 1.2;
+}
+.portfolioActiveDecisionSummary strong {
+  display: block;
+  margin-top: 3px;
+  color: var(--text);
+  font-size: 1rem;
+  line-height: 1.2;
+}
+.portfolioPriorityEvidenceStack {
+  display: grid;
+  border-bottom: 1px solid var(--border-soft, var(--border));
+}
+.portfolioPriorityEvidenceSection {
+  border-top: 1px solid var(--border-soft, var(--border));
+}
+.portfolioPriorityEvidenceSection > summary {
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 2px;
+  list-style: none;
+  cursor: pointer;
+}
+.portfolioPriorityEvidenceSection > summary::-webkit-details-marker { display: none; }
+.portfolioPriorityEvidenceSection > summary::before {
+  content: "+";
+  width: 16px;
+  color: var(--accent-text, var(--accent));
+  font-size: 0.92rem;
+  line-height: 1;
+}
+.portfolioPriorityEvidenceSection[open] > summary::before { content: "−"; }
+.portfolioPriorityEvidenceSection > summary span {
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 720;
+}
+.portfolioPriorityEvidenceSection > summary strong {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.69rem;
+  font-weight: 620;
+}
+.portfolioPriorityEvidenceBody {
+  display: grid;
+  gap: 10px;
+  padding: 2px 2px 14px 18px;
+}
+.portfolioPriorityEvidenceBody > p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+.portfolioPriorityHoldingList,
+.portfolioPriorityCorrelationList {
+  display: grid;
+  gap: 0;
+  border-top: 1px solid var(--border-soft, var(--border));
+}
+.portfolioPriorityHoldingList button,
+.portfolioPriorityCorrelationList > div {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(80px, 0.55fr) minmax(120px, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 38px;
+  padding: 7px 2px;
+  border: 0;
+  border-bottom: 1px solid var(--border-soft, var(--border));
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.portfolioPriorityHoldingList button { cursor: pointer; }
+.portfolioPriorityHoldingList button:hover strong { color: var(--accent-text, var(--accent)); }
+.portfolioPriorityHoldingList strong,
+.portfolioPriorityCorrelationList strong {
+  font-size: 0.75rem;
+  font-weight: 720;
+}
+.portfolioPriorityHoldingList span,
+.portfolioPriorityCorrelationList span {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+.portfolioPriorityHoldingList b,
+.portfolioPriorityCorrelationList b {
+  color: var(--text);
+  font-size: 0.74rem;
+  font-weight: 720;
+  text-align: right;
+}
+.portfolioActiveDecisionActions {
+  position: sticky;
+  top: 76px;
+  align-self: start;
+  grid-column: auto;
+  display: grid;
+  gap: 7px;
+  padding-left: 18px;
+  border-left: 1px solid var(--border-soft, var(--border));
+}
+.portfolioPriorityActionHeader {
+  display: grid;
+  gap: 3px;
+  padding: 0 2px 5px;
+}
+.portfolioPriorityActionHeader strong {
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.portfolioActiveDecisionPrimary,
+.portfolioActiveDecisionSecondary {
+  width: 100%;
+  min-height: 48px;
+  display: grid;
+  gap: 2px;
+  align-content: center;
+  padding: 8px 10px;
+  text-align: left;
+}
+.portfolioActiveDecisionPrimary span,
+.portfolioActiveDecisionSecondary span {
+  font-size: 0.75rem;
+  font-weight: 760;
+}
+.portfolioActiveDecisionPrimary small,
+.portfolioActiveDecisionSecondary small {
+  font-size: 0.65rem;
+  font-weight: 520;
+  line-height: 1.35;
+  opacity: 0.78;
+}
+.portfolioActiveDecisionNames {
+  padding-top: 3px;
+}
+
+@media (max-width: 900px) {
+  .portfolioDecisionCarouselControls { display: flex; }
+  .portfolioDecisionInboxGrid {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(280px, 78vw);
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: thin;
+  }
+  .portfolioDecisionCard { scroll-snap-align: start; }
+  .portfolioActiveDecisionLens { grid-template-columns: minmax(0, 1fr); }
+  .portfolioActiveDecisionActions {
+    position: static;
+    padding: 14px 0 0;
+    border-top: 1px solid var(--border-soft, var(--border));
+    border-left: 0;
+  }
+}
+
+@media (max-width: 620px) {
+  .portfolioDecisionInbox { padding: 0; }
+  .portfolioDecisionInboxGrid {
+    grid-template-columns: none;
+    grid-auto-columns: minmax(268px, 88vw);
+  }
+  .portfolioActiveDecisionLens { padding: 15px 0; }
+  .portfolioActiveDecisionSummary { grid-template-columns: minmax(0, 1fr); }
+  .portfolioActiveDecisionSummary > div + div {
+    border-top: 1px solid var(--border-soft, var(--border));
+    border-left: 0;
+  }
+  .portfolioPriorityHoldingList button,
+  .portfolioPriorityCorrelationList > div {
+    grid-template-columns: minmax(76px, 0.7fr) minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+}

@@ -759,7 +759,7 @@ function checkSourceProductShape() {
   assertBlock(
     portfolio.includes("const priorityCandidates = candidates.slice(0, 3)") &&
       portfolio.includes("const reviewCandidates = candidates.slice(3)") &&
-      portfolio.includes('aria-label="Top three portfolio decisions"') &&
+      portfolio.includes('aria-label="Top portfolio insights"') &&
       planScreen.includes("const priorityCandidates = candidates.slice(0, 3)") &&
       planScreen.includes("const reviewCandidates = candidates.slice(3)") &&
       analysisTerminal.includes("const needsAttention") &&

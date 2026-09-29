@@ -1,7 +1,7 @@
 "use client";
 
 import { CoverageTable } from "@/components/portfolio/CoverageTable";
-import { useEffect, useState, useMemo, useRef, useCallback } from "react";
+import { useEffect, useState, useMemo, useRef, useCallback, type ReactNode } from "react";
 import {
   portfolioMetrics, portfolioEnrichedHoldings, portfolioPositions,
   portfolioRiskAnalytics, portfolioFactorExposure,
@@ -60,7 +60,7 @@ type Props = {
   // flows through Portfolio. We thread the callback to the embedded
   // <AnalysisTerminal embedded /> so the contract stays the same.
   onAnalysisDataReady?: (data: { positions: any[]; totalValue: number; attentionItems: any[]; missingSectors: string[] }) => void;
-  onOpenTaxCostMap?: () => void;
+  onOpenTaxCostMap?: (symbol?: string, currentWeight?: number) => void;
 };
 
 type SortKey = "weight" | "pnl" | "dayChange" | "value" | "symbol" | "qty";
@@ -1880,7 +1880,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const hasPortfolioForDecisionWorkspace = holdings.length > 0;
   const hasRealPortfolio = !sampleActive && !isSampleHoldings(holdings) && hasPortfolioForDecisionWorkspace;
   const showDecisionWorkspace = !holdingsOnly && (isDemoSession || hasPortfolioForDecisionWorkspace);
-  const handleDecisionCandidateSelect = (candidate: WorkspaceDecisionCandidate) => {
+  const rememberPortfolioDecisionCandidate = (candidate: WorkspaceDecisionCandidate) => {
     selectDecisionCandidate(candidate.id);
     const portfolioScope = candidate.type === "theme_cluster" || candidate.type === "risk_driver" || candidate.type === "whole_mix";
     rememberDecisionWorkspace({
@@ -1893,8 +1893,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       action: portfolioScope ? "reshape" : null,
       currentWeight: candidate.weightPct != null ? candidate.weightPct / 100 : null,
     });
+  };
+  const exploreDecisionCandidate = (candidate: WorkspaceDecisionCandidate) => {
+    rememberPortfolioDecisionCandidate(candidate);
     try {
-      trackEvent("portfolio_decision_candidate_selected", {
+      trackEvent("portfolio_decision_candidate_explored", {
         id: candidate.id,
         type: candidate.type,
         action: candidate.action,
@@ -1903,32 +1906,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         mode: isDemoSession ? "demo" : "real",
       });
     } catch { /* ignore analytics failures */ }
-    if (candidate.type === "research_gap" && candidate.symbol) {
-      onOpenResearch(candidate.symbol, {
-        source: "holding",
-        channel: "portfolio_decision_queue",
-        channel_reason: candidate.reason,
-        portfolio_tags: ["decision-candidate", "research-gap"],
-      });
-      return;
-    }
-    if (typeof window !== "undefined") {
-      window.location.hash = "strategy";
-    }
   };
   const openDecisionCandidateInPlan = (candidate: WorkspaceDecisionCandidate) => {
-    selectDecisionCandidate(candidate.id);
-    const portfolioScope = candidate.type === "theme_cluster" || candidate.type === "risk_driver" || candidate.type === "whole_mix";
-    rememberDecisionWorkspace({
-      candidateId: candidate.id,
-      candidateType: candidate.type,
-      title: candidate.title,
-      question: candidate.insight?.headline ?? candidate.reason,
-      symbols: candidate.symbols,
-      symbol: portfolioScope ? null : candidate.symbol ?? candidate.symbols[0] ?? null,
-      action: portfolioScope ? "reshape" : null,
-      currentWeight: candidate.weightPct != null ? candidate.weightPct / 100 : null,
-    });
+    rememberPortfolioDecisionCandidate(candidate);
     try {
       trackEvent("portfolio_active_decision_opened_in_plan", {
         id: candidate.id,
@@ -1940,6 +1920,23 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     if (typeof window !== "undefined") {
       window.location.hash = "strategy";
     }
+  };
+  const openDecisionCandidateTaxMap = (candidate: WorkspaceDecisionCandidate) => {
+    rememberPortfolioDecisionCandidate(candidate);
+    try {
+      trackEvent("portfolio_priority_tax_lots_opened", {
+        id: candidate.id,
+        type: candidate.type,
+        mode: isDemoSession ? "demo" : "real",
+      });
+    } catch { /* ignore analytics failures */ }
+    const lotSymbol = candidate.symbol ?? candidate.symbols[0] ?? null;
+    const lotHolding = lotSymbol
+      ? holdings.find((holding) => holding.symbol.toUpperCase() === lotSymbol.toUpperCase())
+      : undefined;
+    const currentWeight = lotHolding ? holdingWeightPct(lotHolding, totalValue) / 100 : undefined;
+    if (onOpenTaxCostMap) onOpenTaxCostMap(lotSymbol ?? undefined, currentWeight);
+    else openDecisionCandidateInPlan(candidate);
   };
   const askDecisionCandidate = (candidate: WorkspaceDecisionCandidate) => {
     askDawo(`Why is this portfolio decision worth reviewing first?\n\nDecision: ${candidate.title}\nReason: ${candidate.reason}\nUse my holdings, research coverage, risk, related exposure, and tax context. Research only, not advice.`);
@@ -2057,24 +2054,29 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             activeId={activeDecisionCandidate?.id ?? null}
             pinnedIds={preferences.pinnedDecisionCandidateIds}
             hiddenCount={hiddenDecisionCandidateCount}
-            onSelect={handleDecisionCandidateSelect}
+            onSelect={exploreDecisionCandidate}
             onPin={(candidate) => pinDecisionCandidate(candidate.id)}
             onUnpin={(candidate) => unpinDecisionCandidate(candidate.id)}
             onHide={(candidate) => hideDecisionCandidate(candidate.id)}
             onRestore={showAllDecisionCandidates}
-            onOpenResearch={onOpenResearch}
             onAsk={askDecisionCandidate}
+            detail={activeDecisionCandidate ? (
+              <PortfolioActiveDecisionLens
+                candidate={activeDecisionCandidate}
+                holdings={holdings}
+                totalValue={totalValue}
+                taxSplitBySymbol={taxSplitBySymbol}
+                risk={risk}
+                rank={decisionCandidates.findIndex((candidate) => candidate.id === activeDecisionCandidate.id) + 1}
+                totalPriorities={decisionCandidates.length}
+                nextCandidate={decisionCandidates[decisionCandidates.findIndex((candidate) => candidate.id === activeDecisionCandidate.id) + 1] ?? null}
+                onOpenPlan={() => openDecisionCandidateInPlan(activeDecisionCandidate)}
+                onOpenTaxCostMap={() => openDecisionCandidateTaxMap(activeDecisionCandidate)}
+                onOpenResearch={onOpenResearch}
+                onAsk={() => askDecisionCandidate(activeDecisionCandidate)}
+              />
+            ) : null}
           />
-          {activeDecisionCandidate && (
-            <PortfolioActiveDecisionLens
-              candidate={activeDecisionCandidate}
-              holdings={holdings}
-              totalValue={totalValue}
-              taxSplitBySymbol={taxSplitBySymbol}
-              onOpenPlan={() => openDecisionCandidateInPlan(activeDecisionCandidate)}
-              onOpenResearch={onOpenResearch}
-            />
-          )}
           <PortfolioDailyBriefPreview
             isDemo={isDemoSession}
             holdingsCount={holdings.length}
@@ -2476,8 +2478,8 @@ function PortfolioDecisionInbox({
   onUnpin,
   onHide,
   onRestore,
-  onOpenResearch,
   onAsk,
+  detail,
 }: {
   candidates: WorkspaceDecisionCandidate[];
   activeId: string | null;
@@ -2488,24 +2490,31 @@ function PortfolioDecisionInbox({
   onUnpin: (candidate: WorkspaceDecisionCandidate) => void;
   onHide: (candidate: WorkspaceDecisionCandidate) => void;
   onRestore: () => void;
-  onOpenResearch: (symbol: string, context?: ResearchContext) => void;
   onAsk: (candidate: WorkspaceDecisionCandidate) => void;
+  detail?: ReactNode;
 }) {
+  const carouselRef = useRef<HTMLDivElement>(null);
   if (candidates.length === 0 && hiddenCount === 0) return null;
   const pinned = new Set(pinnedIds);
   const lead = candidates[0];
   const priorityCandidates = candidates.slice(0, 3);
   const reviewCandidates = candidates.slice(3);
+  const scrollCarousel = (direction: -1 | 1) => {
+    carouselRef.current?.scrollBy({
+      left: direction * Math.max(280, carouselRef.current.clientWidth * 0.8),
+      behavior: "smooth",
+    });
+  };
   return (
     <section className="portfolioDecisionInbox" aria-label="Portfolio decisions worth reviewing">
       <div className="portfolioDecisionInboxHeader">
         <div className="portfolioDecisionInboxCopy">
-          <div className="portfolioDecisionInboxKicker">Decision queue</div>
+          <div className="portfolioDecisionInboxKicker">Portfolio priorities</div>
           <h2 className="portfolioDecisionInboxTitle rd-display">
-            What can change a decision?
+            The insights most likely to change a decision
           </h2>
           <p className="portfolioDecisionInboxText">
-            {lead?.insight?.headline ?? (lead ? lead.reason : "Restore hidden decisions to rebuild the queue.")}
+            {lead ? "Ranked by capital affected, decision leverage, and the evidence available now." : "Restore hidden insights to rebuild the priority set."}
           </p>
         </div>
         {hiddenCount > 0 && (
@@ -2522,14 +2531,19 @@ function PortfolioDecisionInbox({
       ) : (
         <>
           <div className="portfolioDecisionGroupLabel">
-            <strong>Needs attention</strong>
+            <strong>Top insights</strong>
             <span>{priorityCandidates.length} ranked</span>
+            {priorityCandidates.length > 1 && (
+              <div className="portfolioDecisionCarouselControls" aria-label="Browse top insights">
+                <button type="button" onClick={() => scrollCarousel(-1)} title="Previous insight" aria-label="Previous insight">←</button>
+                <button type="button" onClick={() => scrollCarousel(1)} title="Next insight" aria-label="Next insight">→</button>
+              </div>
+            )}
           </div>
-          <div className="portfolioDecisionInboxGrid" role="list" aria-label="Top three portfolio decisions">
+          <div ref={carouselRef} className="portfolioDecisionInboxGrid" role="list" aria-label="Top portfolio insights">
             {priorityCandidates.map((candidate, index) => {
               const active = activeId === candidate.id;
               const isPinned = pinned.has(candidate.id);
-              const actionLabel = candidate.type === "research_gap" ? "Open read" : candidate.actionLabel;
               return (
                 <article
                   key={candidate.id}
@@ -2539,21 +2553,18 @@ function PortfolioDecisionInbox({
                   <div className="portfolioDecisionCardTop">
                     <div>
                       <div className="portfolioDecisionCardKicker">
-                        {index === 0 ? "Most decision-changing" : `Priority ${index + 1}`}
+                        {index === 0 ? "Recommended first" : `Priority ${index + 1}`}
                       </div>
                       <h3 className="portfolioDecisionCardTitle">{candidate.title}</h3>
                     </div>
-                    {active && <span className="portfolioDecisionCardBadge">Selected</span>}
+                    {active && <span className="portfolioDecisionCardBadge">Exploring</span>}
                     {isPinned && <span className="portfolioDecisionCardBadge">Kept first</span>}
                   </div>
                   <p className="portfolioDecisionCardReason">
-                    {candidate.insight?.headline ?? candidate.reason}
+                    {candidate.reason}
                   </p>
-                  {candidate.insight && (
-                    <p className="portfolioDecisionCardConsequence">{candidate.insight.whyItMatters}</p>
-                  )}
                   <div className="portfolioDecisionEvidence">
-                    {candidate.evidence.slice(0, 3).map((item) => (
+                    {candidate.evidence.slice(0, 2).map((item) => (
                       <span
                         key={`${candidate.id}-${item.label}`}
                         className={`portfolioDecisionEvidenceChip portfolioDecisionEvidenceChip-${item.tone}`}
@@ -2563,31 +2574,15 @@ function PortfolioDecisionInbox({
                       </span>
                     ))}
                   </div>
-                  {candidate.insight && (
-                    <InsightFeedback
-                      insightId={candidate.insight.id}
-                      surface="portfolio"
-                      score={candidate.insight.score}
-                    />
-                  )}
                   <div className="portfolioDecisionCardActions">
-                    <button type="button" className="portfolioDecisionActionPrimary" onClick={() => onSelect(candidate)}>
-                      {active ? "Open in Decisions" : actionLabel}
+                    <button
+                      type="button"
+                      className="portfolioDecisionActionPrimary"
+                      aria-pressed={active}
+                      onClick={() => onSelect(candidate)}
+                    >
+                      {active ? "Exploring" : "Explore insight"}
                     </button>
-                    {candidate.symbol && candidate.type !== "research_gap" && (
-                      <button
-                        type="button"
-                        className="portfolioDecisionActionSecondary"
-                        onClick={() => onOpenResearch(candidate.symbol!, {
-                          source: "holding",
-                          channel: "portfolio_decision_queue",
-                          channel_reason: candidate.reason,
-                          portfolio_tags: ["decision-candidate"],
-                        })}
-                      >
-                        Open read
-                      </button>
-                    )}
                     <details className="portfolioDecisionMore">
                       <summary>More</summary>
                       <div className="portfolioDecisionMoreMenu">
@@ -2603,6 +2598,7 @@ function PortfolioDecisionInbox({
               );
             })}
           </div>
+          {detail}
           {reviewCandidates.length > 0 && (
             <details className="portfolioReviewQueue">
               <summary>
@@ -2677,20 +2673,64 @@ function portfolioActiveDecisionCopy(candidate: WorkspaceDecisionCandidate): {
   };
 }
 
+type PortfolioCorrelationPair = {
+  first: string;
+  second: string;
+  correlation: number;
+};
+
+function portfolioCorrelationPairs(symbols: string[], matrix: any): PortfolioCorrelationPair[] {
+  if (!matrix || symbols.length < 2) return [];
+  const pairs: PortfolioCorrelationPair[] = [];
+  for (let firstIndex = 0; firstIndex < symbols.length; firstIndex += 1) {
+    for (let secondIndex = firstIndex + 1; secondIndex < symbols.length; secondIndex += 1) {
+      const first = symbols[firstIndex];
+      const second = symbols[secondIndex];
+      const rowKey = Object.keys(matrix).find((key) => key.toUpperCase() === first);
+      const row = rowKey ? matrix[rowKey] : null;
+      const valueKey = row && typeof row === "object"
+        ? Object.keys(row).find((key) => key.toUpperCase() === second)
+        : null;
+      const value = valueKey ? Number(row[valueKey]) : Number.NaN;
+      if (Number.isFinite(value)) pairs.push({ first, second, correlation: value });
+    }
+  }
+  return pairs.sort((a, b) => b.correlation - a.correlation);
+}
+
+function correlationRead(value: number): string {
+  if (value >= 0.8) return "Strongly related";
+  if (value >= 0.6) return "Meaningfully related";
+  if (value >= 0.3) return "Some shared movement";
+  return "Limited shared movement";
+}
+
 function PortfolioActiveDecisionLens({
   candidate,
   holdings,
   totalValue,
   taxSplitBySymbol,
+  risk,
+  rank,
+  totalPriorities,
+  nextCandidate,
   onOpenPlan,
+  onOpenTaxCostMap,
   onOpenResearch,
+  onAsk,
 }: {
   candidate: WorkspaceDecisionCandidate;
   holdings: EnrichedHolding[];
   totalValue: number;
   taxSplitBySymbol?: Record<string, { st: number; lt: number }>;
+  risk?: any;
+  rank: number;
+  totalPriorities: number;
+  nextCandidate: WorkspaceDecisionCandidate | null;
   onOpenPlan: () => void;
+  onOpenTaxCostMap?: () => void;
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
+  onAsk: () => void;
 }) {
   const copy = portfolioActiveDecisionCopy(candidate);
   const symbols = candidate.symbols.map((symbol) => symbol.toUpperCase()).filter(Boolean).slice(0, 6);
@@ -2720,13 +2760,18 @@ function PortfolioActiveDecisionLens({
     : routeVisible.length > 0
       ? `${routeVisible.length}/${symbols.length} visible`
       : "Check lots";
-  const researchValue = candidate.type === "research_gap"
-    ? "Read first"
-    : candidate.type === "whole_mix"
-      ? `${symbols.length || holdings.length} names`
-      : symbols.length > 1
-        ? `${symbols.length} names`
-        : primarySymbol ?? "Read";
+  const correlationPairs = portfolioCorrelationPairs(symbols, risk?.correlation_matrix);
+  const averageCorrelation = correlationPairs.length > 0
+    ? correlationPairs.reduce((sum, pair) => sum + pair.correlation, 0) / correlationPairs.length
+    : null;
+  const nextValue = nextCandidate?.dollarValue != null
+    ? compactMoney(nextCandidate.dollarValue)
+    : nextCandidate?.weightPct != null && totalValue > 0
+      ? compactMoney((nextCandidate.weightPct / 100) * totalValue)
+      : null;
+  const rankingSummary = rank === 1
+    ? `${valueLabel} across ${symbols.length || 1} ${symbols.length === 1 ? "holding" : "holdings"} makes this the highest-leverage portfolio insight right now.${nextCandidate ? ` The next priority is ${nextCandidate.title}${nextValue ? ` at ${nextValue}` : ""}.` : ""}`
+    : `This is priority ${rank} because it affects ${valueLabel}${symbols.length > 1 ? ` across ${symbols.length} holdings` : ""}.${nextCandidate ? ` The next ranked insight is ${nextCandidate.title}${nextValue ? ` at ${nextValue}` : ""}.` : ""}`;
 
   const openSymbol = (symbol: string) => {
     onOpenResearch(symbol, {
@@ -2737,84 +2782,162 @@ function PortfolioActiveDecisionLens({
       why_now: `${candidate.title}: ${candidate.reason}`,
       weight_pct: holdingWeightPct(bySymbol.get(symbol), totalValue),
       mkt_value: bySymbol.get(symbol)?.mkt_value ?? undefined,
+      decision: {
+        candidate_id: candidate.id,
+        title: candidate.title,
+        question: candidate.insight?.headline ?? candidate.reason,
+        symbols,
+        current_weight: combinedWeight > 0
+          ? combinedWeight / 100
+          : candidate.weightPct != null
+            ? candidate.weightPct / 100
+            : null,
+        target_weight: null,
+        stage: "lab",
+      },
     });
   };
 
   return (
-    <section className="portfolioActiveDecisionLens" aria-label="Active portfolio decision">
+    <section id="portfolio-priority-workspace" className="portfolioActiveDecisionLens" aria-label="Selected portfolio insight">
       <div className="portfolioActiveDecisionMain">
-        <div className="portfolioActiveDecisionKicker">Active decision lens</div>
+        <div className="portfolioActiveDecisionKicker">Exploring priority {rank} of {totalPriorities}</div>
         <h2 className="portfolioActiveDecisionTitle rd-display">{copy.title}</h2>
         <p className="portfolioActiveDecisionBody">{copy.body}</p>
-        <p className="portfolioActiveDecisionReason">{candidate.reason}</p>
-        {candidate.evidence.length > 0 && (
-          <div className="portfolioActiveDecisionEvidence">
-            {candidate.evidence.slice(0, 4).map((item) => (
-              <span
-                key={`${candidate.id}-lens-${item.label}`}
-                className={`portfolioDecisionEvidenceChip portfolioDecisionEvidenceChip-${item.tone}`}
-                title={item.detail}
-              >
-                {item.label}: <b>{item.value}</b>
-              </span>
-            ))}
+        <div className="portfolioActiveDecisionSummary" aria-label="Selected insight impact">
+          <div>
+            <span>{candidate.type === "whole_mix" ? "Frame" : "Portfolio weight"}</span>
+            <strong className="rd-num">{candidate.type === "whole_mix" ? "Whole mix" : weightValue}</strong>
           </div>
+          <div>
+            <span>Capital affected</span>
+            <strong className="rd-num">{valueLabel}</strong>
+          </div>
+          <div>
+            <span>Route data</span>
+            <strong className="rd-num">{routeValue}</strong>
+          </div>
+        </div>
+
+        <div className="portfolioPriorityEvidenceStack">
+          <details className="portfolioPriorityEvidenceSection" open>
+            <summary>
+              <span>What is inside this insight</span>
+              <strong>{symbols.length || 1} {symbols.length === 1 ? "name" : "names"}</strong>
+            </summary>
+            <div className="portfolioPriorityEvidenceBody">
+              <p>{candidate.reason}</p>
+              <div className="portfolioPriorityHoldingList">
+                {selectedHoldings.map((holding) => {
+                  const symbol = holding.symbol.toUpperCase();
+                  return (
+                    <button key={symbol} type="button" onClick={() => openSymbol(symbol)}>
+                      <strong>{symbol}</strong>
+                      <span>{pct(holdingWeightPct(holding, totalValue), 1)} of portfolio</span>
+                      <b className="rd-num">{compactMoney(Number(holding.mkt_value || 0))}</b>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </details>
+
+          <details className="portfolioPriorityEvidenceSection">
+            <summary>
+              <span>How the names relate</span>
+              <strong>{averageCorrelation != null ? `${averageCorrelation.toFixed(2)} average` : candidate.type === "theme_cluster" ? "Shared exposure" : "Portfolio context"}</strong>
+            </summary>
+            <div className="portfolioPriorityEvidenceBody">
+              {correlationPairs.length > 0 ? (
+                <>
+                  <div className="portfolioPriorityCorrelationList">
+                    {correlationPairs.slice(0, 6).map((pair) => (
+                      <div key={`${pair.first}-${pair.second}`}>
+                        <strong>{pair.first} + {pair.second}</strong>
+                        <span>{correlationRead(pair.correlation)}</span>
+                        <b className="rd-num">{pair.correlation.toFixed(2)}</b>
+                      </div>
+                    ))}
+                  </div>
+                  <p>
+                    Daily-return correlation uses {risk?.days_used ? `${risk.days_used} trading days` : "the available overlapping price history"}. Theme exposure identifies the shared source of portfolio concentration; correlation adds how the names have moved together.
+                  </p>
+                </>
+              ) : (
+                <p>
+                  {candidate.type === "theme_cluster"
+                    ? "The shared theme exposure is available now. Daily-return relationships will appear here when enough overlapping price history is available."
+                    : "This priority is based on portfolio impact and evidence state rather than a multi-name relationship."}
+                </p>
+              )}
+            </div>
+          </details>
+
+          <details className="portfolioPriorityEvidenceSection">
+            <summary>
+              <span>Why Dawo prioritised it</span>
+              <strong>Priority {rank}</strong>
+            </summary>
+            <div className="portfolioPriorityEvidenceBody">
+              <p>{rankingSummary}</p>
+              <div className="portfolioActiveDecisionEvidence">
+                {candidate.evidence.map((item) => (
+                  <span
+                    key={`${candidate.id}-lens-${item.label}`}
+                    className={`portfolioDecisionEvidenceChip portfolioDecisionEvidenceChip-${item.tone}`}
+                    title={item.detail}
+                  >
+                    {item.label}: <b>{item.value}</b>
+                  </span>
+                ))}
+              </div>
+            </div>
+          </details>
+        </div>
+
+        {candidate.insight && (
+          <InsightFeedback
+            insightId={candidate.insight.id}
+            surface="portfolio"
+            score={candidate.insight.score}
+          />
         )}
       </div>
 
-      <div className="portfolioActiveDecisionFacts">
-        <PortfolioDecisionLensFact
-          label={candidate.type === "whole_mix" ? "Frame" : "Portfolio weight"}
-          value={candidate.type === "whole_mix" ? "Whole mix" : weightValue}
-          body={symbols.length > 1 ? `${symbols.slice(0, 4).join(", ")}${symbols.length > 4 ? "..." : ""}` : "Current portfolio share"}
-        />
-        <PortfolioDecisionLensFact
-          label="Capital at work"
-          value={valueLabel}
-          body={combinedValue > 0 ? "Held value tied to this decision" : "Estimated from current weight when available"}
-        />
-        <PortfolioDecisionLensFact
-          label="Tax route data"
-          value={routeValue}
-          body={routeVisible.length > 0 ? `${routeVisible.slice(0, 3).join(", ")} lot data visible` : "Lot visibility matters before a sell route"}
-        />
-        <PortfolioDecisionLensFact
-          label="Research next"
-          value={researchValue}
-          body={candidate.type === "whole_mix" ? "Use reads to decide what deserves capital" : "Open the read before writing the final record"}
-        />
-      </div>
-
-      <div className="portfolioActiveDecisionActions">
+      <aside className="portfolioActiveDecisionActions" aria-label={`Next steps for ${candidate.title}`}>
+        <div className="portfolioPriorityActionHeader">
+          <span>Next steps</span>
+          <strong>Keep exploring or act when ready</strong>
+        </div>
         <button type="button" className="portfolioActiveDecisionPrimary" onClick={onOpenPlan}>
-          {copy.planLabel}
+          <span>{copy.planLabel}</span>
+          <small>Compare the available routes and shape the decision</small>
         </button>
-        {primarySymbol && candidate.type !== "whole_mix" && (
+        <button type="button" className="portfolioActiveDecisionSecondary" onClick={onOpenTaxCostMap ?? onOpenPlan}>
+          <span>{primarySymbol ? `Check ${primarySymbol} lots` : "Check lots"}</span>
+          <small>{routeVisible.length > 0 ? `${routeVisible.length} of ${symbols.length} names have lot data visible` : "Open the tax-aware route for the first name in this insight"}</small>
+        </button>
+        {primarySymbol && (
           <button type="button" className="portfolioActiveDecisionSecondary" onClick={() => openSymbol(primarySymbol)}>
-            Open {primarySymbol} read
+            <span>{symbols.length > 1 ? `Review ${symbols.length} company reads` : `Open ${primarySymbol} read`}</span>
+            <small>Start with {primarySymbol}, then continue through the names</small>
           </button>
         )}
+        <button type="button" className="portfolioActiveDecisionSecondary" onClick={onAsk}>
+          <span>Ask Dawo about this insight</span>
+          <small>Examine the reasoning in the context of this portfolio</small>
+        </button>
         {symbols.length > 1 && (
-          <div className="portfolioActiveDecisionNames" aria-label="Names in this decision">
-            {symbols.slice(0, 5).map((symbol) => (
+          <div className="portfolioActiveDecisionNames" aria-label="Open a company read from this insight">
+            {symbols.slice(0, 6).map((symbol) => (
               <button key={symbol} type="button" onClick={() => openSymbol(symbol)}>
                 {symbol}
               </button>
             ))}
           </div>
         )}
-      </div>
+      </aside>
     </section>
-  );
-}
-
-function PortfolioDecisionLensFact({ label, value, body }: { label: string; value: string; body: string }) {
-  return (
-    <div className="portfolioActiveDecisionFact">
-      <span>{label}</span>
-      <strong className="rd-num">{value}</strong>
-      <p>{body}</p>
-    </div>
   );
 }
 

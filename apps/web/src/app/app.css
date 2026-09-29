@@ -7903,3 +7903,43 @@ textarea.input:focus {
     box-shadow: var(--elev-3);
   }
 }
+
+/* Portfolio priorities stay one continuous workspace in the refined app. */
+[data-rd="1"] .portfolioDecisionInbox {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+[data-rd="1"] .portfolioActiveDecisionLens {
+  border: 0;
+  border-top: 1px solid var(--workspace-line);
+  border-bottom: 1px solid var(--workspace-line);
+  border-radius: 0;
+  background: transparent;
+}
+
+[data-rd="1"] .portfolioActiveDecisionSummary,
+[data-rd="1"] .portfolioPriorityEvidenceStack,
+[data-rd="1"] .portfolioPriorityEvidenceSection,
+[data-rd="1"] .portfolioPriorityHoldingList,
+[data-rd="1"] .portfolioPriorityCorrelationList,
+[data-rd="1"] .portfolioActiveDecisionActions {
+  border-color: var(--workspace-line-soft);
+}
+
+[data-rd="1"] .portfolioActiveDecisionSummary span,
+[data-rd="1"] .portfolioPriorityActionHeader span,
+[data-rd="1"] .portfolioPriorityEvidenceSection > summary span,
+[data-rd="1"] .portfolioPriorityEvidenceSection > summary strong {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+[data-rd="1"] .portfolioActiveDecisionPrimary,
+[data-rd="1"] .portfolioActiveDecisionSecondary,
+[data-rd="1"] .portfolioDecisionCarouselControls button {
+  border-radius: 6px;
+  box-shadow: none;
+}

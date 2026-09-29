@@ -1084,7 +1084,26 @@ export function AppLayout() {
     if (v) changeView(v);
   }, [navigate, changeView]);
 
-  const openTaxCostMap = useCallback(() => {
+  const openTaxCostMap = useCallback((symbol?: string, currentWeight?: number) => {
+    const normalizedSymbol = symbol?.trim().toUpperCase();
+    if (normalizedSymbol) {
+      requestPlanDecisionFocus({
+        symbol: normalizedSymbol,
+        action: "trim",
+        source: "symbol_decision_path",
+        held: true,
+        currentWeight: currentWeight ?? null,
+        currentWeightPct: currentWeight != null ? currentWeight * 100 : null,
+        driverId: null,
+        driverLabel: null,
+        unit: null,
+        priceNeeds: null,
+        trend: null,
+        lastPrint: null,
+        userValues: {},
+        createdAt: new Date().toISOString(),
+      });
+    }
     requestTaxCostMapFocus();
     if (chatDrawerOpen) toggleChatDrawer();
     navigate("strategy");
@@ -1257,7 +1276,7 @@ export function AppLayout() {
       )}
       {screen === "portfolio" && (
         <PortfolioScreen
-          onOpenResearch={(sym) => openResearch(sym, { source: "holding" })}
+          onOpenResearch={(sym, context) => openResearch(sym, context ?? { source: "holding" })}
           onOpenHoldingDetail={openHoldingDetail}
           onUploadCSV={() => setShowCsvModal(true)}
           onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}

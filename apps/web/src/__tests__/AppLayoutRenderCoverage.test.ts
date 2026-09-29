@@ -301,6 +301,10 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(SRC).toContain("TAX_COST_MAP_HASH");
     expect(SRC).toContain('window.history.replaceState(null, "", `#${TAX_COST_MAP_HASH}`)');
     expect(SRC).toContain("focusTaxCostMap");
+    expect(SRC).toContain("const openTaxCostMap = useCallback((symbol?: string, currentWeight?: number)");
+    const taxMapOpenBlock = SRC.slice(SRC.indexOf("const openTaxCostMap"), SRC.indexOf("const openDecisionPath"));
+    expect(taxMapOpenBlock).toContain("requestPlanDecisionFocus({");
+    expect(taxMapOpenBlock).toContain('action: "trim"');
     expect(PLAN_SCREEN_SRC).toContain("taxMapUsefulReady");
     expect(PLAN_SCREEN_SRC).toContain("onTaxMapReady");
     expect(PLAN_SCREEN_SRC).toContain("(!taxMapFirstMode || taxMapUsefulReady)");
@@ -369,18 +373,39 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain("applyDecisionPreferences(rawDecisionCandidates, preferences)");
     expect(PORTFOLIO_SCREEN_SRC).toContain("selectDecisionCandidate(candidate.id)");
     expect(PORTFOLIO_SCREEN_SRC).toContain('window.location.hash = "strategy"');
-    expect(PORTFOLIO_SCREEN_SRC).toContain("What can change a decision?");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("The insights most likely to change a decision");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("Ranked by capital affected, decision leverage, and the evidence available now.");
     expect(PORTFOLIO_SCREEN_SRC).not.toContain("Decisions and Research adapt around the question it raises.");
     expect(PORTFOLIO_SCREEN_SRC).toContain("{priorityCandidates.length} ranked");
     expect(PORTFOLIO_SCREEN_SRC).toContain("InsightFeedback");
     expect(GLOBALS_SRC).toContain(".portfolioDecisionInbox");
-    expect(PORTFOLIO_SCREEN_SRC).toContain('aria-label="Top three portfolio decisions"');
+    expect(PORTFOLIO_SCREEN_SRC).toContain('aria-label="Top portfolio insights"');
     expect(PLAN_SCREEN_SRC).toContain('aria-label="Ranked plan decisions"');
     expect(PORTFOLIO_SCREEN_SRC).toContain("priorityCandidates = candidates.slice(0, 3)");
     expect(PLAN_SCREEN_SRC).toContain("priorityCandidates = candidates.slice(0, 3)");
     expect(GLOBALS_SRC).toContain("grid-template-columns: repeat(3, minmax(0, 1fr))");
     expect(PORTFOLIO_SCREEN_SRC).toContain("PortfolioActiveDecisionLens");
-    expect(PORTFOLIO_SCREEN_SRC).toContain("Active decision lens");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("Exploring priority {rank} of {totalPriorities}");
+    expect(PORTFOLIO_SCREEN_SRC).toContain('id="portfolio-priority-workspace"');
+    expect(PORTFOLIO_SCREEN_SRC).toContain('detail?: ReactNode');
+    expect(PORTFOLIO_SCREEN_SRC).toContain('Explore insight');
+    expect(PORTFOLIO_SCREEN_SRC).toContain('How the names relate');
+    expect(PORTFOLIO_SCREEN_SRC).toContain('Why Dawo prioritised it');
+    expect(PORTFOLIO_SCREEN_SRC).toContain('onOpenTaxCostMap={() => openDecisionCandidateTaxMap(activeDecisionCandidate)}');
+    expect(PORTFOLIO_SCREEN_SRC).toContain("onOpenTaxCostMap(lotSymbol ?? undefined, currentWeight)");
+    expect(PORTFOLIO_SCREEN_SRC).toContain('decision: {');
+    expect(PORTFOLIO_SCREEN_SRC).not.toContain("Active decision lens");
+    const exploreBlock = PORTFOLIO_SCREEN_SRC.slice(
+      PORTFOLIO_SCREEN_SRC.indexOf("const exploreDecisionCandidate"),
+      PORTFOLIO_SCREEN_SRC.indexOf("const openDecisionCandidateInPlan"),
+    );
+    expect(exploreBlock).toContain("rememberPortfolioDecisionCandidate(candidate)");
+    expect(exploreBlock).not.toContain('window.location.hash = "strategy"');
+    const actBlock = PORTFOLIO_SCREEN_SRC.slice(
+      PORTFOLIO_SCREEN_SRC.indexOf("const openDecisionCandidateInPlan"),
+      PORTFOLIO_SCREEN_SRC.indexOf("const askDecisionCandidate"),
+    );
+    expect(actBlock).toContain('window.location.hash = "strategy"');
     expect(PORTFOLIO_SCREEN_SRC).toContain("portfolio_active_decision_lens");
     expect(PORTFOLIO_SCREEN_SRC).toContain("portfolio_active_decision_opened_in_plan");
     expect(GLOBALS_SRC).toContain(".portfolioActiveDecisionLens");
