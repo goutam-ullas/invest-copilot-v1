@@ -133,7 +133,10 @@ describe("SectionNav", () => {
     const css = readFileSync(join(__dirname, "..", "app", "globals.css"), "utf8");
 
     expect(css).toMatch(/\.sectionNav\s*\{[\s\S]*?grid-template-columns: max-content minmax\(0, 1fr\);/);
+    expect(css).toMatch(/\.sectionNavContext\s*\{[\s\S]*?display: contents;/);
+    expect(css).toMatch(/\.sectionNavTitle\s*\{[\s\S]*?grid-column: 1;[\s\S]*?grid-row: 1;/);
     expect(css).toMatch(/\.sectionNavItems\s*\{[\s\S]*?justify-self: start;/);
+    expect(css).toMatch(/\.sectionNavActiveHint\s*\{[\s\S]*?grid-column: 1 \/ -1;/);
     expect(css).toMatch(/\.sectionNavNotice\s*\{[\s\S]*?grid-column: 1 \/ -1;/);
   });
 });

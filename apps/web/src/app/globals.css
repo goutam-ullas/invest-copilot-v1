@@ -10281,7 +10281,7 @@ body.dawo-app-active .landing {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   align-items: center;
-  gap: 7px 14px;
+  gap: 2px 14px;
   padding: 7px 0 11px;
   border: 0;
   border-radius: 0;
@@ -10289,16 +10289,15 @@ body.dawo-app-active .landing {
   box-shadow: none;
 }
 .sectionNavContext {
-  width: max-content;
-  max-width: min(220px, 28vw);
-  min-width: 0;
-  display: grid;
-  gap: 2px;
+  display: contents;
 }
 .sectionNavTitle {
+  grid-column: 1;
+  grid-row: 1;
   color: var(--text); font-weight: 650; font-size: 0.91rem; white-space: nowrap;
 }
 .sectionNavActiveHint {
+  grid-column: 1 / -1;
   overflow: hidden;
   color: var(--muted);
   font-size: 0.7rem;
@@ -10307,6 +10306,8 @@ body.dawo-app-active .landing {
   white-space: nowrap;
 }
 .sectionNavItems {
+  grid-column: 2;
+  grid-row: 1;
   width: auto;
   max-width: 100%;
   min-width: 0;
@@ -10375,7 +10376,6 @@ body.dawo-app-active .landing {
     gap: 8px;
     padding: 6px 0 10px;
   }
-  .sectionNavContext { max-width: 96px; }
   .sectionNavActiveHint { display: none; }
   .sectionNavItems {
     justify-content: flex-start;
