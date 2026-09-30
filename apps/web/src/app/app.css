@@ -4733,13 +4733,13 @@ select.input,
    The assistant pane is the working canvas and the right pane is the document.
    Neutral structure does the organizing; accent is reserved for focus/intent. */
 [data-rd="1"] .appLayout {
-  --workspace-canvas: #101112;
-  --workspace-panel: #151617;
-  --workspace-raised: #1b1c1e;
-  --workspace-line: rgba(255, 255, 255, 0.10);
-  --workspace-line-soft: rgba(255, 255, 255, 0.065);
-  --workspace-primary: #f1f1ef;
-  --workspace-primary-text: #171717;
+  --workspace-canvas: #0c0d10;
+  --workspace-panel: #15171c;
+  --workspace-raised: #1b1e25;
+  --workspace-line: rgba(245, 240, 230, 0.10);
+  --workspace-line-soft: rgba(245, 240, 230, 0.065);
+  --workspace-primary: #f4f1ea;
+  --workspace-primary-text: #181410;
   --bg: var(--workspace-canvas);
   --card: var(--workspace-panel);
   --card2: var(--workspace-raised);
@@ -4753,35 +4753,35 @@ select.input,
 }
 
 [data-rd="1"][data-theme="light"] .appLayout {
-  --workspace-canvas: #f5f5f3;
-  --workspace-panel: #fbfbfa;
-  --workspace-raised: #f0f0ed;
-  --workspace-line: #deded9;
-  --workspace-line-soft: #e9e9e5;
-  --workspace-primary: #20201e;
+  --workspace-canvas: #f5f1e9;
+  --workspace-panel: #fdfcf8;
+  --workspace-raised: #fbf8f1;
+  --workspace-line: rgba(28, 24, 16, 0.12);
+  --workspace-line-soft: rgba(28, 24, 16, 0.075);
+  --workspace-primary: #181410;
   --workspace-primary-text: #ffffff;
   --bg: var(--workspace-canvas);
   --card: var(--workspace-panel);
   --card2: var(--workspace-raised);
-  --card-hover: #ebebe7;
-  --text: #20201e;
-  --text-2: #51514d;
-  --muted: #75756f;
-  --fg: #20201e;
+  --card-hover: #f0ece2;
+  --text: #181410;
+  --text-2: #5c554a;
+  --muted: #7b7367;
+  --fg: #181410;
   --border: var(--workspace-line);
   --border-soft: var(--workspace-line-soft);
-  --border-strong: #c9c9c3;
-  --input-bg: #ffffff;
-  --accent: #2563c9;
-  --accent-rgb: 37, 99, 201;
-  --accent-hover: #1f55ae;
-  --accent-text: #1f55ae;
-  --accent-bg: #e8eef9;
-  --accent-subtle: #edf2fa;
-  --accent-border: #b9c9e7;
-  --elev-1: 0 1px 2px rgba(20, 20, 18, 0.045);
-  --elev-2: 0 6px 18px rgba(20, 20, 18, 0.055);
-  --elev-3: 0 14px 36px rgba(20, 20, 18, 0.10);
+  --border-strong: rgba(28, 24, 16, 0.20);
+  --input-bg: #fffdf9;
+  --accent: #1577c2;
+  --accent-rgb: 21, 119, 194;
+  --accent-hover: #1162a6;
+  --accent-text: #0f6bb0;
+  --accent-bg: #dcecfb;
+  --accent-subtle: rgba(21, 119, 194, 0.10);
+  --accent-border: #a9cdee;
+  --elev-1: 0 1px 2px rgba(28, 24, 16, 0.045);
+  --elev-2: 0 6px 18px rgba(28, 24, 16, 0.055);
+  --elev-3: 0 14px 36px rgba(28, 24, 16, 0.10);
 }
 
 [data-rd="1"] .appLayout .rd-display,
@@ -7964,17 +7964,17 @@ textarea.input:focus {
 }
 
 [data-rd="1"][data-theme="light"] .appLayout {
-  --workspace-canvas: #f7f7f8;
-  --workspace-panel: #ffffff;
-  --workspace-raised: #f1f1f3;
-  --workspace-line: #dedee3;
-  --workspace-line-soft: #e9e9ed;
-  --card-hover: #ececf0;
-  --text: #19191b;
-  --text-2: #505057;
-  --muted: #71717a;
-  --fg: #19191b;
-  --border-strong: #c7c7ce;
+  --workspace-canvas: #f5f1e9;
+  --workspace-panel: #fdfcf8;
+  --workspace-raised: #fbf8f1;
+  --workspace-line: rgba(28, 24, 16, 0.12);
+  --workspace-line-soft: rgba(28, 24, 16, 0.075);
+  --card-hover: #f0ece2;
+  --text: #181410;
+  --text-2: #5c554a;
+  --muted: #7b7367;
+  --fg: #181410;
+  --border-strong: rgba(28, 24, 16, 0.20);
 }
 
 [data-rd="1"] .desktopCopilotCol,

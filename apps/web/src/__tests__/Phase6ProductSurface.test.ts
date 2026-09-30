@@ -66,10 +66,14 @@ describe("Phase 6 product surface", () => {
     expect(meta?.evidence[0]).toEqual(expect.objectContaining({ label: "Position value", value: "$40K" }));
   });
 
-  it("keeps the workspace visually quiet and tool-first", () => {
+  it("keeps the workspace warm, visually quiet, and tool-first", () => {
     expect(appCss).toContain("Workspace refinement v3: quiet, tool-first application surface");
     expect(appCss).toContain("background-image: none !important");
-    expect(appCss).toContain("--workspace-primary: #20201e");
+    expect(appCss).toContain("--workspace-canvas: #f5f1e9");
+    expect(appCss).toContain("--workspace-panel: #fdfcf8");
+    expect(appCss).toContain("--workspace-raised: #fbf8f1");
+    expect(appCss).toContain("--workspace-primary: #181410");
+    expect(appCss).toContain("--accent: #1577c2");
     expect(appCss).toContain("box-shadow: inset 3px 0 0 var(--accent)");
     expect(appCss).toContain(".portfolioDecisionInboxKicker");
     expect(appCss).toContain("text-transform: none");
