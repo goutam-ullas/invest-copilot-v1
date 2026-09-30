@@ -801,7 +801,8 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(POLICY_STAGE_SRC).toContain("PolicyContextCard");
     expect(POLICY_STAGE_SRC).toContain("Inputs to this target");
     expect(POLICY_STAGE_SRC).toContain("DecisionRecordPreview");
-    expect(POLICY_STAGE_SRC).toContain("Record preview");
+    expect(POLICY_STAGE_SRC).toContain("Decision record");
+    expect(POLICY_STAGE_SRC).toContain("Review record details");
     expect(DECISION_IMPACT_PANEL_SRC).toContain("What Dawo found");
     expect(DECISION_IMPACT_PANEL_SRC).toContain("decisionDeltaInsight");
     expect(DECISION_IMPACT_PANEL_SRC).toContain("InsightFeedback");

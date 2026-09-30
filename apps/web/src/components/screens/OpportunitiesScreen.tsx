@@ -875,7 +875,11 @@ function ActiveResearchDecisionPanel({
               Open {primarySymbol} read
             </button>
           )}
-          <button type="button" className="activeResearchSecondary" onClick={onOpenPlan}>
+          <button
+            type="button"
+            className={primarySymbol && candidate.type !== "whole_mix" ? "activeResearchSecondary" : "activeResearchPrimary"}
+            onClick={onOpenPlan}
+          >
             Open in Decisions
           </button>
         </div>
@@ -1562,25 +1566,46 @@ function WatchSurface({
         dimensions: { novelty: 0.78, materiality: 0.7, decisionLeverage: 0.86, confidence: 0.96, obviousness: 0.04 },
       });
 
+  const watchPriority = due[0] ?? nextScheduled ?? userDecisions[0] ?? companyViews[0] ?? null;
+  const openWatchPriority = () => {
+    if (due.length === 0 && !nextScheduled) {
+      window.location.hash = "strategy";
+      return;
+    }
+    if (!watchPriority || watchPriority.symbol === "PORTFOLIO" || watchPriority.decision_kind === "portfolio_policy") {
+      window.location.hash = "strategy";
+      return;
+    }
+    onOpenResearch(watchPriority.symbol);
+  };
+  const watchActionLabel = due.length > 0
+    ? "Review due record"
+    : nextScheduled
+      ? "Open next record"
+      : "Set review dates";
+
   if (loading && !hasAnything) {
     return <div style={{ padding: "28px 4px", color: "var(--muted)", fontSize: "0.85rem" }}>Loading what Dawo is watching…</div>;
   }
 
   return (
-    <div style={{ display: "grid", gap: 28, marginTop: standalone ? 24 : 14 }}>
-      <header style={{ display: "grid", gap: 7, maxWidth: "72ch" }}>
-        <div style={{ fontSize: "0.64rem", letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 750 }}>
-          {standalone ? "Watch" : "Decision watch"}
+    <div className="watchSurface" style={{ marginTop: standalone ? 24 : 14 }}>
+      <header className="watchSurfaceHeader">
+        <div className="watchSurfaceHeaderCopy">
+          <div className="watchSurfaceKicker">{standalone ? "Watch" : "Decision watch"}</div>
+          <h1>{hasAnything ? watchInsight.headline : "Turn a decision into something Dawo can watch."}</h1>
+          <p>
+            {hasAnything
+              ? watchInsight.whyItMatters
+              : "Saved decisions keep the reason, target, accepted route, and conditions that should bring the decision back."}
+          </p>
+          {hasAnything && <InsightFeedback insightId={watchInsight.id} surface="watch" score={watchInsight.score} />}
         </div>
-        <h1 style={{ margin: 0, color: "var(--text)", fontSize: standalone ? "1.35rem" : "1.1rem", lineHeight: 1.25, letterSpacing: 0 }}>
-          {hasAnything ? watchInsight.headline : "Turn a decision into something Dawo can watch."}
-        </h1>
-        <p style={{ margin: 0, color: "var(--text-2)", fontSize: "0.84rem", lineHeight: 1.6 }}>
-          {hasAnything
-            ? watchInsight.whyItMatters
-            : "Saved decisions keep the reason, target, accepted route, and conditions that should bring the decision back."}
-        </p>
-        {hasAnything && <InsightFeedback insightId={watchInsight.id} surface="watch" score={watchInsight.score} />}
+        {hasAnything && (
+          <button type="button" className="watchSurfacePrimaryAction" onClick={openWatchPriority}>
+            {watchActionLabel}
+          </button>
+        )}
       </header>
 
       {!hasAnything ? (

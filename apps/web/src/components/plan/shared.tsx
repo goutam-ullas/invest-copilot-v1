@@ -51,6 +51,7 @@ export function money(value: number | null | undefined, currency = "USD"): strin
 /** Thin pass-through to the app's card so the flow cannot drift from it. */
 export function Card({
   children,
+  className,
   padding = "14px 16px",
   style,
 }: {
@@ -61,7 +62,7 @@ export function Card({
   style?: React.CSSProperties;
 }) {
   return (
-    <DsCard padding={padding} style={{ width: "100%", minWidth: 0, maxWidth: "100%", boxSizing: "border-box", ...style }}>
+    <DsCard className={className} padding={padding} style={{ width: "100%", minWidth: 0, maxWidth: "100%", boxSizing: "border-box", ...style }}>
       {children}
     </DsCard>
   );
@@ -258,12 +259,13 @@ export function WeightBar({
  *  retired; it was always a shared style rather than that screen's. */
 export const primaryButton: React.CSSProperties = {
   appearance: "none",
-  background: "var(--accent)",
-  color: "#fff",
-  border: "none",
-  borderRadius: 8,
-  padding: "8px 14px",
-  fontSize: "0.8rem",
-  fontWeight: 600,
+  minHeight: 42,
+  background: "var(--workspace-primary, var(--text))",
+  color: "var(--workspace-primary-text, var(--card))",
+  border: "1px solid var(--workspace-primary, var(--text))",
+  borderRadius: 7,
+  padding: "9px 15px",
+  fontSize: "var(--fs-app-small, 0.925rem)",
+  fontWeight: 700,
   cursor: "pointer",
 };

@@ -548,9 +548,9 @@ export function AppLayout() {
   const [copilotWidth, setCopilotWidth] = useState(() => {
     if (typeof window !== "undefined") {
       const saved = localStorage.getItem("dawo_copilot_width");
-      return saved ? parseInt(saved) : Math.round(window.innerWidth * 0.32);
+      return saved ? parseInt(saved) : Math.min(440, Math.max(360, Math.round(window.innerWidth * 0.29)));
     }
-    return 600;
+    return 400;
   });
   const activePlanAssistantContext = planAssistantContext;
   const decisionContextForSymbol = useCallback((symbol?: string | null) => (
@@ -583,7 +583,7 @@ export function AppLayout() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (localStorage.getItem("dawo_copilot_width")) return;
-    const target = Math.min(560, Math.max(300, Math.round(window.innerWidth * 0.32)));
+    const target = Math.min(440, Math.max(360, Math.round(window.innerWidth * 0.29)));
     setCopilotWidth(target);
   }, []);
   const [actionsWidth, setActionsWidth] = useState(() => {

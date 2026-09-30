@@ -147,6 +147,8 @@ describe("TrackingStage", () => {
         plan={plan}
         currency="USD"
         routeChoice={{
+          id: "sale-2-year",
+          kind: "sale",
           years: 2,
           label: "2-year route",
           totalCost: 18000,

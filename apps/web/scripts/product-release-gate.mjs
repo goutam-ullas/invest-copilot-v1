@@ -1271,7 +1271,7 @@ async function checkBrowserJourneys() {
     const rationale = journeyPage.locator('textarea[aria-label="Decision rationale"]:visible').first();
     await rationale.waitFor({ timeout: 20_000 });
     await rationale.fill("Keep META below 15% so one company cannot dominate the portfolio.");
-    const revisit = journeyPage.locator("button:visible").filter({ hasText: /^\+ META rises above/ }).first();
+    const revisit = journeyPage.locator("button:visible").filter({ hasText: /META rises above/ }).first();
     await revisit.click({ timeout: 15_000 });
     const saveDecision = journeyPage.locator("button:visible").filter({ hasText: /^Save decision$/ }).first();
     await saveDecision.click({ timeout: 15_000 });

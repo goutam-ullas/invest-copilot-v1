@@ -20,6 +20,7 @@
  */
 
 import React from "react";
+import { Plus, X } from "lucide-react";
 import {
   commitIps,
   getIps,
@@ -493,6 +494,12 @@ export function PolicyStage({
     return lines;
   }, [clusterTargetWeight, concentration?.symbol, decisionCandidate, decisionImpact, nameLimit, route?.lots_approaching_long_term?.length, taxCost?.status]);
 
+  const availableRevisitSuggestions = React.useMemo(
+    () => [...dynamicRevisitSuggestions, ...REVISIT_SUGGESTIONS]
+      .filter((suggestion, index, all) => all.indexOf(suggestion) === index && !revisit.includes(suggestion)),
+    [dynamicRevisitSuggestions, revisit],
+  );
+
   const commitTargetAndPriceRoute = async () => {
     const payload = targetPayload();
     if (!payload) return;
@@ -727,34 +734,40 @@ export function PolicyStage({
   }
 
   return (
-    <div style={{ display: "grid", gap: SPACE.xl }}>
+    <div className="decisionRecordPage" style={{ display: "grid", gap: SPACE.xl }}>
       <SectionHeading
         lede={route?.already_at_target
-          ? "No trade is required for this choice. Write why the current size is intentional and what should make you reconsider it."
-          : "Now that the route has shown the tax, timing and concentration trade-off, write the decision you want to come back to. This is the record Dawo can watch."}
+          ? "Record why holding is intentional and what should make you reconsider it."
+          : "Write the reason and the conditions that should reopen this decision. Dawo keeps the route and evidence attached."}
       />
-        <PolicyContextCard mode="final" concentration={concentration} taxCost={taxCost} route={route} routeChoice={routeChoice} currency={plan.base_currency} decisionCandidate={decisionCandidate} />
-        {decisionImpact && <DecisionSummaryCard mode="final" impact={decisionImpact} />}
-        <DecisionRecordPreview
-          decisionStatement={decisionStatement}
-          decisionImpact={decisionImpact}
-          route={route}
-          routeChoice={routeChoice}
-          revisit={revisit}
-          suggestedRevisit={dynamicRevisitSuggestions}
-          nameLimit={nameLimit}
-          currency={plan.base_currency}
-          personalNote={personalNote}
-          watchConditions={watchConditions}
-          decisionCandidate={decisionCandidate}
-          clusterTargetWeight={clusterTargetWeight}
-        />
+      <DecisionRecordPreview
+        decisionStatement={decisionStatement}
+        decisionImpact={decisionImpact}
+        route={route}
+        routeChoice={routeChoice}
+        revisit={revisit}
+        suggestedRevisit={dynamicRevisitSuggestions}
+        nameLimit={nameLimit}
+        currency={plan.base_currency}
+        personalNote={personalNote}
+        watchConditions={watchConditions}
+        decisionCandidate={decisionCandidate}
+        clusterTargetWeight={clusterTargetWeight}
+      />
 
-      <div style={{ display: "grid", gap: SPACE.xl, gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))" }}>
-        <div style={{ display: "grid", gap: SPACE.md, alignContent: "start" }}>
-          <Card>
+      <details className="decisionRecordEvidenceDisclosure">
+        <summary>Review portfolio, route, and evidence attached to this record</summary>
+        <div className="decisionRecordEvidenceGrid">
+          <PolicyContextCard mode="final" concentration={concentration} taxCost={taxCost} route={route} routeChoice={routeChoice} currency={plan.base_currency} decisionCandidate={decisionCandidate} />
+          {decisionImpact && <DecisionSummaryCard mode="final" impact={decisionImpact} />}
+        </div>
+      </details>
+
+      <div className="decisionRecordEditor">
+        <div className="decisionRecordPrimaryColumn">
+          <Card className="decisionRecordHoldingsCard">
             <div style={{ display: "grid", gap: SPACE.md }}>
-              <div style={TYPE.microLabel}>{isClusterDecision ? "Named cluster target" : "What I will hold"}</div>
+              <div className="decisionRecordCardTitle">{isClusterDecision ? "Named cluster target" : "Target on record"}</div>
               {isClusterDecision ? (
                 <>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 12, ...TYPE.body }}>
@@ -770,7 +783,20 @@ export function PolicyStage({
                 </>
               ) : (
                 <>
+                  {target?.position_targets && Object.entries(target.position_targets).length > 0 && (
+                    <div className="decisionRecordPositionTargets">
+                      {Object.entries(target.position_targets).map(([symbol, weight]) => (
+                        <div key={symbol}>
+                          <strong>{symbol} position target</strong>
+                          <strong style={TYPE.numeric}>{pct(weight, 1)}</strong>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   <div style={{ display: "grid", gap: 5 }}>
+                    {target?.position_targets && Object.entries(target.position_targets).length > 0 && (
+                      <span style={TYPE.microLabel}>Portfolio mix</span>
+                    )}
                     {Object.entries(weights)
                       .sort(([, a], [, b]) => (b as number) - (a as number))
                       .map(([asset, weight]) => (
@@ -791,14 +817,11 @@ export function PolicyStage({
             </div>
           </Card>
 
-          <Card>
+          <Card className="decisionRecordReasonCard">
             <div style={{ display: "grid", gap: SPACE.sm }}>
               <label htmlFor="policy-why" style={{ display: "grid", gap: 4 }}>
-                <span style={TYPE.microLabel}>Why this, and not something else</span>
-                <span style={{ ...TYPE.caption, maxWidth: "58ch" }}>
-                  The sentence that will still make sense in two years, when the
-                  percentages alone will not.
-                </span>
+                <span className="decisionRecordCardTitle"><b>1</b> Why this decision</span>
+                <span style={{ ...TYPE.caption, maxWidth: "58ch" }}>Write the reason future-you should remember.</span>
               </label>
               <textarea
                 id="policy-why"
@@ -810,7 +833,7 @@ export function PolicyStage({
                 style={{
                   background: "var(--input-bg, var(--card2))", color: "var(--text)",
                   border: "1px solid var(--border)", borderRadius: 8,
-                  padding: "10px 12px", fontSize: "0.8rem", lineHeight: 1.6,
+                  padding: "12px 14px", fontSize: "var(--fs-app-body, 1rem)", lineHeight: 1.55,
                   resize: "vertical", fontFamily: "inherit",
                 }}
               />
@@ -823,10 +846,10 @@ export function PolicyStage({
           </Card>
         </div>
 
-        <div style={{ display: "grid", gap: SPACE.md, alignContent: "start" }}>
-          <Card>
+        <div className="decisionRecordRulesColumn">
+          <Card className="decisionRecordRulesCard">
             <div style={{ display: "grid", gap: SPACE.md }}>
-              <div style={TYPE.microLabel}>When I will rebalance</div>
+              <div className="decisionRecordCardTitle">Portfolio rules</div>
               <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                 <span style={{ ...TYPE.body, flex: 1 }}>{isClusterDecision ? "When the combined cluster drifts by" : "When any holding drifts by"}</span>
                 <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
@@ -859,7 +882,7 @@ export function PolicyStage({
                   )}
                 </>
               )}
-              <div style={{ ...TYPE.caption, fontSize: "0.72rem", lineHeight: 1.5 }}>
+              <div style={{ ...TYPE.caption, lineHeight: 1.5 }}>
                 {isClusterDecision
                   ? `This band applies to the combined ${decisionCandidate?.symbols.join(", ")} target. Individual company limits belong in separate position decisions.`
                   : "Counting unvested grants and what your funds hold of it. Leave it empty and the record is in asset classes only; set it and the path prices bringing each name down to it, lot by lot, before the classes."}
@@ -878,12 +901,11 @@ export function PolicyStage({
             </div>
           </Card>
 
-          <Card>
+          <Card className="decisionRecordWatchCard">
             <div style={{ display: "grid", gap: SPACE.md }}>
-              <div style={TYPE.microLabel}>What would change my mind</div>
+              <div className="decisionRecordCardTitle"><b>2</b> What should reopen this decision?</div>
               <div style={{ ...TYPE.caption, maxWidth: "58ch" }}>
-                Written now, while none of it is happening — the only time it can be
-                written honestly.
+                Add a concrete evidence, price, date, or life event.
               </div>
               {revisit.map((line, index) => (
                 <div key={index} style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
@@ -901,8 +923,9 @@ export function PolicyStage({
                       });
                     }}
                     aria-label={`Remove: ${line}`}
-                    style={{ appearance: "none", background: "none", border: "none", color: "var(--muted)", cursor: "pointer" }}>
-                    ×
+                    title="Remove condition"
+                    style={{ appearance: "none", display: "grid", placeItems: "center", width: 32, height: 32, padding: 0, background: "none", border: "none", borderRadius: 6, color: "var(--muted)", cursor: "pointer" }}>
+                    <X size={16} aria-hidden="true" />
                   </button>
                 </div>
               ))}
@@ -923,7 +946,8 @@ export function PolicyStage({
                     flex: 1, minWidth: 0,
                     background: "var(--input-bg, var(--card2))", color: "var(--text)",
                     border: "1px solid var(--border)", borderRadius: 7,
-                    padding: "5px 9px", fontSize: "0.76rem",
+                    minHeight: 42, padding: "9px 11px", fontSize: "var(--fs-app-small, 0.925rem)",
+                    fontFamily: "inherit",
                   }}
                 />
                 <select
@@ -945,20 +969,37 @@ export function PolicyStage({
                     setDraftLine("");
                   }}
                   style={{ ...chip, borderStyle: "solid" }}>
-                  Add
+                  <Plus size={15} aria-hidden="true" /> Add
                 </button>
               </div>
-              <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-                {[...dynamicRevisitSuggestions, ...REVISIT_SUGGESTIONS].filter((s, index, all) => all.indexOf(s) === index && !revisit.includes(s)).map((s) => (
+              <div className="decisionRecordSuggestions">
+                {availableRevisitSuggestions.slice(0, 3).map((s) => (
                   <button key={s} type="button"
                     onClick={() => {
                       setRevisit((prev) => [...prev, s]);
                       setConditionPurposes((prev) => ({ ...prev, [s]: inferConditionPurpose(s) }));
                     }}
                     style={{ ...chip, textAlign: "left", maxWidth: 250 }}>
-                    + {s}
+                    <Plus size={14} aria-hidden="true" /> {s}
                   </button>
                 ))}
+                {availableRevisitSuggestions.length > 3 && (
+                  <details className="decisionRecordSuggestionMore">
+                    <summary>More suggestions</summary>
+                    <div>
+                      {availableRevisitSuggestions.slice(3).map((s) => (
+                        <button key={s} type="button"
+                          onClick={() => {
+                            setRevisit((prev) => [...prev, s]);
+                            setConditionPurposes((prev) => ({ ...prev, [s]: inferConditionPurpose(s) }));
+                          }}
+                          style={{ ...chip, textAlign: "left" }}>
+                          <Plus size={14} aria-hidden="true" /> {s}
+                        </button>
+                      ))}
+                    </div>
+                  </details>
+                )}
               </div>
               {needsRevisit && (
                 <div style={{ ...TYPE.caption, color: "var(--tone-warn)" }}>
@@ -968,10 +1009,10 @@ export function PolicyStage({
             </div>
           </Card>
 
-          <Card>
+          <Card className="decisionRecordNoteCard">
             <div style={{ display: "grid", gap: SPACE.sm }}>
               <label htmlFor="decision-personal-note" style={{ display: "grid", gap: 4 }}>
-                <span style={TYPE.microLabel}>Personal note (optional)</span>
+                <span className="decisionRecordCardTitle">Personal note <small>Optional</small></span>
                 <span style={{ ...TYPE.caption, maxWidth: "58ch" }}>
                   Context you will want when this decision comes back, without turning it into another rule.
                 </span>
@@ -987,7 +1028,7 @@ export function PolicyStage({
                 style={{
                   background: "var(--input-bg, var(--card2))", color: "var(--text)",
                   border: "1px solid var(--border)", borderRadius: 8,
-                  padding: "10px 12px", fontSize: "0.8rem", lineHeight: 1.6,
+                  padding: "12px 14px", fontSize: "var(--fs-app-body, 1rem)", lineHeight: 1.55,
                   resize: "vertical", fontFamily: "inherit",
                 }}
               />
@@ -998,15 +1039,22 @@ export function PolicyStage({
 
       {error && <ErrorNote detail={error} />}
 
-      <div style={{ display: "flex", gap: SPACE.md, alignItems: "center", flexWrap: "wrap" }}>
+      <div className="decisionRecordSaveBar">
         <button type="button" onClick={commit} disabled={cannotRecord}
           style={{ ...primaryButton, opacity: cannotRecord ? 0.5 : 1, cursor: cannotRecord ? "not-allowed" : "pointer" }}>
           {saving ? "Saving…" : hasDecisionRecord ? "Save a new version" : "Save decision"}
         </button>
-        {tooShort && <span style={TYPE.caption}>A decision record needs your reason for the target.</span>}
-        {!tooShort && needsRevisit && <span style={TYPE.caption}>Add one condition that would bring you back.</span>}
-        {!tooShort && !needsRevisit && needsRouteChoice && <span style={TYPE.caption}>Choose the route you are accepting before saving the decision.</span>}
-        {hasDecisionRecord && <span style={TYPE.caption}>Saved. The watch list uses these conditions.</span>}
+        <span style={TYPE.caption}>
+          {tooShort
+            ? "Add your reason to continue."
+            : needsRevisit
+              ? "Add one condition that would bring you back."
+              : hasDecisionRecord
+                ? "Saved. The watch list uses these conditions."
+                : needsRouteChoice
+                  ? "Choose the route you are accepting before saving."
+                  : "Ready to save and watch."}
+        </span>
       </div>
 
       {/* The document, not a receipt. This is the artifact that gets compared
@@ -1020,20 +1068,21 @@ export function PolicyStage({
 }
 
 const chip: React.CSSProperties = {
-  appearance: "none", background: "transparent",
-  border: "1px solid var(--border)", borderRadius: 999,
-  padding: "3px 9px", fontSize: "0.7rem",
-  color: "var(--text-2)", cursor: "pointer",
+  appearance: "none", display: "inline-flex", alignItems: "center", gap: 5, background: "transparent",
+  border: "1px solid var(--border)", borderRadius: 7,
+  minHeight: 36, padding: "7px 10px", fontSize: "var(--fs-app-small, 0.925rem)", lineHeight: 1.25,
+  color: "var(--text-2)", cursor: "pointer", fontFamily: "inherit",
 };
 
 const numberInput: React.CSSProperties = {
-  width: 58,
+  width: 72,
   background: "var(--input-bg, var(--card2))",
   color: "var(--text)",
   border: "1px solid var(--border)",
   borderRadius: 6,
-  padding: "3px 7px",
-  fontSize: "0.76rem",
+  minHeight: 40,
+  padding: "8px 9px",
+  fontSize: "var(--fs-app-body, 1rem)",
   fontVariantNumeric: "tabular-nums",
   textAlign: "right",
 };
@@ -1043,8 +1092,9 @@ const selectStyle: React.CSSProperties = {
   color: "var(--text)",
   border: "1px solid var(--border)",
   borderRadius: 7,
-  padding: "5px 9px",
-  fontSize: "0.76rem",
+  minHeight: 42,
+  padding: "9px 11px",
+  fontSize: "var(--fs-app-small, 0.925rem)",
 };
 
 function PolicyContextCard({
@@ -1264,23 +1314,40 @@ function DecisionRecordPreview({
       : "Choose a route before saving so the record includes the accepted tax and timing trade-off.";
   const limitLine = decisionCandidate?.targetKind === "cluster"
     ? `${decisionCandidate.symbols.join(", ")} share a ${pct(clusterTargetWeight, 1)} combined maximum; unrelated holdings have no limit from this record.`
+    : decisionImpact?.symbol && decisionImpact.targetWeight != null
+      ? `${decisionImpact.symbol} at no more than ${pct(decisionImpact.targetWeight, 1)} is part of this record.`
     : nameLimit != null
       ? `No single company above ${nameLimit}% is part of the record.`
       : "No single-company limit is written yet; the record will rely on mix drift and authored watch rules.";
 
   return (
-    <Card>
-      <div style={{ display: "grid", gap: SPACE.md }}>
-        <div style={{ display: "grid", gap: 3 }}>
-          <div style={TYPE.microLabel}>Record preview</div>
-          <div style={{ ...TYPE.caption, lineHeight: 1.55, maxWidth: "72ch" }}>
-            This is what Dawo can remember and watch after you save: the decision, the route or no-trade choice, and the conditions that make it worth reopening.
-          </div>
+    <Card className="decisionRecordPreview">
+      <div className="decisionRecordPreviewHeader">
+        <div>
+          <div style={TYPE.microLabel}>Decision record</div>
+          <h2>{decisionLine}</h2>
         </div>
-        <div style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
-          <PreviewFact label="Decision" body={decisionLine} />
-          <PreviewFact label="Route" body={routeLine} />
-          <PreviewFact label="Size rule" body={limitLine} />
+        <span className={revisit.length > 0 ? "is-ready" : "is-needed"}>
+          {revisit.length > 0 ? `${watchConditions.length} watch conditions` : "Add one condition to save"}
+        </span>
+      </div>
+
+      <div className="decisionRecordPreviewSummary">
+        <PreviewFact label="Accepted route" body={routeLine} />
+        <PreviewFact label="Size rule" body={limitLine} />
+        <PreviewFact
+          label="Estimated tax"
+          body={routeChoice?.estimatedTax != null
+            ? `${money(routeChoice.estimatedTax, currency)} on the accepted route.`
+            : decisionImpact?.taxPoint?.estimated_tax != null
+              ? `${money(decisionImpact.taxPoint.estimated_tax, currency)} at the selected target.`
+              : "Not estimated from complete lots."}
+        />
+      </div>
+
+      <details className="decisionRecordPreviewDetails">
+        <summary>Review record details</summary>
+        <div className="decisionRecordPreviewDetailGrid">
           <PreviewFact
             label="Evidence used"
             body={decisionImpact?.evidence.driverLabel
@@ -1295,47 +1362,22 @@ function DecisionRecordPreview({
               ? `Hold plus ${route.routes.map((candidate) => candidate.label).join(", ")}.`
               : route?.already_at_target ? "Hold with no trade." : "Hold and the available route choices."}
           />
-          <PreviewFact
-            label="Estimated tax"
-            body={routeChoice?.estimatedTax != null
-              ? `${money(routeChoice.estimatedTax, currency)} on the accepted route.`
-              : decisionImpact?.taxPoint?.estimated_tax != null
-                ? `${money(decisionImpact.taxPoint.estimated_tax, currency)} at the selected target.`
-                : "Not estimated from complete lots."}
-          />
+          <div className="decisionRecordWatchPreview">
+            <div style={TYPE.microLabel}>Watch conditions</div>
+            {watchLines.length > 0 ? watchLines.slice(0, 3).map((line) => <p key={line}>{line}</p>) : (
+              <p className="is-needed">Add at least one condition below so Dawo knows what should bring this record back.</p>
+            )}
+          </div>
+          {personalNote.trim() && <PreviewFact label="Personal note" body={personalNote.trim()} />}
         </div>
-        <div style={{ display: "grid", gap: 6 }}>
-          <div style={TYPE.microLabel}>Watch conditions · {watchConditions.length} monitorable or authored</div>
-          {watchLines.length > 0 ? (
-            <div style={{ display: "grid", gap: 6 }}>
-              {watchLines.slice(0, 3).map((line) => (
-                <div key={line} style={{ ...TYPE.caption, color: "var(--text-2)", lineHeight: 1.5 }}>
-                  - {line}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div style={{ ...TYPE.caption, color: "var(--tone-warn)", lineHeight: 1.5 }}>
-              Add at least one condition below so Dawo knows what should bring this record back.
-            </div>
-          )}
-        </div>
-        {personalNote.trim() && <PreviewFact label="Personal note" body={personalNote.trim()} />}
-      </div>
+      </details>
     </Card>
   );
 }
 
 function PreviewFact({ label, body }: { label: string; body: string }) {
   return (
-    <div style={{
-      display: "grid",
-      gap: 4,
-      border: "1px solid var(--border)",
-      borderRadius: 8,
-      background: "var(--card2)",
-      padding: "9px 10px",
-    }}>
+    <div className="decisionRecordPreviewFact">
       <div style={TYPE.microLabel}>{label}</div>
       <div style={{ ...TYPE.caption, color: "var(--text-2)", lineHeight: 1.5 }}>{body}</div>
     </div>

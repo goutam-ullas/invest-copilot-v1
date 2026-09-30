@@ -7949,3 +7949,676 @@ textarea.input:focus {
   border-radius: 6px;
   box-shadow: none;
 }
+
+/* Workspace refinement v4: readable, action-led, and deliberately quiet.
+   Blue marks selection and focus. Black is reserved for the action that moves
+   the current job forward. Supporting detail stays available without competing
+   with the decision in front of the user. */
+[data-rd="1"] .appLayout {
+  --fs-app-display: 1.75rem;
+  --fs-app-lead: 1.25rem;
+  --fs-app-body: 1rem;
+  --fs-app-small: 0.925rem;
+  --fs-app-tick: 0.8125rem;
+  --fs-app-eyebrow: 0.75rem;
+}
+
+[data-rd="1"][data-theme="light"] .appLayout {
+  --workspace-canvas: #f7f7f8;
+  --workspace-panel: #ffffff;
+  --workspace-raised: #f1f1f3;
+  --workspace-line: #dedee3;
+  --workspace-line-soft: #e9e9ed;
+  --card-hover: #ececf0;
+  --text: #19191b;
+  --text-2: #505057;
+  --muted: #71717a;
+  --fg: #19191b;
+  --border-strong: #c7c7ce;
+}
+
+[data-rd="1"] .desktopCopilotCol,
+[data-rd="1"] .desktopViewCol,
+[data-rd="1"] .copilotPanel,
+[data-rd="1"] .viewHeader,
+[data-rd="1"] .mobileContentZone,
+[data-rd="1"] .portfolioScreen,
+[data-rd="1"] .opportunitiesScreenRoot {
+  background: var(--workspace-canvas);
+}
+
+[data-rd="1"] .chatMsg {
+  font-size: var(--fs-app-small);
+  line-height: 1.58;
+}
+
+[data-rd="1"] .chatMsg.assistant .chatHeading2 {
+  font-size: 1rem;
+}
+
+[data-rd="1"] .chatMsg.assistant .chatHeading3,
+[data-rd="1"] .copilotComposer textarea,
+[data-rd="1"] .copilotComposer input {
+  font-size: var(--fs-app-small);
+}
+
+[data-rd="1"] .copilotChip,
+[data-rd="1"] .dawoChip,
+[data-rd="1"] .copilotToolShortcut {
+  min-height: 34px;
+  padding: 7px 10px;
+  font-size: var(--fs-app-tick);
+}
+
+[data-rd="1"] .sectionNav {
+  gap: 4px 20px;
+  padding: 10px 0 12px;
+}
+
+[data-rd="1"] .sectionNavTitle {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+[data-rd="1"] .sectionNavItems {
+  gap: 18px;
+}
+
+[data-rd="1"] .sectionNavItem {
+  min-height: 36px;
+  padding: 7px 2px 8px;
+  font-size: 0.875rem;
+}
+
+[data-rd="1"] .sectionNavActiveHint,
+[data-rd="1"] .sectionNavNotice {
+  font-size: var(--fs-app-tick);
+  line-height: 1.45;
+}
+
+[data-rd="1"] .portfolioDecisionInbox {
+  gap: 14px;
+}
+
+[data-rd="1"] .portfolioDecisionInboxTitle,
+[data-rd="1"] .portfolioActiveDecisionTitle {
+  font-size: clamp(1.3rem, 2vw, 1.65rem);
+  line-height: 1.2;
+}
+
+[data-rd="1"] .portfolioDecisionInboxText,
+[data-rd="1"] .portfolioActiveDecisionBody {
+  font-size: var(--fs-app-small);
+  line-height: 1.55;
+}
+
+[data-rd="1"] .portfolioDecisionCard {
+  gap: 12px;
+  padding: 16px;
+}
+
+[data-rd="1"] .portfolioDecisionCardTitle {
+  font-size: 1.05rem;
+  line-height: 1.3;
+}
+
+[data-rd="1"] .portfolioDecisionCardReason {
+  font-size: 0.925rem;
+  line-height: 1.48;
+}
+
+[data-rd="1"] .portfolioDecisionCardConsequence,
+[data-rd="1"] .portfolioDecisionEvidenceChip,
+[data-rd="1"] .portfolioDecisionCardKicker,
+[data-rd="1"] .portfolioActiveDecisionKicker {
+  font-size: var(--fs-app-tick);
+}
+
+[data-rd="1"] .portfolioDecisionActionPrimary,
+[data-rd="1"] .portfolioDecisionActionSecondary,
+[data-rd="1"] .portfolioDecisionActionQuiet,
+[data-rd="1"] .portfolioActiveDecisionPrimary,
+[data-rd="1"] .portfolioActiveDecisionSecondary {
+  min-height: 40px;
+  padding: 9px 13px;
+  font-size: 0.875rem;
+}
+
+[data-rd="1"] .portfolioActiveDecisionLens {
+  gap: 24px;
+  padding-top: 22px;
+  padding-bottom: 22px;
+}
+
+[data-rd="1"] .portfolioActiveDecisionFact span {
+  font-size: var(--fs-app-tick);
+}
+
+[data-rd="1"] .portfolioActiveDecisionFact strong {
+  font-size: 1.05rem;
+}
+
+[data-rd="1"] .portfolioResearchTitle,
+[data-rd="1"] .ideaCandidateTitle {
+  font-size: 1.2rem;
+  line-height: 1.25;
+}
+
+[data-rd="1"] .portfolioResearchCopy,
+[data-rd="1"] .ideaCandidateCopy,
+[data-rd="1"] .activeResearchDecisionBody,
+[data-rd="1"] .activeResearchDecisionNext {
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+[data-rd="1"] .activeResearchDecision {
+  padding: 16px;
+}
+
+[data-rd="1"] .activeResearchDecisionTitle {
+  font-size: 1.1rem;
+}
+
+[data-rd="1"] .activeResearchPrimary,
+[data-rd="1"] .activeResearchSecondary,
+[data-rd="1"] .activeResearchNameBtn {
+  min-height: 38px;
+  border-radius: 6px;
+  padding: 8px 11px;
+  font-size: var(--fs-app-tick);
+}
+
+[data-rd="1"] .activeResearchPrimary {
+  border-color: var(--workspace-primary);
+  background: var(--workspace-primary);
+  color: var(--workspace-primary-text);
+}
+
+[data-rd="1"] .portfolioSymbolCard,
+[data-rd="1"] .ideaCandidateCard {
+  padding: 16px;
+  gap: 12px;
+  box-shadow: none;
+}
+
+[data-rd="1"] .portfolioSymbolTicker,
+[data-rd="1"] .ideaCandidateTicker {
+  font-size: 1.1rem;
+}
+
+[data-rd="1"] .portfolioSymbolReason,
+[data-rd="1"] .portfolioSymbolDecisionCue p,
+[data-rd="1"] .ideaCandidateReason {
+  font-size: 0.875rem;
+  line-height: 1.48;
+}
+
+[data-rd="1"] .portfolioSymbolAction,
+[data-rd="1"] .portfolioSymbolMetricValue,
+[data-rd="1"] .ideaCandidateCaveat,
+[data-rd="1"] .ideaCandidateSignal,
+[data-rd="1"] .ideaCandidateBadge {
+  font-size: var(--fs-app-tick);
+}
+
+[data-rd="1"] .watchSurface {
+  display: grid;
+  gap: 24px;
+}
+
+[data-rd="1"] .watchSurfaceHeader {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+[data-rd="1"] .watchSurfaceHeaderCopy {
+  min-width: 0;
+  max-width: 68ch;
+  display: grid;
+  gap: 8px;
+}
+
+[data-rd="1"] .watchSurfaceKicker {
+  color: var(--muted);
+  font-size: var(--fs-app-eyebrow);
+  font-weight: 750;
+}
+
+[data-rd="1"] .watchSurfaceHeader h1 {
+  margin: 0;
+  color: var(--text);
+  font-size: clamp(1.3rem, 2vw, 1.65rem);
+  line-height: 1.25;
+  letter-spacing: 0;
+}
+
+[data-rd="1"] .watchSurfaceHeader p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-app-small);
+  line-height: 1.55;
+}
+
+[data-rd="1"] .watchSurfacePrimaryAction {
+  appearance: none;
+  flex: 0 0 auto;
+  min-height: 42px;
+  border: 1px solid var(--workspace-primary);
+  border-radius: 7px;
+  padding: 9px 14px;
+  background: var(--workspace-primary);
+  color: var(--workspace-primary-text);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+[data-rd="1"] .watchStat {
+  gap: 7px;
+  padding: 16px;
+  background: var(--workspace-panel);
+}
+
+[data-rd="1"] .watchStat span {
+  font-size: var(--fs-app-tick);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+[data-rd="1"] .watchStat strong {
+  font-size: 1.1rem;
+}
+
+[data-rd="1"] .watchStat p {
+  font-size: 0.875rem;
+  line-height: 1.48;
+}
+
+[data-rd="1"] .decisionRecordPage {
+  padding-bottom: 84px;
+}
+
+[data-rd="1"] .decisionRecordPreview {
+  display: grid;
+  gap: 18px;
+  border-color: var(--workspace-line);
+}
+
+[data-rd="1"] .decisionRecordPreviewHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+[data-rd="1"] .decisionRecordPreviewHeader > div {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+}
+
+[data-rd="1"] .decisionRecordPreviewHeader h2 {
+  max-width: 34ch;
+  margin: 0;
+  color: var(--text);
+  font-size: clamp(1.25rem, 2.1vw, 1.65rem);
+  font-weight: 720;
+  line-height: 1.28;
+  letter-spacing: 0;
+}
+
+[data-rd="1"] .decisionRecordPreviewHeader > span {
+  flex: 0 0 auto;
+  border: 1px solid var(--workspace-line);
+  border-radius: 999px;
+  padding: 6px 9px;
+  color: var(--text-2);
+  background: var(--workspace-raised);
+  font-size: var(--fs-app-tick);
+  font-weight: 700;
+}
+
+[data-rd="1"] .decisionRecordPreviewHeader > span.is-ready {
+  color: var(--tone-good);
+  border-color: color-mix(in srgb, var(--tone-good) 32%, var(--workspace-line));
+  background: color-mix(in srgb, var(--tone-good) 8%, var(--workspace-panel));
+}
+
+[data-rd="1"] .decisionRecordPreviewHeader > span.is-needed {
+  color: var(--tone-warn);
+  border-color: color-mix(in srgb, var(--tone-warn) 32%, var(--workspace-line));
+  background: color-mix(in srgb, var(--tone-warn) 8%, var(--workspace-panel));
+}
+
+[data-rd="1"] .decisionRecordPreviewSummary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--workspace-line-soft);
+  border-bottom: 1px solid var(--workspace-line-soft);
+}
+
+[data-rd="1"] .decisionRecordPreviewSummary .decisionRecordPreviewFact {
+  padding: 15px 18px 15px 0;
+}
+
+[data-rd="1"] .decisionRecordPreviewSummary .decisionRecordPreviewFact + .decisionRecordPreviewFact {
+  border-left: 1px solid var(--workspace-line-soft);
+  padding-left: 18px;
+}
+
+[data-rd="1"] .decisionRecordPreviewFact {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+
+[data-rd="1"] .decisionRecordPreviewFact > div:last-child {
+  font-size: 0.9rem !important;
+  line-height: 1.52 !important;
+}
+
+[data-rd="1"] .decisionRecordPreviewDetails,
+[data-rd="1"] .decisionRecordEvidenceDisclosure,
+[data-rd="1"] .decisionRecordSuggestionMore {
+  border: 0;
+}
+
+[data-rd="1"] .decisionRecordPreviewDetails > summary,
+[data-rd="1"] .decisionRecordEvidenceDisclosure > summary,
+[data-rd="1"] .decisionRecordSuggestionMore > summary {
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  color: var(--text-2);
+  font-size: var(--fs-app-small);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+[data-rd="1"] .decisionRecordPreviewDetailGrid,
+[data-rd="1"] .decisionRecordEvidenceGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding-top: 12px;
+}
+
+[data-rd="1"] .decisionRecordPreviewDetailGrid > *,
+[data-rd="1"] .decisionRecordWatchPreview {
+  padding: 14px;
+  border: 1px solid var(--workspace-line-soft);
+  border-radius: 7px;
+  background: var(--workspace-raised);
+}
+
+[data-rd="1"] .decisionRecordWatchPreview {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+}
+
+[data-rd="1"] .decisionRecordWatchPreview p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 0.9rem;
+  line-height: 1.48;
+}
+
+[data-rd="1"] .decisionRecordEvidenceDisclosure {
+  padding: 2px 0;
+}
+
+[data-rd="1"] .decisionRecordEditor {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(320px, 0.88fr);
+  gap: 16px;
+  align-items: start;
+}
+
+[data-rd="1"] .decisionRecordPrimaryColumn,
+[data-rd="1"] .decisionRecordRulesColumn {
+  min-width: 0;
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+
+[data-rd="1"] .decisionRecordReasonCard {
+  grid-row: 1;
+}
+
+[data-rd="1"] .decisionRecordHoldingsCard {
+  grid-row: 2;
+}
+
+[data-rd="1"] .decisionRecordCardTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 720;
+  line-height: 1.3;
+}
+
+[data-rd="1"] .decisionRecordCardTitle b {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--workspace-primary);
+  color: var(--workspace-primary-text);
+  font-size: 0.78rem;
+}
+
+[data-rd="1"] .decisionRecordCardTitle small {
+  color: var(--muted);
+  font-size: var(--fs-app-tick);
+  font-weight: 600;
+}
+
+[data-rd="1"] .decisionRecordPositionTargets {
+  display: grid;
+  gap: 7px;
+  padding: 11px 12px;
+  border: 1px solid var(--accent-border);
+  border-radius: 7px;
+  background: var(--accent-subtle);
+}
+
+[data-rd="1"] .decisionRecordPositionTargets > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text);
+  font-size: var(--fs-app-small);
+}
+
+[data-rd="1"] .decisionRecordPreviewDetails > summary::before,
+[data-rd="1"] .decisionRecordEvidenceDisclosure > summary::before,
+[data-rd="1"] .decisionRecordSuggestionMore > summary::before {
+  content: "+";
+  width: 18px;
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+[data-rd="1"] .decisionRecordPreviewDetails[open] > summary::before,
+[data-rd="1"] .decisionRecordEvidenceDisclosure[open] > summary::before,
+[data-rd="1"] .decisionRecordSuggestionMore[open] > summary::before {
+  content: "−";
+}
+
+[data-rd="1"] .decisionRecordPage input:not([type="checkbox"]):not([type="radio"]),
+[data-rd="1"] .decisionRecordPage select,
+[data-rd="1"] .decisionRecordPage textarea {
+  outline: none;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+[data-rd="1"] .decisionRecordPage input:focus,
+[data-rd="1"] .decisionRecordPage select:focus,
+[data-rd="1"] .decisionRecordPage textarea:focus {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+[data-rd="1"] .decisionRecordSuggestions {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+[data-rd="1"] .decisionRecordSuggestionMore {
+  width: 100%;
+}
+
+[data-rd="1"] .decisionRecordSuggestionMore > summary {
+  min-height: 34px;
+  font-size: var(--fs-app-tick);
+}
+
+[data-rd="1"] .decisionRecordSuggestionMore > div {
+  display: grid;
+  gap: 7px;
+  padding-top: 6px;
+}
+
+[data-rd="1"] .decisionRecordSuggestionMore button {
+  justify-self: start;
+  max-width: min(100%, 520px);
+}
+
+[data-rd="1"] .decisionRecordSaveBar {
+  position: sticky;
+  z-index: 8;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--workspace-panel) 94%, transparent);
+  box-shadow: 0 10px 28px rgba(20, 20, 24, 0.1);
+  backdrop-filter: blur(14px);
+}
+
+[data-rd="1"] .decisionRecordSaveBar button {
+  flex: 0 0 auto;
+  min-width: 150px;
+}
+
+[data-rd="1"] .decisionRecordSaveBar span {
+  font-size: var(--fs-app-small) !important;
+}
+
+@media (max-width: 980px) {
+  [data-rd="1"] .decisionRecordEditor {
+    grid-template-columns: 1fr;
+  }
+
+  [data-rd="1"] .decisionRecordRulesColumn {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  [data-rd="1"] .decisionRecordNoteCard {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 768px) {
+  [data-rd="1"] .appLayout {
+    --fs-app-display: 1.5rem;
+    --fs-app-lead: 1.125rem;
+    --fs-app-body: 1rem;
+    --fs-app-small: 0.925rem;
+  }
+
+  [data-rd="1"] .sectionNav {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+
+  [data-rd="1"] .sectionNavTitle,
+  [data-rd="1"] .sectionNavItems {
+    grid-column: 1;
+  }
+
+  [data-rd="1"] .sectionNavTitle {
+    grid-row: 1;
+  }
+
+  [data-rd="1"] .sectionNavItems {
+    grid-row: 2;
+    gap: 16px;
+  }
+
+  [data-rd="1"] .sectionNavNotice {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
+  [data-rd="1"] .portfolioActiveDecisionLens,
+  [data-rd="1"] .activeResearchDecision,
+  [data-rd="1"] .watchSurfaceHeader {
+    grid-template-columns: 1fr;
+    display: grid;
+  }
+
+  [data-rd="1"] .portfolioPrioritySection {
+    padding-top: 12px;
+  }
+
+  [data-rd="1"] .watchSurfacePrimaryAction {
+    justify-self: start;
+  }
+
+  [data-rd="1"] .decisionRecordPreviewHeader {
+    display: grid;
+  }
+
+  [data-rd="1"] .decisionRecordPreviewHeader > span {
+    justify-self: start;
+  }
+
+  [data-rd="1"] .decisionRecordPreviewSummary,
+  [data-rd="1"] .decisionRecordPreviewDetailGrid,
+  [data-rd="1"] .decisionRecordEvidenceGrid,
+  [data-rd="1"] .decisionRecordRulesColumn {
+    grid-template-columns: 1fr;
+  }
+
+  [data-rd="1"] .decisionRecordPreviewSummary .decisionRecordPreviewFact {
+    padding: 13px 0;
+  }
+
+  [data-rd="1"] .decisionRecordPreviewSummary .decisionRecordPreviewFact + .decisionRecordPreviewFact {
+    border-top: 1px solid var(--workspace-line-soft);
+    border-left: 0;
+    padding-left: 0;
+  }
+
+  [data-rd="1"] .decisionRecordNoteCard {
+    grid-column: auto;
+  }
+
+  [data-rd="1"] .decisionRecordSaveBar {
+    bottom: 74px;
+    align-items: stretch;
+    flex-direction: column-reverse;
+  }
+
+  [data-rd="1"] .decisionRecordSaveBar button {
+    width: 100%;
+  }
+}

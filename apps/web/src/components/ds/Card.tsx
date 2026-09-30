@@ -18,6 +18,7 @@ import { RADIUS, SPACE, SURFACE, tone, toneTint, type Tone } from "./tokens";
 
 export type CardProps = {
   children: React.ReactNode;
+  className?: string;
   /** Tone for a 3px left border (bull/bear/good/bad/caution). */
   accent?: Tone;
   /** Faint tone-tinted background fill. */
@@ -29,9 +30,10 @@ export type CardProps = {
   style?: React.CSSProperties;
 };
 
-export function Card({ children, accent, tint, padding = "14px 16px", gap = SPACE.md, style }: CardProps) {
+export function Card({ children, className, accent, tint, padding = "14px 16px", gap = SPACE.md, style }: CardProps) {
   return (
     <div
+      className={className}
       style={{
         display: "flex",
         flexDirection: "column",
