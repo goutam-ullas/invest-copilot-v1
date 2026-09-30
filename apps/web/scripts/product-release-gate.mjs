@@ -1103,7 +1103,7 @@ function checkSourceProductShape() {
   assertBlock(
     landing.includes('className="landingDecisionQueue"') &&
       landing.includes("SAMPLE_DECISION_QUEUE.map") &&
-      landing.includes("What the price assumes") &&
+      landing.includes("Single-driver model stress") &&
       landing.includes("Tax and trading cost") &&
       !landing.includes("/dawo-landing-hero.png") &&
       !landing.includes("/dawo-landing-hero-mobile.png") &&

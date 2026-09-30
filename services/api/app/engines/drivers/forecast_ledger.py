@@ -23,6 +23,7 @@ from .read_ledger import TOLERANCE, _next_print
 log = logging.getLogger(__name__)
 
 DEFAULT_QUALITY_BASELINE_SYMBOLS = ["AAPL", "MSFT", "NVDA", "GOOGL", "META", "AMZN", "AVGO", "UBER"]
+CALIBRATION_MAX_ABS_BIAS = {"pct": 5.0, "ratio": 1.0}
 
 
 def _num(v: Any) -> float | None:
@@ -33,6 +34,17 @@ def _num(v: Any) -> float | None:
         return f if f == f and f not in (float("inf"), float("-inf")) else None
     except (TypeError, ValueError):
         return None
+
+
+def calibration_is_plausible(calibration: dict[str, Any] | None, unit: str | None) -> bool:
+    """Reject rate calibration produced by stale or mismatched unit history."""
+    normalized = str(unit or "").lower()
+    limit = CALIBRATION_MAX_ABS_BIAS.get(normalized)
+    bias = _num((calibration or {}).get("bias"))
+    mae = _num((calibration or {}).get("mae"))
+    if limit is None or bias is None or mae is None:
+        return False
+    return abs(bias) <= limit and abs(mae) <= limit
 
 
 def _json_expr(conn, name: str) -> str:
@@ -521,6 +533,7 @@ def trend_calibration_for_driver(
     driver_id: str,
     *,
     min_sample: int = 5,
+    unit: str | None = None,
 ) -> dict[str, Any] | None:
     """Resolved trend-forecast performance for one driver.
 
@@ -528,6 +541,7 @@ def trend_calibration_for_driver(
     fall back to the same driver id across symbols. Rows are already resolved,
     so this is a point-in-time calibration signal, not a look-ahead estimate.
     """
+    normalized_unit = str(unit or "").lower() or None
     base_sql = """
         SELECT COUNT(*) AS n,
                AVG(error_value) AS bias,
@@ -545,11 +559,24 @@ def trend_calibration_for_driver(
           AND error_value IS NOT NULL
           AND abs_error IS NOT NULL
     """
+    if normalized_unit:
+        base_sql += " AND LOWER(COALESCE(unit, '')) = :u"
+    common_params = {"r": region, "d": driver_id}
+    if normalized_unit:
+        common_params["u"] = normalized_unit
     scopes = [
-        ("symbol_driver", base_sql + " AND symbol = :s AND surface <> 'driver_history_replay'", {"s": str(symbol or "").upper(), "r": region, "d": driver_id}),
-        ("driver_global", base_sql + " AND surface <> 'driver_history_replay'", {"r": region, "d": driver_id}),
-        ("symbol_driver_replay", base_sql + " AND symbol = :s AND surface = 'driver_history_replay'", {"s": str(symbol or "").upper(), "r": region, "d": driver_id}),
-        ("driver_global_replay", base_sql + " AND surface = 'driver_history_replay'", {"r": region, "d": driver_id}),
+        (
+            "symbol_driver",
+            base_sql + " AND symbol = :s AND surface <> 'driver_history_replay'",
+            {**common_params, "s": str(symbol or "").upper()},
+        ),
+        ("driver_global", base_sql + " AND surface <> 'driver_history_replay'", common_params),
+        (
+            "symbol_driver_replay",
+            base_sql + " AND symbol = :s AND surface = 'driver_history_replay'",
+            {**common_params, "s": str(symbol or "").upper()},
+        ),
+        ("driver_global_replay", base_sql + " AND surface = 'driver_history_replay'", common_params),
     ]
     for scope, sql, params in scopes:
         try:
@@ -567,7 +594,7 @@ def trend_calibration_for_driver(
         count = int(n or 0)
         if count < int(min_sample):
             continue
-        return {
+        calibration = {
             "driver_id": driver_id,
             "scope": scope,
             "n": count,
@@ -578,6 +605,9 @@ def trend_calibration_for_driver(
             "first_resolved_at": str(first_resolved) if first_resolved else None,
             "last_resolved_at": str(last_resolved) if last_resolved else None,
         }
+        if normalized_unit and not calibration_is_plausible(calibration, normalized_unit):
+            continue
+        return calibration
     return None
 
 

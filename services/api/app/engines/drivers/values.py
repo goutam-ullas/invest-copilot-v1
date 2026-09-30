@@ -587,11 +587,12 @@ def _apply_forecast_bias_adjustment(
             region,
             did,
             min_sample=FORECAST_CALIBRATION_MIN_SAMPLE,
+            unit=unit,
         )
     except Exception as e:
         log.debug("trend calibration adjustment %s/%s: %s", symbol, did, e)
         return path, basis
-    if not cal:
+    if not cal or not FL.calibration_is_plausible(cal, unit):
         return path, basis
     bias = float(cal.get("bias") or 0.0)
     threshold = _forecast_bias_threshold(driver)

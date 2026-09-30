@@ -539,6 +539,34 @@ def test_absolute_driver_error_is_not_reported_as_percentage_forecast_bias(db_en
     assert not any(w["code"] == "forecast_calibration_bias" for w in out["gate"]["warnings"])
 
 
+def test_impossible_ratio_error_is_not_reported_as_forecast_bias(db_engine):
+    with db_engine.begin() as c:
+        for i in range(5):
+            c.execute(text("""
+                INSERT INTO analysis_forecast_ledger
+                  (symbol, region, issued_on, issued_at, surface, structure_version, driver_id,
+                   forecast_type, source, horizon_idx, value, unit, status, outcome,
+                   actual_value, actual_period, error_value, abs_error, resolved_at, digest)
+                VALUES
+                  ('UBER', 'us', :issued, :issued, 'driver_consultation', 5, 'mobility_growth',
+                   'driver_trend_forecast', 'trend', 1, 0.18, 'ratio', 'resolved', 'above',
+                   89742.5999, '2026-06-30', 89742.4199, 89742.4199,
+                   '2026-07-15T00:00:00+00:00', :digest)
+            """), {
+                "issued": f"2026-0{i + 1}-15",
+                "digest": f"impossible-audit-ratio-bias-{i}",
+            })
+    read = _read()
+    read["drivers"]["mobility_growth"]["unit"] = "ratio"
+
+    with db_engine.connect() as c:
+        out = A.audit(read, c, "us", observations={})
+
+    assert not out["checks"].get("forecast_calibration")
+    assert not any(f["code"] == "forecast_bias" for f in out["flags"])
+    assert not any(w["code"] == "forecast_calibration_bias" for w in out["gate"]["warnings"])
+
+
 def test_provider_contradiction_degrades_material_driver_readiness(db_engine):
     with db_engine.begin() as c:
         c.execute(text("""

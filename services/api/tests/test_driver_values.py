@@ -196,6 +196,39 @@ def test_forecast_bias_does_not_apply_percentage_correction_to_absolute_driver(d
     assert "forecast_calibration" not in basis
 
 
+def test_impossible_ratio_forecast_bias_is_not_applied(db_engine):
+    with db_engine.begin() as c:
+        for i in range(5):
+            c.execute(text("""
+                INSERT INTO analysis_forecast_ledger
+                  (symbol, region, issued_on, issued_at, surface, structure_version, driver_id,
+                   forecast_type, source, horizon_idx, value, unit, status, outcome,
+                   actual_value, actual_period, error_value, abs_error, resolved_at, digest)
+                VALUES
+                  ('AVGO', 'us', :issued, :issued, 'driver_consultation', 3, 'non_gaap_operating_margin',
+                   'driver_trend_forecast', 'trend', 1, 0.72, 'ratio', 'resolved', 'above',
+                   89743.1399, '2026-06-30', 89742.4199, 89742.4199,
+                   '2026-07-15T00:00:00+00:00', :digest)
+            """), {
+                "issued": f"2026-0{i + 1}-15",
+                "digest": f"impossible-ratio-bias-{i}",
+            })
+
+    with db_engine.connect() as c:
+        path, basis = V._apply_forecast_bias_adjustment(
+            "AVGO",
+            c,
+            "us",
+            {"id": "non_gaap_operating_margin", "unit": "ratio"},
+            [0.72] * V.HORIZON,
+            {"basis": "reported margin trend"},
+            _ctx(),
+        )
+
+    assert path == [0.72] * V.HORIZON
+    assert basis == {"basis": "reported margin trend"}
+
+
 @pytest.fixture
 def db_engine(tmp_path):
     from app.migrations.runner import run_migrations
@@ -357,7 +390,9 @@ def test_the_gap_block_lists_each_lever_alone_with_its_reference():
     read = {"symbol": "ACME", "price": {"spot": 125.0, "at_trend": 100.0,
                                         "levers": {"discount_rate": {"value": 0.072, "kernel": 0.09, "risk_free": 0.042, "erp": 0.05, "beta": 1.1},
                                                    "exit_multiple": {"value": 19.4, "kernel": 14.0, "sector": "Technology"}}},
-            "drivers": {"revenue_growth": {"label": "Revenue growth", "unit": "pct", "reported": {"value": 0.10, "period_end": "2026-06-30"},
+            "drivers": {"revenue_growth": {"label": "Revenue growth", "unit": "pct",
+                                           "issuer_driver_validity": {"status": "pass", "price_needs_allowed": True},
+                                           "reported": {"value": 0.10, "period_end": "2026-06-30"},
                                            "trend": {"path": [0.08] * 10}, "price_implied": {"value": 0.15, "duration": {"years": 3.2}}}},
             "sensitivities": [{"driver_id": "revenue_growth", "span_pct": 0.5}]}
     g = X.gap(read)

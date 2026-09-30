@@ -117,6 +117,44 @@ def test_public_read_cache_contract_rejects_medium_public_flags():
     assert PR._public_cache_ready(cached) is False
 
 
+def test_public_read_cache_contract_rejects_impossible_forecast_calibration():
+    cached = {
+        "ok": True,
+        "structure": {"taxonomy_admission": {"status": "pass", "blockers": [], "repairs": []}},
+        "audit": {
+            "gate": {
+                "status": "pass",
+                "checks": {
+                    "issuer_driver_validity": {"margin": {"status": "pass"}},
+                    "forecast_calibration": [{
+                        "driver_id": "margin",
+                        "bias": 89742.4199,
+                        "mae": 89742.4199,
+                    }],
+                },
+            },
+            "checks": {
+                "forecast_calibration": [{
+                    "driver_id": "margin",
+                    "bias": 89742.4199,
+                    "mae": 89742.4199,
+                }],
+            },
+            "polish": {"grade": "showcase"},
+            "flags": [{"severity": "low", "code": "forecast_bias", "driver_id": "margin"}],
+        },
+        "drivers": {
+            "margin": {
+                "unit": "ratio",
+                "issuer_driver_validity": {"status": "pass"},
+            }
+        },
+    }
+
+    assert PR._has_validity_contract(cached) is True
+    assert PR._public_cache_ready(cached) is False
+
+
 def test_showcase_public_read_attempts_repair_before_refusing(monkeypatch):
     PR._CACHE.clear()
     calls = {"repair": 0}

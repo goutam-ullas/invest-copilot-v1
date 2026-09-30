@@ -1225,10 +1225,24 @@ def _forecast_calibration_applied(row: dict) -> dict[str, Any] | None:
     return cal if applied > 1e-9 else None
 
 
-def _forecast_calibration_for_driver(conn, symbol: str, region: str, driver_id: str) -> dict[str, Any] | None:
+def _forecast_calibration_for_driver(
+    conn,
+    symbol: str,
+    region: str,
+    driver_id: str,
+    unit: str,
+) -> dict[str, Any] | None:
     from . import forecast_ledger as FL
 
-    return FL.trend_calibration_for_driver(conn, symbol, region, driver_id, min_sample=FORECAST_BIAS_MIN_SAMPLE)
+    calibration = FL.trend_calibration_for_driver(
+        conn,
+        symbol,
+        region,
+        driver_id,
+        min_sample=FORECAST_BIAS_MIN_SAMPLE,
+        unit=unit,
+    )
+    return calibration if FL.calibration_is_plausible(calibration, unit) else None
 
 
 def _provider_conflicts_for_symbol(conn, symbol: str, region: str) -> list[dict[str, Any]]:
@@ -1642,7 +1656,13 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
                 continue
             share = sensitivity_shares.get(did, 0.0)
             material = _material_driver(d, share, sensitivity_spans.get(did, 0.0))
-            cal = _forecast_calibration_for_driver(conn, sym, region, str(did))
+            cal = _forecast_calibration_for_driver(
+                conn,
+                sym,
+                region,
+                str(did),
+                str(d.get("unit") or "").lower(),
+            )
             if not cal:
                 continue
             threshold = _forecast_bias_threshold(d)

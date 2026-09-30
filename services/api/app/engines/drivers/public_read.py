@@ -103,6 +103,28 @@ def _has_validity_contract(read: dict) -> bool:
     return True
 
 
+def _has_impossible_forecast_calibration(read: dict) -> bool:
+    """Reject stale public payloads whose rate calibration cannot be real."""
+    from . import forecast_ledger as FL
+
+    drivers = read.get("drivers") or {}
+    calibrations: list[tuple[str, dict]] = []
+    for did, row in drivers.items():
+        trend = (row or {}).get("trend") if isinstance(row, dict) else None
+        calibration = (trend or {}).get("forecast_calibration") if isinstance(trend, dict) else None
+        if isinstance(calibration, dict):
+            calibrations.append((str(did), calibration))
+    checks = ((read.get("audit") or {}).get("checks") or {}).get("forecast_calibration") or []
+    for calibration in checks:
+        if isinstance(calibration, dict) and calibration.get("driver_id"):
+            calibrations.append((str(calibration["driver_id"]), calibration))
+    for did, calibration in calibrations:
+        unit = str(((drivers.get(did) or {}).get("unit") or "")).lower()
+        if unit in FL.CALIBRATION_MAX_ABS_BIAS and not FL.calibration_is_plausible(calibration, unit):
+            return True
+    return False
+
+
 def _public_cache_ready(read: dict) -> bool:
     """Only reuse cached public reads that are ready for investor display."""
     if not _has_validity_contract(read):
@@ -116,6 +138,8 @@ def _public_cache_ready(read: dict) -> bool:
         return False
     flags = audit.get("flags") or []
     if any(isinstance(f, dict) and f.get("severity") == "medium" for f in flags):
+        return False
+    if _has_impossible_forecast_calibration(read):
         return False
     return True
 
