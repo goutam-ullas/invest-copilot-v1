@@ -57,7 +57,7 @@ describe("the coverage table", () => {
     expect(open).toHaveBeenCalledWith("MSFT");
   });
 
-  it("the book (What the Price Needs, release 3): what each price rests on, its bar, the state against it, the user's bar, and the shared dependency", () => {
+  it("shows the single-driver stress, current state, the user's bar, and shared dependencies", () => {
     const book: any = { ...DATA,
       holdings: [
         { ...DATA.holdings![0], rests_on: { driver_id: "data_center_revenue_growth", label: "Data Center Revenue", bar: 0.2246, trend: 0.40, last_print: 1.17, alone_unreachable: false, state: "cleared", your_bar: 0.30, your_state: "above" } },
@@ -68,7 +68,7 @@ describe("the coverage table", () => {
     render(<CoverageTable initial={book} />);
     const table = screen.getByRole("table", { name: /holdings and recorded views/ });
     expect(table.textContent).toContain("Data Center Revenue");
-    expect(table.textContent).toContain("needs +22%");
+    expect(table.textContent).toContain("stress +22%");
     expect(table.textContent).toContain("cleared");
     expect(table.textContent).toContain("+30%");
     expect(table.textContent).toContain("above");
@@ -105,6 +105,6 @@ describe("the coverage table", () => {
     render(<CoverageTable initial={stale} />);
     expect(screen.getByText(/Read snapshot refreshing/)).toBeTruthy();
     expect(document.body.textContent).toContain("latest active read v13");
-    expect(document.body.textContent).not.toContain("needs +56%");
+    expect(document.body.textContent).not.toContain("stress +56%");
   });
 });

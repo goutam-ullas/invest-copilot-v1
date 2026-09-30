@@ -39,6 +39,7 @@ describe('parseHash', () => {
     expect(parseHash('#research/stocks')).toMatchObject({ screen: 'opportunities', researchTab: 'stocks' })
     expect(parseHash('#research/themes')).toMatchObject({ screen: 'opportunities', researchTab: 'themes' })
     expect(parseHash('#research/saved')).toMatchObject({ screen: 'opportunities', researchTab: 'saved' })
+    expect(parseHash('#watch')).toMatchObject({ screen: 'opportunities', researchTab: 'saved' })
     expect(parseHash('#research/sectors')).toMatchObject({ screen: 'opportunities', researchTab: 'sectors' })
     expect(parseHash('#research/ipo')).toMatchObject({ screen: 'opportunities', researchTab: 'ipo' })
     expect(parseHash('opportunities')).toMatchObject({ screen: 'opportunities', symbol: null })

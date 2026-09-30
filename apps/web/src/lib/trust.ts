@@ -65,7 +65,7 @@ export const INPUT_LADDER = [
 export const CONNECTOR = {
   shares: [
     "Your holdings and their weights, and which have a read or a recorded view.",
-    "The read on any name you hold: what each price needs, the last print, the trend, the evidence with its sources.",
+    "The read on any name you hold: its single-driver valuation stresses, the last print, the trend, and the evidence with its sources.",
     "What cutting a position would cost, lot by lot; the watches on a name; the public read ledger.",
     "A view you state in the conversation, recorded in your own words as yours.",
   ],

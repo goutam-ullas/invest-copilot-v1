@@ -274,7 +274,9 @@ export function DriverTable({ c, userValues, onUserValue, editable, reprice, rep
       {!bare && cg && (
         <p style={{ ...body, marginBottom: 10 }}>
           {cg.value != null
-            ? <>For today&apos;s price to be right, every priced growth driver has to run <b>{fmtPct(cg.value)}</b> a year against its own trend, all years.</>
+            ? c.price?.extreme
+              ? <>A common-growth solve reaches <b>{fmtPct(cg.value)}</b> a year, but it sits outside the model&apos;s defensible range and is shown only as a stress test.</>
+              : <>For today&apos;s price to be right, every priced growth driver has to run <b>{fmtPct(cg.value)}</b> a year against its own trend, all years.</>
             : <>{cg.basis || "The price could not be reached by growth alone."}</>}
           {" "}<span style={muted}>Spot {fmtUsd(c.price?.spot)} · at trend {c.price?.extreme ? "outside the model's range" : fmtUsd(c.price?.at_trend)}.</span>
         </p>
@@ -291,7 +293,7 @@ export function DriverTable({ c, userValues, onUserValue, editable, reprice, rep
               <th style={{ padding: "6px 6px" }}>Driver</th>
               <th style={{ padding: "6px 6px", textAlign: "right" }}>Last printed</th>
               <th style={{ padding: "6px 6px", textAlign: "right" }}>Trend</th>
-              <th style={{ padding: "6px 6px", textAlign: "right", color: "var(--accent, #1A8FD4)" }}>Price needs</th>
+              <th style={{ padding: "6px 6px", textAlign: "right", color: "var(--accent, #1A8FD4)" }}>{c.price?.extreme ? "Stress level" : "Price needs"}</th>
               <th style={{ padding: "6px 6px" }}>Evidence</th>
               <th style={{ padding: "6px 6px", color: "var(--tone-info, #a78bfa)" }}>You</th>
             </tr>
@@ -380,7 +382,7 @@ export function DriverTable({ c, userValues, onUserValue, editable, reprice, rep
         </div>
       )}
       <p style={{ ...muted, marginTop: 8 }}>
-        Price needs: each driver solved alone with the others at trend; a small line that cannot move the model to today&apos;s price on its own says so. Bars: how far the price moves for a shock of the driver&apos;s own history.
+        {c.price?.extreme ? "Stress levels" : "Price needs"}: each driver solved alone with the others at trend; {c.price?.extreme ? "these are model diagnostics, not requirements or forecasts" : "a small line that cannot move the model to today's price on its own says so"}. Bars: how far the price moves for a shock of the driver&apos;s own history.
         {c.price?.terminal?.effective ? ` Terminal ${c.price.terminal.effective.toFixed(1)}× EBITDA (sector multiple × the committed scale).` : ""}
       </p>
     </>
@@ -533,7 +535,7 @@ function CaseMathAnchor({ c, ids, side }: { c: DriverConsultation; ids?: string[
   const label = row.label || humanize(id);
   const premise = side === "bear" ? "Bear has to explain" : "Bull has to prove";
   const bar = need != null
-    ? `price needs ${fmtLevel(need, row.unit)}`
+    ? `${c.price?.extreme ? "single-driver stress reaches" : "price needs"} ${fmtLevel(need, row.unit)}`
     : blocked ? "this line is not admitted until the reported line is mapped" : "this line cannot reach today's price alone";
   return (
     <p style={{ ...muted, margin: "8px 0 0", lineHeight: 1.45 }}>
@@ -557,7 +559,7 @@ export function FragileAssumptions({ c }: { c: DriverConsultation }) {
           <div key={f.driver_id} style={{ marginBottom: 10 }}>
             <div style={{ ...body, fontWeight: 600 }}>{f.label || humanize(f.driver_id)}</div>
             <div style={body}>
-              The price needs <b>{fmtPct(f.price_implied)}</b> where the trend runs {fmtPct(f.trend)}
+              {c.price?.extreme ? "The single-driver stress level is" : "The price needs"} <b>{fmtPct(f.price_implied)}</b> where the trend runs {fmtPct(f.trend)}
               {f.reported != null ? ` and the last print was ${fmtPct(f.reported)}` : ""}.
               {" "}<span style={muted}>Price moves {fmtPct(f.span_pct, 0)} for a shock of its own history{f.n_observations ? ` · ${f.n_observations} observations` : ""}.</span>
               {supportedEvidenceLean(c.evidence?.[f.driver_id]) && (

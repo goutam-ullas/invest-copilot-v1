@@ -5,6 +5,7 @@ import { ManualConcentrationCheck } from "@/components/activation/ManualConcentr
 import { BuildBar, CompareBars } from "@/components/charts/Bars";
 import { PRODUCT_CONTRACT } from "@/lib/productContract";
 import { PUBLIC_FOOTER_LINKS } from "@/lib/publicNav";
+import { TAX_PATH_REVIEW } from "@/lib/taxReviewStatus";
 
 const PRICING_V2 = process.env.NEXT_PUBLIC_PRICING_V2 !== "0";
 
@@ -27,8 +28,8 @@ const SAMPLE_TAX_TIMING = [
 const SAMPLE_DECISION_QUEUE = [
   {
     rank: "Most decision-changing",
-    title: "High Growth · 42.3%",
-    insight: "Four holdings combine into one $43K portfolio bet.",
+    title: "Growth style · 42.3%",
+    insight: "Four holdings share a growth classification; measured correlation shows whether they also move together.",
     capital: "$42.8K",
     next: "Set target mix",
     active: true,
@@ -44,7 +45,7 @@ const SAMPLE_DECISION_QUEUE = [
   {
     rank: "Priority 3",
     title: "AVGO expectation",
-    insight: "Today's price implies 34.7% annual revenue growth over five years.",
+    insight: "A single-driver stress reaches 34.7% annual revenue growth over five years; the full model determines whether that level is defensible.",
     capital: "$3.5K",
     next: "Test the path",
     active: false,
@@ -69,7 +70,7 @@ const FAQS = [
   },
   {
     q: "Why do I need an account?",
-    a: "You do not need one to explore the sample or run the quick check. An account saves your portfolio, views, targets, and revisit triggers. Your email is used when something you chose to watch changes.",
+    a: "You do not need one to explore the sample or run the quick check. An account saves your portfolio, views, targets, and revisit triggers. Dawo checks connected facts and scheduled reviews in Watch; external alerts are not yet part of the beta.",
   },
   {
     q: "How is this different from a generic ticker page?",
@@ -83,7 +84,7 @@ const FAQS = [
 
 function HeroDecisionPreview() {
   return (
-    <div className="landingDecisionPreview" aria-label="Illustrative Dawo decision brief for a High Growth portfolio exposure">
+    <div className="landingDecisionPreview" aria-label="Illustrative Dawo decision brief for a growth-style portfolio exposure">
       <div className="landingDecisionStages" aria-label="Decision workflow">
         <span className="is-active">Understand</span>
         <span>Decide</span>
@@ -93,7 +94,7 @@ function HeroDecisionPreview() {
       <div className="landingDecisionPreviewTop">
         <div>
           <span className="landingProofLabel">Live decision brief</span>
-          <h2>High Growth · 42% across TSM, MSFT, NVDA, AVGO.</h2>
+          <h2>Growth style · 42% across TSM, MSFT, NVDA, AVGO.</h2>
         </div>
         <span className="landingDecisionBadge">Needs a target</span>
       </div>
@@ -102,7 +103,7 @@ function HeroDecisionPreview() {
         <div className="landingDecisionPreviewRowHead">
           <div>
             <span>Combined exposure</span>
-            <strong>$43K is tied to one related portfolio bet</strong>
+            <strong>$43K shares one classification; correlation is checked separately</strong>
           </div>
           <b className="rd-num">42.3%</b>
         </div>
@@ -115,9 +116,9 @@ function HeroDecisionPreview() {
 
       <div className="landingDecisionPreviewGrid">
         <div className="landingDecisionPreviewFact landingExpectationFact">
-          <span>What the price assumes</span>
-          <strong>AVGO needs <b className="rd-num">34.7%</b> annual revenue growth</strong>
-          <small>Five-year path · p95 versus its reference group.</small>
+          <span>Single-driver model stress</span>
+          <strong>AVGO reaches <b className="rd-num">34.7%</b> annual revenue growth</strong>
+          <small>Diagnostic five-year path · p95 versus its reference group.</small>
         </div>
         <div className="landingDecisionPreviewFact">
           <span>Tax and trading cost</span>
@@ -273,14 +274,14 @@ export function LandingPage() {
               <div className="landingProofLabel">After a target exists</div>
               <h3>Tax and timing become comparable.</h3>
               <CompareBars rows={SAMPLE_TAX_TIMING} label="Estimated all-in cost is $4,210 trimming today and $3,180 in 47 days" />
-              <p>Figures come from the lots and rates supplied for the sample. Tax-cost maps are estimates, not tax advice.</p>
+              <p>{TAX_PATH_REVIEW.shortDisclosure} {TAX_PATH_REVIEW.actionDisclosure}</p>
             </div>
             <div className="landingOutcomePanel landingOutcomeWatch">
               <div className="landingProofLabel">Illustrative saved record</div>
-              <h3>Only changed facts come back.</h3>
+              <h3>Changed facts and scheduled reviews come back.</h3>
               <div className="landingBriefItem">
                 <span className="landingBriefDot landingBriefDotWarn" />
-                <div><b>AVGO&apos;s five-year growth requirement rises above 40%</b><p>Bring the decision back when the price demands more than the saved ceiling.</p></div>
+                <div><b>AVGO&apos;s saved growth stress rises above 40%</b><p>Bring the decision back when the diagnostic crosses the saved ceiling, then recheck the full model.</p></div>
               </div>
               <div className="landingBriefItem">
                 <span className="landingBriefDot landingBriefDotQuiet" />
@@ -294,7 +295,7 @@ export function LandingPage() {
           <div className="landingLedgerCopy">
             <div className="landingProofLabel">Public Ledger</div>
             <h2>A read should be testable later.</h2>
-            <p>Dawo seals what the price needed before the outcome is known, then adds the next company print and market response. Validated, challenged, or still waiting, the record stays visible.</p>
+            <p>Dawo seals the model stress before the outcome is known, then adds the next company print and market response. Validated, challenged, or still waiting, the record stays visible.</p>
             <a href="/ledger" className="landingHeroSecondary">Inspect the public ledger →</a>
           </div>
           <div className="landingLedgerExample" aria-label="Illustrative resolved Dawo ledger row">
@@ -306,8 +307,8 @@ export function LandingPage() {
               <span className="landingLedgerStatus">Validated</span>
             </div>
             <div className="landingLedgerSequence" aria-label="How the illustrative read was checked">
-              <div><span>1</span><small>At analysis</small><strong className="rd-num">72.0% needed</strong><p>Sealed before the next print</p></div>
-              <div><span>2</span><small>Next print</small><strong className="rd-num">74.0% reported</strong><p>The business cleared the bar</p></div>
+              <div><span>1</span><small>At analysis</small><strong className="rd-num">72.0% stress level</strong><p>Sealed before the next print</p></div>
+              <div><span>2</span><small>Next print</small><strong className="rd-num">74.0% reported</strong><p>The business cleared the saved stress</p></div>
               <div><span>3</span><small>Market response</small><strong className="rd-num">+8.3% in 5 days</strong><p>+5.6% versus SPY</p></div>
             </div>
             <p className="landingLedgerExampleNote">Example format with illustrative values. Live rows remain pending until the evidence arrives.</p>

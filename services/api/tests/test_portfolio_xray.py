@@ -596,7 +596,7 @@ def test_xray_theme_multi_theme_stock(db_engine, monkeypatch):
     result = compute_portfolio_xray("u1")
     theme_names = [t["theme"] for t in result["xray"]["theme_weights"]]
     assert "AI & Semiconductors" in theme_names
-    assert "High Growth" in theme_names
+    assert "Growth style" in theme_names
 
 
 # ── Asset class breakdown tests ──

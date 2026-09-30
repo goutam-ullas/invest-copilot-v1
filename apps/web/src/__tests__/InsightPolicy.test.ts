@@ -109,7 +109,7 @@ describe("workspace decision ranking", () => {
     expect(organization.decisions.candidates.some((candidate) => candidate.type === "theme_cluster")).toBe(false);
   });
 
-  it("puts a cross-holding cluster ahead of an obvious largest-position fact", () => {
+  it("keeps style classification separate from measured co-movement", () => {
     const organization = buildWorkspaceOrganization({
       totalValue: 100_000,
       holdings: [
@@ -130,9 +130,11 @@ describe("workspace decision ranking", () => {
       } as any,
     });
 
-    expect(organization.decisions.candidates[0]?.type).toBe("theme_cluster");
-    expect(organization.decisions.candidates[0]?.insight?.headline).toContain("one High Growth bet");
-    expect(organization.primaryQuestion).toContain("related exposure");
-    expect(organization.read.headline).toContain("one High Growth bet");
+    const cluster = organization.decisions.candidates.find((candidate) => candidate.type === "theme_cluster");
+    expect(cluster?.targetKind).toBe("cluster");
+    expect(cluster?.insight?.headline).toContain("classified as Growth style");
+    expect(cluster?.insight?.headline).not.toContain("one High Growth bet");
+    expect(cluster?.relationship?.basis).toBe("classification");
+    expect(cluster?.reason).toContain("classification signal only");
   });
 });

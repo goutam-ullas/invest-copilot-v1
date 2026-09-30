@@ -11,6 +11,7 @@ const apiBase = (process.env.DAWO_API_BASE || "https://api-morning-silence-6501.
 const siteBase = (process.env.DAWO_SITE_BASE || "https://www.dawo.ai").replace(/\/+$/, "");
 const asOf = new Date(process.env.DAWO_GATE_AS_OF || Date.now());
 const maxCoreMs = Number(process.env.DAWO_GATE_MAX_CORE_MS || 6000);
+const maxReadMs = Number(process.env.DAWO_GATE_MAX_READ_MS || 6000);
 const warnTaxMs = Number(process.env.DAWO_GATE_TAX_WARN_MS || 20_000);
 const blockTaxMs = Number(process.env.DAWO_GATE_TAX_BLOCK_MS || 40_000);
 const maxTaxUsefulReadyMs = Number(process.env.DAWO_GATE_TAX_USEFUL_READY_MS || 6000);
@@ -457,6 +458,11 @@ async function checkPublicReads(symbols, token) {
     const read = repaired.read;
     const gateStatus = repaired.defects.gateStatus;
     readSummaries[symbol] = { ms: res.ms, gateStatus, staleDrivers: [] };
+    if (res.ms > maxReadMs) {
+      issue("blocker", `read_${symbol}_latency`, `${symbol} public read exceeded ${maxReadMs}ms.`, { ms: res.ms });
+    } else {
+      pass(`read_${symbol}_latency`, `${symbol} public read loaded within the product threshold.`, { ms: res.ms });
+    }
     if (gateStatus !== "pass") {
       issue("blocker", `read_${symbol}_integrity_gate`, `${symbol} read integrity gate must pass.`, {
         status: gateStatus,
@@ -471,12 +477,21 @@ async function checkPublicReads(symbols, token) {
     const mediumFlags = repaired.defects.mediumFlags;
     const lowFlags = auditFlags.filter((f) => f?.severity === "low");
     for (const flag of lowFlags) {
-      lowAnalyticalFlags.push({
+      const trackedFlag = {
         symbol,
         code: flag?.code || null,
         driver_id: flag?.driver_id || null,
         text: flag?.text || null,
-      });
+      };
+      lowAnalyticalFlags.push(trackedFlag);
+      const percentages = String(flag?.text || "")
+        .match(/-?[\d,]+(?:\.\d+)?%/g)
+        ?.map((value) => Math.abs(Number(value.replace(/[,%]/g, ""))))
+        .filter(Number.isFinite) ?? [];
+      const impossibleForecastBias = String(flag?.code || "").includes("forecast_bias") && percentages.some((value) => value > 500);
+      if (impossibleForecastBias) {
+        issue("blocker", `read_${symbol}_impossible_forecast_bias`, `${symbol} contains an impossible forecast-bias magnitude and must be repaired before release.`, trackedFlag);
+      }
       if (!flag?.code || !flag?.text) {
         issue("blocker", `read_${symbol}_low_flag_unactionable`, `${symbol} low analytical flags must be actionable for the operator dashboard.`, {
           flag,
@@ -561,6 +576,7 @@ function checkSourceProductShape() {
   const authProviderPath = "apps/web/src/providers/AuthProvider.tsx";
   const authLoaderPath = "apps/web/src/components/AuthenticatedAppLoader.tsx";
   const productContractPath = "apps/web/src/lib/productContract.ts";
+  const taxReviewPath = "apps/web/src/lib/taxReviewStatus.ts";
   const homePath = "apps/web/src/app/page.tsx";
   const landingPath = "apps/web/src/components/landing/LandingPage.tsx";
   const demoPath = "apps/web/src/app/demo/page.tsx";
@@ -841,10 +857,23 @@ function checkSourceProductShape() {
     { files: [rel(path.join(repoRoot, policyStagePath)), rel(path.join(repoRoot, policyDocumentPath))] }
   );
   assertBlock(
+    workspaceOrganizer.includes('targetKind: "cluster"') &&
+      workspaceOrganizer.includes('basis: "classification"') &&
+      workspaceOrganizer.includes("does not prove the holdings move as one") &&
+      planScreen.includes("proportionalClusterTargets") &&
+      planScreen.includes("position_targets: clusterTargets") &&
+      policyStage.includes("decision_scope") &&
+      policyStage.includes('kind: "cluster_max"'),
+    "cluster_scope_survives_full_decision_journey",
+    "A classified cluster must retain its named scope, measured relationship, proportional target, saved record, and watch condition.",
+    { files: [rel(path.join(repoRoot, workspaceOrganizerPath)), rel(path.join(repoRoot, planPath)), rel(path.join(repoRoot, policyStagePath))] }
+  );
+  assertBlock(
     decisionWatch.includes('kind === "position_max"') &&
       decisionWatch.includes('kind === "driver_bar"') &&
       decisionWatch.includes('kind === "cluster_max"') &&
       decisionWatch.includes('kind === "tax_date"') &&
+      decisionWatch.includes('kind === "review_date"') &&
       opportunities.includes("data-decision-watch-alert") &&
       opportunities.includes("What changed:") &&
       opportunities.includes("Why it matters:") &&
@@ -1053,7 +1082,7 @@ function checkSourceProductShape() {
   const productContract = readSource(productContractPath);
   assertBlock(
     productContract.includes("The decision system for your investments.") &&
-      productContract.includes("Know which positions deserve a decision, compare what each path costs, and return when the facts change.") &&
+      productContract.includes("Know which positions deserve a decision, compare what each path costs, and return when facts or a scheduled review change the call.") &&
       productContract.includes("Dawo connects portfolio health, company evidence, tax lots, and your own decisions in one record") &&
       !/Investment research that shows its work|Know your true exposure, tax cost|Know what you own|shows it math|shows it work/.test(productContract),
     "landing_source_current_copy",
@@ -1061,6 +1090,16 @@ function checkSourceProductShape() {
     { file: rel(path.join(repoRoot, productContractPath)) }
   );
   const landing = readSource(landingPath);
+  const taxReview = readSource(taxReviewPath);
+  assertBlock(
+    taxReview.includes('status: "beta_unreviewed"') &&
+      taxReview.includes("has not yet completed independent professional review") &&
+      landing.includes("TAX_PATH_REVIEW") &&
+      readSource("apps/web/src/components/plan/PathStage.tsx").includes("TAX_PATH_REVIEW"),
+    "tax_review_boundary_visible",
+    "Beta tax routes must disclose the outstanding professional-review boundary on landing and in the live route comparison.",
+    { files: [rel(path.join(repoRoot, taxReviewPath)), rel(path.join(repoRoot, landingPath))] }
+  );
   assertBlock(
     landing.includes('className="landingDecisionQueue"') &&
       landing.includes("SAMPLE_DECISION_QUEUE.map") &&
@@ -1241,6 +1280,7 @@ async function checkBrowserJourneys() {
     await journeyPage.getByText(/Saved\. The watch list uses these conditions\./i).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
     const openWatch = journeyPage.getByRole("button", { name: "Watch", exact: true }).filter({ visible: true }).first();
     await openWatch.click({ timeout: 15_000 });
+    await journeyPage.waitForURL((url) => url.hash === "#watch", { timeout: 15_000 });
     const watchAlert = journeyPage.locator("[data-decision-watch-alert]:visible").first();
     await watchAlert.waitFor({ timeout: 30_000 });
     const watchText = await journeyPage.locator('[data-active-surface="desktop"]:visible, .desktopMainCol:visible').first().innerText();
@@ -1273,6 +1313,10 @@ async function checkBrowserJourneys() {
     await mpage.goto(`${siteBase}/demo`, { waitUntil: "domcontentloaded", timeout: 30_000 });
     await mpage.locator(".mobileAskDock, .mobileChatScreenActive").first().waitFor({ timeout: 30_000 });
     pass("journey_mobile_demo_chat_entry", "Mobile demo exposes the persistent Dawo chat entry.");
+    await mpage.goto(`${siteBase}/demo#portfolio`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    await mpage.getByText(/The insights most likely to change a decision/i).first().waitFor({ timeout: 30_000 });
+    const chatCoveringPortfolio = await mpage.locator(".mobileChatScreenActive").count();
+    assertBlock(chatCoveringPortfolio === 0, "journey_mobile_portfolio_deeplink_visible", "Mobile #portfolio must open the portfolio surface instead of persisted chat.", { chatCoveringPortfolio });
     await mobile.close();
   } catch (error) {
     issue("blocker", "browser_journey_failed", "Live browser product journey failed.", {
@@ -1307,6 +1351,7 @@ async function main() {
     siteBase,
     thresholds: {
       maxCoreMs,
+      maxReadMs,
       warnTaxMs,
       blockTaxMs,
       maxTaxUsefulReadyMs,
@@ -1321,7 +1366,7 @@ async function main() {
       passes: passes.length,
     },
     measurements,
-    readiness: blockers.length === 0 && warnings.length === 0 ? "investor_ready" : "not_investor_ready",
+    readiness: blockers.length === 0 && warnings.length === 0 ? "beta_ready" : "not_ready",
     blockers,
     warnings,
     passes,

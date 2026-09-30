@@ -78,7 +78,7 @@ const NAV_ITEMS: NavItem[] = [
   // Watch is the user's saved decisions, triggers and reads — not a library
   // drawer. It belongs in the product spine because "what to watch next" is
   // part of the promise.
-  { label: VIEW_TITLES.saved, view: "saved", icon: ICON.watch },
+  { label: VIEW_TITLES.saved, view: "saved", screen: "opportunities", icon: ICON.watch },
 ];
 
 function RailIcon({ name }: { name: IconName }) {
@@ -117,7 +117,7 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
 
   const selectNav = (item: NavItem) => {
     if (item.screen) onNavigate(item.screen);
-    else onChangeView(item.view);
+    if (!item.screen || item.view === "saved") onChangeView(item.view);
   };
 
   return (

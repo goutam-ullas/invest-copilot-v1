@@ -1,12 +1,12 @@
 export const PRODUCT_CONTRACT = {
   headline: "The decision system for your investments.",
-  audience: "Know which positions deserve a decision, compare what each path costs, and return when the facts change.",
+  audience: "Know which positions deserve a decision, compare what each path costs, and return when facts or a scheduled review change the call.",
   promise:
     "Dawo connects portfolio health, company evidence, tax lots, and your own decisions in one record, from what you own to what to watch next.",
   shortDescription:
-    "The decision system for your investments: know which positions deserve a decision, compare the paths, and return when the facts change. Research, not advice.",
+    "The decision system for your investments: know which positions deserve a decision, compare the paths, and revisit them when connected facts or a scheduled review changes the call. Research, not advice.",
   manifestDescription:
-    "Find the positions that deserve a decision, compare what each path costs, and revisit them when the facts change.",
+    "Find the positions that deserve a decision, compare what each path costs, and revisit them when connected facts or a scheduled review changes the call.",
   researchOnly:
     "Dawo computes, sources and compares. It does not tell you what to buy, sell or hold, and it does not execute anything.",
   proofPrinciples: [
@@ -16,11 +16,11 @@ export const PRODUCT_CONTRACT = {
     },
     {
       title: "Every model output is labeled",
-      body: "Price-needs, scenarios, stress tests and tax-cost maps are Dawo computations, shown separately from reported prints.",
+      body: "Single-driver valuation stresses, scenarios, portfolio stress tests and tax-cost maps are Dawo computations, shown separately from reported prints.",
     },
     {
       title: "Every live claim can be checked later",
-      body: "The read ledger records what the price needed from a driver, what the next company print showed, and whether the stock moved as if that pressure point mattered.",
+      body: "The read ledger records the model stress saved for a driver, what the next company print showed, and whether the stock moved as if that pressure point mattered.",
     },
   ],
   backtestBoundary:

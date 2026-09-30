@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { routeNarrativeFor } from "@/components/plan/PathStage";
+import { contributionRouteMath, routeNarrativeFor } from "@/components/plan/PathStage";
 
 vi.mock("@/lib/supabase", () => ({
   supabase: {
@@ -42,5 +42,16 @@ describe("PathStage route narrative", () => {
 
     expect(narrative.lede).toContain("staging lowers estimated explicit cost");
     expect(narrative.note).toContain("versus $1.5k all at once");
+  });
+
+  it("computes the no-sale capital needed to dilute a named target", () => {
+    const result = contributionRouteMath({
+      total_value: 100_000,
+      name_reductions: [{ current_value: 42_000 }],
+      position_targets: { TSM: 0.12, MSFT: 0.1, NVDA: 0.08 },
+    } as any, 2_000);
+
+    expect(result.requiredContribution).toBeCloseTo(40_000, 2);
+    expect(result.months).toBe(20);
   });
 });

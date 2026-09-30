@@ -18,6 +18,7 @@ import { getTransitionPath, type TransitionPath, type TransitionRoute } from "@/
 import { Card, Caveat, ErrorNote, SectionHeading, Stat, money, pct, signedPct } from "./shared";
 import { primaryButton } from "./shared";
 import { trackEvent } from "@/providers/PostHogProvider";
+import { TAX_PATH_REVIEW } from "@/lib/taxReviewStatus";
 
 const SLEEVE_LABELS: Record<string, string> = {
   global_equity: "Global public equity",
@@ -31,12 +32,16 @@ const SLEEVE_LABELS: Record<string, string> = {
 type RouteNarrative = { lede: string; note: string | null };
 
 export type RouteChoice = {
+  id: string;
+  kind: "sale" | "contribution" | "hold";
   years: number;
   label: string;
   totalCost: number | null;
   estimatedTax: number | null;
   transactionCost: number;
   exposureNote: string;
+  requiredContribution?: number | null;
+  monthlyContribution?: number | null;
   selectedAt: string;
 };
 
@@ -50,6 +55,24 @@ function routeLabel(route: TransitionRoute): string {
   return `${route.years}-year route`;
 }
 
+export function contributionRouteMath(
+  gap: Pick<TransitionPath["gap"], "total_value" | "name_reductions" | "position_targets">,
+  monthlyContribution: number,
+): { requiredContribution: number | null; months: number | null } {
+  const namedLegs = gap.name_reductions ?? [];
+  const currentNamedValue = namedLegs.reduce((sum, leg) => sum + Number(leg.current_value ?? 0), 0);
+  const targetNamedWeight = Object.values(gap.position_targets ?? {}).reduce((sum, weight) => sum + Number(weight || 0), 0);
+  const requiredContribution = currentNamedValue > 0 && targetNamedWeight > 0
+    ? Math.max(0, currentNamedValue / targetNamedWeight - gap.total_value)
+    : null;
+  return {
+    requiredContribution,
+    months: requiredContribution != null && monthlyContribution > 0
+      ? Math.ceil(requiredContribution / monthlyContribution)
+      : null,
+  };
+}
+
 export function routeNarrativeFor(path: Pick<TransitionPath, "routes">, currency = "USD"): RouteNarrative {
   const priced = path.routes
     .map((route) => ({ route, cost: routeExplicitCost(route) }))
@@ -58,7 +81,7 @@ export function routeNarrativeFor(path: Pick<TransitionPath, "routes">, currency
 
   if (priced.length < 2 || !immediate) {
     return {
-      lede: "Three routes to the same target. They differ in how quickly exposure comes down, when gains are realised, and how many trades it takes to get there.",
+      lede: "The sale routes differ in how quickly exposure comes down, when gains are realised, and how many trades it takes. Keeping the position or redirecting new money remain available below.",
       note: null,
     };
   }
@@ -71,7 +94,7 @@ export function routeNarrativeFor(path: Pick<TransitionPath, "routes">, currency
 
   if (effectivelyTied) {
     return {
-      lede: "Three routes to the same target. Estimated explicit costs are close; the main difference is how long concentration remains above the rule.",
+      lede: "The sale routes have similar estimated explicit costs; the main difference is how long concentration remains above the rule. You can also keep and watch or redirect new money.",
       note: "When cost is roughly tied, read the route by exposure time and execution risk rather than by a tax-savings story.",
     };
   }
@@ -84,13 +107,13 @@ export function routeNarrativeFor(path: Pick<TransitionPath, "routes">, currency
       ? ` ${routeLabel(nextHigher.route)} estimates ${money(nextHigher.cost, currency)} versus ${money(immediate.cost, currency)} all at once.`
       : "";
     return {
-      lede: "Three routes to the same target. Under today's lot and tax assumptions, the fastest route is also the lowest explicit cost; staging mainly buys time, not savings.",
+      lede: "Among the sale routes, the fastest route is also the lowest explicit cost under today's lot and tax assumptions; staging mainly buys time, not savings.",
       note: `Staging is not automatically a tax saver here.${comparison} It leaves concentration above target longer and can cost more when later lots, tax rates or repeated trading costs dominate.`,
     };
   }
 
   return {
-    lede: "Three routes to the same target. Here, staging lowers estimated explicit cost, but leaves concentration above target longer.",
+    lede: "Among the sale routes, staging lowers estimated explicit cost but leaves concentration above target longer.",
     note: `The cheapest route is ${routeLabel(cheapest.route)} at ${money(cheapest.cost, currency)}, versus ${money(immediate.cost, currency)} all at once. The gap is the price of time, taxes and exposure.`,
   };
 }
@@ -101,6 +124,8 @@ function isGenericRouteTradeoffNote(note: string): boolean {
 
 function routeChoiceFor(route: TransitionRoute): RouteChoice {
   return {
+    id: `sale:${route.years}`,
+    kind: "sale",
     years: route.years,
     label: route.label,
     totalCost: route.total_cost_of_route ?? null,
@@ -176,7 +201,7 @@ export function PathStage({
   onNext,
   onBackToPolicy,
   onPathLoaded,
-  selectedRouteYears,
+  selectedRouteId,
   onRouteSelected,
 }: {
   planId: number;
@@ -184,12 +209,13 @@ export function PathStage({
   onNext: () => void;
   onBackToPolicy?: () => void;
   onPathLoaded?: (path: TransitionPath) => void;
-  selectedRouteYears?: number | null;
+  selectedRouteId?: string | null;
   onRouteSelected?: (choice: RouteChoice) => void;
 }) {
   const [path, setPath] = React.useState<TransitionPath | null>(null);
   const [error, setError] = React.useState<any>(null);
   const [loading, setLoading] = React.useState(true);
+  const [monthlyContribution, setMonthlyContribution] = React.useState(2000);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -252,6 +278,33 @@ export function PathStage({
   }
 
   const routeNarrative = routeNarrativeFor(path, currency);
+  const { requiredContribution, months: contributionMonths } = contributionRouteMath(path.gap, monthlyContribution);
+  const contributionChoice: RouteChoice | null = requiredContribution != null && requiredContribution > 1
+    ? {
+        id: "contribution:redirect",
+        kind: "contribution",
+        years: contributionMonths != null ? Math.max(1, Math.ceil(contributionMonths / 12)) : 0,
+        label: "Redirect new money",
+        totalCost: 0,
+        estimatedTax: 0,
+        transactionCost: 0,
+        requiredContribution,
+        monthlyContribution,
+        exposureNote: `${money(requiredContribution, currency)} of new capital outside the selected exposure would dilute it to the target in about ${contributionMonths ?? "an unknown number of"} months, assuming unchanged prices and no withdrawals.`,
+        selectedAt: new Date().toISOString(),
+      }
+    : null;
+  const holdChoice: RouteChoice = {
+    id: "hold:watch",
+    kind: "hold",
+    years: 0,
+    label: "Keep current exposure",
+    totalCost: 0,
+    estimatedTax: 0,
+    transactionCost: 0,
+    exposureNote: "Make no trade now, retain the current exposure, and save a review date plus the evidence that should reopen the decision.",
+    selectedAt: new Date().toISOString(),
+  };
 
   return (
     <div style={{ display: "grid", gap: 28 }}>
@@ -259,6 +312,11 @@ export function PathStage({
         lede={routeNarrative.lede}
       />
       <RouteDecisionSummary path={path} currency={currency} />
+
+      <div role="note" style={{ border: "1px solid var(--tone-warn-border, var(--border))", borderRadius: 8, background: "var(--tone-warn-bg, var(--card2))", padding: "11px 13px", display: "grid", gap: 4, maxWidth: "78ch" }}>
+        <strong style={{ fontSize: "0.78rem", color: "var(--text)" }}>{TAX_PATH_REVIEW.label}</strong>
+        <span style={{ fontSize: "0.75rem", color: "var(--text-2)", lineHeight: 1.5 }}>{TAX_PATH_REVIEW.shortDisclosure} {TAX_PATH_REVIEW.actionDisclosure}</span>
+      </div>
 
       <Card>
         <div style={{ padding: 16, display: "grid", gap: 16 }}>
@@ -313,7 +371,7 @@ export function PathStage({
 
       <div>
         <div style={{ fontSize: "0.62rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 12 }}>
-          The routes — shown side by side, deliberately unranked
+          Available paths — shown side by side, deliberately unranked
         </div>
         <div
           style={{
@@ -322,12 +380,34 @@ export function PathStage({
             gridTemplateColumns: `repeat(auto-fit, minmax(240px, 1fr))`,
           }}
         >
+          <HoldRouteCard
+            choice={holdChoice}
+            selected={selectedRouteId === holdChoice.id}
+            onSelect={() => {
+              trackEvent("route_selected", { plan_id: planId, kind: holdChoice.kind });
+              onRouteSelected?.({ ...holdChoice, selectedAt: new Date().toISOString() });
+            }}
+          />
+          {contributionChoice && (
+            <ContributionRouteCard
+              choice={contributionChoice}
+              currency={currency}
+              months={contributionMonths}
+              monthlyContribution={monthlyContribution}
+              onMonthlyContribution={setMonthlyContribution}
+              selected={selectedRouteId === contributionChoice.id}
+              onSelect={() => {
+                trackEvent("route_selected", { plan_id: planId, kind: contributionChoice.kind, required_contribution: requiredContribution, months: contributionMonths });
+                onRouteSelected?.({ ...contributionChoice, selectedAt: new Date().toISOString() });
+              }}
+            />
+          )}
           {path.routes.map((route) => (
             <RouteCard
               key={route.years}
               route={route}
               currency={currency}
-              selected={selectedRouteYears === route.years}
+              selected={selectedRouteId === `sale:${route.years}`}
               onSelect={() => {
                 const choice = routeChoiceFor(route);
                 trackEvent("route_selected", {
@@ -496,12 +576,12 @@ export function PathStage({
         <button
           type="button"
           onClick={onNext}
-          disabled={!selectedRouteYears}
-          style={{ ...primaryButton, opacity: selectedRouteYears ? 1 : 0.5, cursor: selectedRouteYears ? "pointer" : "not-allowed" }}
+          disabled={!selectedRouteId}
+          style={{ ...primaryButton, opacity: selectedRouteId ? 1 : 0.5, cursor: selectedRouteId ? "pointer" : "not-allowed" }}
         >
-          {selectedRouteYears ? "Save decision →" : "Choose a route first"}
+          {selectedRouteId ? "Save decision →" : "Choose a route first"}
         </button>
-        {!selectedRouteYears && (
+        {!selectedRouteId && (
           <span style={{ fontSize: "0.76rem", color: "var(--text-2)", lineHeight: 1.5 }}>
             Pick the route you would accept so Save & Watch records the actual trade-off.
           </span>
@@ -595,6 +675,76 @@ function WashSaleCard({
           </p>
         )}
         {wash.not_checked && <Caveat>{wash.not_checked}</Caveat>}
+      </div>
+    </Card>
+  );
+}
+
+function ContributionRouteCard({
+  choice,
+  currency,
+  months,
+  monthlyContribution,
+  onMonthlyContribution,
+  selected,
+  onSelect,
+}: {
+  choice: RouteChoice;
+  currency: string;
+  months: number | null;
+  monthlyContribution: number;
+  onMonthlyContribution: (value: number) => void;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <Card style={{ borderColor: selected ? "var(--accent-border, var(--accent))" : undefined, background: selected ? "var(--accent-bg, rgba(26,143,212,0.09))" : undefined }}>
+      <div style={{ padding: 16, display: "grid", gap: 16 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+          <div>
+            <div style={{ fontSize: "0.9rem", fontWeight: 650, color: "var(--text)" }}>Redirect new money</div>
+            <div style={{ marginTop: 4, fontSize: "0.74rem", color: "var(--muted)", lineHeight: 1.5 }}>Reach the same percentage target without selling, if future contributions go outside the selected exposure.</div>
+          </div>
+          <button type="button" onClick={onSelect} data-selected-route={selected ? "true" : "false"} style={{ appearance: "none", border: `1px solid ${selected ? "var(--accent)" : "var(--border)"}`, background: selected ? "var(--accent)" : "transparent", color: selected ? "#fff" : "var(--accent-text)", borderRadius: 7, padding: "5px 9px", fontSize: "0.7rem", fontWeight: 700, cursor: "pointer" }}>
+            {selected ? "Selected" : "Use contribution route"}
+          </button>
+        </div>
+        <div style={{ display: "grid", gap: 12 }}>
+          <Stat label="New capital required" value={money(choice.requiredContribution ?? null, currency)} />
+          <Stat label="Estimated sale tax" value={money(0, currency)} hint="No sale is modeled on this route" />
+          <label style={{ display: "grid", gap: 5, fontSize: "0.74rem", color: "var(--text-2)" }}>
+            Monthly new money
+            <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span>{currency}</span>
+              <input type="number" min={1} step={100} value={monthlyContribution} onChange={(event) => onMonthlyContribution(Math.max(1, Number(event.target.value) || 1))} style={{ width: 110, border: "1px solid var(--border)", borderRadius: 6, background: "var(--input-bg, var(--card2))", color: "var(--text)", padding: "5px 7px", font: "inherit", fontVariantNumeric: "tabular-nums" }} />
+            </span>
+          </label>
+          <Stat label="Time to target" value={months == null ? "Set a monthly amount" : `${months} month${months === 1 ? "" : "s"}`} hint="Assumes prices, distributions, and withdrawals do not change" />
+        </div>
+        <div style={{ borderTop: "1px solid var(--border-soft)", paddingTop: 10, color: "var(--text-2)", fontSize: "0.72rem", lineHeight: 1.5 }}>
+          This route delays de-risking and requires the new money to avoid the selected names and equivalent exposure. Recheck the estimate as prices and contributions change.
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function HoldRouteCard({ choice, selected, onSelect }: { choice: RouteChoice; selected: boolean; onSelect: () => void }) {
+  return (
+    <Card style={{ borderColor: selected ? "var(--accent-border, var(--accent))" : undefined, background: selected ? "var(--accent-bg, rgba(26,143,212,0.09))" : undefined }}>
+      <div style={{ padding: 16, display: "grid", gap: 14 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <div style={{ fontSize: "0.9rem", fontWeight: 650, color: "var(--text)" }}>{choice.label}</div>
+          <button type="button" onClick={onSelect} data-selected-route={selected ? "true" : "false"} style={{ appearance: "none", border: `1px solid ${selected ? "var(--accent)" : "var(--border)"}`, background: selected ? "var(--accent)" : "transparent", color: selected ? "#fff" : "var(--accent-text)", borderRadius: 7, padding: "5px 9px", fontSize: "0.7rem", fontWeight: 700, cursor: "pointer" }}>
+            {selected ? "Selected" : "Keep and watch"}
+          </button>
+        </div>
+        <div style={{ fontSize: "0.74rem", color: "var(--text-2)", lineHeight: 1.55 }}>{choice.exposureNote}</div>
+        <div style={{ display: "grid", gap: 12 }}>
+          <Stat label="Sale proceeds" value="None" />
+          <Stat label="Estimated sale tax" value="None" />
+          <Stat label="Exposure reduction" value="None yet" hint="The saved review conditions become the control" />
+        </div>
       </div>
     </Card>
   );

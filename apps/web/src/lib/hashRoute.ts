@@ -6,6 +6,7 @@
  *   `#analysis`             → { screen: "portfolio" }  (legacy alias)
  *   `#research`             → { screen: "opportunities" }  (legacy alias)
  *   `#research/stocks`      → { screen: "opportunities", researchTab: "stocks" }
+ *   `#watch`                → { screen: "opportunities", researchTab: "saved" }
  *   `#strategy`             → { screen: "strategy" }
  *   `#tax-cost-map`         → { screen: "strategy" }  (Plan opens focused map)
  *   `#deploy`               → { screen: "strategy" }  (legacy alias; deploy planner hidden)
@@ -104,6 +105,9 @@ export function parseHash(raw?: string): HashState {
   }
   if (h === "markets") {
     return { screen: "opportunities", symbol: null, researchTab: "macro" };
+  }
+  if (h === "watch") {
+    return { screen: "opportunities", symbol: null, researchTab: "saved" };
   }
   if (h === "portfolio" || h === "opportunities" || h === "updates") {
     // 2026-06-14 — `#updates` restored as a real route (the de-gamified

@@ -52,6 +52,7 @@ import { PathStage, type RouteChoice } from "@/components/plan/PathStage";
 import { TrackingStage } from "@/components/plan/TrackingStage";
 import type { TaxCostSignal } from "@/components/plan/PlanAdaptiveGuide";
 import { IntentionalSizeControl } from "@/components/plan/IntentionalSizeControl";
+import { ClusterSizeControl } from "@/components/plan/ClusterSizeControl";
 import { DecisionImpactPanel } from "@/components/plan/DecisionImpactPanel";
 import { DecisionBrief } from "@/components/plan/DecisionBrief";
 import { ReplacementChoicePanel } from "@/components/plan/ReplacementChoicePanel";
@@ -169,6 +170,24 @@ function currentMixFromHoldings(holdings: EnrichedHolding[] | null): Record<stri
   return Object.fromEntries(Object.entries(weights).map(([key, weight]) => [key, weight / total]));
 }
 
+function proportionalClusterTargets(
+  candidate: WorkspaceDecisionCandidate,
+  holdings: EnrichedHolding[] | null,
+  targetWeight: number,
+): Record<string, number> | null {
+  if (candidate.targetKind !== "cluster" || !holdings?.length) return null;
+  const weights = candidate.symbols
+    .map((symbol) => {
+      const holding = holdings.find((item) => item.symbol?.toUpperCase() === symbol.toUpperCase());
+      return [symbol.toUpperCase(), holdingWeightForFocus(holding, holdings)] as const;
+    })
+    .filter((entry): entry is readonly [string, number] => entry[1] != null && entry[1] > 0);
+  const current = weights.reduce((sum, [, weight]) => sum + weight, 0);
+  if (current <= 0 || targetWeight > current + 0.0005) return null;
+  const ratio = targetWeight / current;
+  return Object.fromEntries(weights.map(([symbol, weight]) => [symbol, Math.max(0, weight * ratio)]));
+}
+
 function concentrationFromDecisionCandidate(
   candidate: WorkspaceDecisionCandidate | null,
   fallback: TrueConcentration | null,
@@ -205,6 +224,8 @@ function DecisionIntentPanel({
   onAskDawo?: (prompt: string) => void;
   onTaxMapLoaded?: (map: TaxCostMap) => void;
 }) {
+  const priceNeedsOutsideRange = intent.priceNeedsStatus === "outside_model_range"
+    || (intent.priceNeeds != null && Math.abs(intent.priceNeeds) > 1);
   return (
     <div style={{ display: "grid", gap: 14, marginBottom: 22 }}>
       <Card>
@@ -230,7 +251,11 @@ function DecisionIntentPanel({
           <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
             <IntentStat label="Current weight" value={intent.currentWeight != null ? pct(intent.currentWeight, 1) : "—"} />
             <IntentStat label="Driver" value={intent.driverLabel || "—"} />
-            <IntentStat label="Price needs" value={fmtDriverLevel(intent.priceNeeds, intent.unit)} tone="accent" />
+            <IntentStat
+              label={priceNeedsOutsideRange ? "Model result" : "Price needs"}
+              value={priceNeedsOutsideRange ? "Outside useful range" : fmtDriverLevel(intent.priceNeeds, intent.unit)}
+              tone={priceNeedsOutsideRange ? "warn" : "accent"}
+            />
             <IntentStat label="Trend" value={fmtDriverLevel(intent.trend, intent.unit)} />
             <IntentStat label="Last print" value={fmtDriverLevel(intent.lastPrint, intent.unit)} />
           </div>
@@ -258,7 +283,9 @@ function DecisionIntentPanel({
             </div>
             <div style={{ fontSize: "0.86rem", color: "var(--text-2)", lineHeight: 1.55 }}>
               {intent.driverLabel
-                ? `${intent.driverLabel} is the driver to revisit: price needs ${fmtDriverLevel(intent.priceNeeds, intent.unit)} versus trend ${fmtDriverLevel(intent.trend, intent.unit)}.`
+                ? priceNeedsOutsideRange
+                  ? `${intent.driverLabel} cannot be isolated into a defensible requirement at today's price. Use the full company read and your own evidence before recording a trigger.`
+                  : `${intent.driverLabel} is the driver to revisit: price needs ${fmtDriverLevel(intent.priceNeeds, intent.unit)} versus trend ${fmtDriverLevel(intent.trend, intent.unit)}.`
                 : "The read context is attached here; use the stages below to decide what you intend to do and what should bring the decision back."}
             </div>
             {onAskDawo && (
@@ -462,6 +489,7 @@ export function PlanScreen({
     [decisionCandidates, insightsReady, selectedDecisionCandidateId],
   );
   const awaitingSelectedDecision = Boolean(selectedDecisionCandidateId && !activeDecisionCandidate && !insightsReady);
+  const isClusterScopeDecision = activeDecisionCandidate?.targetKind === "cluster";
   const isPortfolioScopeDecision = activeDecisionCandidate?.type === "theme_cluster" ||
     activeDecisionCandidate?.type === "risk_driver" ||
     activeDecisionCandidate?.type === "whole_mix";
@@ -530,9 +558,13 @@ export function PlanScreen({
     setInsightsLoading(true);
     Promise.allSettled([
       getPositionSeed(plan.account_id),
-      portfolioXray(plan.account_id ?? undefined).catch(() => null),
-      portfolioRiskAnalytics(plan.account_id ?? undefined).catch(() => null),
-      portfolioEnrichedHoldings(plan.account_id ?? undefined).catch(() => null),
+      // The decision queue is portfolio-wide, just like the Portfolio tab.
+      // A saved transition plan can belong to one account (the demo also has
+      // an empty Primary placeholder); using that account to rebuild the queue
+      // made a portfolio cluster disappear during the handoff to Decisions.
+      portfolioXray().catch(() => null),
+      portfolioRiskAnalytics().catch(() => null),
+      portfolioEnrichedHoldings().catch(() => null),
       getConvictionCoverage().catch(() => null),
     ])
       .then((results) => {
@@ -774,9 +806,11 @@ export function PlanScreen({
   };
 
   const hasTarget = Boolean(plan?.target?.weights || pendingMix?.weights);
-  const activeDecisionHasTarget = isPortfolioScopeDecision
-    ? Boolean(pendingMix?.weights)
-    : hasTarget;
+  const activeDecisionHasTarget = isClusterScopeDecision
+    ? draftTargetWeight != null
+    : isPortfolioScopeDecision
+      ? Boolean(pendingMix?.weights || plan?.target?.weights)
+      : hasTarget;
   const taxMapFirstMode = stage === "lab" && !decisionIntent && (focusTaxCostMap || isTaxCostMapHash());
 
   const resetSamplePlan = React.useCallback(async () => {
@@ -975,6 +1009,7 @@ export function PlanScreen({
     return {
       candidateId: activeDecisionCandidate.id,
       candidateType: activeDecisionCandidate.type,
+      targetKind: activeDecisionCandidate.targetKind,
       title: activeDecisionCandidate.title,
       question: copy.question,
       symbols: activeDecisionCandidate.symbols,
@@ -1097,21 +1132,67 @@ export function PlanScreen({
     [enrichedHoldings, plan?.target?.weights, positionSeed?.ok, positionSeed?.weights],
   );
   const hasConcentrationDecision = Boolean(focusConcentration?.notable && focusConcentration.symbol);
-  const hasDraftReduction = (decisionImpact.movedWeight ?? 0) > 0.0005;
+  const clusterCurrentWeight = isClusterScopeDecision ? portfolioScopeWeight : null;
+  const clusterTargets = React.useMemo(
+    () => activeDecisionCandidate && draftTargetWeight != null
+      ? proportionalClusterTargets(activeDecisionCandidate, enrichedHoldings, draftTargetWeight)
+      : null,
+    [activeDecisionCandidate, draftTargetWeight, enrichedHoldings],
+  );
+  const hasDraftReduction = isClusterScopeDecision
+    ? draftTargetWeight != null && clusterCurrentWeight != null && draftTargetWeight < clusterCurrentWeight - 0.0005
+    : (decisionImpact.movedWeight ?? 0) > 0.0005;
   const hasDraftIncrease = (decisionImpact.addWeight ?? 0) > 0.0005;
   const hasDraftHold = draftTargetWeight != null && !hasDraftReduction && !hasDraftIncrease;
   const canContinueDraftTarget = Boolean(
     plan &&
-    hasConcentrationDecision &&
-    (
-      (hasDraftHold && Boolean(currentPortfolioWeights)) ||
-      hasDraftIncrease ||
-      (Boolean(currentPortfolioWeights) && hasDraftReduction && replacementMode !== "custom_mix")
-    )
+    currentPortfolioWeights &&
+    (isClusterScopeDecision
+      ? clusterTargets && (hasDraftHold || hasDraftReduction)
+      : hasConcentrationDecision && (
+          hasDraftHold ||
+          hasDraftIncrease ||
+          (hasDraftReduction && replacementMode !== "custom_mix")
+        ))
   );
 
   const priceDraftTargetSize = React.useCallback(async () => {
-    if (!plan || draftTargetWeight == null || !hasConcentrationDecision) return;
+    if (!plan || draftTargetWeight == null || !currentPortfolioWeights) return;
+    if (isClusterScopeDecision) {
+      if (!activeDecisionCandidate || !clusterTargets) return;
+      setPricingDraftTarget(true);
+      setDraftActionError(null);
+      try {
+        const saved = await setTransitionTarget(
+          plan.id,
+          {
+            weights: currentPortfolioWeights,
+            position_targets: clusterTargets,
+            label: `${activeDecisionCandidate.title.split("·")[0]?.trim() || "Cluster"} target`,
+          },
+          ROUTE_INPUT_RATIONALE,
+        );
+        setPlan(saved.plan);
+        setPendingMix(null);
+        setSelectedRouteChoice(null);
+        setPolicyRefresh((n) => n + 1);
+        trackEvent("target_committed", {
+          plan_id: plan.id,
+          scope: "cluster",
+          candidate_id: activeDecisionCandidate.id,
+          symbols: activeDecisionCandidate.symbols,
+          target_weight_pct: Math.round(draftTargetWeight * 1000) / 10,
+          direction: hasDraftHold ? "hold" : "reduce",
+        });
+        await goTo(hasDraftHold ? "tracking" : "path");
+      } catch (err) {
+        setDraftActionError(err);
+      } finally {
+        setPricingDraftTarget(false);
+      }
+      return;
+    }
+    if (!hasConcentrationDecision) return;
     if (hasDraftIncrease) {
       setReplacementMode("custom_mix");
       return;
@@ -1151,6 +1232,8 @@ export function PlanScreen({
       setPricingDraftTarget(false);
     }
   }, [
+    activeDecisionCandidate,
+    clusterTargets,
     focusConcentration?.symbol,
     draftTargetWeight,
     goTo,
@@ -1159,14 +1242,15 @@ export function PlanScreen({
     hasDraftReduction,
     hasDraftHold,
     jumpToTargetStage,
+    isClusterScopeDecision,
     plan,
     currentPortfolioWeights,
     replacementMode,
   ]);
 
   const showReplacementLab = stage === "target" && (
-    !hasConcentrationDecision ||
-    replacementMode === "custom_mix"
+    (!hasConcentrationDecision && !isClusterScopeDecision) ||
+    (!isClusterScopeDecision && replacementMode === "custom_mix")
   );
 
   const handleDecisionCandidateSelect = React.useCallback((candidate: WorkspaceDecisionCandidate) => {
@@ -1184,7 +1268,10 @@ export function PlanScreen({
     if (candidate.type === "whole_mix") {
       setDraftTargetWeight(null);
       setReplacementMode("custom_mix");
-    } else if (candidate.type === "theme_cluster" || candidate.type === "risk_driver") {
+    } else if (candidate.type === "theme_cluster") {
+      setDraftTargetWeight(null);
+      setReplacementMode("de_risk");
+    } else if (candidate.type === "risk_driver") {
       setDraftTargetWeight(null);
       setReplacementMode("custom_mix");
     } else if (candidate.type === "single_name") {
@@ -1285,7 +1372,7 @@ export function PlanScreen({
                 risk={riskContext}
                 hasTarget={activeDecisionHasTarget}
                 onChooseTarget={() => {
-                  if (isPortfolioScopeDecision) {
+                  if (activeDecisionCandidate.targetKind === "portfolio_mix") {
                     setDraftTargetWeight(null);
                     setReplacementMode("custom_mix");
                   }
@@ -1310,7 +1397,6 @@ export function PlanScreen({
             hasRecord={decisionRecordSignal.hasRecord}
             onContinue={() => {
               if (stage === "lab") {
-                if (isPortfolioScopeDecision) setReplacementMode("custom_mix");
                 void goTo("target");
               }
               else if (stage === "target" && activeDecisionHasTarget) void goTo("path");
@@ -1348,22 +1434,36 @@ export function PlanScreen({
             onDecide={() => void goTo("target")}
           />
         )}
-        {stage === "target" && !decisionIntent && hasConcentrationDecision && (
+        {stage === "target" && !decisionIntent && (hasConcentrationDecision || (isClusterScopeDecision && activeDecisionCandidate && clusterCurrentWeight != null)) && (
           <div style={{ display: "grid", gap: SPACE.md }}>
-            <IntentionalSizeControl
-              concentration={focusConcentration}
-              value={draftTargetWeight}
-              onChange={handleDraftTargetChange}
-              onPrice={priceDraftTargetSize}
-              pricing={pricingDraftTarget}
-              canPrice={canContinueDraftTarget}
-            />
-            <DecisionImpactPanel
-              impact={decisionImpact}
-              loading={insightsLoading}
-              onOpenResearch={openDecisionResearch}
-            />
-            {hasDraftReduction && (
+            {isClusterScopeDecision && activeDecisionCandidate && clusterCurrentWeight != null ? (
+              <ClusterSizeControl
+                candidate={activeDecisionCandidate}
+                currentWeight={clusterCurrentWeight}
+                value={draftTargetWeight}
+                onChange={handleDraftTargetChange}
+                onPrice={priceDraftTargetSize}
+                pricing={pricingDraftTarget}
+                canPrice={canContinueDraftTarget}
+              />
+            ) : (
+              <>
+                <IntentionalSizeControl
+                  concentration={focusConcentration}
+                  value={draftTargetWeight}
+                  onChange={handleDraftTargetChange}
+                  onPrice={priceDraftTargetSize}
+                  pricing={pricingDraftTarget}
+                  canPrice={canContinueDraftTarget}
+                />
+                <DecisionImpactPanel
+                  impact={decisionImpact}
+                  loading={insightsLoading}
+                  onOpenResearch={openDecisionResearch}
+                />
+              </>
+            )}
+            {!isClusterScopeDecision && hasDraftReduction && (
               <ReplacementChoicePanel
                 value={replacementMode}
                 onChange={setReplacementMode}
@@ -1371,7 +1471,7 @@ export function PlanScreen({
                 impact={decisionImpact}
               />
             )}
-            {replacementMode !== "custom_mix" && (
+            {!isClusterScopeDecision && replacementMode !== "custom_mix" && (
               <AssetMixPrompt onOpen={() => {
                 setReplacementMode("custom_mix");
               }} />
@@ -1413,7 +1513,7 @@ export function PlanScreen({
             />
           </div>
         )}
-        {stage === "target" && (pendingMix || !hasConcentrationDecision) && (
+        {stage === "target" && !isClusterScopeDecision && (pendingMix || !hasConcentrationDecision) && (
           <div>
             <PolicyStage
               mode="target"
@@ -1428,6 +1528,8 @@ export function PlanScreen({
               concentration={focusConcentration}
               taxCost={taxCostSignal}
               decisionImpact={hasConcentrationDecision ? decisionImpact : null}
+              decisionCandidate={activeDecisionCandidate}
+              decisionTargetWeight={draftTargetWeight}
             />
           </div>
         )}
@@ -1439,7 +1541,7 @@ export function PlanScreen({
               onNext={() => goTo("tracking")}
               onBackToPolicy={jumpToTargetStage}
               onPathLoaded={handlePathLoaded}
-              selectedRouteYears={selectedRouteChoice?.years ?? null}
+              selectedRouteId={selectedRouteChoice?.id ?? null}
               onRouteSelected={setSelectedRouteChoice}
             />
           </div>
@@ -1461,6 +1563,8 @@ export function PlanScreen({
               route={routeContext}
               routeChoice={selectedRouteChoice}
               decisionImpact={hasConcentrationDecision ? decisionImpact : null}
+              decisionCandidate={activeDecisionCandidate}
+              decisionTargetWeight={draftTargetWeight}
             />
             <TrackingStage
               plan={plan}
@@ -1470,6 +1574,8 @@ export function PlanScreen({
               routeChoice={selectedRouteChoice}
               concentration={focusConcentration}
               decisionImpact={hasConcentrationDecision ? decisionImpact : null}
+              decisionCandidate={activeDecisionCandidate}
+              decisionTargetWeight={draftTargetWeight}
             />
           </div>
         )}
@@ -1565,7 +1671,9 @@ function DecisionStageLede({
     ? {
         eyebrow: "Understand the decision",
         title: `${candidate.title} is a combined exposure across ${clusterNames || "several holdings"}.`,
-        body: "Start with whether the combined exposure is intentional. Changing one ticker may leave the same portfolio bet in place, so the next step is to shape the mix before choosing any single-name target.",
+        body: candidate.relationship?.basis === "correlation"
+          ? "Start with whether the measured co-movement and combined size are intentional. Then choose one target for the named cluster rather than changing an unrelated holding."
+          : "Start with whether the shared classification and combined size are intentional. Classification is not proof of co-movement, so inspect the measured relationship and company reads before choosing a cluster target.",
       }
     : stage === "lab" && candidate?.type === "risk_driver"
       ? {
@@ -1582,8 +1690,12 @@ function DecisionStageLede({
     : stage === "target"
       ? {
           eyebrow: "Make the choice",
-          title: impact.symbol ? `Choose the ${symbol} size you would own on purpose.` : "Choose the portfolio mix you want Dawo to evaluate.",
-          body: "Test an increase, hold, reduction, exit, or whole-portfolio change. Every input updates the consequences before it becomes a saved target.",
+          title: candidate?.targetKind === "cluster"
+            ? `Choose the combined ${candidate.title.split("·")[0]?.trim() || "cluster"} size you would own on purpose.`
+            : impact.symbol ? `Choose the ${symbol} size you would own on purpose.` : "Choose the portfolio mix you want Dawo to evaluate.",
+          body: candidate?.targetKind === "cluster"
+            ? "The target applies only to the named holdings and preserves their current proportions for route pricing."
+            : "Test an increase, hold, reduction, exit, or whole-portfolio change. Every input updates the consequences before it becomes a saved target.",
         }
       : stage === "path"
         ? {
@@ -1835,12 +1947,24 @@ function DecisionFocusWorkspace({
   const body = candidate.insight?.whyItMatters ?? copy.body;
   const primarySymbol = candidate.symbol ?? symbols[0] ?? null;
   const portfolioScope = candidate.type === "theme_cluster" || candidate.type === "risk_driver" || candidate.type === "whole_mix";
-  const primaryAction = portfolioScope ? "Shape target mix" : "Choose intentional size";
+  const clusterScope = candidate.targetKind === "cluster";
+  const primaryAction = clusterScope
+    ? "Choose cluster size"
+    : candidate.targetKind === "portfolio_mix"
+      ? "Shape target mix"
+      : portfolioScope
+        ? "Shape portfolio exposure"
+        : "Choose intentional size";
+  const primaryActionDetail = clusterScope
+    ? `Set one combined target for ${symbols.join(", ")}; unrelated holdings stay outside this decision`
+    : "Choose what should change before Dawo prices the route";
   const unresolved = hasTarget
     ? impact.dataGaps.map(decisionGapCopy)
     : [
-        portfolioScope
-          ? "Choose the mix you would own on purpose. Dawo can then compare the tax, timing, and exposure routes to reach it."
+        clusterScope
+          ? `Choose the combined size you would own across ${symbols.join(", ")}. Dawo will preserve their current proportions for route pricing and leave unrelated holdings outside this target.`
+          : portfolioScope
+            ? "Choose the mix you would own on purpose. Dawo can then compare the tax, timing, and exposure routes to reach it."
           : "Choose the position size you would own on purpose. Dawo can then price the capital moved and available routes.",
         ...impact.dataGaps.map(decisionGapCopy),
       ];
@@ -1953,7 +2077,7 @@ function DecisionFocusWorkspace({
         </div>
         <button type="button" className="portfolioActiveDecisionPrimary" onClick={onChooseTarget}>
           <span>{primaryAction}</span>
-          <small>Choose what should change before Dawo prices the route</small>
+          <small>{primaryActionDetail}</small>
         </button>
         {primarySymbol && onOpenResearch && (
           <button type="button" className="portfolioActiveDecisionSecondary" onClick={() => onOpenResearch(primarySymbol)}>

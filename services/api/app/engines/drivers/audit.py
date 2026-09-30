@@ -1635,6 +1635,11 @@ def audit(read: dict, conn, region: str = "us", *, observations: dict[str, list[
                         ))
         # 1b. calibration feedback -------------------------------------------
         for did, d in drivers.items():
+            # The calibration bias is an additive rate and is only comparable
+            # for rate-like drivers. Absolute-unit errors (revenue, users,
+            # dollars, etc.) must not be formatted or gated as percentages.
+            if str(d.get("unit") or "").lower() not in {"pct", "ratio"}:
+                continue
             share = sensitivity_shares.get(did, 0.0)
             material = _material_driver(d, share, sensitivity_spans.get(did, 0.0))
             cal = _forecast_calibration_for_driver(conn, sym, region, str(did))

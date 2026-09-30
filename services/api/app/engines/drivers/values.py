@@ -567,6 +567,14 @@ def _apply_forecast_bias_adjustment(
     cap it, and fade growth adjustments back toward zero. The gate still
     reports the full bias; the model only consumes a bounded correction.
     """
+    unit = str(driver.get("unit") or "").lower()
+    # Calibration deltas are additive rates. Applying them to revenue, users,
+    # dollars, or any other absolute unit silently turns an absolute error into
+    # a percentage-point adjustment. That produced nonsensical million-percent
+    # bias claims and could distort the trend even though the correction was
+    # capped. Absolute drivers need a unit-specific calibration model.
+    if unit not in {"pct", "ratio"}:
+        return path, basis
     did = str(driver.get("id") or "")
     if not did or not path or all(v is None for v in path):
         return path, basis
@@ -594,7 +602,6 @@ def _apply_forecast_bias_adjustment(
     if abs(applied) < 1e-9:
         return path, basis
 
-    unit = driver.get("unit") or "pct"
     adjusted: list[float | None] = []
     if unit == "ratio":
         adjusted = [None if v is None else max(0.0, min(1.0, float(v) + applied)) for v in path]

@@ -49,6 +49,7 @@ export type DecisionEvidenceRead = {
   driverId?: string | null;
   driverLabel?: string | null;
   priceNeeds?: number | null;
+  priceNeedsStatus?: "usable" | "outside_model_range" | "unavailable";
   trend?: number | null;
   lastPrint?: number | null;
   state?: string | null;
@@ -187,6 +188,11 @@ function evidenceRead(coverage: ConvictionCoverage | null, symbol: string | null
   const bar = typeof rests?.bar === "number" ? rests.bar : null;
   const trend = typeof rests?.trend === "number" ? rests.trend : null;
   const lastPrint = typeof rests?.last_print === "number" ? rests.last_print : null;
+  const priceNeedsStatus = bar == null
+    ? "unavailable" as const
+    : Math.abs(bar) > 1
+      ? "outside_model_range" as const
+      : "usable" as const;
 
   if (view?.stance) {
     return {
@@ -196,10 +202,29 @@ function evidenceRead(coverage: ConvictionCoverage | null, symbol: string | null
       driverId,
       driverLabel: driver,
       priceNeeds: bar,
+      priceNeedsStatus,
       trend,
       lastPrint,
       state,
       hasUserView: true,
+    };
+  }
+
+  if (priceNeedsStatus === "outside_model_range") {
+    return {
+      label: "Single-driver model range exceeded",
+      detail: driver
+        ? `${driver} cannot be isolated into a defensible requirement at today's price. Treat the computed level as a model stress, not a forecast or hurdle.`
+        : "The current price cannot be reduced to a defensible single-driver requirement.",
+      tone: "warn",
+      driverId,
+      driverLabel: driver,
+      priceNeeds: bar,
+      priceNeedsStatus,
+      trend,
+      lastPrint,
+      state,
+      hasUserView: false,
     };
   }
 
@@ -211,6 +236,7 @@ function evidenceRead(coverage: ConvictionCoverage | null, symbol: string | null
       driverId,
       driverLabel: driver,
       priceNeeds: bar,
+      priceNeedsStatus,
       trend,
       lastPrint,
       state,
@@ -226,6 +252,7 @@ function evidenceRead(coverage: ConvictionCoverage | null, symbol: string | null
       driverId,
       driverLabel: driver,
       priceNeeds: bar,
+      priceNeedsStatus,
       trend,
       lastPrint,
       state,
@@ -241,6 +268,7 @@ function evidenceRead(coverage: ConvictionCoverage | null, symbol: string | null
       driverId,
       driverLabel: driver,
       priceNeeds: bar,
+      priceNeedsStatus,
       trend,
       lastPrint,
       state,

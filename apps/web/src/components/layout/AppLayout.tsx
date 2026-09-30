@@ -153,7 +153,7 @@ function routeForView(view: ViewId): { screen: Screen; hash: string } {
   if (view === "ipo") return { screen: "opportunities", hash: "research/ipo" };
   if (view === "sectors") return { screen: "opportunities", hash: "research/sectors" };
   if (view === "markets") return { screen: "opportunities", hash: "research/macro" };
-  if (view === "saved") return { screen: "opportunities", hash: "research/saved" };
+  if (view === "saved") return { screen: "opportunities", hash: "watch" };
   return { screen: "portfolio", hash: "portfolio" };
 }
 
@@ -346,6 +346,11 @@ export function AppLayout() {
   const changeView = useCallback((v: ViewId) => {
     panelDispatch({ action: "clear_focus" });
     setRightView(v);
+    const destination = routeForView(v);
+    setScreen(destination.screen);
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", `#${destination.hash}`);
+    }
   }, [panelDispatch]);
   const [chatHeight, setChatHeight] = useState(() => {
     if (typeof window !== "undefined") {
@@ -1102,6 +1107,7 @@ export function AppLayout() {
         driverLabel: null,
         unit: null,
         priceNeeds: null,
+        priceNeedsStatus: "unavailable",
         trend: null,
         lastPrint: null,
         userValues: {},

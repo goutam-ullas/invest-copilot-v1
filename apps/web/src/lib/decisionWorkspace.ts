@@ -15,6 +15,7 @@ export type DecisionWorkspace = {
   version: 1;
   candidateId: string;
   candidateType: string;
+  targetKind: "position" | "cluster" | "portfolio_mix" | "research" | null;
   title: string;
   question: string;
   symbols: string[];
@@ -54,6 +55,10 @@ function cleanAction(value: unknown): DecisionWorkspaceAction {
     : null;
 }
 
+function cleanTargetKind(value: unknown): DecisionWorkspace["targetKind"] {
+  return value === "position" || value === "cluster" || value === "portfolio_mix" || value === "research" ? value : null;
+}
+
 function normalize(value: unknown): DecisionWorkspace | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Partial<DecisionWorkspace>;
@@ -68,6 +73,13 @@ function normalize(value: unknown): DecisionWorkspace | null {
       .filter(Boolean),
   )).slice(0, 8);
   const candidateType = cleanText(raw.candidateType, 40);
+  const targetKind = cleanTargetKind(raw.targetKind) ?? (
+    candidateType === "theme_cluster" ? "cluster" :
+    candidateType === "whole_mix" ? "portfolio_mix" :
+    candidateType === "single_name" ? "position" :
+    candidateType === "research_gap" ? "research" :
+    null
+  );
   const explicitPortfolioScope = raw.symbol === null && (
     candidateType === "theme_cluster" ||
     candidateType === "risk_driver" ||
@@ -79,6 +91,7 @@ function normalize(value: unknown): DecisionWorkspace | null {
     version: 1,
     candidateId,
     candidateType,
+    targetKind,
     title: cleanText(raw.title, 180),
     question: cleanText(raw.question, 500),
     symbols: symbols.length ? symbols : symbol ? [symbol] : [],
@@ -122,6 +135,7 @@ export function rememberDecisionWorkspace(
     version: 1,
     candidateId: input.candidateId,
     candidateType: "",
+    targetKind: null,
     title: "",
     question: "",
     symbols: [],

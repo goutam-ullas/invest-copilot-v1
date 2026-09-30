@@ -84,10 +84,28 @@ describe("decision workspace", () => {
 
     expect(readDecisionWorkspace(storage)).toMatchObject({
       candidateId: "cluster:high-growth",
+      targetKind: "cluster",
       symbol: null,
       symbols: ["TSM", "MSFT", "NVDA"],
       action: "reshape",
       currentWeight: 0.42,
+    });
+  });
+
+  it("infers cluster scope for older portfolio handoffs that predate targetKind", () => {
+    const storage = memoryStorage();
+    rememberDecisionWorkspace({
+      candidateId: "cluster:growth-style",
+      candidateType: "theme_cluster",
+      symbols: ["TSM", "MSFT", "NVDA", "AVGO"],
+      symbol: null,
+    }, storage);
+
+    expect(readDecisionWorkspace(storage)).toMatchObject({
+      candidateId: "cluster:growth-style",
+      targetKind: "cluster",
+      symbol: null,
+      symbols: ["TSM", "MSFT", "NVDA", "AVGO"],
     });
   });
 

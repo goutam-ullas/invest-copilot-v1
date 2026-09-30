@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import logging
 import json
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import text
 
@@ -69,6 +69,17 @@ def _parse(value) -> date | None:
         return datetime.fromisoformat(str(value)[:10]).date()
     except Exception:
         return None
+
+
+def _scheduled_review(base: date | None, cadence: str | None) -> date | None:
+    if base is None:
+        return None
+    days = {
+        "quarterly": 91,
+        "semiannual": 182,
+        "annual": 365,
+    }.get(str(cadence or "").strip().lower())
+    return base + timedelta(days=days) if days else None
 
 
 def _loads(value):
@@ -151,6 +162,8 @@ def decision_record(user_id: str, region: str = "us", limit: int = 200) -> dict:
             target = _loads(m["target_json"]) or {}
             evidence = _loads(m["evidence_json"]) or {}
             impact = evidence.get("live_decision_impact") or {}
+            last_review = _parse(m.get("revisited_at")) or _parse(m.get("created_at"))
+            revisit_by = _scheduled_review(last_review, m.get("review_cadence"))
             symbol = str(impact.get("symbol") or "PORTFOLIO").upper()
             change = impact.get("change_weight")
             action = "policy"
@@ -167,12 +180,12 @@ def decision_record(user_id: str, region: str = "us", limit: int = 200) -> dict:
                 "reason": m["rationale"],
                 "revisit_condition": "; ".join(revisit_lines),
                 "revisit_conditions": revisit_lines,
-                "revisit_by": None,
+                "revisit_by": str(revisit_by) if revisit_by else None,
                 "resolved_outcome": outcome,
                 "resolved_at": str(m["resolved_at"])[:10] if m.get("resolved_at") else None,
                 "decided_on": str(m["created_at"])[:10] if m["created_at"] else None,
-                "state": "resolved" if status == "resolved" else "due" if status == "needs_review" else "open",
-                "record_status": status,
+                "state": "resolved" if status == "resolved" else "due" if status == "needs_review" or (revisit_by and revisit_by <= today) else "open",
+                "record_status": "needs_review" if status != "resolved" and revisit_by and revisit_by <= today else status,
                 "revisited_at": str(m["revisited_at"])[:10] if m.get("revisited_at") else None,
                 "resolution_note": m.get("resolution_note"),
                 "target": target,

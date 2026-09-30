@@ -155,6 +155,27 @@ def test_a_saved_plan_decision_appears_in_the_same_watch_record(db):
     assert decision["target"]["position_targets"] == {"META": 0.15}
 
 
+def test_saved_plan_review_cadence_creates_a_real_due_date(db):
+    created = (date.today() - timedelta(days=100)).isoformat()
+    with db.begin() as c:
+        c.execute(text("""
+            INSERT INTO transition_ips
+              (plan_id, user_id, version, target_json, evidence_json, rationale,
+               drift_band_pct, review_cadence, revisit_json, created_at)
+            VALUES (9, 'u1', 1, :target, :evidence, :reason, 5, 'quarterly', :revisit, :created)
+        """), {
+            "target": json.dumps({"weights": {"global_equity": 1.0}}),
+            "evidence": json.dumps({"decision_scope": {"target_kind": "cluster", "symbols": ["TSM", "MSFT"]}}),
+            "reason": "Keep the combined growth-style exposure intentional.",
+            "revisit": json.dumps(["Review the evidence every quarter."]),
+            "created": created,
+        })
+    decision = mirror.decision_record("u1")["decisions"][0]
+    assert decision["revisit_by"] == str(date.fromisoformat(created) + timedelta(days=91))
+    assert decision["state"] == "due"
+    assert decision["record_status"] == "needs_review"
+
+
 def test_an_empty_record_says_what_it_would_become(db):
     record = mirror.decision_record("u1")
     assert record["ok"] is True

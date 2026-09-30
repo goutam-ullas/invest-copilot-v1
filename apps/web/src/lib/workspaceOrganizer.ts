@@ -69,9 +69,18 @@ export type WorkspaceDecisionCandidateAction =
   | "check_risk"
   | "shape_mix";
 
+export type WorkspaceDecisionTargetKind = "position" | "cluster" | "portfolio_mix" | "research";
+
+export type WorkspaceDecisionRelationship = {
+  basis: "classification" | "correlation" | "risk_model" | "none";
+  averageCorrelation?: number | null;
+  interpretation: string;
+};
+
 export type WorkspaceDecisionCandidate = {
   id: string;
   type: WorkspaceDecisionCandidateType;
+  targetKind: WorkspaceDecisionTargetKind;
   action: WorkspaceDecisionCandidateAction;
   actionLabel: string;
   title: string;
@@ -83,6 +92,7 @@ export type WorkspaceDecisionCandidate = {
   score: number;
   reason: string;
   evidence: WorkspaceReadInsight[];
+  relationship?: WorkspaceDecisionRelationship;
   insight?: RankedInsight;
   default?: boolean;
 };
@@ -469,6 +479,7 @@ function decisionCandidatePriorities({
     candidates.push({
       id: `single:${symbol}`,
       type: "single_name",
+      targetKind: "position",
       action: "decide_size",
       actionLabel: "Decide size",
       title: `${symbol} · ${formatPct(weightPct)}`,
@@ -496,6 +507,7 @@ function decisionCandidatePriorities({
     candidates.push({
       id: `research:${topResearchGap.symbol}`,
       type: "research_gap",
+      targetKind: "research",
       action: "refresh_read",
       actionLabel: "Refresh read",
       title: `${topResearchGap.symbol} · needs a view`,
@@ -522,7 +534,7 @@ function decisionCandidatePriorities({
     });
   }
 
-  const themeCandidate = themeClusterCandidate(xray, topHoldings);
+  const themeCandidate = themeClusterCandidate(xray, rawRisk, topHoldings);
   if (themeCandidate) candidates.push(themeCandidate);
   const correlationCandidate = correlationClusterCandidate(rawRisk, topHoldings, concentration.symbol);
   if (correlationCandidate) candidates.push(correlationCandidate);
@@ -532,6 +544,7 @@ function decisionCandidatePriorities({
     candidates.push({
       id: "risk:portfolio",
       type: "risk_driver",
+      targetKind: "portfolio_mix",
       action: "check_risk",
       actionLabel: "Check risk",
       title: "Risk driver",
@@ -567,6 +580,7 @@ function decisionCandidatePriorities({
   candidates.push({
     id: "mix:whole",
     type: "whole_mix",
+    targetKind: "portfolio_mix",
     action: "shape_mix",
     actionLabel: "Shape mix",
     title: "Whole portfolio mix",
@@ -632,17 +646,23 @@ function decisionCandidateInsight(candidate: WorkspaceDecisionCandidate): Ranked
 
   if (candidate.type === "theme_cluster") {
     const label = candidate.title.split("·")[0]?.trim() || "Related exposure";
+    const correlation = candidate.relationship?.averageCorrelation;
+    const measuredTogether = candidate.relationship?.basis === "correlation" && correlation != null && correlation >= 0.65;
     return makeRankedInsight({
       id: `portfolio:${candidate.id}`,
-      headline: `${formatPct(weight)} of the portfolio behaves like one ${label} bet across ${candidate.symbols.slice(0, 3).join(", ")}.`,
-      whyItMatters: "Changing one ticker may leave the same underlying exposure largely intact, so the portfolio decision should address the cluster first.",
+      headline: measuredTogether
+        ? `${formatPct(weight)} of the portfolio has moved together across ${candidate.symbols.slice(0, 3).join(", ")} (${correlation.toFixed(2)} average correlation).`
+        : `${formatPct(weight)} of the portfolio is classified as ${label} across ${candidate.symbols.slice(0, 3).join(", ")}.`,
+      whyItMatters: measuredTogether
+        ? "Changing one ticker may leave measured co-movement largely intact, so review the combined exposure before choosing a target."
+        : "The shared classification is worth reviewing, but it does not prove the holdings move as one; inspect correlation and the company reads before acting.",
       context: candidate.reason,
       dimensions: {
-        novelty: 0.94,
+        novelty: measuredTogether ? 0.9 : 0.48,
         materiality,
-        decisionLeverage: 0.92,
-        confidence: 0.78,
-        obviousness: 0.04,
+        decisionLeverage: measuredTogether ? 0.9 : 0.62,
+        confidence: measuredTogether ? 0.86 : 0.9,
+        obviousness: measuredTogether ? 0.08 : 0.38,
       },
     });
   }
@@ -723,6 +743,7 @@ function decisionCandidateInsight(candidate: WorkspaceDecisionCandidate): Ranked
 
 function themeClusterCandidate(
   xray: any,
+  rawRisk: any,
   topHoldings: Array<{ holding: EnrichedHolding; symbol: string; weightPct: number }>,
 ): WorkspaceDecisionCandidate | null {
   const themes = xray?.xray?.theme_weights ?? xray?.theme_weights ?? [];
@@ -740,10 +761,28 @@ function themeClusterCandidate(
   const heldSymbols = new Set(topHoldings.map((item) => item.symbol));
   const heldInCluster = symbols.filter((symbol: string) => heldSymbols.has(symbol));
   if (heldInCluster.length < 2) return null;
-  const label = String(theme.theme ?? theme.label ?? "Related exposure");
+  const rawLabel = String(theme.theme ?? theme.label ?? "Related exposure");
+  const label = rawLabel.toLowerCase() === "high growth" ? "Growth style" : rawLabel;
+  const pairCorrelations: number[] = [];
+  heldInCluster.forEach((left: string, index: number) => {
+    const row = matrixRow(rawRisk?.correlation_matrix, left);
+    heldInCluster.slice(index + 1).forEach((right: string) => {
+      const correlation = finite(row?.[right] ?? row?.[right.toLowerCase()]);
+      if (correlation != null) pairCorrelations.push(correlation);
+    });
+  });
+  const averageCorrelation = pairCorrelations.length
+    ? pairCorrelations.reduce((sum, value) => sum + value, 0) / pairCorrelations.length
+    : null;
+  const relationshipDetail = averageCorrelation == null
+    ? "Correlation data is unavailable, so this is a classification signal only."
+    : averageCorrelation >= 0.65
+      ? `Average measured correlation is ${averageCorrelation.toFixed(2)} across the classified names.`
+      : `Average measured correlation is ${averageCorrelation.toFixed(2)}; the names share a style label but have not moved as one.`;
   return {
     id: `cluster:${label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "theme"}`,
     type: "theme_cluster",
+    targetKind: "cluster",
     action: "review_cluster",
     actionLabel: "Review cluster",
     title: `${label} · ${formatPct(weightPct)}`,
@@ -751,19 +790,24 @@ function themeClusterCandidate(
     symbols: heldInCluster,
     weightPct,
     score: weightPct * 2.8 + heldInCluster.length * 8,
-    reason: `${heldInCluster.slice(0, 3).join(", ")} sit in the same ${label} exposure.`,
+    reason: `${heldInCluster.slice(0, 3).join(", ")} share the ${label} classification. ${relationshipDetail}`,
+    relationship: {
+      basis: "classification",
+      averageCorrelation,
+      interpretation: relationshipDetail,
+    },
     evidence: [
       {
         label: "Theme weight",
         value: formatPct(weightPct),
-        detail: `Dawo sees ${formatPct(weightPct)} tied to ${label}.`,
+        detail: `Dawo classifies ${formatPct(weightPct)} under ${label}; this is not itself proof of co-movement.`,
         tone: weightPct >= 25 ? "warn" : "focus",
       },
       {
-        label: "Held names",
-        value: heldInCluster.slice(0, 3).join(", "),
-        detail: "The decision may be about related exposure, not only one ticker.",
-        tone: "focus",
+        label: "Measured relationship",
+        value: averageCorrelation == null ? "Not available" : `${averageCorrelation.toFixed(2)} avg corr`,
+        detail: relationshipDetail,
+        tone: averageCorrelation != null && averageCorrelation >= 0.65 ? "warn" : "neutral",
       },
     ],
   };
@@ -798,6 +842,7 @@ function correlationClusterCandidate(
   return {
     id: `cluster:correlation:${base}`,
     type: "theme_cluster",
+    targetKind: "cluster",
     action: "review_cluster",
     actionLabel: "Review cluster",
     title: `${base} cluster · ${formatPct(clusterWeight)}`,
@@ -807,6 +852,11 @@ function correlationClusterCandidate(
     weightPct: clusterWeight,
     score: clusterWeight * 2.6 + avgCorrelation * 18,
     reason: `${base} moves closely with ${related.slice(0, 3).map((item) => item.symbol).join(", ")}.`,
+    relationship: {
+      basis: "correlation",
+      averageCorrelation: avgCorrelation,
+      interpretation: `Average measured correlation is ${avgCorrelation.toFixed(2)} across the selected names.`,
+    },
     evidence: [
       {
         label: "Cluster weight",
@@ -841,6 +891,7 @@ function maxPairCorrelationCandidate(
   return {
     id: `cluster:correlation:${symbols.join("-")}`,
     type: "theme_cluster",
+    targetKind: "cluster",
     action: "review_cluster",
     actionLabel: "Review cluster",
     title: `${symbols.join(" + ")} · ${formatPct(clusterWeight)}`,
@@ -849,6 +900,11 @@ function maxPairCorrelationCandidate(
     weightPct: clusterWeight,
     score: clusterWeight * 2.4 + correlation * 18,
     reason: `${symbols[0]} and ${symbols[1]} are the most correlated pair Dawo sees.`,
+    relationship: {
+      basis: "correlation",
+      averageCorrelation: correlation,
+      interpretation: `Measured pair correlation is ${correlation.toFixed(2)}.`,
+    },
     evidence: [
       {
         label: "Pair weight",

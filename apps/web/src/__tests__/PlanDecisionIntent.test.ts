@@ -36,9 +36,31 @@ describe("plan decision intent handoff", () => {
       symbol: "NVDA",
       action: "trim",
       held: true,
+      priceNeedsStatus: "usable",
       userValues: { data_center_revenue: 0.45 },
     });
     window.removeEventListener(PLAN_DECISION_INTENT_EVENT, listener);
+  });
+
+  it("marks a legacy extreme solve as outside the model range", () => {
+    requestPlanDecisionFocus({
+      symbol: "AVGO",
+      action: "watch",
+      source: "symbol_decision_path",
+      held: true,
+      currentWeight: 0.04,
+      currentWeightPct: 4,
+      driverId: "ai_revenue",
+      driverLabel: "AI revenue",
+      unit: "pct",
+      priceNeeds: 89_742.42,
+      trend: 0.3,
+      lastPrint: 0.2,
+      userValues: {},
+      createdAt: "2026-09-21T00:00:00.000Z",
+    });
+
+    expect(getPlanDecisionIntent()?.priceNeedsStatus).toBe("outside_model_range");
   });
 
   it("clears the stored intent", () => {

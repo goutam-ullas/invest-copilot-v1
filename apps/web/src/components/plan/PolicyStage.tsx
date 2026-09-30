@@ -35,6 +35,7 @@ import { TYPE, SPACE } from "@/components/ds/tokens";
 import type { TaxCostSignal } from "./PlanAdaptiveGuide";
 import type { RouteChoice } from "./PathStage";
 import type { PlanDecisionImpact } from "./PlanDecisionImpact";
+import type { WorkspaceDecisionCandidate } from "@/lib/workspaceOrganizer";
 import { PolicyDocument } from "./PolicyDocument";
 import { Card, Caveat, ErrorNote, SectionHeading, money, pct } from "./shared";
 import { primaryButton } from "./shared";
@@ -65,7 +66,13 @@ function decisionStatementFor(
   impact: PlanDecisionImpact | null | undefined,
   concentration: TrueConcentration | null | undefined,
   nameLimit: number | null,
+  candidate?: WorkspaceDecisionCandidate | null,
+  clusterTargetWeight?: number | null,
 ): string {
+  if (candidate?.targetKind === "cluster" && clusterTargetWeight != null) {
+    const label = candidate.title.split("·")[0]?.trim() || "the selected cluster";
+    return `I will hold ${label} across ${candidate.symbols.join(", ")} at no more than ${pct(clusterTargetWeight, 1)} of this portfolio.`;
+  }
   const symbol = impact?.symbol ?? concentration?.symbol ?? null;
   if (symbol && impact?.targetWeight != null) {
     const current = impact.currentWeight;
@@ -87,6 +94,11 @@ function dateAfterDays(days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+function reviewDateForCadence(cadence: string): string | null {
+  const days = cadence === "quarterly" ? 91 : cadence === "semiannual" ? 182 : cadence === "annual" ? 365 : null;
+  return days == null ? null : dateAfterDays(days);
+}
+
 export function PolicyStage({
   plan,
   pendingMix,
@@ -100,6 +112,8 @@ export function PolicyStage({
   route,
   routeChoice,
   decisionImpact,
+  decisionCandidate,
+  decisionTargetWeight,
 }: {
   plan: TransitionPlan;
   pendingMix?: { weights: Record<string, number>; label?: string } | null;
@@ -113,6 +127,8 @@ export function PolicyStage({
   route?: TransitionPath | null;
   routeChoice?: RouteChoice | null;
   decisionImpact?: PlanDecisionImpact | null;
+  decisionCandidate?: WorkspaceDecisionCandidate | null;
+  decisionTargetWeight?: number | null;
 }) {
   const [rationale, setRationale] = React.useState(
     plan.rationale?.trim() === ROUTE_INPUT_RATIONALE ? "" : plan.rationale ?? "",
@@ -201,9 +217,31 @@ export function PolicyStage({
     rationale.trim() || plan.rationale?.trim() || ROUTE_INPUT_RATIONALE
   ), [plan.rationale, rationale]);
 
-  const decisionStatement = decisionStatementFor(decisionImpact, concentration, nameLimit);
+  const savedClusterTarget = decisionCandidate?.targetKind === "cluster"
+    ? decisionCandidate.symbols.reduce((sum, symbol) => sum + Number(target?.position_targets?.[symbol] ?? 0), 0)
+    : null;
+  const pricedClusterTargetWeight = decisionTargetWeight ?? (savedClusterTarget && savedClusterTarget > 0 ? savedClusterTarget : null);
+  const clusterTargetWeight = routeChoice?.kind === "hold" && decisionCandidate?.weightPct != null
+    ? decisionCandidate.weightPct / 100
+    : pricedClusterTargetWeight;
+  const isClusterDecision = decisionCandidate?.targetKind === "cluster";
+  const decisionStatement = decisionStatementFor(decisionImpact, concentration, nameLimit, decisionCandidate, clusterTargetWeight);
   const watchConditions: DecisionWatchCondition[] = [];
   const watchSymbol = decisionImpact?.symbol ?? concentration?.symbol ?? null;
+  if (decisionCandidate?.targetKind === "cluster" && clusterTargetWeight != null) {
+    const label = decisionCandidate.title.split("·")[0]?.trim() || "Selected cluster";
+    watchConditions.push({
+      id: `cluster:${decisionCandidate.id}`,
+      kind: "cluster_max",
+      purpose: "trim",
+      label: `${label} combined size`,
+      condition: `${label} across ${decisionCandidate.symbols.join(", ")} exceeds the recorded ${pct(clusterTargetWeight, 1)} maximum.`,
+      symbols: decisionCandidate.symbols,
+      baseline: decisionCandidate.weightPct != null ? decisionCandidate.weightPct / 100 : null,
+      threshold: clusterTargetWeight,
+      source: decisionCandidate.relationship?.basis === "correlation" ? "Portfolio correlation map and saved cluster target" : "Portfolio classification map and saved cluster target",
+    });
+  }
   if (watchSymbol && decisionImpact?.targetWeight != null) {
     watchConditions.push({
       id: `position:${watchSymbol}`,
@@ -259,6 +297,18 @@ export function PolicyStage({
       source: "Saved tax-lot route",
     });
   });
+  const scheduledReview = reviewDateForCadence(cadence);
+  if (scheduledReview) {
+    watchConditions.push({
+      id: `review:${plan.id}:${cadence}`,
+      kind: "review_date",
+      purpose: "reconsider",
+      label: "Scheduled decision review",
+      condition: `Review the saved reason, target, evidence, and route on the ${cadence} cadence even if no threshold changes.`,
+      due_on: scheduledReview,
+      source: "Saved review cadence",
+    });
+  }
   revisit.forEach((condition, index) => {
     watchConditions.push({
       id: `authored:${index}`,
@@ -276,6 +326,16 @@ export function PolicyStage({
     const evidence: Record<string, any> = {
       source: "plan_page",
       captured_at: capturedAt,
+      decision_scope: decisionCandidate ? {
+        candidate_id: decisionCandidate.id,
+        candidate_type: decisionCandidate.type,
+        target_kind: decisionCandidate.targetKind,
+        title: decisionCandidate.title,
+        symbols: decisionCandidate.symbols,
+        current_weight: decisionCandidate.weightPct != null ? decisionCandidate.weightPct / 100 : null,
+        target_weight: decisionCandidate.targetKind === "cluster" ? clusterTargetWeight : decisionImpact?.targetWeight ?? null,
+        relationship: decisionCandidate.relationship ?? null,
+      } : null,
     };
     if (decisionImpact) {
       evidence.live_decision_impact = {
@@ -362,6 +422,11 @@ export function PolicyStage({
       })),
     ];
     const evidenceUsed = [
+      decisionCandidate?.targetKind === "cluster" ? {
+        label: `${decisionCandidate.title.split("·")[0]?.trim() || "Cluster"} scope`,
+        detail: `${decisionCandidate.symbols.join(", ")} move from ${pct(decisionCandidate.weightPct != null ? decisionCandidate.weightPct / 100 : null, 1)} combined to a ${pct(clusterTargetWeight, 1)} recorded maximum. ${decisionCandidate.relationship?.interpretation ?? "Review the relationship evidence before acting."}`,
+        source: decisionCandidate.relationship?.basis === "correlation" ? "Portfolio correlation map" : "Portfolio classification and correlation map",
+      } : null,
       decisionImpact ? {
         label: "Portfolio size and downside",
         detail: `${decisionImpact.symbol ?? "The focused holding"} moves from ${pct(decisionImpact.currentWeight, 1)} to ${pct(decisionImpact.targetWeight, 1)}; a 30% name drawdown changes from ${pct(Math.abs(decisionImpact.drawdownBefore ?? 0), 1)} to ${pct(Math.abs(decisionImpact.drawdownAfter ?? 0), 1)} of the portfolio.`,
@@ -370,7 +435,9 @@ export function PolicyStage({
       decisionImpact ? {
         label: decisionImpact.evidence.label,
         detail: decisionImpact.evidence.driverLabel
-          ? `${decisionImpact.evidence.driverLabel}: latest ${pct(decisionImpact.evidence.lastPrint, 1)}, trend ${pct(decisionImpact.evidence.trend, 1)}, price needs ${pct(decisionImpact.evidence.priceNeeds, 1)}.`
+          ? decisionImpact.evidence.priceNeedsStatus === "outside_model_range"
+            ? `${decisionImpact.evidence.driverLabel}: the single-driver solve is outside the model's useful range; latest ${pct(decisionImpact.evidence.lastPrint, 1)} and trend ${pct(decisionImpact.evidence.trend, 1)} remain context, not a required hurdle.`
+            : `${decisionImpact.evidence.driverLabel}: latest ${pct(decisionImpact.evidence.lastPrint, 1)}, trend ${pct(decisionImpact.evidence.trend, 1)}, price needs ${pct(decisionImpact.evidence.priceNeeds, 1)}.`
           : decisionImpact.evidence.detail,
         source: "Decision-specific company read",
       } : null,
@@ -395,16 +462,19 @@ export function PolicyStage({
     };
     evidence.watch_conditions = watchConditions;
     return evidence;
-  }, [concentration, decisionImpact, decisionStatement, personalNote, plan.base_currency, route, routeChoice, watchConditions]);
+  }, [clusterTargetWeight, concentration, decisionCandidate, decisionImpact, decisionStatement, personalNote, plan.base_currency, route, routeChoice, watchConditions]);
 
   const dynamicRevisitSuggestions = React.useMemo(() => {
     const lines: string[] = [];
+    if (decisionCandidate?.targetKind === "cluster" && clusterTargetWeight != null) {
+      lines.push(`${decisionCandidate.title.split("·")[0]?.trim() || "The cluster"} rises above ${pct(Math.min(1, clusterTargetWeight + 0.03), 0)} of the portfolio.`);
+    }
     const symbol = concentration?.symbol ?? decisionImpact?.symbol ?? "the largest holding";
     const limit = nameLimit ?? (decisionImpact?.targetWeight != null ? Math.round(decisionImpact.targetWeight * 100) : null);
     if (limit != null) {
       lines.push(`${symbol} rises above ${limit + 3}% of the portfolio.`);
     }
-    if (decisionImpact?.evidence.driverLabel) {
+    if (decisionImpact?.evidence.driverLabel && decisionImpact.evidence.priceNeedsStatus !== "outside_model_range") {
       lines.push(`${decisionImpact.evidence.driverLabel} prints below the bar Dawo says the price needs.`);
     } else {
       lines.push("The research reason for the remaining size stops being true.");
@@ -421,7 +491,7 @@ export function PolicyStage({
       lines.push("Missing tax lots are added and the route cost changes materially.");
     }
     return lines;
-  }, [concentration?.symbol, decisionImpact, nameLimit, route?.lots_approaching_long_term?.length, taxCost?.status]);
+  }, [clusterTargetWeight, concentration?.symbol, decisionCandidate, decisionImpact, nameLimit, route?.lots_approaching_long_term?.length, taxCost?.status]);
 
   const commitTargetAndPriceRoute = async () => {
     const payload = targetPayload();
@@ -573,7 +643,7 @@ export function PolicyStage({
         <SectionHeading
           lede="Confirm what Dawo should price. This saves the target and any single-company limit as route inputs; the final reason and watch rules come after the route."
         />
-        <PolicyContextCard mode="target" concentration={concentration} taxCost={taxCost} route={route} currency={plan.base_currency} />
+        <PolicyContextCard mode="target" concentration={concentration} taxCost={taxCost} route={route} currency={plan.base_currency} decisionCandidate={decisionCandidate} />
         {decisionImpact && <DecisionSummaryCard mode="target" impact={decisionImpact} />}
 
         <div style={{ display: "grid", gap: SPACE.xl, gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))" }}>
@@ -663,7 +733,7 @@ export function PolicyStage({
           ? "No trade is required for this choice. Write why the current size is intentional and what should make you reconsider it."
           : "Now that the route has shown the tax, timing and concentration trade-off, write the decision you want to come back to. This is the record Dawo can watch."}
       />
-        <PolicyContextCard mode="final" concentration={concentration} taxCost={taxCost} route={route} routeChoice={routeChoice} currency={plan.base_currency} />
+        <PolicyContextCard mode="final" concentration={concentration} taxCost={taxCost} route={route} routeChoice={routeChoice} currency={plan.base_currency} decisionCandidate={decisionCandidate} />
         {decisionImpact && <DecisionSummaryCard mode="final" impact={decisionImpact} />}
         <DecisionRecordPreview
           decisionStatement={decisionStatement}
@@ -676,28 +746,47 @@ export function PolicyStage({
           currency={plan.base_currency}
           personalNote={personalNote}
           watchConditions={watchConditions}
+          decisionCandidate={decisionCandidate}
+          clusterTargetWeight={clusterTargetWeight}
         />
 
       <div style={{ display: "grid", gap: SPACE.xl, gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))" }}>
         <div style={{ display: "grid", gap: SPACE.md, alignContent: "start" }}>
           <Card>
             <div style={{ display: "grid", gap: SPACE.md }}>
-              <div style={TYPE.microLabel}>What I will hold</div>
-              <div style={{ display: "grid", gap: 5 }}>
-                {Object.entries(weights)
-                  .sort(([, a], [, b]) => (b as number) - (a as number))
-                  .map(([asset, weight]) => (
-                    <div key={asset} style={{ display: "flex", justifyContent: "space-between", ...TYPE.caption }}>
-                      <span style={{ color: "var(--text-2)" }}>{asset.replace(/_/g, " ")}</span>
-                      <span style={TYPE.numeric}>{pct(weight as number, 0)}</span>
-                    </div>
-                  ))}
-              </div>
-              {target?.source === "researched_point" && target.name && (
-                <Caveat>Taken from the researched point “{target.name}”.</Caveat>
-              )}
-              {(pendingMix || target?.source === "lab_mix") && (
-                <Caveat>This is the mix you chose or confirmed; Dawo did not select it.</Caveat>
+              <div style={TYPE.microLabel}>{isClusterDecision ? "Named cluster target" : "What I will hold"}</div>
+              {isClusterDecision ? (
+                <>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 12, ...TYPE.body }}>
+                    <strong>{decisionCandidate?.title.split("·")[0]?.trim() || "Selected cluster"}</strong>
+                    <strong style={TYPE.numeric}>{pct(clusterTargetWeight, 1)} combined</strong>
+                  </div>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {decisionCandidate?.symbols.map((symbol) => (
+                      <span key={symbol} style={{ ...chip, cursor: "default" }}>{symbol}</span>
+                    ))}
+                  </div>
+                  <Caveat>Only these named holdings share this target. The unchanged asset sleeve and unrelated holdings are not part of this decision.</Caveat>
+                </>
+              ) : (
+                <>
+                  <div style={{ display: "grid", gap: 5 }}>
+                    {Object.entries(weights)
+                      .sort(([, a], [, b]) => (b as number) - (a as number))
+                      .map(([asset, weight]) => (
+                        <div key={asset} style={{ display: "flex", justifyContent: "space-between", ...TYPE.caption }}>
+                          <span style={{ color: "var(--text-2)" }}>{asset.replace(/_/g, " ")}</span>
+                          <span style={TYPE.numeric}>{pct(weight as number, 0)}</span>
+                        </div>
+                      ))}
+                  </div>
+                  {target?.source === "researched_point" && target.name && (
+                    <Caveat>Taken from the researched point “{target.name}”.</Caveat>
+                  )}
+                  {(pendingMix || target?.source === "lab_mix") && (
+                    <Caveat>This is the mix you chose or confirmed; Dawo did not select it.</Caveat>
+                  )}
+                </>
               )}
             </div>
           </Card>
@@ -739,7 +828,7 @@ export function PolicyStage({
             <div style={{ display: "grid", gap: SPACE.md }}>
               <div style={TYPE.microLabel}>When I will rebalance</div>
               <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                <span style={{ ...TYPE.body, flex: 1 }}>When any holding drifts by</span>
+                <span style={{ ...TYPE.body, flex: 1 }}>{isClusterDecision ? "When the combined cluster drifts by" : "When any holding drifts by"}</span>
                 <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
                   <input type="number" min={0.5} max={25} step={0.5} value={drift}
                     onChange={(e) => setDrift(Number(e.target.value) || 5)}
@@ -747,29 +836,33 @@ export function PolicyStage({
                   <span style={TYPE.caption}>points</span>
                 </span>
               </label>
-              <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                <span style={{ ...TYPE.body, flex: 1 }}>No single company above</span>
-                <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                  <input type="number" min={1} max={50} step={1} value={nameLimit ?? ""}
-                    placeholder="—"
-                    onChange={(e) => setNameLimit(e.target.value === "" ? null : Number(e.target.value))}
-                    style={numberInput} aria-label="Single-company limit in percent of the portfolio" />
-                  <span style={TYPE.caption}>%</span>
-                </span>
-              </label>
-              {nameLimit == null && (
-                <button
-                  type="button"
-                  onClick={() => setNameLimit(10)}
-                  style={{ ...chip, justifySelf: "start", borderStyle: "solid" }}
-                >
-                  Use 10% as a single-company limit
-                </button>
+              {!isClusterDecision && (
+                <>
+                  <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                    <span style={{ ...TYPE.body, flex: 1 }}>No single company above</span>
+                    <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                      <input type="number" min={1} max={50} step={1} value={nameLimit ?? ""}
+                        placeholder="—"
+                        onChange={(e) => setNameLimit(e.target.value === "" ? null : Number(e.target.value))}
+                        style={numberInput} aria-label="Single-company limit in percent of the portfolio" />
+                      <span style={TYPE.caption}>%</span>
+                    </span>
+                  </label>
+                  {nameLimit == null && (
+                    <button
+                      type="button"
+                      onClick={() => setNameLimit(10)}
+                      style={{ ...chip, justifySelf: "start", borderStyle: "solid" }}
+                    >
+                      Use 10% as a single-company limit
+                    </button>
+                  )}
+                </>
               )}
               <div style={{ ...TYPE.caption, fontSize: "0.72rem", lineHeight: 1.5 }}>
-                Counting unvested grants and what your funds hold of it. Leave it empty and the
-                record is in asset classes only; set it and the path prices bringing each name
-                down to it, lot by lot, before the classes.
+                {isClusterDecision
+                  ? `This band applies to the combined ${decisionCandidate?.symbols.join(", ")} target. Individual company limits belong in separate position decisions.`
+                  : "Counting unvested grants and what your funds hold of it. Leave it empty and the record is in asset classes only; set it and the path prices bringing each name down to it, lot by lot, before the classes."}
               </div>
               <label style={{ display: "grid", gap: 4 }}>
                 <span style={TYPE.body}>And I will look</span>
@@ -961,6 +1054,7 @@ function PolicyContextCard({
   route,
   routeChoice,
   currency,
+  decisionCandidate,
 }: {
   mode: "target" | "final";
   concentration?: TrueConcentration | null;
@@ -968,6 +1062,7 @@ function PolicyContextCard({
   route?: TransitionPath | null;
   routeChoice?: RouteChoice | null;
   currency: string;
+  decisionCandidate?: WorkspaceDecisionCandidate | null;
 }) {
   const facts: { label: string; body: string; tone?: "warn" | "good" | "accent" }[] = [];
   if (concentration?.ok && concentration.symbol) {
@@ -975,6 +1070,12 @@ function PolicyContextCard({
       label: concentration.notable ? "Concentration" : "Largest name",
       body: `${concentration.symbol} is ${pct(concentration.combined_weight ?? concentration.broker_weight, 1)} all in${concentration.understated_by ? ", including hidden exposure" : ""}.`,
       tone: concentration.notable ? "warn" : "good",
+    });
+  } else if (decisionCandidate?.targetKind === "cluster") {
+    facts.push({
+      label: "Decision frame",
+      body: `This record applies to ${decisionCandidate.symbols.join(", ")} as one named cluster. Unrelated holdings keep their own targets.`,
+      tone: "accent",
     });
   } else {
     facts.push({
@@ -1138,6 +1239,8 @@ function DecisionRecordPreview({
   currency,
   personalNote,
   watchConditions,
+  decisionCandidate,
+  clusterTargetWeight,
 }: {
   decisionStatement: string;
   decisionImpact?: PlanDecisionImpact | null;
@@ -1149,6 +1252,8 @@ function DecisionRecordPreview({
   currency: string;
   personalNote: string;
   watchConditions: DecisionWatchCondition[];
+  decisionCandidate?: WorkspaceDecisionCandidate | null;
+  clusterTargetWeight?: number | null;
 }) {
   const watchLines = revisit.length > 0 ? revisit : suggestedRevisit;
   const decisionLine = decisionStatement;
@@ -1157,9 +1262,11 @@ function DecisionRecordPreview({
     : route?.already_at_target
       ? "No trade is required; the record watches the reason for keeping the current size."
       : "Choose a route before saving so the record includes the accepted tax and timing trade-off.";
-  const limitLine = nameLimit != null
-    ? `No single company above ${nameLimit}% is part of the record.`
-    : "No single-company limit is written yet; the record will rely on mix drift and authored watch rules.";
+  const limitLine = decisionCandidate?.targetKind === "cluster"
+    ? `${decisionCandidate.symbols.join(", ")} share a ${pct(clusterTargetWeight, 1)} combined maximum; unrelated holdings have no limit from this record.`
+    : nameLimit != null
+      ? `No single company above ${nameLimit}% is part of the record.`
+      : "No single-company limit is written yet; the record will rely on mix drift and authored watch rules.";
 
   return (
     <Card>
@@ -1177,7 +1284,9 @@ function DecisionRecordPreview({
           <PreviewFact
             label="Evidence used"
             body={decisionImpact?.evidence.driverLabel
-              ? `${decisionImpact.evidence.driverLabel}: latest ${pct(decisionImpact.evidence.lastPrint, 1)}, trend ${pct(decisionImpact.evidence.trend, 1)}, price needs ${pct(decisionImpact.evidence.priceNeeds, 1)}.`
+              ? decisionImpact.evidence.priceNeedsStatus === "outside_model_range"
+                ? `${decisionImpact.evidence.driverLabel}: single-driver solve outside the model's useful range; use the latest print, trend, and full read as context.`
+                : `${decisionImpact.evidence.driverLabel}: latest ${pct(decisionImpact.evidence.lastPrint, 1)}, trend ${pct(decisionImpact.evidence.trend, 1)}, price needs ${pct(decisionImpact.evidence.priceNeeds, 1)}.`
               : decisionImpact?.evidence.detail ?? "Portfolio target and route arithmetic are attached when saved."}
           />
           <PreviewFact

@@ -3,7 +3,7 @@
 /**
  * The Portfolio tab's reason for existing: which of these holdings have you
  * actually decided about? One row per holding: weight and P&L, then what the
- * read supplies (newest print, what the price needs) and the view you
+ * read supplies (newest print and a single-driver model stress) and the view you
  * recorded, or none. The readout above it is the north star as a sentence.
  * Nothing here is a verdict; the view column is yours.
  */
@@ -141,7 +141,7 @@ export function CoverageTable({
         <table className="landingStressTable" style={{ width: "100%", fontSize: "0.84rem" }} aria-label="holdings and recorded views">
           <thead>
             <tr>
-              <th>Holding</th><th>Rests on · what the price needs</th><th>Against the bar</th><th style={{ textAlign: "right" }}>Your bar</th><th>Your view</th>
+              <th>Holding</th><th>Rests on · single-driver stress</th><th>Against the stress</th><th style={{ textAlign: "right" }}>Your bar</th><th>Your view</th>
             </tr>
           </thead>
           <tbody>
@@ -154,6 +154,7 @@ export function CoverageTable({
               const needs = readConsistent ? h.read?.common_growth_delta : null;
               const v = h.view;
               const r = readConsistent ? h.rests_on : null;
+              const outsideUsefulRange = r?.bar != null && Math.abs(r.bar) > 1;
               const tone = (st?: string | null) => st === "cleared" || st === "above" ? "var(--tone-good)" : st === "below" ? "var(--tone-bad)" : "var(--muted)";
               const level = (x: number | null | undefined) => (x == null ? "—" : `${x > 0 ? "+" : ""}${(x * 100).toFixed(0)}%`);
               const printText = (x: number | null | undefined) => x == null ? (h.last_print ? "needs mapping" : "pending") : level(x);
@@ -197,7 +198,7 @@ export function CoverageTable({
                       </span>
                     ) : null}
                   </td>
-                  <td style={{ minWidth: 220 }} title={needs != null ? `every priced growth line ${fmtPct(needs)} a year vs its trend for today's price to hold; at trend ${h.read?.trend_price?.toFixed(0) ?? "—"} vs spot ${h.read?.spot?.toFixed(0) ?? "—"}` : undefined}>
+                  <td style={{ minWidth: 220 }} title={needs != null ? `single-driver model stress ${fmtPct(needs)} a year versus its trend; at trend ${h.read?.trend_price?.toFixed(0) ?? "—"} versus spot ${h.read?.spot?.toFixed(0) ?? "—"}` : undefined}>
                     {!readConsistent ? (
                       <>
                         <span style={{ color: "var(--text)" }}>Read snapshot refreshing</span>
@@ -210,7 +211,7 @@ export function CoverageTable({
                         <span style={{ color: "var(--text)" }}>{r.label}</span>
                         <span className="rd-num" style={line2}>
                           {r.bar != null
-                            ? <><b style={{ color: "var(--accent-text, var(--accent))" }}>needs {level(r.bar)}</b> · trend {level(r.trend)} · print {printText(r.last_print)}</>
+                            ? <><b style={{ color: outsideUsefulRange ? "var(--tone-warn)" : "var(--accent-text, var(--accent))" }}>{outsideUsefulRange ? "outside model range" : `stress ${level(r.bar)}`}</b> · trend {level(r.trend)} · print {printText(r.last_print)}</>
                             : <>can&apos;t reach it alone · trend {level(r.trend)} · print {printText(r.last_print)}</>}
                         </span>
                         {r.last_print == null && h.last_print ? (
@@ -290,7 +291,7 @@ export function CoverageTable({
           ))}.
         </p>
       )}
-      <p style={{ ...muted, marginTop: 8 }}>Rests on: the driver that moves the price most, and the rate today&apos;s price needs from it next year (easing after), with the rest at trend. Against the bar: where the last print landed. Your bar is the rate you typed on the name&apos;s page; Dawo watches the next print against the bar on the day it prints.</p>
+      <p style={{ ...muted, marginTop: 8 }}>Rests on: the driver that moves the model most. The stress level solves that driver alone with every other input at trend; it is a diagnostic, not a forecast or requirement. Against the stress shows where the latest print landed. Your bar is the rate you typed on the name&apos;s page; Dawo checks the next print against it.</p>
     </div>
   );
 }

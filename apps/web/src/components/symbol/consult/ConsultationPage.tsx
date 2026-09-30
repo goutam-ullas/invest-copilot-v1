@@ -351,6 +351,22 @@ function researchLeadInsight(c: DriverConsultation, symbol: string): RankedInsig
   const evidenceReady = Boolean(evidence && !evidence.pending && ((evidence.for ?? 0) + (evidence.against ?? 0) > 0));
   const integrityPass = c.audit?.gate?.status !== "blocked" && c.audit?.gate?.status !== "degraded";
 
+  if (c.price?.extreme?.note) {
+    return makeRankedInsight({
+      id: `research:${symbol}:${driverId ?? "lead"}:range`,
+      headline: `${symbol}'s model cannot isolate a defensible single-driver requirement at today's price.`,
+      whyItMatters: "Treat the displayed levels as stress tests, not as forecasts or requirements. The decision should rest on multiple assumptions and sourced company evidence.",
+      context: `Model boundary: ${c.price.extreme.note}.`,
+      dimensions: {
+        novelty: 0.9,
+        materiality: 0.92,
+        decisionLeverage: 0.94,
+        confidence: 0.98,
+        obviousness: 0.01,
+      },
+    });
+  }
+
   if (need != null) {
     return makeRankedInsight({
       id: `research:${symbol}:${driverId ?? "lead"}`,
@@ -459,6 +475,7 @@ function DecisionPaths({
     driverLabel: label,
     unit: row?.unit ?? null,
     priceNeeds: finite(row?.price_implied?.value),
+    priceNeedsStatus: c.price?.extreme ? "outside_model_range" : finite(row?.price_implied?.value) == null ? "unavailable" : "usable",
     trend: finite(row?.trend?.path?.[0]),
     lastPrint: finite(row?.reported?.value),
     userValues,
@@ -787,7 +804,11 @@ export function ConsultationPage({ symbol, holding, region = "us", initial, chil
           "the numbers". Both read the same values. */}
       {c.expectations?.sentence?.text ? (
         <>
-          <Block id="needs" eyebrowText="What the price needs" title="What does today's price need to be true?">
+          <Block
+            id="needs"
+            eyebrowText={c.price?.extreme ? "Model boundary" : "What the price needs"}
+            title={c.price?.extreme ? "What can this model defend?" : "What does today's price need to be true?"}
+          >
             {/* 2026-09-12: one table, not two. The driver table (evidence lean, the
                 reprice row) is the block's line-by-line numbers; the folded copy
                 under "The numbers" is gone. */}

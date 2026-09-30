@@ -22,6 +22,7 @@ import {
 import { Card, Caveat, SectionHeading, money, pct } from "./shared";
 import { SLEEVE_COLOURS } from "./FrontierStage";
 import type { PlanDecisionImpact } from "./PlanDecisionImpact";
+import type { WorkspaceDecisionCandidate } from "@/lib/workspaceOrganizer";
 
 const SLEEVE_ORDER = [
   "global_equity", "nominal_bonds", "inflation_linked_bonds",
@@ -45,6 +46,8 @@ export function TrackingStage({
   routeChoice,
   concentration,
   decisionImpact,
+  decisionCandidate,
+  decisionTargetWeight,
 }: {
   plan: TransitionPlan;
   currency: string;
@@ -53,6 +56,8 @@ export function TrackingStage({
   routeChoice?: RouteChoice | null;
   concentration?: TrueConcentration | null;
   decisionImpact?: PlanDecisionImpact | null;
+  decisionCandidate?: WorkspaceDecisionCandidate | null;
+  decisionTargetWeight?: number | null;
 }) {
   const target = plan.target?.weights ?? {};
   const position = plan.position;
@@ -107,6 +112,14 @@ export function TrackingStage({
   const targetEquityShare = plan.target?.equity_share ?? target.global_equity ?? null;
   const recordedRationale = policyRationale || plan.rationale || "No decision reason recorded yet.";
   const recordedDate = policyDate ?? plan.updated_at;
+  const isClusterDecision = decisionCandidate?.targetKind === "cluster";
+  const savedClusterTarget = isClusterDecision
+    ? decisionCandidate.symbols.reduce((sum, symbol) => sum + Number(plan.target?.position_targets?.[symbol] ?? 0), 0)
+    : null;
+  const clusterTargetWeight = acceptedRoute?.kind === "hold" && decisionCandidate?.weightPct != null
+    ? decisionCandidate.weightPct / 100
+    : decisionTargetWeight ?? (savedClusterTarget && savedClusterTarget > 0 ? savedClusterTarget : null);
+  const clusterLabel = decisionCandidate?.title.split("·")[0]?.trim() || "Selected cluster";
 
   return (
     <div style={{ display: "grid", gap: 24 }}>
@@ -132,33 +145,46 @@ export function TrackingStage({
           >
             {recordedRationale}
           </blockquote>
-          <div style={{ display: "grid", gap: 10, maxWidth: 460 }}>
-            <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-              <span style={{ fontSize: "1.05rem", fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>
-                {targetHeadline}
-              </span>
-              {targetEquityShare != null && (
-                <span style={{ fontSize: "0.74rem", color: "var(--muted)" }}>
-                  {pct(targetEquityShare, 0)} global equity
+          {isClusterDecision ? (
+            <div style={{ display: "grid", gap: 9, maxWidth: 560 }}>
+              <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                <span style={{ fontSize: "1.05rem", fontWeight: 650 }}>{clusterLabel}</span>
+                <span style={{ fontSize: "0.82rem", color: "var(--text-2)", fontVariantNumeric: "tabular-nums" }}>{pct(clusterTargetWeight, 1)} combined maximum</span>
+              </div>
+              <div style={{ display: "flex", gap: 7, flexWrap: "wrap", fontSize: "0.74rem", color: "var(--text-2)" }}>
+                {decisionCandidate.symbols.map((symbol) => <span key={symbol}>{symbol}</span>)}
+              </div>
+              <div style={{ fontSize: "0.72rem", color: "var(--muted)", lineHeight: 1.5 }}>Unrelated holdings keep their own targets.</div>
+            </div>
+          ) : (
+            <div style={{ display: "grid", gap: 10, maxWidth: 460 }}>
+              <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+                <span style={{ fontSize: "1.05rem", fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>
+                  {targetHeadline}
                 </span>
-              )}
+                {targetEquityShare != null && (
+                  <span style={{ fontSize: "0.74rem", color: "var(--muted)" }}>
+                    {pct(targetEquityShare, 0)} global equity
+                  </span>
+                )}
+              </div>
+              <div
+                style={{ display: "flex", height: 9, borderRadius: 5, overflow: "hidden", background: "var(--card2)" }}
+                aria-hidden
+              >
+                {SLEEVE_ORDER.filter((k) => (target[k] ?? 0) > 0.0001).map((key) => (
+                  <div key={key} style={{ width: `${(target[key] ?? 0) * 100}%`, background: SLEEVE_COLOURS[key] }} />
+                ))}
+              </div>
+              <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: "0.74rem", color: "var(--text-2)" }}>
+                {SLEEVE_ORDER.filter((k) => (target[k] ?? 0) > 0.0001).map((key) => (
+                  <span key={key} style={{ fontVariantNumeric: "tabular-nums" }}>
+                    {SLEEVE_LABELS[key]} {pct(target[key] ?? 0, 0)}
+                  </span>
+                ))}
+              </div>
             </div>
-            <div
-              style={{ display: "flex", height: 9, borderRadius: 5, overflow: "hidden", background: "var(--card2)" }}
-              aria-hidden
-            >
-              {SLEEVE_ORDER.filter((k) => (target[k] ?? 0) > 0.0001).map((key) => (
-                <div key={key} style={{ width: `${(target[key] ?? 0) * 100}%`, background: SLEEVE_COLOURS[key] }} />
-              ))}
-            </div>
-            <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: "0.74rem", color: "var(--text-2)" }}>
-              {SLEEVE_ORDER.filter((k) => (target[k] ?? 0) > 0.0001).map((key) => (
-                <span key={key} style={{ fontVariantNumeric: "tabular-nums" }}>
-                  {SLEEVE_LABELS[key]} {pct(target[key] ?? 0, 0)}
-                </span>
-              ))}
-            </div>
-          </div>
+          )}
           {acceptedRoute && (
             <div
               style={{
@@ -203,6 +229,8 @@ export function TrackingStage({
         nameLimit={nameLimit}
         band={band}
         currency={currency}
+        decisionCandidate={decisionCandidate}
+        clusterTargetWeight={clusterTargetWeight}
       />
 
       <div>
@@ -254,12 +282,10 @@ export function TrackingStage({
           )}
           <PortfolioWatchFacts route={route} concentration={concentration} currency={currency} />
           <Trigger
-            title="Drift back past your target"
-            body={
-              `If the mix moves more than ${bandWords} away from what you chose, the plan you ` +
-              `wrote is no longer the plan you are holding. That usually happens by the ` +
-              `position growing, not by you doing anything.`
-            }
+            title={isClusterDecision ? `${clusterLabel} drifts past the recorded range` : "Drift back past your target"}
+            body={isClusterDecision
+              ? `If the combined weight across ${decisionCandidate.symbols.join(", ")} moves more than ${bandWords} from the recorded ${pct(clusterTargetWeight, 1)} level, reopen this cluster decision. Unrelated holdings do not count toward it.`
+              : `If the mix moves more than ${bandWords} away from what you chose, the plan you wrote is no longer the plan you are holding. That usually happens by the position growing, not by you doing anything.`}
           />
           {nameLimit != null && (
             <Trigger
@@ -271,13 +297,15 @@ export function TrackingStage({
               }
             />
           )}
-          <Trigger
-            title="A vest date"
-            body={
-              `New shares land at their full value and reset the concentration you just ` +
-              `spent a year reducing. The vest calendar is this plan's real clock.`
-            }
-          />
+          {!isClusterDecision && (
+            <Trigger
+              title="A vest date"
+              body={
+                `New shares land at their full value and reset the concentration you just ` +
+                `spent a year reducing. The vest calendar is this plan's real clock.`
+              }
+            />
+          )}
           <Trigger
             title="A lot crossing into long-term treatment"
             body={
@@ -331,6 +359,8 @@ function decisionMonitorItems({
   nameLimit,
   band,
   currency,
+  decisionCandidate,
+  clusterTargetWeight,
 }: {
   decisionImpact?: PlanDecisionImpact | null;
   concentration?: TrueConcentration | null;
@@ -340,6 +370,8 @@ function decisionMonitorItems({
   nameLimit: number | null;
   band: number | null;
   currency: string;
+  decisionCandidate?: WorkspaceDecisionCandidate | null;
+  clusterTargetWeight?: number | null;
 }): MonitoringItem[] {
   const symbol = decisionImpact?.symbol ?? concentration?.symbol ?? "the focused holding";
   const reduced = decisionImpact ? (decisionImpact.movedWeight ?? 0) > 0.0005 : false;
@@ -351,12 +383,16 @@ function decisionMonitorItems({
   if (route?.wash_sales?.applies) routeFacts.push("wash-sale window");
   const appliedRules = route?.cross_border_flags?.filter((flag) => flag.applied !== false).length ?? 0;
   if (appliedRules) routeFacts.push(`${appliedRules} personal tax rule${appliedRules === 1 ? "" : "s"}`);
+  const clusterDecision = decisionCandidate?.targetKind === "cluster";
+  const clusterLabel = decisionCandidate?.title.split("·")[0]?.trim() || "Selected cluster";
 
   return [
     {
       label: "Decision",
-      status: decisionImpact || concentration?.ok ? "watching" : "needs_record",
-      title: decisionImpact
+      status: clusterDecision || decisionImpact || concentration?.ok ? "watching" : "needs_record",
+      title: clusterDecision
+        ? `${clusterLabel} recorded at ${pct(clusterTargetWeight, 1)} combined`
+        : decisionImpact
         ? added
           ? `${symbol} increased to ${pct(decisionImpact.targetWeight, 1)}`
           : reduced
@@ -365,7 +401,9 @@ function decisionMonitorItems({
         : concentration?.ok && concentration.symbol
           ? `${concentration.symbol} starts at ${pct(concentration.combined_weight ?? concentration.broker_weight, 1)}`
           : "No position decision attached",
-      body: decisionImpact
+      body: clusterDecision
+        ? `${decisionCandidate.symbols.join(", ")} are monitored as one named cluster; unrelated holdings are outside this decision.`
+        : decisionImpact
         ? added
           ? `${money(decisionImpact.dollarsAdded, decisionImpact.currency)} of new exposure is part of the record; Dawo should reopen it if funding source or research support changes.`
           : reduced
@@ -399,12 +437,13 @@ function decisionMonitorItems({
     },
     {
       label: "Decision thresholds",
-      status: nameLimit != null || band != null ? "watching" : "review",
+      status: clusterTargetWeight != null || nameLimit != null || band != null ? "watching" : "review",
       title: [
+        clusterDecision && clusterTargetWeight != null ? `${pct(clusterTargetWeight, 1)} cluster maximum` : null,
         nameLimit != null ? `${nameLimit}% name limit` : null,
         band != null ? `${band % 1 === 0 ? band.toFixed(0) : band.toFixed(1)} point drift band` : null,
       ].filter(Boolean).join(" · ") || "No numeric threshold yet",
-      body: nameLimit != null || band != null
+      body: clusterTargetWeight != null || nameLimit != null || band != null
         ? "Dawo can compare future portfolio state against explicit thresholds, not just calendar reminders."
         : "The record has watch text, but no numeric threshold for single-name size or drift.",
     },
@@ -430,6 +469,8 @@ function DecisionMonitoringSummary({
   nameLimit,
   band,
   currency,
+  decisionCandidate,
+  clusterTargetWeight,
 }: {
   decisionImpact?: PlanDecisionImpact | null;
   concentration?: TrueConcentration | null;
@@ -439,6 +480,8 @@ function DecisionMonitoringSummary({
   nameLimit: number | null;
   band: number | null;
   currency: string;
+  decisionCandidate?: WorkspaceDecisionCandidate | null;
+  clusterTargetWeight?: number | null;
 }) {
   const items = decisionMonitorItems({
     decisionImpact,
@@ -449,6 +492,8 @@ function DecisionMonitoringSummary({
     nameLimit,
     band,
     currency,
+    decisionCandidate,
+    clusterTargetWeight,
   });
   const needsRecord = items.find((item) => item.status === "needs_record");
   const reviewCount = items.filter((item) => item.status === "review").length;

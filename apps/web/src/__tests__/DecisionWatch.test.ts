@@ -52,6 +52,14 @@ const decision: any = {
         symbol: "META",
         due_on: "2026-09-20",
       },
+      {
+        id: "review:7:quarterly",
+        kind: "review_date",
+        purpose: "reconsider",
+        label: "Scheduled decision review",
+        condition: "Review the saved decision every quarter.",
+        due_on: "2026-09-25",
+      },
     ],
   },
 };
@@ -91,6 +99,13 @@ describe("decision Watch conditions", () => {
     expect(notification.status).toBe("attention");
     expect(notification.title).toContain("lower-tax date");
     expect(notification.action).toContain("Reprice the route now");
+  });
+
+  it("brings the record back when its scheduled review arrives", () => {
+    const notification = buildDecisionWatchNotifications(decision, null, new Date("2026-09-27T12:00:00Z"))[3];
+    expect(notification.status).toBe("attention");
+    expect(notification.title).toContain("scheduled decision review is due");
+    expect(notification.action).toContain("Reopen the saved reason");
   });
 
   it("categorizes authored conditions by the decision they could justify", () => {

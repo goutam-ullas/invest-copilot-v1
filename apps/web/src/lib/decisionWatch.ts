@@ -7,6 +7,7 @@ export type DecisionWatchConditionKind =
   | "driver_bar"
   | "cluster_max"
   | "tax_date"
+  | "review_date"
   | "authored";
 
 export type DecisionWatchCondition = {
@@ -230,7 +231,7 @@ function driverNotification(
       ...base,
       status: "unavailable",
       title: `${condition.driver_label || rests.label} is missing a comparable print`,
-      whatChanged: "The latest reported value or price-needed bar is unavailable.",
+      whatChanged: "The latest reported value or comparable model stress is unavailable.",
       whyItMatters: condition.condition,
       action: "Wait for a sourced print or refresh the read; do not infer a signal from missing data.",
     };
@@ -245,8 +246,8 @@ function driverNotification(
     return {
       ...base,
       status: cleared ? "changed" : "attention",
-      title: `${label} ${cleared ? "cleared" : "fell below"} the price-needed bar`,
-      whatChanged: `The latest print is ${fmtPct(currentPrint)} against ${fmtPct(currentBar)} required; it was ${fmtPct(savedPrint)} against ${fmtPct(savedBar)} when saved.`,
+      title: `${label} ${cleared ? "cleared" : "fell below"} the saved stress level`,
+      whatChanged: `The latest print is ${fmtPct(currentPrint)} against a ${fmtPct(currentBar)} single-driver stress; it was ${fmtPct(savedPrint)} against ${fmtPct(savedBar)} when saved.`,
       whyItMatters: cleared
         ? "The operating evidence now clears a hurdle it previously missed, which can change the case for the recorded size."
         : "The operating evidence no longer clears the hurdle supporting the saved position size.",
@@ -258,8 +259,8 @@ function driverNotification(
       ...base,
       status: "changed",
       title: `${label} updated without changing the decision signal`,
-      whatChanged: `The latest print is ${fmtPct(currentPrint)} and the current price needs ${fmtPct(currentBar)}.`,
-      whyItMatters: `The evidence remains ${currentClears ? "above" : "below"} the required bar, so the saved sizing logic has not flipped.`,
+      whatChanged: `The latest print is ${fmtPct(currentPrint)} and the current single-driver stress is ${fmtPct(currentBar)}.`,
+      whyItMatters: `The evidence remains ${currentClears ? "above" : "below"} the saved stress level, so the saved sizing logic has not flipped.`,
       action: "Review the new evidence, but no size change is warranted by this condition alone.",
     };
   }
@@ -267,9 +268,9 @@ function driverNotification(
     ...base,
     status: "watching",
     title: `${label} has not changed`,
-    whatChanged: `The saved print remains ${fmtPct(currentPrint)} against ${fmtPct(currentBar)} required.`,
+    whatChanged: `The saved print remains ${fmtPct(currentPrint)} against a ${fmtPct(currentBar)} single-driver stress.`,
     whyItMatters: condition.condition,
-    action: "No action is warranted until a new print or a materially different price-needed bar arrives.",
+    action: "No action is warranted until a new print or a materially different model stress arrives.",
   };
 }
 
@@ -349,6 +350,40 @@ function taxDateNotification(condition: DecisionWatchCondition, now: Date): Deci
   };
 }
 
+function reviewDateNotification(condition: DecisionWatchCondition, now: Date): DecisionWatchNotification {
+  const due = condition.due_on ? new Date(condition.due_on) : null;
+  const base = { id: condition.id, kind: condition.kind, purpose: condition.purpose } as const;
+  if (!due || Number.isNaN(due.getTime())) {
+    return {
+      ...base,
+      status: "unavailable",
+      title: "The scheduled review date is unavailable",
+      whatChanged: "This record does not contain a valid review date.",
+      whyItMatters: "A time-based decision should not remain quiet indefinitely.",
+      action: "Set a review cadence on the decision record.",
+    };
+  }
+  const days = Math.ceil((due.getTime() - now.getTime()) / 86_400_000);
+  if (days <= 0) {
+    return {
+      ...base,
+      status: "attention",
+      title: "The scheduled decision review is due",
+      whatChanged: `The review date arrived on ${due.toLocaleDateString()}.`,
+      whyItMatters: condition.condition,
+      action: "Reopen the saved reason, current evidence, target, and route before carrying the decision forward.",
+    };
+  }
+  return {
+    ...base,
+    status: "watching",
+    title: `Scheduled review in ${days} day${days === 1 ? "" : "s"}`,
+    whatChanged: `The next review is ${due.toLocaleDateString()}.`,
+    whyItMatters: "The record has a time-based backstop even if no connected threshold changes.",
+    action: "No action is warranted before the review unless another saved condition changes.",
+  };
+}
+
 export function buildDecisionWatchNotifications(
   decision: Decision,
   coverage?: ConvictionCoverage | null,
@@ -359,6 +394,7 @@ export function buildDecisionWatchNotifications(
     if (condition.kind === "driver_bar") return driverNotification(condition, coverage);
     if (condition.kind === "cluster_max") return clusterNotification(condition, coverage);
     if (condition.kind === "tax_date") return taxDateNotification(condition, now);
+    if (condition.kind === "review_date") return reviewDateNotification(condition, now);
     return {
       id: condition.id,
       kind: condition.kind,

@@ -1539,6 +1539,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     rememberDecisionWorkspace({
       candidateId: candidate.id,
       candidateType: candidate.type,
+      targetKind: candidate.targetKind,
       title: candidate.title,
       question: candidate.insight?.headline ?? candidate.reason,
       symbols: candidate.symbols,

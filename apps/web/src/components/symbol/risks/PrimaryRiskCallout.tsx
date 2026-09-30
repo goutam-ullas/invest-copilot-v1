@@ -18,6 +18,7 @@ import { RichText } from "@/components/shared/RichText";
 import { CitedProse, type Citation } from "../thesis/CitedProse";
 import { Card } from "../system/Card";
 import { TYPE, SPACE, tone } from "../system/tokens";
+import { TriangleAlert } from "lucide-react";
 
 export type PrimaryRiskCalloutProps = {
   primaryRisk?: string | null;
@@ -36,7 +37,7 @@ export function PrimaryRiskCallout({ primaryRisk, citations, symbol }: PrimaryRi
   return (
     <Card accent="bad" tint="bad" gap={SPACE.sm}>
       <div style={{ ...TYPE.microLabel, color: tone("bad"), display: "flex", alignItems: "center", gap: 6 }}>
-        <span aria-hidden>⚠</span>
+        <TriangleAlert size={14} aria-hidden="true" />
         Primary risk
       </div>
       <div style={TYPE.body}>

@@ -42,20 +42,25 @@ function blockedNeedsLabel(status?: string | null, unpriceable?: boolean): strin
 }
 
 // ── The sentence ────────────────────────────────────────────────────────────
-export function ExpectationsSentence({ x, userValue }: { x: Expectations | null | undefined; userValue?: number | null }) {
+export function ExpectationsSentence({ x, userValue, modelRangeNote }: { x: Expectations | null | undefined; userValue?: number | null; modelRangeNote?: string | null }) {
   const s = x?.sentence;
   if (!s?.text) return null;
   const p = s.parts || {};
   const unit = p.unit || "pct";
   return (
     <div data-testid="expectations-sentence" style={{ display: "grid", gap: 10 }}>
-      <p style={{ margin: 0, fontSize: "1.08rem", lineHeight: 1.5, color: "var(--text)" }}>{s.text}</p>
+      <p style={{ margin: 0, fontSize: "1.08rem", lineHeight: 1.5, color: "var(--text)" }}>
+        {modelRangeNote
+          ? "A single-driver requirement is not defensible at today's price. Use the levels below only as stress tests of the model."
+          : s.text}
+      </p>
+      {modelRangeNote && <p style={{ ...muted, margin: 0 }}>Why Dawo abstains: {modelRangeNote}.</p>}
       {s.sub && <p style={{ ...muted, margin: 0 }}>{s.sub}</p>}
       {p.driver_id && (
         <div style={{ display: "flex", gap: 22, flexWrap: "wrap" }}>
           <Stat k="Last printed" v={fmt(p.last_print, unit)} />
           <Stat k={`Trend, ${horizonLabel(unit)}`} v={fmt(p.trend, unit)} />
-          <Stat k={`Price needs, ${horizonLabel(unit)}`} v={fmt(p.bar, unit)} tone="var(--accent-text, var(--accent))" />
+          <Stat k={`${modelRangeNote ? "Stress level" : "Price needs"}, ${horizonLabel(unit)}`} v={fmt(p.bar, unit)} tone="var(--accent-text, var(--accent))" />
           <Stat k="You" v={userValue != null ? fmt(userValue, unit) : "—"} tone="var(--tone-info, #a78bfa)" />
         </div>
       )}
@@ -639,9 +644,9 @@ export function ExpectationsBlocks({ c, userValues, onUserValue, onEnter, editab
   })();
   return (
     <>
-      <ExpectationsSentence x={x} userValue={topId ? userValues?.[topId] : null} />
+      <ExpectationsSentence x={x} userValue={topId ? userValues?.[topId] : null} modelRangeNote={c.price?.extreme?.note} />
       <div style={{ marginTop: 14 }}>
-        <div style={{ ...label, marginBottom: 8 }}>Line by line · what the price needs from each driver</div>
+        <div style={{ ...label, marginBottom: 8 }}>{c.price?.extreme ? "Line by line · single-driver stress levels" : "Line by line · what the price needs from each driver"}</div>
         {numbers ?? <Ruler x={x} userValues={userValues} onUserValue={editable ? onUserValue : undefined} onEnter={onEnter} />}
       </div>
       <div style={{ marginTop: 14 }}>

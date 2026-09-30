@@ -179,6 +179,23 @@ def test_resolved_forecast_bias_adjusts_future_trend_path(db_engine):
     assert "resolved trend forecast bias" in basis["basis"]
 
 
+def test_forecast_bias_does_not_apply_percentage_correction_to_absolute_driver(db_engine):
+    with db_engine.connect() as c:
+        path, basis = V._apply_forecast_bias_adjustment(
+            "AVGO",
+            c,
+            "us",
+            {"id": "revenue", "unit": "usd_m"},
+            [89742.0] * V.HORIZON,
+            {"basis": "reported revenue trend", "half_life": 2.0},
+            _ctx(),
+        )
+
+    assert path == [89742.0] * V.HORIZON
+    assert basis == {"basis": "reported revenue trend", "half_life": 2.0}
+    assert "forecast_calibration" not in basis
+
+
 @pytest.fixture
 def db_engine(tmp_path):
     from app.migrations.runner import run_migrations

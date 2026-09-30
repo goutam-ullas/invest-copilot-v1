@@ -93,9 +93,17 @@ describe("the landing page matches the model the API serves", () => {
     expect(betaBranchOnly(SRC)).not.toMatch(/per month/i);
   });
 
-  it("answers why an account is needed, and names the email reason", () => {
+  it("answers why an account is needed without claiming unavailable external alerts", () => {
     expect(SRC).toContain("Why do I need an account?");
-    expect(SRC).toMatch(/email/i);
+    expect(SRC).toContain("external alerts are not yet part of the beta");
+  });
+
+  it("presents solved valuation inputs as model stresses rather than forecasts or requirements", () => {
+    expect(SRC).toContain("Single-driver model stress");
+    expect(SRC).toContain("Diagnostic five-year path");
+    expect(SRC).not.toContain("AVGO needs");
+    expect(SRC).not.toContain("growth requirement");
+    expect(SRC).not.toContain("what the price needed");
   });
 });
 
@@ -227,13 +235,13 @@ describe("the landing page stays lean", () => {
     expect(SRC).toContain("PRODUCT_CONTRACT.audience");
     expect(SRC).toContain("PRODUCT_CONTRACT.promise");
     expect(CONTRACT_SRC).toContain("The decision system for your investments.");
-    expect(CONTRACT_SRC).toContain("Know which positions deserve a decision, compare what each path costs, and return when the facts change.");
+    expect(CONTRACT_SRC).toContain("Know which positions deserve a decision, compare what each path costs, and return when facts or a scheduled review change the call.");
     expect(CONTRACT_SRC).toContain("Dawo connects portfolio health, company evidence, tax lots, and your own decisions in one record");
     expect(SRC).toContain("Inputs are sourced; outputs are labeled.");
     expect(SRC).toContain("Find the holdings and hidden bets driving your portfolio");
     expect(SRC).toContain("Backsolve what today&apos;s price already assumes");
     expect(SRC).toContain("Compare tax and execution costs and know what would change the decision");
-    expect(SRC).toContain("AVGO needs <b className=\"rd-num\">34.7%</b> annual revenue growth");
+    expect(SRC).toContain("AVGO reaches <b className=\"rd-num\">34.7%</b> annual revenue growth");
     expect(SRC).toContain("Explore a sample portfolio");
     expect(SRC).toContain("Start with my portfolio");
     expect(SRC).toContain('href="/demo"');
@@ -249,7 +257,8 @@ describe("the landing page stays lean", () => {
     expect(SRC).toContain("Illustrative ledger row");
     expect(SRC).toContain("Inspect the public ledger");
     expect(SRC).not.toContain("Review resolved reads");
-    expect(SRC).toContain("High Growth · 42% across TSM, MSFT, NVDA, AVGO.");
+    expect(SRC).toContain("Growth style · 42% across TSM, MSFT, NVDA, AVGO.");
+    expect(SRC).toContain("correlation is checked separately");
     expect(SRC).toContain("Priced after target");
     expect(SRC).toContain("Choose the target mix");
     expect(SRC).toContain("Understand");

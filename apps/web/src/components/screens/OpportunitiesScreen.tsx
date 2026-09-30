@@ -290,12 +290,21 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
             onSelect={(v) => selectView(v as OppView)}
             items={[
               { key: "ideas" as OppView, label: "Stocks", hint: "A company you arrived with" },
-              { key: "themes" as OppView, label: "Themes", hint: "GLP-1, AI, nuclear — is it real, and do you already own it?" },
-              { key: "ipo" as OppView, label: "IPOs", hint: "A listing you heard about" },
-              { key: "saved" as OppView, label: "Saved reads", hint: "Research you want to return to" },
-              { key: "macro" as OppView, label: "The market", hint: "What the backdrop is doing" },
+              { key: "saved" as OppView, label: "Watch", hint: "Saved decisions, review dates, triggers, and supporting reads" },
             ]}
           />
+          <details style={{ marginLeft: "auto", alignSelf: "center", position: "relative" }}>
+            <summary style={{ cursor: "pointer", listStyle: "none", color: "var(--text-2)", fontSize: "0.78rem", fontWeight: 700, padding: "7px 2px" }}>More research</summary>
+            <div style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 20, minWidth: 210, padding: 6, border: "1px solid var(--border)", borderRadius: 8, background: "var(--card)", boxShadow: "0 12px 30px rgba(0,0,0,0.12)", display: "grid", gap: 2 }}>
+              {([
+                ["themes", "Themes"],
+                ["ipo", "IPOs"],
+                ["macro", "Market backdrop"],
+              ] as const).map(([key, label]) => (
+                <button key={key} type="button" onClick={() => selectView(key)} style={{ border: 0, borderRadius: 6, background: view === key ? "var(--card2)" : "transparent", color: "var(--text)", padding: "8px 9px", textAlign: "left", font: "inherit", fontSize: "0.78rem", fontWeight: view === key ? 750 : 600, cursor: "pointer" }}>{label}</button>
+              ))}
+            </div>
+          </details>
         </div>
       )}
 

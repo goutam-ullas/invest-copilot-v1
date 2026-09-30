@@ -961,7 +961,9 @@ def _compute_theme_exposure(positions: list[dict]) -> list[dict]:
             matched_themes.add("Dividend & Income")
         score_growth = _safe_float(p.get("score_growth"))
         if score_growth > 70:
-            matched_themes.add("High Growth")
+            # This is a style classification from the growth score, not proof
+            # that the names share a risk factor or move together.
+            matched_themes.add("Growth style")
         score_value = _safe_float(p.get("score_value"))
         if score_value > 70:
             matched_themes.add("Deep Value")

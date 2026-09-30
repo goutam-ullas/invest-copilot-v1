@@ -1,6 +1,7 @@
 "use client";
 
 export type DecisionPathAction = "hold" | "trim" | "add" | "watch";
+export type PriceNeedsStatus = "usable" | "outside_model_range" | "unavailable";
 
 export type DecisionPathIntent = {
   symbol: string;
@@ -13,6 +14,7 @@ export type DecisionPathIntent = {
   driverLabel: string | null;
   unit: string | null;
   priceNeeds: number | null;
+  priceNeedsStatus?: PriceNeedsStatus;
   trend: number | null;
   lastPrint: number | null;
   userValues: Record<string, number>;
@@ -26,6 +28,12 @@ function finiteNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+function normalizePriceNeedsStatus(value: unknown, priceNeeds: number | null): PriceNeedsStatus {
+  if (value === "usable" || value === "outside_model_range" || value === "unavailable") return value;
+  if (priceNeeds == null) return "unavailable";
+  return Math.abs(priceNeeds) > 1 ? "outside_model_range" : "usable";
+}
+
 function normalizeIntent(raw: unknown): DecisionPathIntent | null {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Partial<DecisionPathIntent>;
@@ -37,6 +45,7 @@ function normalizeIntent(raw: unknown): DecisionPathIntent | null {
   for (const [key, value] of Object.entries(rawValues)) {
     if (typeof value === "number" && Number.isFinite(value)) values[key] = value;
   }
+  const priceNeeds = finiteNumber(obj.priceNeeds);
   return {
     symbol,
     action: action as DecisionPathAction,
@@ -47,7 +56,8 @@ function normalizeIntent(raw: unknown): DecisionPathIntent | null {
     driverId: obj.driverId ? String(obj.driverId) : null,
     driverLabel: obj.driverLabel ? String(obj.driverLabel) : null,
     unit: obj.unit ? String(obj.unit) : null,
-    priceNeeds: finiteNumber(obj.priceNeeds),
+    priceNeeds,
+    priceNeedsStatus: normalizePriceNeedsStatus(obj.priceNeedsStatus, priceNeeds),
     trend: finiteNumber(obj.trend),
     lastPrint: finiteNumber(obj.lastPrint),
     userValues: values,

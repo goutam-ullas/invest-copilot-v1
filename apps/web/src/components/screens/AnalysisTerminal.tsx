@@ -46,6 +46,7 @@ import { FindingCard, type Finding } from "@/components/analysis/FindingCard";
 // imported because its appearance diverged from the rest of the
 // Exposure block.
 import { FactorRadar } from "@/components/portfolio/AllocationCharts";
+import { Dices, History, ShieldCheck } from "lucide-react";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
@@ -810,8 +811,12 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
   const themeWeights: { theme: string; weight: number }[] = (() => {
     const raw = xray?.theme_weights;
     if (!raw) return [];
-    if (Array.isArray(raw)) return raw.map((t: any) => ({ theme: t.theme || t.name || "Unknown", weight: t.weight_pct || t.weight || 0 })).filter((t: any) => t.weight > 0).sort((a: any, b: any) => b.weight - a.weight);
-    return Object.entries(raw).filter(([, v]) => (v as number) > 0).map(([k, v]) => ({ theme: k, weight: v as number })).sort((a, b) => b.weight - a.weight);
+    const displayTheme = (value: unknown) => {
+      const label = String(value || "Unknown");
+      return label.toLowerCase() === "high growth" ? "Growth style" : label;
+    };
+    if (Array.isArray(raw)) return raw.map((t: any) => ({ theme: displayTheme(t.theme || t.name), weight: t.weight_pct || t.weight || 0 })).filter((t: any) => t.weight > 0).sort((a: any, b: any) => b.weight - a.weight);
+    return Object.entries(raw).filter(([, v]) => (v as number) > 0).map(([k, v]) => ({ theme: displayTheme(k), weight: v as number })).sort((a, b) => b.weight - a.weight);
   })();
   const etfWarnings = etfStrategy.filter((e: any) => e.strategy_warning);
   const rebalSuggestions = rebalancing?.suggestions || [];
@@ -1601,7 +1606,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
           disabled={streaming}
           style={{ marginBottom: 12 }}
         >
-          <span className="inlineToolLabel">🛡️ Synthesize risk overview</span>
+          <span className="inlineToolLabel" style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+            <ShieldCheck size={15} aria-hidden="true" /> Synthesize risk overview
+          </span>
           <span className="inlineToolDesc">One-click summary across stress test, Monte Carlo, and historical replay</span>
         </button>
       )}
@@ -1862,7 +1869,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
             onClick={() => setShowMcPanel(true)}
             disabled={streaming}
           >
-            <span className="inlineToolLabel">🎲 Open interactive Monte Carlo</span>
+            <span className="inlineToolLabel" style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+              <Dices size={15} aria-hidden="true" /> Open interactive Monte Carlo
+            </span>
             <span className="inlineToolDesc">Probabilistic 6-month range with horizon, sims, and rebalance toggles</span>
           </button>
         )}
@@ -1873,7 +1882,9 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
             onClick={() => setShowReplayPanel(true)}
             disabled={streaming}
           >
-            <span className="inlineToolLabel">⏪ Open Historical Replay</span>
+            <span className="inlineToolLabel" style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+              <History size={15} aria-hidden="true" /> Open Historical Replay
+            </span>
             <span className="inlineToolDesc">Pick any of 13 events (2008, COVID, dot-com…) or a custom date range</span>
           </button>
         )}
