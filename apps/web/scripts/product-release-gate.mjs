@@ -751,7 +751,7 @@ function checkSourceProductShape() {
     { file: rel(path.join(repoRoot, demoPath)) }
   );
   assertBlock(
-    /What changed/.test(portfolio) && /Holdings & reads/.test(portfolio) && /Exposure map/.test(portfolio) && /Stress & risk/.test(portfolio) &&
+    /label: "Activity"/.test(portfolio) && /label: "Holdings"/.test(portfolio) && /label: "Risk"/.test(portfolio) &&
       !/label: "What matters"/.test(portfolio) && !/label: "Open questions"/.test(portfolio),
     "portfolio_guided_section_spine",
     "Portfolio sections must read as a guided investor workflow, not raw dashboard modules.",
@@ -956,8 +956,8 @@ function checkSourceProductShape() {
     ? analysisTerminal.slice(embeddedAnalysisStart, embeddedAnalysisEnd)
     : "";
   assertBlock(
-    />What changed<\/h2>/.test(portfolio) &&
-      />Holdings &amp; reads<\/h2>/.test(portfolio) &&
+    />Activity<\/h2>/.test(portfolio) &&
+      />Holdings<\/h2>/.test(portfolio) &&
       /embedded \? "Exposure map"/.test(analysisTerminal) &&
       /embedded \? "Stress & risk"/.test(analysisTerminal) &&
       !/renderFindings\(\)/.test(embeddedAnalysis),
@@ -1228,7 +1228,7 @@ async function checkBrowserJourneys() {
     await dismissCookieBanner(journeyPage);
     const metaInsight = journeyPage.locator('.portfolioDecisionCard[data-candidate-id="single:META"]:visible').first();
     await metaInsight.waitFor({ timeout: 30_000 });
-    const exploreMeta = metaInsight.locator("button:visible").filter({ hasText: /^Explore insight$/ }).first();
+    const exploreMeta = metaInsight.locator("button:visible").filter({ hasText: /^Examine$/ }).first();
     await exploreMeta.click();
     const testDecision = journeyPage.locator(".portfolioActiveDecisionActions button:visible").filter({ hasText: /^Test the decision/ }).first();
     await testDecision.waitFor({ timeout: 15_000 });

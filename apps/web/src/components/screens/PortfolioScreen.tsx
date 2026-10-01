@@ -38,7 +38,6 @@ import { PerformanceSection } from "@/components/portfolio/PerformanceSection";
 import { buildWorkspaceOrganization, type WorkspaceDecisionCandidate } from "@/lib/workspaceOrganizer";
 import { applyDecisionPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
 import { clearDemoHandoff, readDemoHandoff, type DemoHandoff } from "@/lib/demoHandoff";
-import { InsightFeedback } from "@/components/insights/InsightFeedback";
 import { rememberDecisionWorkspace } from "@/lib/decisionWorkspace";
 
 type Props = {
@@ -267,10 +266,9 @@ function PortfolioDailyBriefPreview({
 // idea in a word nobody has to be taught.
 const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "priorities", label: "Priorities" },
-  { id: "overview", label: "What changed" },
-  { id: "holdings", label: "Holdings & reads" },
-  { id: "exposure", label: "Exposure map" },
-  { id: "risk", label: "Stress & risk" },
+  { id: "overview", label: "Activity" },
+  { id: "holdings", label: "Holdings" },
+  { id: "exposure", label: "Risk" },
 ];
 
 export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadCSV, onSetGoal, onConnectBroker, onAnalysisDataReady, onOpenTaxCostMap, holdingsOnly }: Props & { holdingsOnly?: boolean }) {
@@ -516,7 +514,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           }
         }
       }
-      setActiveSection(active);
+      setActiveSection(active === "risk" ? "exposure" : active);
     };
     const scheduleActiveSectionUpdate = () => {
       if (raf || typeof window === "undefined") return;
@@ -1762,7 +1760,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           many, and this tab opens on the performance chart instead. */}
 
       <section className="strategySection portfolioOverviewSection portfolioScrollAnchor" ref={overviewRef}>
-        <h2 className="strategySectionTitle rd-display">What changed</h2>
+        <h2 className="strategySectionTitle rd-display">Activity</h2>
         <PerformanceChart
           onUploadCSV={onUploadCSV}
           // 2026-05-19 — keep PerformanceSection's tiles in sync with
@@ -1799,7 +1797,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       </section>
 
       <section id="holdings-coverage" ref={coverageRef} className="strategySection portfolioScrollAnchor">
-        <h2 className="strategySectionTitle rd-display">Holdings &amp; reads</h2>
+        <h2 className="strategySectionTitle rd-display">Holdings</h2>
         <CoverageTable onOpen={(sym) => onOpenResearch?.(sym)} fallbackHoldings={holdings} isDemo={isDemoSession} />
       </section>
 
@@ -2163,7 +2161,7 @@ function PortfolioDecisionInbox({
                       </div>
                       <h3 className="portfolioDecisionCardTitle">{candidate.title}</h3>
                     </div>
-                    {active && <span className="portfolioDecisionCardBadge">Exploring</span>}
+                    {active && <span className="portfolioDecisionCardBadge">Selected</span>}
                     {isPinned && <span className="portfolioDecisionCardBadge">Kept first</span>}
                   </div>
                   <p className="portfolioDecisionCardReason">
@@ -2187,7 +2185,7 @@ function PortfolioDecisionInbox({
                       aria-pressed={active}
                       onClick={() => onSelect(candidate)}
                     >
-                      {active ? "Exploring" : "Explore insight"}
+                      {active ? "Selected" : "Examine"}
                     </button>
                     <details className="portfolioDecisionMore">
                       <summary>More</summary>
@@ -2418,7 +2416,7 @@ function PortfolioActiveDecisionLens({
   return (
     <section id="portfolio-priority-workspace" className="portfolioActiveDecisionLens" aria-label="Selected portfolio insight">
       <div className="portfolioActiveDecisionMain">
-        <div className="portfolioActiveDecisionKicker">Exploring priority {rank} of {totalPriorities}</div>
+        <div className="portfolioActiveDecisionKicker">Priority {rank} of {totalPriorities}</div>
         <h2 className="portfolioActiveDecisionTitle rd-display">{copy.title}</h2>
         <p className="portfolioActiveDecisionBody">{copy.body}</p>
         <div className="portfolioActiveDecisionSummary" aria-label="Selected insight impact">
@@ -2437,7 +2435,7 @@ function PortfolioActiveDecisionLens({
         </div>
 
         <div className="portfolioPriorityEvidenceStack">
-          <details className="portfolioPriorityEvidenceSection" open>
+          <details className="portfolioPriorityEvidenceSection">
             <summary>
               <span>What is inside this insight</span>
               <strong>{wholePortfolioScope ? holdings.length : symbols.length || 1} {wholePortfolioScope ? "holdings" : symbols.length === 1 ? "name" : "names"}</strong>
@@ -2517,38 +2515,28 @@ function PortfolioActiveDecisionLens({
           </details>
         </div>
 
-        {candidate.insight && (
-          <InsightFeedback
-            insightId={candidate.insight.id}
-            surface="portfolio"
-            score={candidate.insight.score}
-          />
-        )}
       </div>
 
       <aside className="portfolioActiveDecisionActions" aria-label={`Next steps for ${candidate.title}`}>
         <div className="portfolioPriorityActionHeader">
-          <span>Next steps</span>
-          <strong>Keep exploring or act when ready</strong>
+          <span>Ready when you are</span>
+          <strong>Examine the evidence or act</strong>
         </div>
         <button type="button" className="portfolioActiveDecisionPrimary" onClick={onOpenPlan}>
           <span>{copy.planLabel}</span>
-          <small>Compare the available routes and shape the decision</small>
+          <small>Set a target, compare routes, and record the decision</small>
         </button>
-        <button type="button" className="portfolioActiveDecisionSecondary" onClick={onOpenTaxCostMap ?? onOpenPlan}>
-          <span>{primarySymbol ? `Check ${primarySymbol} lots` : "Check lots"}</span>
-          <small>{routeVisible.length > 0 ? `${routeVisible.length} of ${symbols.length} names have lot data visible` : "Open the tax-aware route for the first name in this insight"}</small>
-        </button>
-        {primarySymbol && (
-          <button type="button" className="portfolioActiveDecisionSecondary" onClick={() => openSymbol(primarySymbol)}>
-            <span>{symbols.length > 1 ? `Review ${symbols.length} company reads` : `Open ${primarySymbol} read`}</span>
-            <small>Start with {primarySymbol}, then continue through the names</small>
+        <div className="portfolioDecisionActionLinks" aria-label="Examine this insight">
+          <button type="button" onClick={onOpenTaxCostMap ?? onOpenPlan}>
+            {primarySymbol ? `Check ${primarySymbol} lots` : "Check lots"}
           </button>
-        )}
-        <button type="button" className="portfolioActiveDecisionSecondary" onClick={onAsk}>
-          <span>Ask Dawo about this insight</span>
-          <small>Examine the reasoning in the context of this portfolio</small>
-        </button>
+          {primarySymbol && (
+            <button type="button" onClick={() => openSymbol(primarySymbol)}>
+              {symbols.length > 1 ? `Review ${symbols.length} reads` : `Open ${primarySymbol} read`}
+            </button>
+          )}
+          <button type="button" onClick={onAsk}>Ask Dawo</button>
+        </div>
         {symbols.length > 1 && (
           <div className="portfolioActiveDecisionNames" aria-label="Open a company read from this insight">
             {symbols.slice(0, 6).map((symbol) => (

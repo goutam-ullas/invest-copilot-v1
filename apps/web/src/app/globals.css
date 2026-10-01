@@ -16698,3 +16698,255 @@ body:has(.landingFocused) .consentBannerLink {
   border-radius: 0;
   background: transparent;
 }
+
+/* Decision UX: one mode switch, then a short, legible action path. */
+.decisionActionStepper {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-height: 54px;
+  padding: 6px 0 12px;
+  border-bottom: 1px solid var(--border-soft, var(--border));
+}
+.decisionActionStepperLabel {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 750;
+  text-transform: uppercase;
+}
+.decisionActionStepper ol {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.decisionActionStepper li {
+  display: flex;
+  align-items: center;
+}
+.decisionActionStepper li + li::before {
+  content: "";
+  width: 22px;
+  height: 1px;
+  margin-right: 6px;
+  background: var(--border);
+}
+.decisionActionStepper button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.decisionActionStepper button > span {
+  width: 20px;
+  height: 20px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 750;
+}
+.decisionActionStepper button strong {
+  font-size: 0.78rem;
+  font-weight: 680;
+}
+.decisionActionStepper li.is-active button {
+  background: var(--bg-inset);
+  color: var(--text);
+}
+.decisionActionStepper li.is-active button > span {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--bg);
+}
+.decisionActionStepper li.is-disabled { opacity: 0.42; }
+.decisionActionStepper li.is-disabled button { cursor: not-allowed; }
+
+/* Targeting begins with intent. Detailed construction and analysis stay one
+   layer deeper, available without dominating the first decision. */
+.targetIntentChooser {
+  display: grid;
+  gap: 24px;
+  max-width: 980px;
+  padding: 26px 0 56px;
+}
+.targetIntentIntro {
+  display: grid;
+  gap: 8px;
+  max-width: 680px;
+}
+.targetIntentIntro > span,
+.targetIntentSelected > div > span {
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 750;
+  text-transform: uppercase;
+}
+.targetIntentIntro h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 2rem;
+  line-height: 1.12;
+  letter-spacing: 0;
+}
+.targetIntentIntro p,
+.targetIntentSelected p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+.targetIntentOptions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg-panel);
+}
+.targetIntentOptions button {
+  min-width: 0;
+  min-height: 170px;
+  display: grid;
+  align-content: start;
+  gap: 9px;
+  padding: 22px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.targetIntentOptions button + button { border-left: 1px solid var(--border); }
+.targetIntentOptions button:hover:not(:disabled) { background: var(--bg-inset); }
+.targetIntentOptions button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.targetIntentOptions button:disabled { opacity: 0.48; cursor: wait; }
+.targetIntentOptions strong { font-size: 1rem; line-height: 1.3; }
+.targetIntentOptions span { color: var(--text-2); font-size: 0.8rem; line-height: 1.55; }
+.targetIntentOptions small {
+  align-self: end;
+  margin-top: 10px;
+  color: var(--accent-text, var(--accent));
+  font-size: 0.7rem;
+  font-weight: 720;
+}
+.targetIntentSelected {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  padding: 22px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.targetIntentSelected > div { display: grid; gap: 6px; max-width: 680px; }
+.targetIntentSelected strong { color: var(--text); font-size: 1.05rem; }
+.targetIntentSelected button {
+  min-height: 38px;
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 680;
+  cursor: pointer;
+}
+.targetMixWorkspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+.targetMixEditor {
+  display: grid;
+  gap: 14px;
+  max-width: 860px;
+}
+.targetAnalysisDisclosure {
+  max-width: 1080px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.targetAnalysisDisclosure > summary {
+  min-height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 22px;
+  padding: 10px 4px;
+  list-style: none;
+  cursor: pointer;
+}
+.targetAnalysisDisclosure > summary::-webkit-details-marker { display: none; }
+.targetAnalysisDisclosure > summary > span:first-child { display: grid; gap: 3px; }
+.targetAnalysisDisclosure > summary strong { color: var(--text); font-size: 0.9rem; }
+.targetAnalysisDisclosure > summary small { color: var(--muted); font-size: 0.72rem; line-height: 1.35; }
+.targetAnalysisDisclosure > summary::after {
+  content: "+";
+  color: var(--accent-text, var(--accent));
+  font-size: 1rem;
+  font-weight: 650;
+}
+.targetAnalysisDisclosure[open] > summary::after { content: "−"; }
+.targetAnalysisSnapshot {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+.targetAnalysisSnapshot b { color: var(--text); font-size: 0.76rem; }
+.targetAnalysisSnapshot b + b { margin-left: 8px; }
+.targetAnalysisBody { display: grid; gap: 14px; padding: 6px 0 18px; }
+
+/* The selected portfolio priority keeps one dominant action and presents the
+   supporting routes as quiet links rather than four competing cards. */
+.portfolioDecisionActionLinks {
+  display: grid;
+  border-top: 1px solid var(--border-soft, var(--border));
+}
+.portfolioDecisionActionLinks button {
+  min-height: 38px;
+  padding: 8px 2px;
+  border: 0;
+  border-bottom: 1px solid var(--border-soft, var(--border));
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 680;
+  text-align: left;
+  cursor: pointer;
+}
+.portfolioDecisionActionLinks button:hover { color: var(--accent-text, var(--accent)); }
+
+@media (max-width: 760px) {
+  .decisionActionStepper { align-items: flex-start; gap: 10px; overflow-x: auto; }
+  .decisionActionStepperLabel { padding-top: 10px; }
+  .decisionActionStepper ol { flex: 0 0 auto; }
+  .decisionActionStepper li + li::before { width: 10px; }
+  .targetIntentChooser { padding-top: 14px; }
+  .targetIntentIntro h2 { font-size: 1.65rem; }
+  .targetIntentOptions { grid-template-columns: minmax(0, 1fr); }
+  .targetIntentOptions button { min-height: 128px; }
+  .targetIntentOptions button + button { border-top: 1px solid var(--border); border-left: 0; }
+  .targetIntentSelected { align-items: flex-start; flex-direction: column; }
+  .targetAnalysisDisclosure > summary { align-items: flex-start; flex-wrap: wrap; }
+  .targetAnalysisSnapshot { order: 3; width: 100%; margin-left: 0; }
+}

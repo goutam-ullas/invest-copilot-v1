@@ -381,7 +381,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain("Ranked by capital affected, decision leverage, and the evidence available now.");
     expect(PORTFOLIO_SCREEN_SRC).not.toContain("Decisions and Research adapt around the question it raises.");
     expect(PORTFOLIO_SCREEN_SRC).toContain("{priorityCandidates.length} ranked");
-    expect(PORTFOLIO_SCREEN_SRC).toContain("InsightFeedback");
+    expect(PORTFOLIO_SCREEN_SRC).not.toContain("InsightFeedback");
     expect(GLOBALS_SRC).toContain(".portfolioDecisionInbox");
     expect(PORTFOLIO_SCREEN_SRC).toContain('aria-label="Top portfolio insights"');
     expect(PLAN_SCREEN_SRC).toContain('aria-label="Switch decision priority"');
@@ -394,10 +394,10 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PLAN_SCREEN_SRC).not.toContain("Decision queue");
     expect(GLOBALS_SRC).toContain("grid-template-columns: repeat(3, minmax(0, 1fr))");
     expect(PORTFOLIO_SCREEN_SRC).toContain("PortfolioActiveDecisionLens");
-    expect(PORTFOLIO_SCREEN_SRC).toContain("Exploring priority {rank} of {totalPriorities}");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("Priority {rank} of {totalPriorities}");
     expect(PORTFOLIO_SCREEN_SRC).toContain('id="portfolio-priority-workspace"');
     expect(PORTFOLIO_SCREEN_SRC).toContain('detail?: ReactNode');
-    expect(PORTFOLIO_SCREEN_SRC).toContain('Explore insight');
+    expect(PORTFOLIO_SCREEN_SRC).toContain('Examine');
     expect(PORTFOLIO_SCREEN_SRC).toContain('data-candidate-id={candidate.id}');
     expect(PORTFOLIO_SCREEN_SRC).toContain('activeCard.offsetLeft - carousel.offsetLeft');
     expect(PORTFOLIO_SCREEN_SRC).toContain('How the names relate');
@@ -436,15 +436,14 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
 
   it("keeps the portfolio page in investor workflow language", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Priorities"');
-    expect(PORTFOLIO_SCREEN_SRC).toContain('label: "What changed"');
-    expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Holdings & reads"');
-    expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Exposure map"');
-    expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Stress & risk"');
+    expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Activity"');
+    expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Holdings"');
+    expect(PORTFOLIO_SCREEN_SRC).toContain('label: "Risk"');
     expect(PORTFOLIO_SCREEN_SRC).not.toContain('label: "What matters"');
     expect(PORTFOLIO_SCREEN_SRC).not.toContain('label: "Open questions"');
     expect(PORTFOLIO_SCREEN_SRC).not.toContain('portfolioDecisionInboxKicker">Portfolio priorities');
-    expect(PORTFOLIO_SCREEN_SRC).toContain(">What changed</h2>");
-    expect(PORTFOLIO_SCREEN_SRC).toContain(">Holdings &amp; reads</h2>");
+    expect(PORTFOLIO_SCREEN_SRC).toContain(">Activity</h2>");
+    expect(PORTFOLIO_SCREEN_SRC).toContain(">Holdings</h2>");
     expect(ANALYSIS_TERMINAL_SRC).toContain('embedded ? "Exposure map"');
     expect(ANALYSIS_TERMINAL_SRC).toContain('embedded ? "Stress & risk"');
     const embeddedBlock = ANALYSIS_TERMINAL_SRC.slice(
@@ -455,10 +454,10 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(COVERAGE_TABLE_SRC).toContain("coverageEvidenceFlag");
   });
 
-  it("keeps the daily brief inside What changed instead of crowding the priorities workspace", () => {
-    const portfolioBody = PORTFOLIO_SCREEN_SRC.slice(PORTFOLIO_SCREEN_SRC.indexOf(">What changed</h2>"));
+  it("keeps the daily brief inside Activity instead of crowding the priorities workspace", () => {
+    const portfolioBody = PORTFOLIO_SCREEN_SRC.slice(PORTFOLIO_SCREEN_SRC.indexOf(">Activity</h2>"));
     expect(portfolioBody.indexOf("<PortfolioDailyBriefPreview")).toBeGreaterThan(portfolioBody.indexOf("<WhatMovedYou"));
-    expect(portfolioBody.indexOf("<PortfolioDailyBriefPreview")).toBeLessThan(portfolioBody.indexOf(">Holdings &amp; reads</h2>"));
+    expect(portfolioBody.indexOf("<PortfolioDailyBriefPreview")).toBeLessThan(portfolioBody.indexOf(">Holdings</h2>"));
   });
 
   it("keeps the move timeline on the performance chart's selected period", () => {
@@ -551,7 +550,8 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
   it("keeps discovery secondary and Monitor centered on durable decisions", () => {
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("Explore beyond this decision");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("discoveryOpen &&");
-    expect(OPPORTUNITIES_SCREEN_SRC).toContain("Quiet decisions");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain('title="Watching"');
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("decisionOnly");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("Watched company views");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("Still holds");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("Revise decision");
@@ -771,8 +771,12 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
   });
 
   it("keeps Plan gates actionable instead of dead-ending", () => {
-    expect(STAGE_RAIL_SRC).toContain("Review the evidence, then choose a target to unlock Route and Record.");
+    expect(STAGE_RAIL_SRC).toContain('label: "Understand"');
+    expect(STAGE_RAIL_SRC).toContain('label: "Action"');
     expect(STAGE_RAIL_SRC).toContain('label: "Monitor"');
+    expect(STAGE_RAIL_SRC).toContain("DecisionActionStepper");
+    expect(STAGE_RAIL_SRC).toContain("Choose a target before comparing routes.");
+    expect(STAGE_RAIL_SRC).toContain("Choose a route before recording the decision.");
     expect(STAGE_RAIL_SRC).not.toContain("notice={lockedNotice}");
     expect(STAGE_RAIL_SRC).not.toContain("Choose a target before Compare can price it or Record & watch can save it.");
     expect(POLICY_STAGE_SRC).toContain("const needsRevisit = revisit.length === 0");
@@ -781,6 +785,11 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(POLICY_STAGE_SRC).toContain("Keep current mix and price this limit");
     expect(POLICY_STAGE_SRC).toContain("accepted_route");
     expect(LAB_STAGE_SRC).toContain("Shape the target Dawo should price");
+    expect(LAB_STAGE_SRC).toContain("What should this portfolio hold on purpose?");
+    expect(LAB_STAGE_SRC).toContain("Keep the current mix");
+    expect(LAB_STAGE_SRC).toContain("Start from a researched mix");
+    expect(LAB_STAGE_SRC).toContain("Build a custom target");
+    expect(LAB_STAGE_SRC).toContain('className="targetAnalysisDisclosure"');
     expect(CLIENT_SRC).toContain("account_id=");
     expect(PATH_STAGE_SRC).toContain("No transition under this target");
     expect(PATH_STAGE_SRC).toContain("onBackToPolicy");

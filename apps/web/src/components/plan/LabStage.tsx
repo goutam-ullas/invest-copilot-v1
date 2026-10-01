@@ -82,6 +82,7 @@ function toWholePercents(weights: Record<string, number>): Record<string, number
 }
 
 type Horizon = "instruments" | "century" | "forward";
+type TargetMode = "keep" | "preset" | "custom" | null;
 
 /** The account prompt, at the save rather than at a wall.
  *
@@ -158,6 +159,7 @@ export function LabStage({
   const [dose, setDose] = React.useState(0);
   const [seed, setSeed] = React.useState<PositionSeed | null>(null);
   const [seeded, setSeeded] = React.useState(false);
+  const [targetMode, setTargetMode] = React.useState<TargetMode>(anonymous ? "custom" : null);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -274,6 +276,74 @@ export function LabStage({
     ? assets.find((a) => a.asset_id === overlay.base_asset)?.family ?? null
     : null;
 
+  const freezeWeights = (label: string) => {
+    if (!balanced) return;
+    onFreeze?.({
+      weights: Object.fromEntries(
+        Object.entries(weights).filter(([, value]) => value > 0).map(([key, value]) => [key, value / 100])
+      ),
+      label,
+    });
+    onNext();
+  };
+
+  if (!anonymous && targetMode === null) {
+    const balancedPreset = presets.find((preset) => /balanced/i.test(String(preset.name))) ?? presets[3] ?? presets[0];
+    return (
+      <section className="targetIntentChooser" aria-labelledby="target-intent-title">
+        <div className="targetIntentIntro">
+          <span>Choose a starting point</span>
+          <h2 id="target-intent-title">What should this portfolio hold on purpose?</h2>
+          <p>Start with intent. You can inspect the historical evidence and fine-tune every weight after choosing a direction.</p>
+        </div>
+        <div className="targetIntentOptions">
+          <button
+            type="button"
+            disabled={!seeded || !balanced}
+            onClick={() => {
+              setTargetMode("keep");
+              freezeWeights("Current portfolio mix");
+            }}
+          >
+            <strong>Keep the current mix</strong>
+            <span>Record today’s allocation as intentional, then define what should reopen it.</span>
+            <small>{seeded ? "Use current weights" : "Preparing current weights…"}</small>
+          </button>
+          <button
+            type="button"
+            disabled={!balancedPreset}
+            onClick={() => {
+              if (balancedPreset) setWeights(toWholePercents(balancedPreset.weights as Record<string, number>));
+              setTargetMode("preset");
+            }}
+          >
+            <strong>Start from a researched mix</strong>
+            <span>Use a diversified starting point, then adjust it to fit this decision.</span>
+            <small>{balancedPreset?.name ?? "Balanced starting point"}</small>
+          </button>
+          <button type="button" onClick={() => setTargetMode("custom")}>
+            <strong>Build a custom target</strong>
+            <span>Set the destination sleeve by sleeve when neither starting point fits.</span>
+            <small>Open allocation editor</small>
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  if (!anonymous && targetMode === "keep") {
+    return (
+      <section className="targetIntentSelected" aria-label="Selected target">
+        <div>
+          <span>Target selected</span>
+          <strong>Keep the current portfolio mix intentionally</strong>
+          <p>The existing allocation is now the destination. Complete the record below with the reason and revisit conditions.</p>
+        </div>
+        <button type="button" onClick={() => setTargetMode(null)}>Choose a different target</button>
+      </section>
+    );
+  }
+
   return (
     <div style={{ display: "grid", gap: SPACE.xl }}>
       {/* Only in the app. The public /lab page can explain the tool; inside
@@ -377,8 +447,8 @@ export function LabStage({
         </Card>
       )}
 
-      <div style={{ display: "grid", gap: SPACE.xl, gridTemplateColumns: "minmax(260px, 320px) 1fr" }}>
-        <div style={{ display: "grid", gap: SPACE.md, alignContent: "start" }}>
+      <div className="targetMixWorkspace">
+        <div className="targetMixEditor">
           {seeded && seed && (
             <Card>
               <div style={{ display: "grid", gap: SPACE.sm }}>
@@ -528,7 +598,20 @@ export function LabStage({
           )}
         </div>
 
-        <div style={{ display: "grid", gap: SPACE.xl, alignContent: "start" }}>
+        <details className="targetAnalysisDisclosure">
+          <summary>
+            <span>
+              <strong>Test this target</strong>
+              <small>Historical behavior, difficult periods, rolling outcomes, and forward scenarios</small>
+            </span>
+            {result && (
+              <span className="targetAnalysisSnapshot">
+                <b>{result.annualised_return == null ? "—" : signedPct(result.annualised_return, 1)}</b> return
+                <b>{signedPct(result.drawdown.max_drawdown, 0)}</b> deepest fall
+              </span>
+            )}
+          </summary>
+          <div className="targetAnalysisBody">
           {horizon === "forward" ? (
             <ForwardPanel weights={weights} assets={assets} balanced={balanced} />
           ) : horizon === "century" ? (
@@ -720,23 +803,15 @@ export function LabStage({
           ) : (
             <Card><div style={TYPE.caption}>…</div></Card>
           )}
-        </div>
+          </div>
+        </details>
       </div>
 
       <div style={{ display: "flex", gap: SPACE.md, alignItems: "center", flexWrap: "wrap" }}>
         <button
           type="button"
           disabled={!balanced}
-          onClick={() => {
-            if (!balanced) return;
-            onFreeze?.({
-              weights: Object.fromEntries(
-                Object.entries(weights).filter(([, v]) => v > 0).map(([k, v]) => [k, v / 100])
-              ),
-              label: "My mix",
-            });
-            onNext();
-          }}
+          onClick={() => freezeWeights("My mix")}
           style={{ ...primaryButton, opacity: balanced ? 1 : 0.5, cursor: balanced ? "pointer" : "not-allowed" }}
         >
           Use this as my target →

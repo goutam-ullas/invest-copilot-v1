@@ -43,7 +43,7 @@ import {
 } from "@/lib/client";
 import type { ConvictionCoverage, EnrichedHolding, PortfolioRiskAnalyticsResponse, PortfolioXrayResponse } from "@/lib/types";
 import { trackEvent } from "@/providers/PostHogProvider";
-import { StageRail, STAGES, type StageKey } from "@/components/plan/StageRail";
+import { DecisionActionStepper, StageRail, STAGES, type StageKey } from "@/components/plan/StageRail";
 import { LabStage } from "@/components/plan/LabStage";
 import { PositionHeadline } from "@/components/plan/PositionHeadline";
 import { CostToReduce } from "@/components/plan/CostToReduce";
@@ -1418,6 +1418,14 @@ export function PlanScreen({
             onStage={(next) => void goTo(next)}
           />
         )}
+        {stage !== "lab" && !decisionIntent && !taxMapFirstMode && (
+          <DecisionActionStepper
+            active={stage}
+            hasTarget={activeDecisionHasTarget}
+            hasRoute={Boolean(selectedRouteChoice || routeContext?.already_at_target)}
+            onSelect={selectDecisionStage}
+          />
+        )}
         {stage === "lab" && rawDecisionCandidates.length > 0 && !decisionIntent && !taxMapFirstMode && (
           <div className="planDecisionWorkbench">
             <DecisionPrioritySwitcher
@@ -1452,7 +1460,7 @@ export function PlanScreen({
             )}
           </div>
         )}
-        {!activeDecisionCandidate && !taxMapFirstMode && (
+        {!activeDecisionCandidate && stage === "lab" && !taxMapFirstMode && (
           <DecisionStageLede
             stage={stage}
             candidate={activeDecisionCandidate}
@@ -1577,7 +1585,7 @@ export function PlanScreen({
             />
           </div>
         )}
-        {stage === "target" && !isClusterScopeDecision && (pendingMix || !hasConcentrationDecision) && (
+        {stage === "target" && !isClusterScopeDecision && pendingMix && (
           <div>
             <PolicyStage
               mode="target"

@@ -26,6 +26,12 @@ export const STAGES = [
 
 export type StageKey = (typeof STAGES)[number]["key"];
 
+const DECISION_MODES = [
+  { key: "understand", label: "Understand", hint: "Review the claim, evidence, and uncertainty" },
+  { key: "action", label: "Action", hint: "Choose a target, compare routes, and record the decision" },
+  { key: "monitor", label: "Monitor", hint: "Review active, due, and resolved decisions" },
+] as const;
+
 export function StageRail({
   active,
   reached,
@@ -41,7 +47,9 @@ export function StageRail({
   onSelect: (stage: StageKey) => void;
   onMonitor?: () => void;
 }) {
-  const reachedIndex = STAGES.findIndex((s) => s.key === reached);
+  void reached;
+  void hasTarget;
+  const activeMode = monitorActive ? "monitor" : active === "lab" ? "understand" : "action";
 
   return (
     <SectionNav
@@ -49,29 +57,56 @@ export function StageRail({
          this said another — exactly the drift VIEW_TITLES exists to prevent,
          reintroduced by hardcoding one of them. */
       title={VIEW_TITLES.plan}
-      active={monitorActive ? "monitor" : active}
-      onSelect={(key) => key === "monitor" ? onMonitor?.() : onSelect(key as StageKey)}
-      items={[...STAGES.map((stage, index) => {
-        // The one gate that survives the move to a shared nav, and the only
-        // one that should: a path to a target nobody has chosen is not a
-        // screen anyone can render.
-        const gated = (stage.key === "path" || stage.key === "tracking") && !hasTarget;
-        return {
-          key: stage.key as StageKey,
-          label: stage.label,
-          disabled: gated || index > Math.max(reachedIndex + 1, 0),
-          hint: gated
-            ? "Choose the intended size or mix first; there is nothing to compare yet."
-            : stage.key === "lab" && !hasTarget
-              ? "Review the evidence, then choose a target to unlock Route and Record."
-              : stage.blurb,
-        };
-      }), {
-        key: "monitor" as const,
-        label: "Monitor",
-        disabled: false,
-        hint: "Review active, due, and resolved decisions",
-      }]}
+      active={activeMode}
+      onSelect={(key) => {
+        if (key === "monitor") onMonitor?.();
+        else if (key === "understand") onSelect("lab");
+        else onSelect(active === "lab" ? "target" : active);
+      }}
+      items={DECISION_MODES.map((mode) => ({ ...mode, disabled: false }))}
     />
+  );
+}
+
+export function DecisionActionStepper({
+  active,
+  hasTarget,
+  hasRoute,
+  onSelect,
+}: {
+  active: StageKey;
+  hasTarget: boolean;
+  hasRoute: boolean;
+  onSelect: (stage: StageKey) => void;
+}) {
+  const steps = STAGES.filter((stage) => stage.key !== "lab");
+  return (
+    <nav className="decisionActionStepper" aria-label="Decision action steps">
+      <div className="decisionActionStepperLabel">Action</div>
+      <ol>
+        {steps.map((step, index) => {
+          const disabled = step.key === "path" ? !hasTarget : step.key === "tracking" ? !hasRoute : false;
+          const selected = active === step.key;
+          return (
+            <li key={step.key} className={selected ? "is-active" : disabled ? "is-disabled" : ""}>
+              <button
+                type="button"
+                disabled={disabled}
+                aria-current={selected ? "step" : undefined}
+                title={disabled
+                  ? step.key === "path"
+                    ? "Choose a target before comparing routes."
+                    : "Choose a route before recording the decision."
+                  : step.blurb}
+                onClick={() => onSelect(step.key)}
+              >
+                <span>{index + 1}</span>
+                <strong>{step.key === "path" ? "Compare" : step.label}</strong>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
   );
 }

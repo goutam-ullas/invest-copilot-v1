@@ -1557,6 +1557,7 @@ export function DecisionRecordsSurface({ onOpenResearch }: {
       savedReads={savedReads}
       loading={loading}
       standalone
+      decisionOnly
       onOpenResearch={onOpenResearch}
       onRemoveRead={toggleWatch}
       onUpdateDecision={updateDecision}
@@ -1570,6 +1571,7 @@ function WatchSurface({
   savedReads,
   loading,
   standalone,
+  decisionOnly = false,
   onOpenResearch,
   onRemoveRead,
   onUpdateDecision,
@@ -1579,6 +1581,7 @@ function WatchSurface({
   savedReads: WatchlistItem[];
   loading: boolean;
   standalone: boolean;
+  decisionOnly?: boolean;
   onOpenResearch: (symbol: string) => void;
   onRemoveRead: (symbol: string) => void;
   onUpdateDecision: (decision: Decision, status: "quiet" | "revisited" | "resolved", outcome?: "retired" | null) => Promise<void>;
@@ -1589,22 +1592,25 @@ function WatchSurface({
   const needsAttention = (decision: Decision) => decision.state === "due" || (
     decision.state !== "resolved" && notificationsFor(decision).some((item) => item.status === "attention")
   );
-  const due = decisions.filter(needsAttention);
+  const visibleDecisions = decisionOnly ? userDecisions : decisions;
+  const due = visibleDecisions.filter(needsAttention);
   const quietUserDecisions = userDecisions.filter((decision) => decision.state === "open" && !needsAttention(decision));
   const resolvedUserDecisions = userDecisions.filter((decision) => decision.state === "resolved");
   const quietCompanyViews = companyViews.filter((decision) => !needsAttention(decision));
-  const hasAnything = decisions.length > 0 || savedReads.length > 0;
+  const hasAnything = decisionOnly ? userDecisions.length > 0 : decisions.length > 0 || savedReads.length > 0;
   const openDecisionCount = userDecisions.filter((decision) => decision.state === "open").length;
   const hasUserDecisions = userDecisions.length > 0;
-  const watchCoverage = [
-    userDecisions.length > 0 ? `${userDecisions.length} decision${userDecisions.length === 1 ? "" : "s"}` : null,
-    companyViews.length > 0 ? `${companyViews.length} company view${companyViews.length === 1 ? "" : "s"}` : null,
-    savedReads.length > 0 ? `${savedReads.length} supporting read${savedReads.length === 1 ? "" : "s"}` : null,
-  ].filter(Boolean).join(", ");
+  const watchCoverage = decisionOnly
+    ? `${openDecisionCount} active decision${openDecisionCount === 1 ? "" : "s"}`
+    : [
+      userDecisions.length > 0 ? `${userDecisions.length} decision${userDecisions.length === 1 ? "" : "s"}` : null,
+      companyViews.length > 0 ? `${companyViews.length} company view${companyViews.length === 1 ? "" : "s"}` : null,
+      savedReads.length > 0 ? `${savedReads.length} supporting read${savedReads.length === 1 ? "" : "s"}` : null,
+    ].filter(Boolean).join(", ");
   const scheduledCompanyViews = [...quietCompanyViews]
     .filter((decision) => Boolean(decision.revisit_by))
     .sort((a, b) => new Date(a.revisit_by!).getTime() - new Date(b.revisit_by!).getTime());
-  const nextScheduled = [...decisions]
+  const nextScheduled = [...visibleDecisions]
     .filter((decision) => Boolean(decision.revisit_by))
     .sort((a, b) => new Date(a.revisit_by!).getTime() - new Date(b.revisit_by!).getTime())[0] ?? null;
   const priorityCompanyViews = scheduledCompanyViews.slice(0, 3);
@@ -1624,7 +1630,9 @@ function WatchSurface({
       ? makeRankedInsight({
         id: "watch:no-portfolio-decision",
         headline: "No portfolio decision is being monitored yet.",
-        whyItMatters: `${companyViews.length} saved company view${companyViews.length === 1 ? " is" : "s are"} supporting research, not an authored target with conditions. Start from a portfolio priority when you are ready to create a decision record.`,
+        whyItMatters: decisionOnly
+          ? "Start from a portfolio priority, choose a target and route, then save the conditions that should bring the decision back."
+          : `${companyViews.length} saved company view${companyViews.length === 1 ? " is" : "s are"} supporting research, not an authored target with conditions. Start from a portfolio priority when you are ready to create a decision record.`,
         dimensions: { novelty: 0.82, materiality: 0.78, decisionLeverage: 0.92, confidence: 0.98, obviousness: 0.02 },
       })
     : nextScheduled
@@ -1641,7 +1649,7 @@ function WatchSurface({
         dimensions: { novelty: 0.78, materiality: 0.7, decisionLeverage: 0.86, confidence: 0.96, obviousness: 0.04 },
       });
 
-  const watchPriority = due[0] ?? nextScheduled ?? userDecisions[0] ?? companyViews[0] ?? null;
+  const watchPriority = due[0] ?? nextScheduled ?? userDecisions[0] ?? (decisionOnly ? null : companyViews[0]) ?? null;
   const openWatchPriority = () => {
     if (due.length === 0 && (!nextScheduled || !hasUserDecisions)) {
       window.location.hash = "strategy";
@@ -1662,7 +1670,7 @@ function WatchSurface({
       : "Set review dates";
 
   if (loading && !hasAnything) {
-    return <div style={{ padding: "28px 4px", color: "var(--muted)", fontSize: "0.85rem" }}>Loading what Dawo is watching…</div>;
+    return <div style={{ padding: "28px 4px", color: "var(--muted)", fontSize: "0.85rem" }}>{decisionOnly ? "Loading decision records…" : "Loading what Dawo is watching…"}</div>;
   }
 
   return (
@@ -1676,7 +1684,7 @@ function WatchSurface({
               ? watchInsight.whyItMatters
               : "Saved decisions keep the reason, target, accepted route, and conditions that should bring the decision back."}
           </p>
-          {hasAnything && <InsightFeedback insightId={watchInsight.id} surface="watch" score={watchInsight.score} />}
+          {hasAnything && !decisionOnly && <InsightFeedback insightId={watchInsight.id} surface="watch" score={watchInsight.score} />}
         </div>
         {hasAnything && (
           <button type="button" className="watchSurfacePrimaryAction" onClick={openWatchPriority}>
@@ -1688,7 +1696,7 @@ function WatchSurface({
       {!hasAnything ? (
         <div style={{ borderTop: "1px solid var(--border)", borderBottom: "1px solid var(--border)", padding: "22px 0", display: "grid", gap: 10, maxWidth: 680 }}>
           <strong style={{ color: "var(--text)", fontSize: "0.92rem" }}>Nothing is being monitored yet.</strong>
-          <span style={{ color: "var(--text-2)", fontSize: "0.8rem", lineHeight: 1.55 }}>Complete a decision in Plan and write what would change it. The record will appear here immediately.</span>
+          <span style={{ color: "var(--text-2)", fontSize: "0.8rem", lineHeight: 1.55 }}>Complete a decision and write what would change it. The record will appear here immediately.</span>
           <a href="#strategy" style={{ color: "var(--accent-text)", fontSize: "0.8rem", fontWeight: 700, justifySelf: "start" }}>Start a decision →</a>
         </div>
       ) : (
@@ -1710,21 +1718,23 @@ function WatchSurface({
               detail={hasUserDecisions ? "Based on saved decision review dates when available." : "A review date is added when a decision is recorded."}
             />
             <WatchStat
-              label="Monitored context"
-              value={watchCoverage || "Research only"}
-              detail="Only conditions attached to decisions are evaluated here; supporting reads keep their own research monitors."
+              label={decisionOnly ? "Active decisions" : "Monitored context"}
+              value={watchCoverage || (decisionOnly ? "None" : "Research only")}
+              detail={decisionOnly
+                ? "Only conditions attached to recorded portfolio decisions are evaluated here."
+                : "Only conditions attached to decisions are evaluated here; supporting reads keep their own research monitors."}
             />
           </section>
 
-          {due.length > 0 && <DecisionWatchGroup title="Needs attention" items={due} coverage={coverage} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />}
-          {quietUserDecisions.length > 0 && <DecisionWatchGroup title="Quiet decisions" items={quietUserDecisions} coverage={coverage} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />}
-          {resolvedUserDecisions.length > 0 && <DecisionWatchGroup title="Resolved decisions" items={resolvedUserDecisions} coverage={coverage} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />}
+          {due.length > 0 && <DecisionWatchGroup title="Needs review" items={due} coverage={coverage} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />}
+          {quietUserDecisions.length > 0 && <DecisionWatchGroup title="Watching" items={quietUserDecisions} coverage={coverage} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />}
+          {resolvedUserDecisions.length > 0 && <DecisionWatchGroup title="Resolved" items={resolvedUserDecisions} coverage={coverage} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />}
 
-          {priorityCompanyViews.length > 0 && (
+          {!decisionOnly && priorityCompanyViews.length > 0 && (
             <DecisionWatchGroup title="Next company checks" items={priorityCompanyViews} coverage={coverage} onOpenResearch={onOpenResearch} onUpdateDecision={onUpdateDecision} />
           )}
 
-          {remainingCompanyViews.length > 0 && (
+          {!decisionOnly && remainingCompanyViews.length > 0 && (
             <details style={{ borderTop: "1px solid var(--border)", paddingTop: 10 }}>
               <summary style={{ cursor: "pointer", color: "var(--text-2)", fontSize: "0.8rem", fontWeight: 700 }}>
                 Watched company views ({remainingCompanyViews.length})
@@ -1737,7 +1747,7 @@ function WatchSurface({
             </details>
           )}
 
-          <details style={{ borderTop: "1px solid var(--border)", paddingTop: 10 }}>
+          {!decisionOnly && <details style={{ borderTop: "1px solid var(--border)", paddingTop: 10 }}>
             <summary style={{ cursor: "pointer", color: "var(--text-2)", fontSize: "0.8rem", fontWeight: 700 }}>
               Supporting saved research ({savedReads.length})
             </summary>
@@ -1750,7 +1760,7 @@ function WatchSurface({
                 <p style={{ margin: 0, color: "var(--muted)", fontSize: "0.78rem", lineHeight: 1.5 }}>No supporting reads saved. Star a company read when it belongs with a decision you are monitoring.</p>
               )}
             </section>
-          </details>
+          </details>}
         </>
       )}
     </div>
