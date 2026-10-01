@@ -2339,14 +2339,18 @@ function PortfolioActiveDecisionLens({
   onAsk: () => void;
 }) {
   const copy = portfolioActiveDecisionCopy(candidate);
+  const wholePortfolioScope = candidate.type === "whole_mix";
   const symbols = candidate.symbols.map((symbol) => symbol.toUpperCase()).filter(Boolean).slice(0, 6);
+  const scopedSymbols = wholePortfolioScope
+    ? holdings.map((holding) => holding.symbol?.toUpperCase()).filter((symbol): symbol is string => Boolean(symbol))
+    : symbols;
   const bySymbol = new Map(holdings.map((holding) => [(holding.symbol || "").toUpperCase(), holding]));
   const selectedHoldings = symbols
     .map((symbol) => bySymbol.get(symbol))
     .filter((holding): holding is EnrichedHolding => Boolean(holding));
   const combinedValue = selectedHoldings.reduce((sum, holding) => sum + Number(holding.mkt_value || 0), 0);
   const combinedWeight = selectedHoldings.reduce((sum, holding) => sum + holdingWeightPct(holding, totalValue), 0);
-  const routeVisible = symbols.filter((symbol) => {
+  const routeVisible = scopedSymbols.filter((symbol) => {
     const split = taxSplitBySymbol?.[symbol];
     return split && (split.st !== 0 || split.lt !== 0);
   });
@@ -2356,15 +2360,17 @@ function PortfolioActiveDecisionLens({
     : candidate.weightPct != null
       ? pct(candidate.weightPct, 1)
       : "—";
-  const valueLabel = combinedValue > 0
+  const valueLabel = wholePortfolioScope && totalValue > 0
+    ? compactMoney(totalValue)
+    : combinedValue > 0
     ? compactMoney(combinedValue)
     : selectedHoldings.length === 0 && candidate.weightPct != null && totalValue > 0
       ? compactMoney((candidate.weightPct / 100) * totalValue)
       : "—";
-  const routeValue = symbols.length === 0
+  const routeValue = scopedSymbols.length === 0
     ? "—"
     : routeVisible.length > 0
-      ? `${routeVisible.length}/${symbols.length} visible`
+      ? `${routeVisible.length}/${scopedSymbols.length} visible`
       : "Check lots";
   const correlationPairs = portfolioCorrelationPairs(symbols, risk?.correlation_matrix);
   const averageCorrelation = correlationPairs.length > 0
@@ -2375,9 +2381,12 @@ function PortfolioActiveDecisionLens({
     : nextCandidate?.weightPct != null && totalValue > 0
       ? compactMoney((nextCandidate.weightPct / 100) * totalValue)
       : null;
+  const rankingScope = wholePortfolioScope
+    ? `the full ${valueLabel} portfolio`
+    : `${valueLabel} across ${symbols.length || 1} ${symbols.length === 1 ? "holding" : "holdings"}`;
   const rankingSummary = rank === 1
-    ? `${valueLabel} across ${symbols.length || 1} ${symbols.length === 1 ? "holding" : "holdings"} makes this the highest-leverage portfolio insight right now.${nextCandidate ? ` The next priority is ${nextCandidate.title}${nextValue ? ` at ${nextValue}` : ""}.` : ""}`
-    : `This is priority ${rank} because it affects ${valueLabel}${symbols.length > 1 ? ` across ${symbols.length} holdings` : ""}.${nextCandidate ? ` The next ranked insight is ${nextCandidate.title}${nextValue ? ` at ${nextValue}` : ""}.` : ""}`;
+    ? `${rankingScope} makes this the highest-leverage portfolio insight right now.${nextCandidate ? ` The next priority is ${nextCandidate.title}${nextValue ? ` at ${nextValue}` : ""}.` : ""}`
+    : `This is priority ${rank} because it affects ${rankingScope}.${nextCandidate ? ` The next ranked insight is ${nextCandidate.title}${nextValue ? ` at ${nextValue}` : ""}.` : ""}`;
 
   const openSymbol = (symbol: string) => {
     onOpenResearch(symbol, {
@@ -2393,7 +2402,9 @@ function PortfolioActiveDecisionLens({
         title: candidate.title,
         question: candidate.insight?.headline ?? candidate.reason,
         symbols,
-        current_weight: combinedWeight > 0
+        current_weight: wholePortfolioScope
+          ? 1
+          : combinedWeight > 0
           ? combinedWeight / 100
           : candidate.weightPct != null
             ? candidate.weightPct / 100
@@ -2429,10 +2440,13 @@ function PortfolioActiveDecisionLens({
           <details className="portfolioPriorityEvidenceSection" open>
             <summary>
               <span>What is inside this insight</span>
-              <strong>{symbols.length || 1} {symbols.length === 1 ? "name" : "names"}</strong>
+              <strong>{wholePortfolioScope ? holdings.length : symbols.length || 1} {wholePortfolioScope ? "holdings" : symbols.length === 1 ? "name" : "names"}</strong>
             </summary>
             <div className="portfolioPriorityEvidenceBody">
               <p>{candidate.reason}</p>
+              {wholePortfolioScope && selectedHoldings.length > 0 && (
+                <p className="portfolioPriorityEvidenceNote">Largest contributors shown below; the decision scope is the full portfolio.</p>
+              )}
               <div className="portfolioPriorityHoldingList">
                 {selectedHoldings.map((holding) => {
                   const symbol = holding.symbol.toUpperCase();
@@ -2448,36 +2462,38 @@ function PortfolioActiveDecisionLens({
             </div>
           </details>
 
-          <details className="portfolioPriorityEvidenceSection">
-            <summary>
-              <span>How the names relate</span>
-              <strong>{averageCorrelation != null ? `${averageCorrelation.toFixed(2)} average` : candidate.type === "theme_cluster" ? "Shared exposure" : "Portfolio context"}</strong>
-            </summary>
-            <div className="portfolioPriorityEvidenceBody">
-              {correlationPairs.length > 0 ? (
-                <>
-                  <div className="portfolioPriorityCorrelationList">
-                    {correlationPairs.slice(0, 6).map((pair) => (
-                      <div key={`${pair.first}-${pair.second}`}>
-                        <strong>{pair.first} + {pair.second}</strong>
-                        <span>{correlationRead(pair.correlation)}</span>
-                        <b className="rd-num">{pair.correlation.toFixed(2)}</b>
-                      </div>
-                    ))}
-                  </div>
+          {!wholePortfolioScope && (
+            <details className="portfolioPriorityEvidenceSection">
+              <summary>
+                <span>How the names relate</span>
+                <strong>{averageCorrelation != null ? `${averageCorrelation.toFixed(2)} average` : candidate.type === "theme_cluster" ? "Shared exposure" : "Portfolio context"}</strong>
+              </summary>
+              <div className="portfolioPriorityEvidenceBody">
+                {correlationPairs.length > 0 ? (
+                  <>
+                    <div className="portfolioPriorityCorrelationList">
+                      {correlationPairs.slice(0, 6).map((pair) => (
+                        <div key={`${pair.first}-${pair.second}`}>
+                          <strong>{pair.first} + {pair.second}</strong>
+                          <span>{correlationRead(pair.correlation)}</span>
+                          <b className="rd-num">{pair.correlation.toFixed(2)}</b>
+                        </div>
+                      ))}
+                    </div>
+                    <p>
+                      Daily-return correlation uses {risk?.days_used ? `${risk.days_used} trading days` : "the available overlapping price history"}. Theme exposure identifies the shared source of portfolio concentration; correlation adds how the names have moved together.
+                    </p>
+                  </>
+                ) : (
                   <p>
-                    Daily-return correlation uses {risk?.days_used ? `${risk.days_used} trading days` : "the available overlapping price history"}. Theme exposure identifies the shared source of portfolio concentration; correlation adds how the names have moved together.
+                    {candidate.type === "theme_cluster"
+                      ? "The shared theme exposure is available now. Daily-return relationships will appear here when enough overlapping price history is available."
+                      : "This priority is based on portfolio impact and evidence state rather than a multi-name relationship."}
                   </p>
-                </>
-              ) : (
-                <p>
-                  {candidate.type === "theme_cluster"
-                    ? "The shared theme exposure is available now. Daily-return relationships will appear here when enough overlapping price history is available."
-                    : "This priority is based on portfolio impact and evidence state rather than a multi-name relationship."}
-                </p>
-              )}
-            </div>
-          </details>
+                )}
+              </div>
+            </details>
+          )}
 
           <details className="portfolioPriorityEvidenceSection">
             <summary>

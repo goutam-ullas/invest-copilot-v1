@@ -372,6 +372,32 @@ def test_lots_about_to_turn_long_term_are_surfaced(db_engine):
     assert 0 < crossing[0]["days_to_long_term"] <= 20
 
 
+def test_lots_about_to_turn_long_term_stay_scoped_to_the_selected_route(db_engine):
+    created = plan_engine.create_plan(USER, ACCOUNT, residence="us")
+    plan_id = created["plan"]["id"]
+    plan_engine.set_target(
+        USER,
+        plan_id,
+        {
+            "weights": {"global_equity": 0.8, "nominal_bonds": 0.2},
+            "position_targets": {"EMPLOYER": 0.5},
+        },
+        "Reduce employer dependence while keeping the overall asset mix.",
+    )
+    soon = (path_engine._today() - timedelta(days=path_engine.US_LONG_TERM_DAYS - 20)).isoformat()
+    with db_engine.connect() as conn:
+        _seed_lots(conn, [
+            ("employer-nearly", "EMPLOYER", 1000, 30.0, soon),
+            ("unrelated-nearly", "VWRL", 200, 80.0, soon),
+        ])
+        conn.commit()
+
+    result = path_engine.compute_path(USER, plan_id)
+
+    assert result["ok"] is True
+    assert [lot["lot_id"] for lot in result["lots_approaching_long_term"]] == ["employer-nearly"]
+
+
 def test_already_at_target_says_so_rather_than_inventing_trades(tmp_path, monkeypatch):
     """A position that already matches the point needs no route.
 

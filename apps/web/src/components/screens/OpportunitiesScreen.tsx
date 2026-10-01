@@ -58,6 +58,7 @@ import {
   primaryDecisionNotification,
   type DecisionWatchNotification,
 } from "@/lib/decisionWatch";
+import { rememberDecisionWorkspace, type DecisionWorkspaceAction } from "@/lib/decisionWorkspace";
 
 export type OppView = "ideas" | "themes" | "saved" | "sectors" | "macro" | "ipo";
 
@@ -208,11 +209,13 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
     const result = await updateDecisionRecordStatus(decision.plan_id, {
       status,
       outcome: outcome ?? null,
+      decision_id: decision.record_id ?? null,
+      decision_key: decision.decision_key ?? null,
       note: status === "quiet"
-        ? "Reviewed in Watch; the decision still holds."
+        ? "Reviewed in Decisions; the decision still holds."
         : status === "revisited"
-          ? "Reopened from Watch for revision."
-          : "Retired from Watch.",
+          ? "Reopened from Decisions for revision."
+          : "Retired from Decisions.",
     });
     const current = result.current;
     setDecisionItems((items) => items.map((item) => item.id === decision.id ? {
@@ -290,7 +293,6 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
             onSelect={(v) => selectView(v as OppView)}
             items={[
               { key: "ideas" as OppView, label: "Stocks", hint: "A company you arrived with" },
-              { key: "saved" as OppView, label: "Watch", hint: "Saved decisions, review dates, triggers, and supporting reads" },
             ]}
           />
           <details style={{ marginLeft: "auto", alignSelf: "center", position: "relative" }}>
@@ -1497,6 +1499,71 @@ function WatchStat({ label, value, detail, tone = "neutral" }: {
   );
 }
 
+export function DecisionRecordsSurface({ onOpenResearch }: {
+  onOpenResearch: (symbol: string) => void;
+}) {
+  const { watched, toggle: toggleWatch } = useWatchlist();
+  const [decisions, setDecisions] = useState<Decision[]>([]);
+  const [coverage, setCoverage] = useState<ConvictionCoverage | null>(null);
+  const [savedReads, setSavedReads] = useState<WatchlistItem[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const [recordResult, coverageResult, readsResult] = await Promise.allSettled([
+      getDecisionRecord(),
+      getConvictionCoverage(),
+      watchlistGet(),
+    ]);
+    setDecisions(recordResult.status === "fulfilled" ? recordResult.value?.decisions ?? [] : []);
+    setCoverage(coverageResult.status === "fulfilled" ? coverageResult.value : null);
+    setSavedReads(readsResult.status === "fulfilled" ? readsResult.value?.items ?? [] : []);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { void load(); }, [load, watched]);
+
+  const updateDecision = useCallback(async (
+    decision: Decision,
+    status: "quiet" | "revisited" | "resolved",
+    outcome?: "retired" | null,
+  ) => {
+    if (decision.plan_id == null) throw new Error("This saved view does not have a Decision Record yet.");
+    await updateDecisionRecordStatus(decision.plan_id, {
+      status,
+      outcome: outcome ?? null,
+      decision_id: decision.record_id ?? null,
+      decision_key: decision.decision_key ?? null,
+      note: status === "quiet"
+        ? "Reviewed in Decisions; the decision still holds."
+        : status === "revisited"
+          ? "Reopened from Decisions for revision."
+          : "Retired from Decisions.",
+    });
+    await load();
+    trackEvent("decision_record_status_changed", {
+      plan_id: decision.plan_id,
+      decision_id: decision.record_id ?? null,
+      decision_key: decision.decision_key ?? null,
+      status,
+      outcome: outcome ?? null,
+    });
+  }, [load]);
+
+  return (
+    <WatchSurface
+      decisions={decisions}
+      coverage={coverage}
+      savedReads={savedReads}
+      loading={loading}
+      standalone
+      onOpenResearch={onOpenResearch}
+      onRemoveRead={toggleWatch}
+      onUpdateDecision={updateDecision}
+    />
+  );
+}
+
 function WatchSurface({
   decisions,
   coverage,
@@ -1527,7 +1594,8 @@ function WatchSurface({
   const resolvedUserDecisions = userDecisions.filter((decision) => decision.state === "resolved");
   const quietCompanyViews = companyViews.filter((decision) => !needsAttention(decision));
   const hasAnything = decisions.length > 0 || savedReads.length > 0;
-  const openCount = decisions.filter((decision) => decision.state === "open").length;
+  const openDecisionCount = userDecisions.filter((decision) => decision.state === "open").length;
+  const hasUserDecisions = userDecisions.length > 0;
   const watchCoverage = [
     userDecisions.length > 0 ? `${userDecisions.length} decision${userDecisions.length === 1 ? "" : "s"}` : null,
     companyViews.length > 0 ? `${companyViews.length} company view${companyViews.length === 1 ? "" : "s"}` : null,
@@ -1552,23 +1620,30 @@ function WatchSurface({
         : due[0]?.revisit_conditions?.[0] ?? due[0]?.revisit_condition ?? "The saved reason or target may no longer fit the latest evidence.",
       dimensions: { novelty: 0.96, materiality: 0.9, decisionLeverage: 1, confidence: 0.92, obviousness: 0 },
     })
+    : !hasUserDecisions
+      ? makeRankedInsight({
+        id: "watch:no-portfolio-decision",
+        headline: "No portfolio decision is being monitored yet.",
+        whyItMatters: `${companyViews.length} saved company view${companyViews.length === 1 ? " is" : "s are"} supporting research, not an authored target with conditions. Start from a portfolio priority when you are ready to create a decision record.`,
+        dimensions: { novelty: 0.82, materiality: 0.78, decisionLeverage: 0.92, confidence: 0.98, obviousness: 0.02 },
+      })
     : nextScheduled
       ? makeRankedInsight({
         id: `watch:next:${nextScheduled.id}`,
-        headline: `No condition crossed. ${nextScheduled.symbol === "PORTFOLIO" ? "The portfolio decision" : nextScheduled.symbol} is the next scheduled review on ${formatWatchDate(nextScheduled.revisit_by!)}.`,
+        headline: `No saved record condition crossed. ${nextScheduled.symbol === "PORTFOLIO" ? "The portfolio decision" : nextScheduled.symbol} is the next scheduled review on ${formatWatchDate(nextScheduled.revisit_by!)}.`,
         whyItMatters: nextScheduled.revisit_conditions?.[0] ?? nextScheduled.revisit_condition ?? "The record remains valid until that review or an observable condition changes.",
         dimensions: { novelty: 0.72, materiality: 0.68, decisionLeverage: 0.78, confidence: 0.94, obviousness: 0.08 },
       })
       : makeRankedInsight({
         id: "watch:no-scheduled-review",
-        headline: `No condition crossed, but none of the ${openCount} open records has a scheduled review date.`,
+        headline: `No saved decision condition crossed, but none of the ${openDecisionCount} open decision records has a scheduled review date.`,
         whyItMatters: "The monitors can catch observable conditions, but time-based decisions may remain quiet indefinitely unless a review date is recorded.",
         dimensions: { novelty: 0.78, materiality: 0.7, decisionLeverage: 0.86, confidence: 0.96, obviousness: 0.04 },
       });
 
   const watchPriority = due[0] ?? nextScheduled ?? userDecisions[0] ?? companyViews[0] ?? null;
   const openWatchPriority = () => {
-    if (due.length === 0 && !nextScheduled) {
+    if (due.length === 0 && (!nextScheduled || !hasUserDecisions)) {
       window.location.hash = "strategy";
       return;
     }
@@ -1580,6 +1655,8 @@ function WatchSurface({
   };
   const watchActionLabel = due.length > 0
     ? "Review due record"
+    : !hasUserDecisions
+      ? "Start a decision"
     : nextScheduled
       ? "Open next record"
       : "Set review dates";
@@ -1592,7 +1669,7 @@ function WatchSurface({
     <div className="watchSurface" style={{ marginTop: standalone ? 24 : 14 }}>
       <header className="watchSurfaceHeader">
         <div className="watchSurfaceHeaderCopy">
-          <div className="watchSurfaceKicker">{standalone ? "Watch" : "Decision watch"}</div>
+          <div className="watchSurfaceKicker">{standalone ? "Monitor" : "Decision monitor"}</div>
           <h1>{hasAnything ? watchInsight.headline : "Turn a decision into something Dawo can watch."}</h1>
           <p>
             {hasAnything
@@ -1612,26 +1689,30 @@ function WatchSurface({
         <div style={{ borderTop: "1px solid var(--border)", borderBottom: "1px solid var(--border)", padding: "22px 0", display: "grid", gap: 10, maxWidth: 680 }}>
           <strong style={{ color: "var(--text)", fontSize: "0.92rem" }}>Nothing is being monitored yet.</strong>
           <span style={{ color: "var(--text-2)", fontSize: "0.8rem", lineHeight: 1.55 }}>Complete a decision in Plan and write what would change it. The record will appear here immediately.</span>
-          <a href="#plan" style={{ color: "var(--accent-text)", fontSize: "0.8rem", fontWeight: 700, justifySelf: "start" }}>Start a decision →</a>
+          <a href="#strategy" style={{ color: "var(--accent-text)", fontSize: "0.8rem", fontWeight: 700, justifySelf: "start" }}>Start a decision →</a>
         </div>
       ) : (
         <>
           <section className="watchSummaryGrid" aria-label="Watch summary">
             <WatchStat
               label="Check result"
-              value={due.length > 0 ? `${due.length} due` : "All quiet"}
-              detail={due.length > 0 ? "At least one record has crossed a revisit condition." : `${openCount} open record${openCount === 1 ? "" : "s"} still hold.`}
+              value={due.length > 0 ? `${due.length} due` : hasUserDecisions ? "Decision checks quiet" : "No decision records"}
+              detail={due.length > 0
+                ? "At least one saved record has crossed a revisit condition."
+                : hasUserDecisions
+                  ? `No saved decision condition crossed across ${openDecisionCount} open decision${openDecisionCount === 1 ? "" : "s"}.`
+                  : `${companyViews.length} company view${companyViews.length === 1 ? " is" : "s are"} saved as supporting research.`}
               tone={due.length > 0 ? "warn" : "good"}
             />
             <WatchStat
-              label="Next review"
-              value={nextWatchDate(decisions)}
-              detail="Based on saved revisit dates when available."
+              label="Next decision review"
+              value={hasUserDecisions ? nextWatchDate(userDecisions) : "Not scheduled"}
+              detail={hasUserDecisions ? "Based on saved decision review dates when available." : "A review date is added when a decision is recorded."}
             />
             <WatchStat
               label="Monitored context"
               value={watchCoverage || "Research only"}
-              detail="Decisions are first-class; saved reads stay as supporting material."
+              detail="Only conditions attached to decisions are evaluated here; supporting reads keep their own research monitors."
             />
           </section>
 
@@ -1725,6 +1806,68 @@ function DecisionWatchRow({ decision, coverage, onOpenResearch, onUpdateDecision
       : [];
   const open = () => {
     if (isPolicy) {
+      const evidence = decision.evidence && typeof decision.evidence === "object" ? decision.evidence : {};
+      const scope = evidence.decision_scope && typeof evidence.decision_scope === "object"
+        ? evidence.decision_scope as Record<string, any>
+        : {};
+      const impact = evidence.live_decision_impact && typeof evidence.live_decision_impact === "object"
+        ? evidence.live_decision_impact as Record<string, any>
+        : {};
+      const acceptedRoute = evidence.accepted_route && typeof evidence.accepted_route === "object"
+        ? evidence.accepted_route as Record<string, any>
+        : {};
+      const symbol = decision.symbol && decision.symbol !== "PORTFOLIO"
+        ? decision.symbol.toUpperCase()
+        : typeof impact.symbol === "string"
+          ? impact.symbol.toUpperCase()
+          : null;
+      const symbols = Array.isArray(scope.symbols)
+        ? scope.symbols.map((item: unknown) => String(item).toUpperCase()).filter(Boolean)
+        : symbol
+          ? [symbol]
+          : [];
+      const candidateType = typeof scope.candidate_type === "string"
+        ? scope.candidate_type
+        : symbol
+          ? "single_name"
+          : "whole_mix";
+      const candidateId = typeof scope.candidate_id === "string" && scope.candidate_id
+        ? scope.candidate_id
+        : symbol
+          ? `single:${symbol}`
+          : "mix:whole";
+      const rawAction = String(decision.action || "").toLowerCase();
+      const action: DecisionWorkspaceAction = rawAction === "trim" || rawAction === "reduce"
+        ? "reduce"
+        : rawAction === "add" || rawAction === "increase"
+          ? "increase"
+          : rawAction === "hold" || rawAction === "keep"
+            ? "hold"
+            : candidateType === "whole_mix" || candidateType === "theme_cluster" || candidateType === "risk_driver"
+              ? "reshape"
+              : null;
+      rememberDecisionWorkspace({
+        candidateId,
+        candidateType,
+        targetKind: scope.target_kind === "cluster" || scope.target_kind === "portfolio_mix" || scope.target_kind === "research"
+          ? scope.target_kind
+          : symbol
+            ? "position"
+            : "portfolio_mix",
+        title: typeof scope.title === "string" && scope.title
+          ? scope.title
+          : recordSummary?.statement || (symbol ? `${symbol} decision` : "Portfolio decision"),
+        question: decision.reason || recordSummary?.statement || "Review the saved decision against the latest portfolio and evidence.",
+        symbols,
+        symbol,
+        stage: "tracking",
+        action,
+        currentWeight: numberOrNull(scope.current_weight) ?? numberOrNull(impact.current_weight),
+        targetWeight: numberOrNull(scope.target_weight) ?? numberOrNull(impact.target_weight) ?? (symbol ? numberOrNull(decision.target?.position_targets?.[symbol]) : null),
+        replacementMode: typeof impact.replacement_mode === "string" ? impact.replacement_mode : null,
+        routeYears: numberOrNull(acceptedRoute.years),
+        hasRecord: true,
+      });
       window.location.hash = "plan";
       return;
     }
@@ -1770,6 +1913,20 @@ function DecisionWatchRow({ decision, coverage, onOpenResearch, onUpdateDecision
         </div>
         {isPolicy && primaryNotification && (
           <DecisionConditionAlert notification={primaryNotification} count={notifications.length} />
+        )}
+        {isPolicy && (decision.events?.length ?? 0) > 0 && (
+          <details className="decisionRecordTimeline">
+            <summary>History · {decision.events?.length}</summary>
+            <ol>
+              {decision.events?.slice(0, 6).map((event, index) => (
+                <li key={`${event.at ?? "event"}-${index}`}>
+                  <span>{event.type === "reviewed" ? "Reviewed" : event.type === "reopened" ? "Reopened" : event.type === "resolved" ? "Resolved" : event.type === "revised" ? "New version" : "Recorded"}</span>
+                  <strong>{event.note || event.status || "Decision updated"}</strong>
+                  {event.at && <time dateTime={event.at}>{formatWatchDate(event.at)}</time>}
+                </li>
+              ))}
+            </ol>
+          </details>
         )}
       </div>
       <div style={{ display: "grid", gap: 7, justifyItems: "end", marginLeft: "auto" }}>

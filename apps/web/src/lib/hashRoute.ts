@@ -6,7 +6,8 @@
  *   `#analysis`             → { screen: "portfolio" }  (legacy alias)
  *   `#research`             → { screen: "opportunities" }  (legacy alias)
  *   `#research/stocks`      → { screen: "opportunities", researchTab: "stocks" }
- *   `#watch`                → { screen: "opportunities", researchTab: "saved" }
+ *   `#watch`                → { screen: "strategy" }  (legacy alias for Decisions > Monitor)
+ *   `#decisions/monitor`    → { screen: "strategy" }
  *   `#strategy`             → { screen: "strategy" }
  *   `#tax-cost-map`         → { screen: "strategy" }  (Plan opens focused map)
  *   `#deploy`               → { screen: "strategy" }  (legacy alias; deploy planner hidden)
@@ -100,14 +101,14 @@ export function parseHash(raw?: string): HashState {
   // to break a URL somebody may already have open — and this one has now been
   // renamed twice, which is the argument for accepting both rather than
   // chasing whichever is current.
-  if (h === "strategy" || h === "plan" || h === TAX_COST_MAP_HASH || h === "deploy") {
+  if (h === "strategy" || h === "plan" || h === "decisions/monitor" || h === "strategy/monitor" || h === TAX_COST_MAP_HASH || h === "deploy") {
     return { screen: "strategy", symbol: null, researchTab: null };
   }
   if (h === "markets") {
     return { screen: "opportunities", symbol: null, researchTab: "macro" };
   }
   if (h === "watch") {
-    return { screen: "opportunities", symbol: null, researchTab: "saved" };
+    return { screen: "strategy", symbol: null, researchTab: null };
   }
   if (h === "portfolio" || h === "opportunities" || h === "updates") {
     // 2026-06-14 — `#updates` restored as a real route (the de-gamified

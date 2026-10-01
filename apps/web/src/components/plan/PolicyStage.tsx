@@ -154,9 +154,19 @@ export function PolicyStage({
 
   React.useEffect(() => {
     let cancelled = false;
-    getIps(plan.id)
+    getIps(plan.id, { decisionKey: decisionCandidate?.id ?? null })
       .then((res) => {
-        if (cancelled || !res) return;
+        if (cancelled) return;
+        if (!res) {
+          setIps(null);
+          setRationale(plan.rationale?.trim() === ROUTE_INPUT_RATIONALE ? "" : plan.rationale ?? "");
+          setDrift(5);
+          setCadence("annual");
+          setRevisit([]);
+          setConditionPurposes({});
+          setPersonalNote("");
+          return;
+        }
         setIps(res);
         setRationale(res.current.rationale?.trim() === ROUTE_INPUT_RATIONALE ? "" : res.current.rationale);
         setDrift(res.current.drift_band_pct ?? 5);
@@ -173,7 +183,7 @@ export function PolicyStage({
       })
       .catch(() => undefined);
     return () => { cancelled = true; };
-  }, [plan.id]);
+  }, [decisionCandidate?.id, plan.id, plan.rationale]);
 
   React.useEffect(() => {
     if (mode !== "target" || nameLimit == null || plan.target?.weights) return;
@@ -187,6 +197,7 @@ export function PolicyStage({
   }, [mode, nameLimit, plan.account_id, plan.target?.weights]);
 
   const target = plan.target;
+  const preservesCurrentMix = Boolean(target?.name?.startsWith("Current portfolio mix (preserved)"));
   const hasTarget = Boolean(target?.weights || pendingMix?.weights);
   const tooShort = rationale.trim().length < 12 || rationale.trim() === ROUTE_INPUT_RATIONALE;
   const needsRevisit = revisit.length === 0;
@@ -506,9 +517,10 @@ export function PolicyStage({
     setSaving(true);
     setError(null);
     try {
+      let savedPlan: TransitionPlan | null = null;
       if (pendingMix?.weights) {
         const saved = await setTransitionTarget(plan.id, payload, routeInputRationale());
-        onSaved(saved.plan);
+        savedPlan = saved.plan;
       }
       if (ips || nameLimit != null) {
         setIps(await commitIps(plan.id, {
@@ -517,8 +529,10 @@ export function PolicyStage({
           single_name_limit_pct: nameLimit,
           review_cadence: cadence,
           revisit,
+          evidence: decisionEvidence(),
         }));
       }
+      if (savedPlan) onSaved(savedPlan);
       trackEvent("target_committed", { plan_id: plan.id, scope: pendingMix?.weights ? "whole_mix" : "policy_limit", has_name_limit: nameLimit != null });
       onNext?.();
     } catch (err) {
@@ -538,14 +552,15 @@ export function PolicyStage({
         { weights: currentMix.weights, label: "Current mix" },
         routeInputRationale(),
       );
-      onSaved(saved.plan);
       setIps(await commitIps(plan.id, {
         rationale: routeInputRationale(),
         drift_band_pct: drift,
         single_name_limit_pct: nameLimit,
         review_cadence: cadence,
         revisit,
+        evidence: decisionEvidence(),
       }));
+      onSaved(saved.plan);
       trackEvent("target_committed", { plan_id: plan.id, scope: "portfolio_limit", has_name_limit: true });
       onNext?.();
     } catch (err) {
@@ -560,6 +575,7 @@ export function PolicyStage({
     setSaving(true);
     setError(null);
     try {
+      let savedPlan: TransitionPlan | null = null;
       // A mix carried in from the lab becomes the plan's target first —
       // otherwise the statement would describe a mix the plan never recorded.
       const payload = targetPayload();
@@ -569,7 +585,7 @@ export function PolicyStage({
           payload,
           rationale.trim(),
         );
-        onSaved(saved.plan);
+        savedPlan = saved.plan;
       }
       setIps(await commitIps(plan.id, {
         rationale: rationale.trim(),
@@ -579,6 +595,7 @@ export function PolicyStage({
         revisit,
         evidence: decisionEvidence(),
       }));
+      if (savedPlan) onSaved(savedPlan);
       trackEvent("decision_saved", {
         plan_id: plan.id,
         revisit_count: revisit.length,
@@ -676,7 +693,10 @@ export function PolicyStage({
               {target?.source === "researched_point" && target.name && (
                 <Caveat>Taken from the researched point “{target.name}”.</Caveat>
               )}
-              {(pendingMix || target?.source === "lab_mix") && (
+              {preservesCurrentMix && (
+                <Caveat>The asset mix is carried forward from the current portfolio so the named target can be priced. It is not a new allocation choice.</Caveat>
+              )}
+              {!preservesCurrentMix && (pendingMix || target?.source === "lab_mix") && (
                 <Caveat>This is the mix you chose or confirmed; Dawo did not select it.</Caveat>
               )}
             </div>
@@ -809,7 +829,10 @@ export function PolicyStage({
                   {target?.source === "researched_point" && target.name && (
                     <Caveat>Taken from the researched point “{target.name}”.</Caveat>
                   )}
-                  {(pendingMix || target?.source === "lab_mix") && (
+                  {preservesCurrentMix && (
+                    <Caveat>The asset mix is carried forward from the current portfolio so the named target can be priced. It is not a new allocation choice.</Caveat>
+                  )}
+                  {!preservesCurrentMix && (pendingMix || target?.source === "lab_mix") && (
                     <Caveat>This is the mix you chose or confirmed; Dawo did not select it.</Caveat>
                   )}
                 </>
@@ -1050,10 +1073,10 @@ export function PolicyStage({
             : needsRevisit
               ? "Add one condition that would bring you back."
               : hasDecisionRecord
-                ? "Saved. The watch list uses these conditions."
+                ? "Saved. Monitor uses these conditions."
                 : needsRouteChoice
                   ? "Choose the route you are accepting before saving."
-                  : "Ready to save and watch."}
+                  : "Ready to save and monitor."}
         </span>
       </div>
 
@@ -1182,7 +1205,7 @@ function PolicyContextCard({
           <div style={{ ...TYPE.caption, lineHeight: 1.55, maxWidth: "70ch" }}>
             {mode === "target"
               ? "These are the portfolio facts the target should respect before Dawo prices the route."
-              : "These are the route and portfolio facts the saved decision should explain, so the watch list is not generic."}
+              : "These are the route and portfolio facts the saved decision should explain, so Monitor is specific to this decision."}
           </div>
         </div>
         <div style={{ display: "grid", gap: 8 }}>
@@ -1363,7 +1386,7 @@ function DecisionRecordPreview({
               : route?.already_at_target ? "Hold with no trade." : "Hold and the available route choices."}
           />
           <div className="decisionRecordWatchPreview">
-            <div style={TYPE.microLabel}>Watch conditions</div>
+            <div style={TYPE.microLabel}>Monitor conditions</div>
             {watchLines.length > 0 ? watchLines.slice(0, 3).map((line) => <p key={line}>{line}</p>) : (
               <p className="is-needed">Add at least one condition below so Dawo knows what should bring this record back.</p>
             )}

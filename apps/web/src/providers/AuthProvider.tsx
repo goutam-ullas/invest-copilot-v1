@@ -36,9 +36,23 @@ export function useAuth() {
   return useContext(AuthContext);
 }
 
-/** Locale defaults — US-stock-only platform, always USD regardless of browser locale. */
 function _detectDefaults(): { country_code: string; display_currency: string; locale: string } {
-  return { country_code: "US", display_currency: "USD", locale: "en-US" };
+  const locale = typeof navigator !== "undefined" ? navigator.language || "en-US" : "en-US";
+  let country = "US";
+  try { country = new Intl.Locale(locale).region || "US"; } catch { /* keep the safe default */ }
+  const currencyByCountry: Record<string, string> = {
+    US: "USD", GB: "GBP", DE: "EUR", FR: "EUR", NL: "EUR", IE: "EUR",
+    AT: "EUR", BE: "EUR", ES: "EUR", IT: "EUR", PT: "EUR", FI: "EUR",
+    LU: "EUR", CH: "CHF", CA: "CAD", AU: "AUD", NZ: "NZD", JP: "JPY",
+    SG: "SGD", HK: "HKD", IN: "INR", SE: "SEK", DK: "DKK", NO: "NOK",
+  };
+  const supported = new Set([
+    "US", "GB", "DE", "FR", "NL", "IE", "AT", "BE", "ES", "IT", "PT",
+    "FI", "LU", "CH", "CA", "AU", "NZ", "JP", "SG", "HK", "IN", "SE",
+    "DK", "NO", "PL", "CZ", "GR", "HU", "RO", "AE", "ZA", "BR", "MX",
+  ]);
+  const countryCode = supported.has(country) ? country : "US";
+  return { country_code: countryCode, display_currency: currencyByCountry[countryCode] || "USD", locale };
 }
 
 export function AuthProvider({ children, skipRedirect = false }: { children: ReactNode; skipRedirect?: boolean }) {

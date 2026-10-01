@@ -134,7 +134,7 @@ export function DecisionBrief({
       : { label: "Research read", value: impact.evidence.label, detail: impact.evidence.driverLabel ?? impact.evidence.detail },
     destination: { label: "Destination", value: impact.replacement.label, detail: impact.replacement.read },
     route: { label: "Route", value: routeText, detail: routeChoice?.exposureNote ?? null },
-    watch: { label: "Watch record", value: hasRecord ? "Saved" : "Not saved yet", detail: hasRecord ? "Reason and revisit conditions are on file" : "Save the reason and what would change it" },
+    watch: { label: "Monitor", value: hasRecord ? "Active" : "Not saved yet", detail: hasRecord ? "Reason and revisit conditions are on file" : "Save the reason and what would change it" },
   };
   const visibleFacts = stage === "lab"
     ? [facts.scope, facts.risk, facts.research, facts.cost]

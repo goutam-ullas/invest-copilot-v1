@@ -188,7 +188,7 @@ function RouteDecisionSummary({ path, currency }: { path: TransitionPath; curren
           </div>
         )}
         <div style={{ fontSize: "0.76rem", color: "var(--text-2)", lineHeight: 1.55, maxWidth: "72ch" }}>
-          Save & Watch should record why this trade-off is acceptable and which fact would make you reopen it.
+          The decision record should explain why this trade-off is acceptable and which fact should reopen it in Monitor.
         </div>
       </div>
     </Card>
@@ -278,6 +278,7 @@ export function PathStage({
   }
 
   const routeNarrative = routeNarrativeFor(path, currency);
+  const hasNamedPositionTarget = Object.keys(path.gap.position_targets ?? {}).length > 0;
   const { requiredContribution, months: contributionMonths } = contributionRouteMath(path.gap, monthlyContribution);
   const contributionChoice: RouteChoice | null = requiredContribution != null && requiredContribution > 1
     ? {
@@ -325,8 +326,8 @@ export function PathStage({
           </div>
           {path.gap.name_reductions && path.gap.name_reductions.length > 0 && (
             <div style={{ fontSize: "0.8rem", color: "var(--muted)", lineHeight: 1.5 }}>
-              {Object.keys(path.gap.position_targets ?? {}).length > 0
-                ? `${path.gap.name_reductions.length === 1 ? "The selected holding moves" : "The selected holdings move"} to the exact position target before the asset mix is measured.`
+              {hasNamedPositionTarget
+                ? `${path.gap.name_reductions.length === 1 ? "The selected holding moves" : "The selected holdings move"} to the exact position target. The offsetting sleeve row shows where those proceeds remain inside the preserved portfolio mix.`
                 : `${path.gap.name_reductions.length === 1 ? "One name is" : `${path.gap.name_reductions.length} names are`} above the ${pct(path.gap.single_name_limit ?? 0, 0)} portfolio-wide limit; they come down to it first.`}
             </div>
           )}
@@ -334,7 +335,13 @@ export function PathStage({
             {[...(path.gap.name_reductions ?? []), ...path.gap.legs].map((leg) => (
               <div key={leg.asset_class} style={{ display: "grid", gap: 6 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13.5 }}>
-                  <span style={{ color: "var(--text)" }}>{leg.label ?? SLEEVE_LABELS[leg.asset_class] ?? leg.asset_class}</span>
+                  <span style={{ color: "var(--text)" }}>
+                    {leg.label ?? (
+                      hasNamedPositionTarget && leg.delta_value > 0
+                        ? `Remaining ${String(SLEEVE_LABELS[leg.asset_class] ?? leg.asset_class).toLowerCase()} sleeve`
+                        : SLEEVE_LABELS[leg.asset_class] ?? leg.asset_class
+                    )}
+                  </span>
                   <span style={{ fontVariantNumeric: "tabular-nums", color: "var(--text-2)" }}>
                     {pct(leg.current_weight)} → {pct(leg.target_weight)}
                     <span
@@ -583,7 +590,7 @@ export function PathStage({
         </button>
         {!selectedRouteId && (
           <span style={{ fontSize: "0.76rem", color: "var(--text-2)", lineHeight: 1.5 }}>
-            Pick the route you would accept so Save & Watch records the actual trade-off.
+            Pick the route you would accept so the decision record captures the actual trade-off.
           </span>
         )}
       </div>

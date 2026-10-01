@@ -19,9 +19,9 @@ import { VIEW_TITLES } from "@/components/views/viewTitles";
 // on without being taught the vocabulary first.
 export const STAGES = [
   { key: "lab", label: "Understand", blurb: "See why this decision matters in your portfolio" },
-  { key: "target", label: "Decide", blurb: "Choose the position size or portfolio mix you intend" },
-  { key: "path", label: "Compare", blurb: "Compare tax, timing, and exposure trade-offs" },
-  { key: "tracking", label: "Record & watch", blurb: "Save why and what should bring you back" },
+  { key: "target", label: "Target", blurb: "Choose the position size or portfolio mix you intend" },
+  { key: "path", label: "Route", blurb: "Compare tax, timing, and exposure trade-offs" },
+  { key: "tracking", label: "Record", blurb: "Save why and what should bring you back" },
 ] as const;
 
 export type StageKey = (typeof STAGES)[number]["key"];
@@ -30,12 +30,16 @@ export function StageRail({
   active,
   reached,
   hasTarget,
+  monitorActive = false,
   onSelect,
+  onMonitor,
 }: {
   active: StageKey;
   reached: StageKey;
   hasTarget: boolean;
+  monitorActive?: boolean;
   onSelect: (stage: StageKey) => void;
+  onMonitor?: () => void;
 }) {
   const reachedIndex = STAGES.findIndex((s) => s.key === reached);
 
@@ -45,9 +49,9 @@ export function StageRail({
          this said another — exactly the drift VIEW_TITLES exists to prevent,
          reintroduced by hardcoding one of them. */
       title={VIEW_TITLES.plan}
-      active={active}
-      onSelect={(key) => onSelect(key as StageKey)}
-      items={STAGES.map((stage, index) => {
+      active={monitorActive ? "monitor" : active}
+      onSelect={(key) => key === "monitor" ? onMonitor?.() : onSelect(key as StageKey)}
+      items={[...STAGES.map((stage, index) => {
         // The one gate that survives the move to a shared nav, and the only
         // one that should: a path to a target nobody has chosen is not a
         // screen anyone can render.
@@ -59,10 +63,15 @@ export function StageRail({
           hint: gated
             ? "Choose the intended size or mix first; there is nothing to compare yet."
             : stage.key === "lab" && !hasTarget
-              ? "Review the evidence, then choose a target to unlock Compare and Record & watch."
+              ? "Review the evidence, then choose a target to unlock Route and Record."
               : stage.blurb,
         };
-      })}
+      }), {
+        key: "monitor" as const,
+        label: "Monitor",
+        disabled: false,
+        hint: "Review active, due, and resolved decisions",
+      }]}
     />
   );
 }

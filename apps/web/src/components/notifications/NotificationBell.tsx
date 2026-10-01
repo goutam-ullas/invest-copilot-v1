@@ -57,12 +57,14 @@ function titleFor(n: UserNotification): string {
   if (n.kind === "material_event") return n.payload?.headline || `Update on ${sym}`;
   if (n.kind === "analyst_run_complete") return `${sym} research is ready`;
   if (n.kind === "analyst_run_failed") return `${sym} analysis didn't finish`;
+  if (n.kind === "decision_due") return n.payload?.headline || "A decision is ready for review";
   return n.payload?.headline || sym || "Notification";
 }
 
 function bodyFor(n: UserNotification): string {
   if (n.kind === "material_event") return n.payload?.body || "";
   if (n.kind === "analyst_run_complete") return "Dawo finished re-checking this name.";
+  if (n.kind === "decision_due") return n.payload?.body || "Review the saved decision against the latest evidence.";
   return n.payload?.reason || "";
 }
 
@@ -102,6 +104,7 @@ function actionLabelFor(n: UserNotification): string {
   }
   if (n.kind === "analyst_run_complete") return "View research";
   if (n.kind === "analyst_run_failed") return sym ? "Open " + sym : "Open Updates";
+  if (n.kind === "decision_due") return "Open decision monitor";
   const hint = (n.payload?.action_hint || "").toString().trim();
   if (hint) return hint;
   return sym ? "Review research" : "Open Updates";
@@ -244,6 +247,11 @@ export function NotificationBell({ railMenu = false }: { railMenu?: boolean } = 
       setItems((prev) => prev.map((x) => (x.id === n.id ? { ...x, opened_at: "now" } : x)));
       setUnread((u) => Math.max(0, u - 1));
       markNotificationRead(n.id);
+    }
+    if (n.kind === "decision_due") {
+      tagNotificationEntry();
+      window.location.hash = "decisions/monitor";
+      return;
     }
     const sym = (n.payload?.symbol || "").toString().toUpperCase();
     if (sym) {

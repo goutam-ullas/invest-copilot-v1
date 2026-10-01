@@ -313,7 +313,10 @@ export function AuthScreen({ initialMode = "signin" }: { initialMode?: Mode }) {
           )}
 
           {/* Email field — always shown */}
+          <label className="authFieldLabel" htmlFor="auth-email">Email</label>
           <input
+            id="auth-email"
+            name="email"
             ref={emailRef}
             className="input authInput"
             placeholder="Email address"
@@ -333,19 +336,23 @@ export function AuthScreen({ initialMode = "signin" }: { initialMode?: Mode }) {
           {/* Password field — hidden in reset mode */}
           {mode !== "reset" && (
             <>
+              <label className="authFieldLabel" htmlFor="auth-password">Password</label>
               <input
+                id="auth-password"
+                name="password"
                 ref={pwRef}
                 className="input authInput"
-                placeholder={mode === "signup" ? "Password (min 8 chars, letters + numbers)" : "Password"}
+                placeholder="Password"
                 type="password"
                 autoComplete={mode === "signin" ? "current-password" : "new-password"}
+                aria-describedby={mode === "signup" ? "auth-password-hint" : undefined}
                 value={pw}
                 onChange={(e) => setPw(e.target.value)}
                 onInput={(e) => setPw((e.target as HTMLInputElement).value)}
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void (mode === "signin" ? signIn() : signUp()); } }}
               />
               {mode === "signup" && (
-                <p className="authPasswordHint">Min 8 characters with letters and numbers</p>
+                <p id="auth-password-hint" className="authPasswordHint">At least 8 characters with letters and numbers.</p>
               )}
             </>
           )}

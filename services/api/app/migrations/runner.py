@@ -1601,6 +1601,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="v20260926_0292",
         module="app.migrations.versions.v20260926_0293_transition_decision_lifecycle",
     ),
+    Migration(
+        revision="v20261001_0294",
+        down_revision="v20260926_0293",
+        module="app.migrations.versions.v20261001_0294_concurrent_decisions",
+    ),
 ]
 
 

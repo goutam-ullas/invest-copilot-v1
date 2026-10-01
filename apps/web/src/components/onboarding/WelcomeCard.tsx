@@ -37,6 +37,7 @@ import {
   MANUAL_CHECK_COMPLETED_EVENT,
   readSavedRevisitTriggers,
 } from "@/lib/manualConcentration";
+import { useAuth } from "@/providers/AuthProvider";
 
 type WelcomeCardProps = {
   // When true (real CSV/broker import landed), `hasRealPortfolio`
@@ -59,6 +60,7 @@ export function WelcomeCard({
   onOpenCsvImport,
   onOpenQuickCheck,
 }: WelcomeCardProps) {
+  const { countryCode, displayCurrency } = useAuth();
   const [userId, setUserId] = useState<string | null>(null);
   const [hidden, setHidden] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -167,7 +169,6 @@ export function WelcomeCard({
     <div className="welcomeCard" role="region" aria-label="Get started checklist">
       <div className="welcomeCardHeader">
         <div className="welcomeCardTitle">
-          <span className="welcomeCardEmoji" aria-hidden>👋</span>
           <span className="rd-display">Welcome to Dawo</span>
         </div>
         <div className="welcomeCardHeaderActions">
@@ -192,7 +193,10 @@ export function WelcomeCard({
       <div className="welcomeCardSubtitle">
         {hasRealPortfolio
           ? "Set up the rest to unlock Dawo's full analysis."
-          : "Sample portfolio mode. Start with rough values, then bring in your holdings when you are ready:"}
+          : "Sample portfolio mode. Start with rough values, then bring in your holdings when you are ready."}
+        <span className="welcomeCardContext">
+          Portfolio context: {countryCode} · {displayCurrency} <a href="/settings?section=preferences">Change</a>
+        </span>
       </div>
       <ul className="welcomeCardChecklist">
         <li className="welcomeCardItem welcomeCardItemDone">

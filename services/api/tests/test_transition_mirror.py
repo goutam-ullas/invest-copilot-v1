@@ -155,6 +155,38 @@ def test_a_saved_plan_decision_appears_in_the_same_watch_record(db):
     assert decision["target"]["position_targets"] == {"META": 0.15}
 
 
+def test_multiple_active_portfolio_decisions_and_their_events_are_returned(db):
+    with db.begin() as c:
+        for index, key in enumerate(("cluster:growth", "single:META"), start=1):
+            c.execute(text("""
+                INSERT INTO transition_ips
+                  (plan_id, user_id, version, decision_key, target_json, evidence_json,
+                   rationale, drift_band_pct, review_cadence, revisit_json)
+                VALUES (7, 'u1', :version, :key, :target, :evidence, :reason, 5, 'annual', :revisit)
+            """), {
+                "version": index,
+                "key": key,
+                "target": json.dumps({"weights": {"global_equity": 1.0}}),
+                "evidence": json.dumps({"decision_scope": {"candidate_id": key}}),
+                "reason": f"Reason for {key}",
+                "revisit": json.dumps([f"Review {key}"]),
+            })
+        meta_id = c.execute(text(
+            "SELECT id FROM transition_ips WHERE user_id='u1' AND decision_key='single:META'"
+        )).scalar_one()
+        c.execute(text("""
+            INSERT INTO transition_decision_events
+              (decision_id, user_id, event_type, status, note)
+            VALUES (:id, 'u1', 'reviewed', 'quiet', 'Still holds.')
+        """), {"id": meta_id})
+
+    decisions = [d for d in mirror.decision_record("u1")["decisions"] if d.get("decision_kind") == "portfolio_policy"]
+    assert {d["decision_key"] for d in decisions} == {"cluster:growth", "single:META"}
+    meta = next(d for d in decisions if d["decision_key"] == "single:META")
+    assert meta["record_id"] == meta_id
+    assert meta["events"][0]["note"] == "Still holds."
+
+
 def test_saved_plan_review_cadence_creates_a_real_due_date(db):
     created = (date.today() - timedelta(days=100)).isoformat()
     with db.begin() as c:

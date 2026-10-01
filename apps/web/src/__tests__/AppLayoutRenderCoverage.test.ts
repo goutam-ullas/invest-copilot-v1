@@ -548,7 +548,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(GLOBALS_SRC).toContain(".ideaCandidateSave");
   });
 
-  it("keeps discovery secondary and Watch centered on durable decisions", () => {
+  it("keeps discovery secondary and Monitor centered on durable decisions", () => {
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("Explore beyond this decision");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("discoveryOpen &&");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("Quiet decisions");
@@ -556,7 +556,12 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("Still holds");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("Revise decision");
     expect(OPPORTUNITIES_SCREEN_SRC).toContain("Retire record");
+    expect(OPPORTUNITIES_SCREEN_SRC).toContain("decisionRecordTimeline");
+    expect(PLAN_SCREEN_SRC).toContain("DecisionRecordsSurface");
+    expect(PLAN_SCREEN_SRC).toContain("if (monitorActive)");
+    expect(PLAN_SCREEN_SRC).toContain("onMonitor={openDecisionMonitor}");
     expect(CLIENT_SRC).toContain("updateDecisionRecordStatus");
+    expect(CLIENT_SRC).toContain("decision_id?: number");
   });
 
   it("keeps stale market reads and unrelated conviction refreshes from leaking into Research", () => {
@@ -574,7 +579,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(drawer).toContain('railNavigate("opportunities")');
     expect(drawer).toMatch(/VIEW_TITLES\.plan/);
     expect(drawer).toMatch(/VIEW_TITLES\.ideas/);
-    expect(drawer).toMatch(/VIEW_TITLES\.saved/);
+    expect(drawer).not.toMatch(/VIEW_TITLES\.saved/);
     expect(drawer).not.toContain('railNavigate("updates")');
     expect(drawer).not.toContain('railNavigate("deploy")');
     expect(drawer).not.toMatch(/>\s*Today\s*<\/button>/);
@@ -596,7 +601,8 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
   it("keeps desktop rail product-first before chat workspace controls", () => {
     expect(APP_RAIL_SRC.indexOf("{railItems.map")).toBeGreaterThan(-1);
     expect(APP_RAIL_SRC.indexOf("navRailWorkspaceGroup")).toBeGreaterThan(APP_RAIL_SRC.indexOf("{railItems.map"));
-    expect(APP_RAIL_SRC).toContain("Portfolio / Decisions / Research / Watch first");
+    expect(APP_RAIL_SRC).toContain("Portfolio · Decisions · Research");
+    expect(APP_RAIL_SRC).toContain("Monitoring is the final");
   });
 
   it("uses the Dawo wordmark instead of the retired rail image", () => {
@@ -765,7 +771,8 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
   });
 
   it("keeps Plan gates actionable instead of dead-ending", () => {
-    expect(STAGE_RAIL_SRC).toContain("Review the evidence, then choose a target to unlock Compare and Record & watch.");
+    expect(STAGE_RAIL_SRC).toContain("Review the evidence, then choose a target to unlock Route and Record.");
+    expect(STAGE_RAIL_SRC).toContain('label: "Monitor"');
     expect(STAGE_RAIL_SRC).not.toContain("notice={lockedNotice}");
     expect(STAGE_RAIL_SRC).not.toContain("Choose a target before Compare can price it or Record & watch can save it.");
     expect(POLICY_STAGE_SRC).toContain("const needsRevisit = revisit.length === 0");
@@ -797,7 +804,8 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PATH_STAGE_SRC).not.toContain("They differ only in how fast you take the tax");
     expect(PATH_STAGE_SRC).toContain("isGenericRouteTradeoffNote");
     expect(CLIENT_SRC).toContain("soft404: true");
-    expect(POLICY_STAGE_SRC).toContain("if (cancelled || !res) return");
+    expect(POLICY_STAGE_SRC).toContain("if (cancelled) return");
+    expect(POLICY_STAGE_SRC).toContain("setIps(null)");
     expect(POLICY_STAGE_SRC).toContain("PolicyContextCard");
     expect(POLICY_STAGE_SRC).toContain("Inputs to this target");
     expect(POLICY_STAGE_SRC).toContain("DecisionRecordPreview");

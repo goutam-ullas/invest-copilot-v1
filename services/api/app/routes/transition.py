@@ -480,11 +480,19 @@ async def lab_shelf_remove(
 
 @router.get("/plans/{plan_id}/ips")
 async def get_ips(
-    plan_id: int, user_id: str = Depends(get_authenticated_user_id)
+    plan_id: int,
+    decision_key: str | None = Query(None, max_length=120),
+    decision_id: int | None = Query(None, ge=1),
+    user_id: str = Depends(get_authenticated_user_id),
 ) -> dict:
-    """The committed policy, and every version it replaced."""
+    """A committed decision and the versions of that decision it replaced."""
     _require_feature(user_id, "policy_statement")
-    result = ips_engine.get_ips(user_id, plan_id)
+    result = ips_engine.get_ips(
+        user_id,
+        plan_id,
+        decision_key=decision_key,
+        decision_id=decision_id,
+    )
     if not result.get("ok"):
         raise HTTPException(status_code=404, detail=result)
     return _served(result)
@@ -513,6 +521,8 @@ class DecisionStatusRequest(BaseModel):
     status: str = Field(..., min_length=1, max_length=32)
     outcome: str | None = Field(None, max_length=32)
     note: str | None = Field(None, max_length=2000)
+    decision_id: int | None = Field(None, ge=1)
+    decision_key: str | None = Field(None, max_length=120)
 
 
 @router.post("/plans/{plan_id}/ips")
@@ -521,7 +531,7 @@ async def commit_ips(
     payload: CommitIpsRequest = Body(...),
     user_id: str = Depends(get_authenticated_user_id),
 ) -> dict:
-    """Freeze a policy statement. Supersedes the last one and keeps it."""
+    """Freeze a decision. Supersedes only its own previous version."""
     _require_feature(user_id, "policy_statement")
     return _or_400(ips_engine.commit_ips(
         user_id, plan_id, payload.rationale,
@@ -539,7 +549,7 @@ async def update_decision_status(
     payload: DecisionStatusRequest = Body(...),
     user_id: str = Depends(get_authenticated_user_id),
 ) -> dict:
-    """Reopen, reaffirm, revise or resolve the current Decision Record."""
+    """Reopen, reaffirm, revise or resolve one Decision Record."""
     _require_feature(user_id, "policy_statement")
     return _or_400(ips_engine.update_decision_status(
         user_id,
@@ -547,6 +557,8 @@ async def update_decision_status(
         payload.status,
         outcome=payload.outcome,
         note=payload.note,
+        decision_id=payload.decision_id,
+        decision_key=payload.decision_key,
     ))
 
 

@@ -8555,6 +8555,16 @@ body.dawo-app-active .landing {
   color: var(--muted);
   line-height: 1.45;
 }
+.welcomeCardContext {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-2);
+}
+.welcomeCardContext a {
+  color: var(--accent-text);
+  font-weight: 700;
+  text-decoration: none;
+}
 .welcomeCardChecklist {
   list-style: none;
   padding: 0;
@@ -10320,6 +10330,7 @@ body.dawo-app-active .landing {
   border-radius: 0;
   background: transparent;
   overflow-x: auto;
+  scroll-padding-inline: 8px;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
 }
@@ -10482,10 +10493,10 @@ body.dawo-app-active .landing {
 .planContinuityBar button {
   min-height: 31px;
   padding: 6px 10px;
-  border: 1px solid var(--accent, #1A8FD4);
+  border: 1px solid var(--text);
   border-radius: 7px;
-  background: var(--accent-bg, rgba(26,143,212,0.12));
-  color: var(--accent-text, var(--accent));
+  background: var(--text);
+  color: var(--bg);
   font-family: inherit;
   font-size: 0.72rem;
   font-weight: 780;
@@ -10494,8 +10505,8 @@ body.dawo-app-active .landing {
   white-space: nowrap;
 }
 .planContinuityBar button:hover {
-  background: var(--accent);
-  color: #fff;
+  background: color-mix(in srgb, var(--text) 88%, var(--bg));
+  color: var(--bg);
 }
 .planContinuityBar .planContinuitySecondary {
   border-color: var(--border);
@@ -16368,6 +16379,7 @@ body:has(.landingFocused) .consentBannerLink {
     font-size: clamp(2rem, 9.5vw, 2.65rem);
     line-height: 1.04;
   }
+  .landingFocused .landingHeroGrid .landingSub { display: none; }
   .landingHeroLead { font-size: 1.22rem; }
   .landingFocused .landingHeroGrid .landingCtas { align-items: stretch; }
   .landingFocused .landingHeroGrid .landingCtaPrimary,
@@ -16412,6 +16424,28 @@ body:has(.landingFocused) .consentBannerLink {
   border: 0;
   border-radius: 0;
   background: transparent;
+}
+
+/* Auth is part of the same product, not a blue acquisition microsurface. */
+.authFieldLabel {
+  display: block;
+  margin: 0 0 6px 2px;
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.authFormPanel .authSubmit {
+  background: var(--text) !important;
+  border-color: var(--text) !important;
+  color: var(--bg) !important;
+  box-shadow: none !important;
+}
+.authFormPanel .authSubmit:hover {
+  background: color-mix(in srgb, var(--text) 88%, var(--bg)) !important;
+  border-color: color-mix(in srgb, var(--text) 88%, var(--bg)) !important;
+  transform: none;
+  box-shadow: none !important;
 }
 .portfolioDecisionCarouselControls {
   display: none;
@@ -16522,6 +16556,10 @@ body:has(.landingFocused) .consentBannerLink {
   color: var(--text-2);
   font-size: 0.76rem;
   line-height: 1.5;
+}
+.portfolioPriorityEvidenceBody > .portfolioPriorityEvidenceNote {
+  color: var(--muted);
+  font-size: 0.7rem;
 }
 .portfolioPriorityHoldingList,
 .portfolioPriorityCorrelationList {

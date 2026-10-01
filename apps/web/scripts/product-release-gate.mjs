@@ -811,6 +811,7 @@ function checkSourceProductShape() {
     !/Save readiness/i.test(decisionImpactPanel) &&
       !/Not chosen yet/i.test(decisionBrief) &&
       decisionImpactPanel.includes('label: "Decision record"') &&
+      decisionImpactPanel.includes('deliberateHold ? "No-change case"') &&
       decisionBrief.includes("Choose a position or portfolio mix"),
     "decision_language_is_direct",
     "Decision surfaces must use direct target and record language instead of abstract scope or readiness labels.",
@@ -877,10 +878,16 @@ function checkSourceProductShape() {
       opportunities.includes("data-decision-watch-alert") &&
       opportunities.includes("What changed:") &&
       opportunities.includes("Why it matters:") &&
-      opportunities.includes("Action now:"),
-    "watch_evaluates_decision_conditions",
-    "Watch must evaluate saved decision conditions and explain the change, relevance, and warranted action.",
-    { files: [rel(path.join(repoRoot, decisionWatchPath)), rel(path.join(repoRoot, opportunitiesPath))] }
+      opportunities.includes("Action now:") &&
+      opportunities.includes("No portfolio decision is being monitored yet.") &&
+      opportunities.includes("supporting research, not an authored target with conditions") &&
+      opportunities.includes("decisionRecordTimeline") &&
+      planScreen.includes("DecisionRecordsSurface") &&
+      planScreen.includes("if (monitorActive)") &&
+      planScreen.includes("onMonitor={openDecisionMonitor}"),
+    "decision_monitor_evaluates_conditions",
+    "Decisions > Monitor must evaluate saved conditions, preserve their history, and explain the change, relevance, and warranted action.",
+    { files: [rel(path.join(repoRoot, decisionWatchPath)), rel(path.join(repoRoot, opportunitiesPath)), rel(path.join(repoRoot, planPath))] }
   );
   assertBlock(
     planScreen.includes("decisionAssistantContext") &&
@@ -1010,10 +1017,13 @@ function checkSourceProductShape() {
       planScreen.includes("rememberDecisionWorkspace") &&
       planScreen.includes("targetWeight: decisionImpact.targetSelected") &&
       planScreen.includes("routeYears: selectedRouteChoice?.years") &&
-      planScreen.includes("hasRecord: decisionRecordSignal.hasRecord"),
+      planScreen.includes("hasRecord: decisionRecordSignal.hasRecord") &&
+      planScreen.includes("setSelectedRouteChoice(acceptedRoute as RouteChoice)") &&
+      opportunities.includes("rememberDecisionWorkspace") &&
+      opportunities.includes("accepted_route"),
     "decision_context_persists_across_surfaces",
     "The active decision, target, route, and record state must survive navigation across the core journey.",
-    { files: [rel(path.join(repoRoot, decisionWorkspacePath)), rel(path.join(repoRoot, planPath))] }
+    { files: [rel(path.join(repoRoot, decisionWorkspacePath)), rel(path.join(repoRoot, planPath)), rel(path.join(repoRoot, opportunitiesPath))] }
   );
   assertBlock(
     planScreen.includes('channel: "decision_evidence"') &&
@@ -1103,7 +1113,8 @@ function checkSourceProductShape() {
   assertBlock(
     landing.includes('className="landingDecisionQueue"') &&
       landing.includes("SAMPLE_DECISION_QUEUE.map") &&
-      landing.includes("Single-driver model stress") &&
+      landing.includes("Largest position") &&
+      landing.includes("The company read and tax lots stay attached") &&
       landing.includes("Tax and trading cost") &&
       !landing.includes("/dawo-landing-hero.png") &&
       !landing.includes("/dawo-landing-hero-mobile.png") &&
@@ -1275,27 +1286,27 @@ async function checkBrowserJourneys() {
     await revisit.click({ timeout: 15_000 });
     const saveDecision = journeyPage.locator("button:visible").filter({ hasText: /^Save decision$/ }).first();
     await saveDecision.click({ timeout: 15_000 });
-    await journeyPage.getByText(/Saved\. The watch list uses these conditions\./i).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
+    await journeyPage.getByText(/Saved\. Monitor uses these conditions\./i).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
     await journeyPage.reload({ waitUntil: "domcontentloaded", timeout: 30_000 });
-    await journeyPage.getByText(/Saved\. The watch list uses these conditions\./i).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
-    const openWatch = journeyPage.getByRole("button", { name: "Watch", exact: true }).filter({ visible: true }).first();
-    await openWatch.click({ timeout: 15_000 });
-    await journeyPage.waitForURL((url) => url.hash === "#watch", { timeout: 15_000 });
-    const watchAlert = journeyPage.locator("[data-decision-watch-alert]:visible").first();
-    await watchAlert.waitFor({ timeout: 30_000 });
-    const watchText = await journeyPage.locator('[data-active-surface="desktop"]:visible, .desktopMainCol:visible').first().innerText();
+    await journeyPage.getByText(/Saved\. Monitor uses these conditions\./i).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
+    const openMonitor = journeyPage.getByRole("button", { name: "Monitor", exact: true }).filter({ visible: true }).first();
+    await openMonitor.click({ timeout: 15_000 });
+    await journeyPage.waitForURL((url) => url.hash === "#decisions/monitor", { timeout: 15_000 });
+    const monitorAlert = journeyPage.locator("[data-decision-watch-alert]:visible").first();
+    await monitorAlert.waitFor({ timeout: 30_000 });
+    const monitorText = await journeyPage.locator('[data-active-surface="desktop"]:visible, .desktopMainCol:visible').first().innerText();
     assertBlock(
-      /I will hold META at no more than 15\.0% of this portfolio/i.test(watchText) &&
-        /What changed:/i.test(watchText) &&
-        /Why it matters:/i.test(watchText) &&
-        /Action now:/i.test(watchText),
-      "journey_saved_record_drives_watch",
-      "The durable META record must reopen in Watch with a condition-specific change, relevance, and action read.",
-      { excerpt: watchText.slice(0, 1400) }
+      /I will hold META at no more than 15\.0% of this portfolio/i.test(monitorText) &&
+        /What changed:/i.test(monitorText) &&
+        /Why it matters:/i.test(monitorText) &&
+        /Action now:/i.test(monitorText),
+      "journey_saved_record_drives_monitor",
+      "The durable META record must reopen in Decisions > Monitor with a condition-specific change, relevance, and action read.",
+      { excerpt: monitorText.slice(0, 1400) }
     );
     pass(
-      "journey_portfolio_to_watch_complete",
-      "Desktop demo completes Portfolio to target to research to compare to saved watch, and the watch survives reload."
+      "journey_portfolio_to_monitor_complete",
+      "Desktop demo completes Portfolio to target to research to compare to saved Monitor record, and the record survives reload."
     );
     await journeyDesktop.close();
 

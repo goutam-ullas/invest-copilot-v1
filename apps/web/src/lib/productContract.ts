@@ -1,10 +1,12 @@
 export const PRODUCT_CONTRACT = {
   headline: "The decision system for your investments.",
+  primaryCustomer:
+    "Global professionals with $100K-$5M invested who manage their own portfolios and want rigorous decision support without handing over control.",
   audience: "Know which positions deserve a decision, compare what each path costs, and return when facts or a scheduled review change the call.",
   promise:
     "Dawo connects portfolio health, company evidence, tax lots, and your own decisions in one record, from what you own to what to watch next.",
   shortDescription:
-    "The decision system for your investments: know which positions deserve a decision, compare the paths, and revisit them when connected facts or a scheduled review changes the call. Research, not advice.",
+    "The decision system for globally minded self-directed investors: know which positions deserve a decision, compare the paths, and revisit them when connected facts or a scheduled review changes the call. Research, not advice.",
   manifestDescription:
     "Find the positions that deserve a decision, compare what each path costs, and revisit them when connected facts or a scheduled review changes the call.",
   researchOnly:

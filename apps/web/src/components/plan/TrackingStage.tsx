@@ -72,7 +72,7 @@ export function TrackingStage({
   const [quickTriggers, setQuickTriggers] = useState<ClassifiedRevisitTrigger[]>([]);
   useEffect(() => {
     let alive = true;
-    getIps(plan.id).then((r: any) => {
+    getIps(plan.id, { decisionKey: decisionCandidate?.id ?? null }).then((r: any) => {
       if (!alive) return;
       if (!r?.current) {
         setBand(null);
@@ -91,7 +91,7 @@ export function TrackingStage({
       setAcceptedRoute((r.current.evidence?.accepted_route as RouteChoice | undefined) ?? routeChoice ?? null);
     }).catch(() => undefined);
     return () => { alive = false; };
-  }, [plan.id, refreshKey, routeChoice]);
+  }, [decisionCandidate?.id, plan.id, refreshKey, routeChoice]);
 
   useEffect(() => {
     const load = () => {
@@ -235,7 +235,7 @@ export function TrackingStage({
 
       <div>
         <div style={{ fontSize: "0.62rem", letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 600, marginBottom: 12 }}>
-          Watch list
+          Monitor conditions
         </div>
         <div style={{ display: "grid", gap: 12 }}>
           {quickTriggers.length > 0 && (

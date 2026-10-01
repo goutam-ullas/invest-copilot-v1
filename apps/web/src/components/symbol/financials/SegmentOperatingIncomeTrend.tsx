@@ -60,8 +60,8 @@ function formatPeriod(periodEnd: string): string {
 type ChartRow = {
   period: string;
   periodLabel: string;
-  total: number;
-  [segName: string]: number | string;
+  total: number | null;
+  [segName: string]: number | string | null;
 };
 
 export function SegmentOperatingIncomeTrend({ history }: SegmentOperatingIncomeTrendProps) {
@@ -85,18 +85,21 @@ export function SegmentOperatingIncomeTrend({ history }: SegmentOperatingIncomeT
       const obj: ChartRow = {
         period: p,
         periodLabel: formatPeriod(p),
-        total: 0,
+        total: null,
       };
-      for (const segName of allSegments) obj[segName] = 0;
+      for (const segName of allSegments) obj[segName] = null;
       let total = 0;
+      let hasTotal = false;
       for (const r of rows) {
         const v = r.operating_income;
         if (v != null && allSegments.includes(r.name)) {
-          obj[r.name] = ((obj[r.name] as number) || 0) + v;
+          const previous = typeof obj[r.name] === "number" ? obj[r.name] as number : 0;
+          obj[r.name] = previous + v;
           total += v;
+          hasTotal = true;
         }
       }
-      obj.total = total;
+      obj.total = hasTotal ? total : null;
       return obj;
     });
   }, [periods, allSegments, history]);
@@ -164,7 +167,7 @@ export function SegmentOperatingIncomeTrend({ history }: SegmentOperatingIncomeT
           }}
         >
           {allSegments.map((seg) => {
-            const latestVal = (latestRow[seg] as number) || 0;
+            const latestVal = typeof latestRow[seg] === "number" ? latestRow[seg] as number : null;
             return (
               <span
                 key={seg}

@@ -113,6 +113,7 @@ function decisionChecklist(impact: PlanDecisionImpact): DecisionChecklistItem[] 
   const moved = (impact.movedWeight ?? 0) > 0.0005;
   const added = (impact.addWeight ?? 0) > 0.0005;
   const changed = moved || added;
+  const deliberateHold = impact.targetSelected && !changed;
   const evidence = impact.evidence;
   const hidden = impact.hidden;
   const hasHiddenExposure = Boolean(hidden.themeWeight || hidden.correlatedWeight);
@@ -132,7 +133,7 @@ function decisionChecklist(impact: PlanDecisionImpact): DecisionChecklistItem[] 
           ? "supported"
           : "watch"
       : "neutral";
-  const recordStatus: DecisionChecklistItem["status"] = !changed
+  const recordStatus: DecisionChecklistItem["status"] = !impact.targetSelected
     ? "neutral"
     : impact.dataGaps.length > 0
       ? "watch"
@@ -178,28 +179,34 @@ function decisionChecklist(impact: PlanDecisionImpact): DecisionChecklistItem[] 
           : "No theme or correlation cluster is currently driving this decision.",
     },
     {
-      label: added ? "Add discipline" : moved ? "Replacement" : "Decision record",
+      label: added ? "Add discipline" : moved ? "Replacement" : deliberateHold ? "No-change case" : "Target",
       status: replacementStatus,
       value: added
         ? "Source first"
         : moved
           ? impact.replacement.label
-          : "Draft only",
+          : deliberateHold
+            ? "Current size retained"
+            : "Choose a size",
       body: added
         ? "Increasing the largest name should be paired with a funding source and a read that supports more size."
         : moved
           ? impact.replacement.read
-          : "Set a target size to turn this from a review into a decision record.",
+          : deliberateHold
+            ? "The target matches today’s size. Record why keeping it is intentional and what would reopen the decision."
+            : "Set a target size to turn this from a review into a decision record.",
     },
     {
       label: "Decision record",
       status: recordStatus,
-      value: !changed ? "Choose a target" : impact.dataGaps.length ? `Resolve ${impact.dataGaps.length} gaps` : "Ready to record",
-      body: !changed
-        ? "Choose a target or route before saving; otherwise Dawo only knows you reviewed the position."
+      value: !impact.targetSelected ? "Choose a target" : impact.dataGaps.length ? `Resolve ${impact.dataGaps.length} gaps` : "Ready to record",
+      body: !impact.targetSelected
+        ? "Choose a target before saving; otherwise Dawo only knows you reviewed the position."
         : impact.dataGaps.length
           ? `Resolve or acknowledge ${impact.dataGaps.join(", ")} before treating this as final.`
-          : "The decision has enough context to become a saved watch record.",
+          : deliberateHold
+            ? "The current size can become a saved decision once its reason and revisit conditions are written."
+            : "The decision has enough context to become a saved watch record.",
     },
   ];
 }
@@ -216,6 +223,7 @@ function nextActionFromChecklist(impact: PlanDecisionImpact, items: DecisionChec
   }
   if (added) return "If the read supports more size, model the funding source in the mix lab next.";
   if (moved) return "Compare the replacement intent, then price the route.";
+  if (impact.targetSelected) return "Record why the current size remains intentional and what would make you revisit it.";
   return "Move the target to test an increase, reduction, or deliberate no-change record.";
 }
 

@@ -43,6 +43,15 @@ describe("SectionNav", () => {
     expect(screen.getByRole("button", { name: /Health/ })).toHaveAttribute("aria-current", "page");
   });
 
+  it("can reveal the active item in its horizontal rail", () => {
+    const { readFileSync } = require("node:fs") as typeof import("node:fs");
+    const { join } = require("node:path") as typeof import("node:path");
+    const source = readFileSync(join(process.cwd(), "src/components/nav/SectionNav.tsx"), "utf8");
+    expect(source).toContain("itemsRef");
+    expect(source).toContain("scrollTo({ left:");
+    expect(source).toContain("'[aria-current=\"page\"]'");
+  });
+
   it("selects on click", async () => {
     const onSelect = vi.fn();
     render(<SectionNav title="Portfolio" items={ITEMS} active="a" onSelect={onSelect} />);

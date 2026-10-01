@@ -1,5 +1,7 @@
 # Blank-Slate Market Research & Product Strategy — 2026-08-17
 
+> **Product direction update — 2026-10-01:** The initial product ICP is now the global professional with $100k-$5M invested. Amsterdam/NL technology professionals remain a high-signal acquisition and research cohort, not the boundary of the product. The universal portfolio, research, decision, and record system is global; tax and equity-compensation logic is added as jurisdiction-specific coverage.
+
 **Question posed:** throw away the locked wedges and customer profiles; research from a blank slate and answer:
 1. Is the Amsterdam tech-expat with a concentrated six-figure portfolio the right customer?
 2. Why do they buy, and why do they stay?

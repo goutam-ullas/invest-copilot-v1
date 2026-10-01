@@ -254,6 +254,9 @@ function SettingsPageInner() {
   const COUNTRY_CURRENCY: Record<string, string> = {
     US: "USD", GB: "GBP", DE: "EUR", FR: "EUR", NL: "EUR",
     AT: "EUR", BE: "EUR", IE: "EUR", IT: "EUR", ES: "EUR", PT: "EUR",
+    FI: "EUR", LU: "EUR", GR: "EUR", CH: "CHF", CA: "CAD", AU: "AUD",
+    NZ: "NZD", JP: "JPY", SG: "SGD", HK: "HKD", IN: "INR", SE: "SEK",
+    DK: "DKK", NO: "NOK",
   };
   const COUNTRIES = [
     { code: "US", label: "United States" }, { code: "GB", label: "United Kingdom" },
@@ -261,10 +264,27 @@ function SettingsPageInner() {
     { code: "NL", label: "Netherlands" }, { code: "AT", label: "Austria" },
     { code: "BE", label: "Belgium" }, { code: "IE", label: "Ireland" },
     { code: "IT", label: "Italy" }, { code: "ES", label: "Spain" },
-    { code: "PT", label: "Portugal" },
+    { code: "PT", label: "Portugal" }, { code: "FI", label: "Finland" },
+    { code: "LU", label: "Luxembourg" }, { code: "CH", label: "Switzerland" },
+    { code: "CA", label: "Canada" }, { code: "AU", label: "Australia" },
+    { code: "NZ", label: "New Zealand" }, { code: "JP", label: "Japan" },
+    { code: "SG", label: "Singapore" }, { code: "HK", label: "Hong Kong" },
+    { code: "IN", label: "India" }, { code: "SE", label: "Sweden" },
+    { code: "DK", label: "Denmark" }, { code: "NO", label: "Norway" },
+    { code: "PL", label: "Poland" }, { code: "CZ", label: "Czech Republic" },
+    { code: "GR", label: "Greece" }, { code: "HU", label: "Hungary" },
+    { code: "RO", label: "Romania" }, { code: "AE", label: "United Arab Emirates" },
+    { code: "ZA", label: "South Africa" }, { code: "BR", label: "Brazil" },
+    { code: "MX", label: "Mexico" },
   ];
   const CURRENCIES = [
-    { code: "USD", label: "USD ($)" }, { code: "GBP", label: "GBP (\u00A3)" }, { code: "EUR", label: "EUR (\u20AC)" },
+    { code: "USD", label: "USD ($)" }, { code: "EUR", label: "EUR (\u20AC)" },
+    { code: "GBP", label: "GBP (\u00A3)" }, { code: "CHF", label: "CHF" },
+    { code: "CAD", label: "CAD" }, { code: "AUD", label: "AUD" },
+    { code: "NZD", label: "NZD" }, { code: "JPY", label: "JPY" },
+    { code: "SGD", label: "SGD" }, { code: "HKD", label: "HKD" },
+    { code: "INR", label: "INR" }, { code: "SEK", label: "SEK" },
+    { code: "DKK", label: "DKK" }, { code: "NOK", label: "NOK" },
   ];
 
   async function loadPrefs() {

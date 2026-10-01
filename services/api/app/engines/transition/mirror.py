@@ -112,7 +112,7 @@ def decision_record(user_id: str, region: str = "us", limit: int = 200) -> dict:
                     SELECT id, plan_id, rationale, revisit_json, target_json,
                            evidence_json, drift_band_pct, single_name_limit_pct,
                            review_cadence, status, revisited_at, resolved_outcome,
-                           resolved_at, resolution_note, created_at
+                           resolved_at, resolution_note, created_at, decision_key
                     FROM transition_ips
                     WHERE user_id = :u AND superseded_at IS NULL
                     ORDER BY created_at DESC, id DESC
@@ -121,6 +121,31 @@ def decision_record(user_id: str, region: str = "us", limit: int = 200) -> dict:
             except Exception:
                 conn.rollback()
                 policy_rows = []
+            event_rows = []
+            if policy_rows:
+                try:
+                    event_rows = conn.execute(text("""
+                        SELECT decision_id, event_type, status, outcome, note,
+                               metadata_json, created_at
+                        FROM transition_decision_events
+                        WHERE user_id = :u
+                        ORDER BY created_at DESC, id DESC
+                    """), {"u": user_id}).fetchall()
+                except Exception:
+                    conn.rollback()
+                    event_rows = []
+
+        events_by_decision: dict[int, list[dict]] = {}
+        for event_row in event_rows:
+            event = event_row._mapping
+            events_by_decision.setdefault(int(event["decision_id"]), []).append({
+                "type": event["event_type"],
+                "status": event["status"],
+                "outcome": event["outcome"],
+                "note": event["note"],
+                "metadata": _loads(event["metadata_json"]) or {},
+                "at": str(event["created_at"]) if event["created_at"] else None,
+            })
 
         today = _today()
         decisions = []
@@ -171,7 +196,9 @@ def decision_record(user_id: str, region: str = "us", limit: int = 200) -> dict:
                 action = "trim" if change < -0.0005 else "add" if change > 0.0005 else "hold"
             decisions.append({
                 "id": f"policy-{m['id']}",
+                "record_id": m["id"],
                 "plan_id": m["plan_id"],
+                "decision_key": m.get("decision_key") or "portfolio",
                 "decision_kind": "portfolio_policy",
                 "symbol": symbol,
                 "stance": "recorded",
@@ -193,6 +220,7 @@ def decision_record(user_id: str, region: str = "us", limit: int = 200) -> dict:
                 "drift_band_pct": m["drift_band_pct"],
                 "single_name_limit_pct": m["single_name_limit_pct"],
                 "review_cadence": m["review_cadence"],
+                "events": events_by_decision.get(int(m["id"]), []),
             })
 
         decisions.sort(key=lambda item: item.get("decided_on") or "", reverse=True)

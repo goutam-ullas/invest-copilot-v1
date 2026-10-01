@@ -153,7 +153,7 @@ function routeForView(view: ViewId): { screen: Screen; hash: string } {
   if (view === "ipo") return { screen: "opportunities", hash: "research/ipo" };
   if (view === "sectors") return { screen: "opportunities", hash: "research/sectors" };
   if (view === "markets") return { screen: "opportunities", hash: "research/macro" };
-  if (view === "saved") return { screen: "opportunities", hash: "watch" };
+  if (view === "saved") return { screen: "strategy", hash: "decisions/monitor" };
   return { screen: "portfolio", hash: "portfolio" };
 }
 
@@ -345,8 +345,8 @@ export function AppLayout() {
   // Switching a right-panel view tab is explicit navigation → drop focus.
   const changeView = useCallback((v: ViewId) => {
     panelDispatch({ action: "clear_focus" });
-    setRightView(v);
     const destination = routeForView(v);
+    setRightView(v === "saved" ? "plan" : v);
     setScreen(destination.screen);
     if (typeof window !== "undefined") {
       window.history.replaceState(null, "", `#${destination.hash}`);
@@ -474,7 +474,7 @@ export function AppLayout() {
       if (meta && e.key === "b" && !e.shiftKey) {
         e.preventDefault();
         panelDispatch({ action: "clear_focus" });
-        const views: ViewId[] = ["portfolio", "positions", "ideas", "ipo", "saved"];
+        const views: ViewId[] = ["portfolio", "positions", "plan", "ideas", "ipo"];
         setRightView(prev => {
           const idx = views.indexOf(prev as any);
           return views[(idx + 1) % views.length];
@@ -1850,10 +1850,6 @@ export function AppLayout() {
                 <button aria-current={rightView === "ideas" || rightView === "ipo" ? "page" : undefined} className={`mobileMenuSheetItem${rightView === "ideas" || rightView === "ipo" ? " mobileMenuSheetItemActive" : ""}`} onClick={() => { setMobileMoreOpen(false); railNavigate("opportunities"); if (chatDrawerOpen) toggleChatDrawer(); }}>
                   <Icon name="ideas" size={18} strokeWidth={1.5} />
                   {VIEW_TITLES.ideas}
-                </button>
-                <button aria-current={rightView === "saved" ? "page" : undefined} className={`mobileMenuSheetItem${rightView === "saved" ? " mobileMenuSheetItemActive" : ""}`} onClick={() => { setMobileMoreOpen(false); railNavigate("opportunities"); changeView("saved"); if (chatDrawerOpen) toggleChatDrawer(); }}>
-                  <Icon name="watch" size={18} strokeWidth={1.5} />
-                  {VIEW_TITLES.saved}
                 </button>
                 <div className="mobileMenuSheetDivider" />
                 <div className="mobileMenuSheetGroupLabel">Workspace</div>

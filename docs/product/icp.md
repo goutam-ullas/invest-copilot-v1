@@ -4,18 +4,18 @@ _Read by: UX (to design for the right user), Business (to position correctly)._
 
 ---
 
-## Primary ICP: "The Serious Self-Directed Investor"
+## Primary ICP: "The Global Self-Directed Professional"
 
 ### Demographics
 - **Age**: 35–55
-- **Profession**: Tech, finance, medicine, or law — high earner, intellectually curious
-- **Location**: US-based (primarily); UK/Canada/Australia secondary
+- **Profession**: Technology, finance, medicine, law, consulting, entrepreneurship, or a senior corporate role — high earner, intellectually curious
+- **Location**: Global. Initial English-language coverage prioritizes the US, Canada, UK, EU, Australia, and internationally mobile professionals.
 - **Gender**: 70% male (by market data; product is gender-neutral)
 
 ### Portfolio Profile
-- **Size**: $100k–$2M, self-managed
-- **Brokerage**: Fidelity, Schwab, Interactive Brokers, Vanguard
-- **Composition**: 10–40 individual equities, some ETFs
+- **Size**: $100k–$5M, primarily self-managed
+- **Brokerage**: One or more local or global brokers, stock-plan custodians, and retirement accounts
+- **Composition**: Individual equities, ETFs, employer equity, cash, and sometimes private-company exposure across multiple currencies
 - **Activity**: Long-only, fundamental, buy-and-hold oriented (1–5 year horizon)
 - **Self-description**: "I'm not a trader. I try to own great businesses for the long term."
 
@@ -39,13 +39,13 @@ _Read by: UX (to design for the right user), Business (to position correctly)._
 - "I made a gut call on [stock] and it went 30% against me. I should have dug deeper."
 - "I don't have a framework — I just read articles and hope I'm making the right call."
 - "I outperform for a year, then give it all back. There's no discipline."
-- "I don't know what I don't know about my own holdings."
+- "I don't know what I don't know about my own holdings, especially across accounts and currencies."
 - "By the time I read the 10-K, the thesis has already played out."
 
 ### The Dream (What They Would Pay For)
-> "Tell me what's happening in my portfolio. Tell me what to buy, sell, and hold — with real reasoning,
-> not ratings. Tell me when something changes. I want the same research quality as my fund manager
-> friend, but accessible to me."
+> "Show me which portfolio decisions deserve attention, let me examine the evidence and compare the paths,
+> and bring me back when something changes. I want institutional-quality reasoning without handing over
+> control of the decision."
 
 ### Willingness to Pay
 - $29/mo without hesitation if they believe it will help them
@@ -53,7 +53,9 @@ _Read by: UX (to design for the right user), Business (to position correctly)._
 - Annual billing preferred if there's a meaningful discount
 
 ### Behavioural Signals (How to Identify in the Wild)
-- Has a brokerage account with > $50k of individual stocks
+- Has $100k–$5M invested across one or more accounts
+- Holds meaningful individual-stock, employer-equity, or correlated thematic exposure
+- Has a recurring trigger such as a vest, relocation, tax-residency change, inheritance, liquidity event, or annual portfolio review
 - Follows $TSLA, $NVDA, $AAPL, $MSFT on social media
 - Has read at least one 10-K or earnings transcript voluntarily
 - Uses spreadsheets to track their portfolio

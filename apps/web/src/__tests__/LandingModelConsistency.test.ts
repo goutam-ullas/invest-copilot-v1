@@ -98,9 +98,9 @@ describe("the landing page matches the model the API serves", () => {
     expect(SRC).toContain("external alerts are not yet part of the beta");
   });
 
-  it("presents solved valuation inputs as model stresses rather than forecasts or requirements", () => {
-    expect(SRC).toContain("Single-driver model stress");
-    expect(SRC).toContain("Diagnostic five-year path");
+  it("keeps valuation language diagnostic rather than presenting forecasts or requirements", () => {
+    expect(SRC).toContain("Backsolve what today&apos;s price already assumes");
+    expect(SRC).toContain("saved growth stress");
     expect(SRC).not.toContain("AVGO needs");
     expect(SRC).not.toContain("growth requirement");
     expect(SRC).not.toContain("what the price needed");
@@ -241,7 +241,7 @@ describe("the landing page stays lean", () => {
     expect(SRC).toContain("Find the holdings and hidden bets driving your portfolio");
     expect(SRC).toContain("Backsolve what today&apos;s price already assumes");
     expect(SRC).toContain("Compare tax and execution costs and know what would change the decision");
-    expect(SRC).toContain("AVGO reaches <b className=\"rd-num\">34.7%</b> annual revenue growth");
+    expect(SRC).toContain("META is <b className=\"rd-num\">25.8%</b> of the portfolio");
     expect(SRC).toContain("Explore a sample portfolio");
     expect(SRC).toContain("Start with my portfolio");
     expect(SRC).toContain('href="/demo"');
@@ -257,8 +257,8 @@ describe("the landing page stays lean", () => {
     expect(SRC).toContain("Illustrative ledger row");
     expect(SRC).toContain("Inspect the public ledger");
     expect(SRC).not.toContain("Review resolved reads");
-    expect(SRC).toContain("Growth style · 42% across TSM, MSFT, NVDA, AVGO.");
-    expect(SRC).toContain("correlation is checked separately");
+    expect(SRC).toContain("Whole portfolio mix · $100K across 9 holdings.");
+    expect(SRC).toContain("The destination is the whole mix");
     expect(SRC).toContain("Priced after target");
     expect(SRC).toContain("Choose the target mix");
     expect(SRC).toContain("Understand");

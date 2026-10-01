@@ -8238,6 +8238,46 @@ textarea.input:focus {
   line-height: 1.48;
 }
 
+[data-rd="1"] .decisionRecordTimeline {
+  margin-top: 2px;
+}
+
+[data-rd="1"] .decisionRecordTimeline > summary {
+  width: max-content;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: var(--fs-app-tick);
+  font-weight: 700;
+}
+
+[data-rd="1"] .decisionRecordTimeline ol {
+  display: grid;
+  gap: 7px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+[data-rd="1"] .decisionRecordTimeline li {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: baseline;
+  color: var(--text-2);
+  font-size: var(--fs-app-tick);
+}
+
+[data-rd="1"] .decisionRecordTimeline li span,
+[data-rd="1"] .decisionRecordTimeline li time {
+  color: var(--muted);
+}
+
+[data-rd="1"] .decisionRecordTimeline li strong {
+  min-width: 0;
+  color: var(--text-2);
+  font-weight: 600;
+}
+
 [data-rd="1"] .decisionRecordPage {
   padding-bottom: 84px;
 }
@@ -8566,6 +8606,14 @@ textarea.input:focus {
   [data-rd="1"] .sectionNavNotice {
     grid-column: 1;
     grid-row: 3;
+  }
+
+  [data-rd="1"] .decisionRecordTimeline li {
+    grid-template-columns: 68px minmax(0, 1fr);
+  }
+
+  [data-rd="1"] .decisionRecordTimeline li time {
+    grid-column: 2;
   }
 
   [data-rd="1"] .portfolioActiveDecisionLens,

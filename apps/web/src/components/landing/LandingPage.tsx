@@ -13,11 +13,12 @@ const HERO_HEADLINE = PRODUCT_CONTRACT.headline;
 const HERO_PROMISE = PRODUCT_CONTRACT.audience;
 const HERO_SUBCOPY = PRODUCT_CONTRACT.promise;
 
-const SAMPLE_CLUSTER_PARTS = [
-  { label: "TSM", value: "17.9%", pct: 17.9, swatch: "var(--accent)" },
-  { label: "MSFT", value: "15.4%", pct: 15.4, swatch: "var(--tone-info)" },
-  { label: "NVDA", value: "5.6%", pct: 5.6, swatch: "var(--tone-warn)" },
-  { label: "AVGO", value: "3.5%", pct: 3.5, swatch: "var(--tone-good)" },
+const SAMPLE_PORTFOLIO_PARTS = [
+  { label: "META", value: "25.8%", pct: 25.8, swatch: "var(--text)" },
+  { label: "TSM", value: "18.2%", pct: 18.2, swatch: "var(--accent)" },
+  { label: "AAPL", value: "16.9%", pct: 16.9, swatch: "var(--tone-info)" },
+  { label: "MSFT", value: "15.2%", pct: 15.2, swatch: "var(--tone-warn)" },
+  { label: "Other", value: "23.9%", pct: 23.9, swatch: "var(--tone-good)" },
 ];
 
 const SAMPLE_TAX_TIMING = [
@@ -28,26 +29,26 @@ const SAMPLE_TAX_TIMING = [
 const SAMPLE_DECISION_QUEUE = [
   {
     rank: "Most decision-changing",
-    title: "Growth style · 42.3%",
-    insight: "Four holdings share a growth classification; measured correlation shows whether they also move together.",
-    capital: "$42.8K",
-    next: "Set target mix",
+    title: "Whole portfolio mix · $100K",
+    insight: "No single holding explains the destination. Start with the mix you would own on purpose.",
+    capital: "$100K",
+    next: "Choose target mix",
     active: true,
   },
   {
     rank: "Priority 2",
-    title: "META · 26.1%",
-    insight: "The largest single-name position needs lot detail before route costs are comparable.",
-    capital: "$26.3K",
-    next: "Add tax lots",
+    title: "META · 25.8%",
+    insight: "The largest position deserves an intentional-size decision, with the company read and lots attached.",
+    capital: "$25.8K",
+    next: "Choose intentional size",
     active: false,
   },
   {
     rank: "Priority 3",
-    title: "AVGO expectation",
-    insight: "A single-driver stress reaches 34.7% annual revenue growth over five years; the full model determines whether that level is defensible.",
-    capital: "$3.5K",
-    next: "Test the path",
+    title: "Growth style · 42.3%",
+    insight: "Four holdings share a growth classification; measured correlation shows whether they also behave as one exposure.",
+    capital: "$42.8K",
+    next: "Examine the exposure",
     active: false,
   },
 ] as const;
@@ -61,6 +62,10 @@ const INPUT_LADDER_STEPS = [
 
 const FAQS = [
   {
+    q: "Who is Dawo for?",
+    a: `${PRODUCT_CONTRACT.primaryCustomer} Dawo is most useful when individual holdings, employer equity, multiple accounts, currencies, or tax consequences make a portfolio decision consequential.`,
+  },
+  {
     q: "Can I import my existing portfolio?",
     a: "Yes. Connect through SnapTrade, upload a CSV or screenshot, or enter positions manually. Dawo combines the accounts you choose into one portfolio view.",
   },
@@ -70,7 +75,7 @@ const FAQS = [
   },
   {
     q: "Why do I need an account?",
-    a: "You do not need one to explore the sample or run the quick check. An account saves your portfolio, views, targets, and revisit triggers. Dawo checks connected facts and scheduled reviews in Watch; external alerts are not yet part of the beta.",
+    a: "You do not need one to explore the sample or run the quick check. An account saves your portfolio, views, targets, and revisit triggers. Dawo checks connected facts and scheduled reviews in Decisions > Monitor; external alerts are not yet part of the beta.",
   },
   {
     q: "How is this different from a generic ticker page?",
@@ -84,7 +89,7 @@ const FAQS = [
 
 function HeroDecisionPreview() {
   return (
-    <div className="landingDecisionPreview" aria-label="Illustrative Dawo decision brief for a growth-style portfolio exposure">
+    <div className="landingDecisionPreview" aria-label="Illustrative Dawo decision brief for a whole-portfolio decision">
       <div className="landingDecisionStages" aria-label="Decision workflow">
         <span className="is-active">Understand</span>
         <span>Decide</span>
@@ -94,7 +99,7 @@ function HeroDecisionPreview() {
       <div className="landingDecisionPreviewTop">
         <div>
           <span className="landingProofLabel">Live decision brief</span>
-          <h2>Growth style · 42% across TSM, MSFT, NVDA, AVGO.</h2>
+          <h2>Whole portfolio mix · $100K across 9 holdings.</h2>
         </div>
         <span className="landingDecisionBadge">Needs a target</span>
       </div>
@@ -102,23 +107,23 @@ function HeroDecisionPreview() {
       <div className="landingDecisionPreviewRow landingDecisionExposure">
         <div className="landingDecisionPreviewRowHead">
           <div>
-            <span>Combined exposure</span>
-            <strong>$43K shares one classification; correlation is checked separately</strong>
+            <span>Portfolio in scope</span>
+            <strong>The destination is the whole mix; largest contributors are shown below</strong>
           </div>
-          <b className="rd-num">42.3%</b>
+          <b className="rd-num">$100K</b>
         </div>
         <BuildBar
-          parts={SAMPLE_CLUSTER_PARTS}
-          total="42.3%"
-          label="TSM, MSFT, NVDA, and AVGO make up 42.3% of the sample portfolio"
+          parts={SAMPLE_PORTFOLIO_PARTS}
+          total=""
+          label="META, TSM, AAPL, MSFT, and five other holdings make up the sample portfolio"
         />
       </div>
 
       <div className="landingDecisionPreviewGrid">
         <div className="landingDecisionPreviewFact landingExpectationFact">
-          <span>Single-driver model stress</span>
-          <strong>AVGO reaches <b className="rd-num">34.7%</b> annual revenue growth</strong>
-          <small>Diagnostic five-year path · p95 versus its reference group.</small>
+          <span>Largest position</span>
+          <strong>META is <b className="rd-num">25.8%</b> of the portfolio</strong>
+          <small>The company read and tax lots stay attached when its size is examined.</small>
         </div>
         <div className="landingDecisionPreviewFact">
           <span>Tax and trading cost</span>

@@ -192,6 +192,61 @@ def test_committing_keeps_the_version_it_replaced(db_engine):
     assert second["history"][0]["superseded_at"] is not None
 
 
+def test_unrelated_decisions_remain_active_and_version_independently(db_engine):
+    plan_id = _plan_with_lab_target()
+    growth = {"decision_scope": {"candidate_id": "cluster:high-growth", "title": "High Growth"}}
+    meta = {"decision_scope": {"candidate_id": "single:META", "title": "META"}}
+
+    first_growth = ips_engine.commit_ips(
+        USER, plan_id, "Keep growth exposure intentional.",
+        revisit=["Growth exposure rises above the recorded limit."], evidence=growth,
+    )
+    meta_saved = ips_engine.commit_ips(
+        USER, plan_id, "Reduce dependence on one company.",
+        revisit=["META rises above the recorded limit."], evidence=meta,
+    )
+    revised_growth = ips_engine.commit_ips(
+        USER, plan_id, "Keep a smaller growth exposure intentional.",
+        revisit=["Growth exposure rises above the new limit."], evidence=growth,
+    )
+
+    assert first_growth["current"]["decision_key"] == "cluster:high-growth"
+    assert meta_saved["current"]["superseded_at"] is None
+    assert ips_engine.get_ips(USER, plan_id, decision_key="single:META")["current"]["superseded_at"] is None
+    assert revised_growth["current"]["decision_key"] == "cluster:high-growth"
+    assert len(revised_growth["history"]) == 1
+
+
+def test_status_updates_target_the_selected_decision_and_append_history(db_engine):
+    plan_id = _plan_with_lab_target()
+    growth = ips_engine.commit_ips(
+        USER, plan_id, "Keep growth exposure intentional.",
+        revisit=["Review growth exposure."],
+        evidence={"decision_scope": {"candidate_id": "cluster:high-growth"}},
+    )
+    meta = ips_engine.commit_ips(
+        USER, plan_id, "Reduce dependence on one company.",
+        revisit=["Review META exposure."],
+        evidence={"decision_scope": {"candidate_id": "single:META"}},
+    )
+
+    updated = ips_engine.update_decision_status(
+        USER, plan_id, "quiet", note="Still holds.", decision_id=meta["current"]["id"],
+    )
+    untouched = ips_engine.get_ips(USER, plan_id, decision_id=growth["current"]["id"])
+    assert updated["current"]["decision_key"] == "single:META"
+    assert updated["current"]["status"] == "quiet"
+    assert untouched["current"]["status"] == "recorded"
+
+    with db_engine.connect() as conn:
+        events = conn.execute(text(
+            "SELECT event_type, note FROM transition_decision_events "
+            "WHERE decision_id = :id ORDER BY id"
+        ), {"id": meta["current"]["id"]}).fetchall()
+    assert [row[0] for row in events] == ["recorded", "reviewed"]
+    assert events[-1][1] == "Still holds."
+
+
 def test_a_decision_record_can_be_revisited_and_resolved(db_engine):
     plan_id = _plan_with_lab_target()
     saved = ips_engine.commit_ips(

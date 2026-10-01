@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import datetime, timezone
 
 from sqlalchemy import text
@@ -40,6 +41,7 @@ DEFAULT_DRIFT_BAND_PCT = 5.0
 CADENCES = ("quarterly", "semiannual", "annual", "on_drift_only")
 DECISION_STATUSES = ("recorded", "quiet", "needs_review", "revisited", "resolved")
 RESOLUTION_OUTCOMES = ("reaffirmed", "revised", "retired", "confirmed", "refuted")
+DEFAULT_DECISION_KEY = "portfolio"
 
 
 def _now() -> str:
@@ -53,6 +55,46 @@ def _loads(value):
         return json.loads(value)
     except Exception:
         return None
+
+
+def _decision_key(evidence: dict | None) -> str:
+    """A stable, user-owned decision identity derived from its saved scope."""
+    payload = evidence if isinstance(evidence, dict) else {}
+    scope = payload.get("decision_scope") if isinstance(payload.get("decision_scope"), dict) else {}
+    raw = str(scope.get("candidate_id") or "").strip()
+    if not raw:
+        impact = payload.get("live_decision_impact") if isinstance(payload.get("live_decision_impact"), dict) else {}
+        symbol = str(impact.get("symbol") or "").strip().upper()
+        raw = f"single:{symbol}" if symbol else DEFAULT_DECISION_KEY
+    cleaned = re.sub(r"[^A-Za-z0-9:._-]+", "-", raw).strip("-")
+    return (cleaned or DEFAULT_DECISION_KEY)[:120]
+
+
+def _record_event(
+    conn,
+    *,
+    decision_id: int,
+    user_id: str,
+    event_type: str,
+    status: str | None = None,
+    outcome: str | None = None,
+    note: str | None = None,
+    metadata: dict | None = None,
+) -> None:
+    conn.execute(text(
+        "INSERT INTO transition_decision_events (decision_id, user_id, event_type, "
+        "status, outcome, note, metadata_json, created_at) "
+        "VALUES (:decision_id, :user_id, :event_type, :status, :outcome, :note, :metadata, :created_at)"
+    ), {
+        "decision_id": decision_id,
+        "user_id": user_id,
+        "event_type": event_type,
+        "status": status,
+        "outcome": outcome,
+        "note": (note or "").strip() or None,
+        "metadata": json.dumps(metadata, sort_keys=True) if metadata else None,
+        "created_at": _now(),
+    })
 
 
 def draft_ips(user_id: str, plan_id: int) -> dict:
@@ -157,6 +199,7 @@ def commit_ips(
         if not (0.5 <= band <= 25.0):
             return {"ok": False, "error": "drift_band_out_of_range", "supported": "0.5 to 25"}
 
+        decision_key = _decision_key(evidence)
         eng = get_engine()
         with eng.connect() as conn:
             current = conn.execute(
@@ -166,21 +209,28 @@ def commit_ips(
                 ),
                 {"p": plan_id, "u": user_id},
             ).scalar() or 0
-            # Previous versions are superseded, never deleted. A policy that
-            # changed twice says something a single current row cannot.
+            previous_for_decision = conn.execute(text(
+                "SELECT id FROM transition_ips WHERE plan_id = :p AND user_id = :u "
+                "AND decision_key = :decision_key ORDER BY version DESC LIMIT 1"
+            ), {"p": plan_id, "u": user_id, "decision_key": decision_key}).scalar()
+            # Only an earlier version of this same decision is superseded.
+            # Other active decisions in the portfolio remain independently
+            # reviewable and monitorable.
             conn.execute(
                 text(
                     "UPDATE transition_ips SET superseded_at = :ts "
-                    "WHERE plan_id = :p AND user_id = :u AND superseded_at IS NULL"
+                    "WHERE plan_id = :p AND user_id = :u AND decision_key = :decision_key "
+                    "AND superseded_at IS NULL"
                 ),
-                {"ts": _now(), "p": plan_id, "u": user_id},
+                {"ts": _now(), "p": plan_id, "u": user_id, "decision_key": decision_key},
             )
             conn.execute(
                 text(
                     "INSERT INTO transition_ips (plan_id, user_id, version, target_json, "
                     "evidence_json, rationale, drift_band_pct, review_cadence, "
-                    "revisit_json, single_name_limit_pct, status, created_at) "
-                    "VALUES (:p, :u, :v, :t, :e, :r, :b, :c, :rv, :lim, 'recorded', :ts)"
+                    "revisit_json, single_name_limit_pct, status, decision_key, created_at) "
+                    "VALUES (:p, :u, :v, :t, :e, :r, :b, :c, :rv, :lim, 'recorded', "
+                    ":decision_key, :ts)"
                 ),
                 {
                     "p": plan_id, "u": user_id, "v": int(current) + 1,
@@ -189,31 +239,71 @@ def commit_ips(
                     "r": cleaned, "b": band, "c": review_cadence,
                     "rv": json.dumps([s.strip() for s in (revisit or []) if s.strip()]),
                     "lim": limit,
+                    "decision_key": decision_key,
                     "ts": _now(),
                 },
             )
+            saved_id = conn.execute(text(
+                "SELECT id FROM transition_ips WHERE plan_id = :p AND user_id = :u "
+                "AND version = :v LIMIT 1"
+            ), {"p": plan_id, "u": user_id, "v": int(current) + 1}).scalar()
+            if saved_id is not None:
+                _record_event(
+                    conn,
+                    decision_id=int(saved_id),
+                    user_id=user_id,
+                    event_type="revised" if previous_for_decision is not None else "recorded",
+                    status="recorded",
+                    note="Decision saved.",
+                    metadata={"decision_key": decision_key, "version": int(current) + 1},
+                )
             conn.commit()
-        return get_ips(user_id, plan_id)
+        return get_ips(user_id, plan_id, decision_key=decision_key)
     except Exception as exc:
         log.exception("commit_ips failed: %s", exc)
         return {"ok": False, "error": str(exc)}
 
 
-def get_ips(user_id: str, plan_id: int, include_history: bool = True) -> dict:
-    """The current statement, and every version it replaced."""
+def get_ips(
+    user_id: str,
+    plan_id: int,
+    include_history: bool = True,
+    decision_key: str | None = None,
+    decision_id: int | None = None,
+) -> dict:
+    """One decision and the versions of that same decision it replaced."""
     try:
         eng = get_engine()
         with eng.connect() as conn:
+            selected_key = decision_key
+            if decision_id is not None:
+                selected_key = conn.execute(text(
+                    "SELECT decision_key FROM transition_ips WHERE id = :id "
+                    "AND plan_id = :p AND user_id = :u"
+                ), {"id": decision_id, "p": plan_id, "u": user_id}).scalar()
+            if not selected_key:
+                selected_key = conn.execute(text(
+                    "SELECT decision_key FROM transition_ips WHERE plan_id = :p AND user_id = :u "
+                    "AND superseded_at IS NULL ORDER BY version DESC LIMIT 1"
+                ), {"p": plan_id, "u": user_id}).scalar()
+            if not selected_key:
+                selected_key = conn.execute(text(
+                    "SELECT decision_key FROM transition_ips WHERE plan_id = :p AND user_id = :u "
+                    "ORDER BY version DESC LIMIT 1"
+                ), {"p": plan_id, "u": user_id}).scalar()
+            if not selected_key:
+                return {"ok": False, "error": "no_ips", "plan_id": plan_id}
             rows = conn.execute(
                 text(
                     "SELECT id, version, target_json, evidence_json, rationale, "
                     "drift_band_pct, review_cadence, revisit_json, single_name_limit_pct, "
                     "status, revisited_at, resolved_outcome, resolved_at, resolution_note, "
-                    "superseded_at, created_at "
+                    "superseded_at, created_at, decision_key "
                     "FROM transition_ips WHERE plan_id = :p AND user_id = :u "
+                    "AND decision_key = :decision_key "
                     "ORDER BY version DESC"
                 ),
-                {"p": plan_id, "u": user_id},
+                {"p": plan_id, "u": user_id, "decision_key": selected_key},
             ).fetchall()
         if not rows:
             return {"ok": False, "error": "no_ips", "plan_id": plan_id}
@@ -235,6 +325,7 @@ def get_ips(user_id: str, plan_id: int, include_history: bool = True) -> dict:
                 "resolved_outcome": m.get("resolved_outcome"),
                 "resolved_at": str(m["resolved_at"]) if m.get("resolved_at") else None,
                 "resolution_note": m.get("resolution_note"),
+                "decision_key": m.get("decision_key") or DEFAULT_DECISION_KEY,
                 "superseded_at": str(m["superseded_at"]) if m["superseded_at"] else None,
                 "created_at": str(m["created_at"]),
             }
@@ -243,6 +334,7 @@ def get_ips(user_id: str, plan_id: int, include_history: bool = True) -> dict:
             "ok": True,
             "engine_version": ENGINE_VERSION,
             "plan_id": plan_id,
+            "decision_key": selected_key,
             "current": _shape(rows[0]),
             "history": [_shape(r) for r in rows[1:]] if include_history else [],
             "note": (
@@ -261,6 +353,8 @@ def update_decision_status(
     status: str,
     outcome: str | None = None,
     note: str | None = None,
+    decision_id: int | None = None,
+    decision_key: str | None = None,
 ) -> dict:
     """Move the current Decision Record through its user-owned lifecycle."""
     if status not in DECISION_STATUSES:
@@ -281,10 +375,18 @@ def update_decision_status(
     try:
         eng = get_engine()
         with eng.connect() as conn:
+            where = "plan_id = :p AND user_id = :u AND superseded_at IS NULL"
+            params: dict = {"p": plan_id, "u": user_id}
+            if decision_id is not None:
+                where += " AND id = :decision_id"
+                params["decision_id"] = decision_id
+            elif decision_key:
+                where += " AND decision_key = :decision_key"
+                params["decision_key"] = decision_key
             current = conn.execute(text(
-                "SELECT id FROM transition_ips WHERE plan_id = :p AND user_id = :u "
-                "AND superseded_at IS NULL ORDER BY version DESC LIMIT 1"
-            ), {"p": plan_id, "u": user_id}).first()
+                f"SELECT id, decision_key FROM transition_ips WHERE {where} "
+                "ORDER BY version DESC LIMIT 1"
+            ), params).first()
             if not current:
                 return {"ok": False, "error": "no_decision_record", "plan_id": plan_id}
             conn.execute(text(
@@ -301,8 +403,17 @@ def update_decision_status(
                 "id": current._mapping["id"],
                 "u": user_id,
             })
+            _record_event(
+                conn,
+                decision_id=int(current._mapping["id"]),
+                user_id=user_id,
+                event_type="resolved" if status == "resolved" else "reviewed" if status == "quiet" else "reopened" if status == "revisited" else "status_changed",
+                status=status,
+                outcome=outcome,
+                note=note,
+            )
             conn.commit()
-        return get_ips(user_id, plan_id)
+        return get_ips(user_id, plan_id, decision_id=int(current._mapping["id"]))
     except Exception as exc:
         log.exception("update_decision_status failed: %s", exc)
         return {"ok": False, "error": str(exc)}

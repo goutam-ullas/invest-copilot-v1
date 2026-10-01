@@ -6,7 +6,7 @@
  * The single home for all navigation + chrome, replacing the top header AND
  * the chat panel's view-tab row + new-chat/history strip:
  *   • TOP    — brand mark, chat controls (New chat / History), then the full
- *              primary nav (Portfolio / Decisions / Research / Watch).
+ *              primary nav (Portfolio / Decisions / Research).
  *   • BOTTOM — Workspaces, running analyses, notifications, a "+" actions
  *              popover (Goal/Import/Connect), and the account avatar. In a
  *              demo session this is Sign-up / Exit.
@@ -75,10 +75,6 @@ const NAV_ITEMS: NavItem[] = [
   // Ideas carries themes inside it rather than beside it — "what themes are
   // running" and "what names are interesting" are one question asked twice.
   { label: VIEW_TITLES.ideas, view: "ideas", screen: "opportunities", icon: ICON.ideas },
-  // Watch is the user's saved decisions, triggers and reads — not a library
-  // drawer. It belongs in the product spine because "what to watch next" is
-  // part of the promise.
-  { label: VIEW_TITLES.saved, view: "saved", screen: "opportunities", icon: ICON.watch },
 ];
 
 function RailIcon({ name }: { name: IconName }) {
@@ -91,7 +87,8 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
   const [menu, setMenu] = useState<null | "actions" | "account" | "more">(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const initials = email ? email.slice(0, 2).toUpperCase() : "?";
-  // Rail order: Portfolio · Decisions · Research · Watch. Sectors, Themes,
+  // Rail order: Portfolio · Decisions · Research. Monitoring is the final
+  // stage inside Decisions, rather than a second home for the same records.
   // IPOs and Macro are segments inside Research rather than rail items of
   // their own.
   const railItems: NavItem[] = [...NAV_ITEMS];
@@ -159,7 +156,7 @@ export function AppRail({ screen, rightView, onNavigate, onChangeView, onNewChat
         })}
 
         {/* Workspace controls live after the product spine so the rail reads
-            Portfolio / Decisions / Research / Watch first, not chat-first. */}
+            Portfolio / Decisions / Research first, not chat-first. */}
         {(onNewChat || onToggleSessions) && (
           <>
             <div className="navRailDivider" />

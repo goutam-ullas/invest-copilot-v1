@@ -1886,6 +1886,17 @@ def job_send_brief_email_daily():
         log.exception("scheduler: send_brief_email_daily failed: %s", e)
 
 
+def job_decision_review_reminders():
+    """Bring due authored decisions back into the in-app notification stream."""
+    log.info("scheduler: starting decision_review_reminders")
+    try:
+        from ..engines.transition.reminders import enqueue_due_decision_notifications
+        result = enqueue_due_decision_notifications()
+        log.info("scheduler: decision_review_reminders done: %s", result)
+    except Exception as e:
+        log.exception("scheduler: decision_review_reminders failed: %s", e)
+
+
 def job_morning_brief_prebuild():
     """Pre-generate morning briefs for active users (06:45 UTC, after insights at 06:30).
 
@@ -4625,6 +4636,15 @@ def start_scheduler():
             job_send_brief_email_daily,
             CronTrigger(hour=12, minute=10),  # daily, just after the weekly slot
             id="advisor.insights.brief_email_daily",
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
+
+        sched.add_job(
+            job_decision_review_reminders,
+            CronTrigger(hour=6, minute=20),
+            id="decisions.review_reminders",
             replace_existing=True,
             max_instances=1,
             coalesce=True,

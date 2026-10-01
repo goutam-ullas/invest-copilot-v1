@@ -5734,7 +5734,9 @@ export type NextStep = {
 
 export type Decision = {
   id: number | string;
+  record_id?: number | null;
   plan_id?: number | null;
+  decision_key?: string | null;
   decision_kind?: "holding" | "portfolio_policy" | string;
   symbol: string;
   stance: string | null;
@@ -5756,6 +5758,14 @@ export type Decision = {
   drift_band_pct?: number | null;
   single_name_limit_pct?: number | null;
   review_cadence?: string | null;
+  events?: Array<{
+    type: "recorded" | "revised" | "reviewed" | "reopened" | "resolved" | "status_changed" | string;
+    status?: string | null;
+    outcome?: string | null;
+    note?: string | null;
+    metadata?: Record<string, any>;
+    at?: string | null;
+  }>;
 };
 
 export type DecisionRecord = {
@@ -6213,6 +6223,7 @@ export type CenturyView = {
 export type IpsVersion = {
   id: number;
   version: number;
+  decision_key?: string;
   target: any;
   evidence: any;
   rationale: string;
@@ -6264,12 +6275,16 @@ export async function getLabCenturyView(body: {
   }, { requireAuth: false });
 }
 
-export async function getIps(planId: number): Promise<{
+export async function getIps(planId: number, options?: { decisionKey?: string | null; decisionId?: number | null }): Promise<{
   current: IpsVersion;
   history: IpsVersion[];
   note: string;
 } | null> {
-  return fetchJson(`/transition/plans/${planId}/ips`, undefined, { soft404: true });
+  const params = new URLSearchParams();
+  if (options?.decisionKey) params.set("decision_key", options.decisionKey);
+  if (options?.decisionId != null) params.set("decision_id", String(options.decisionId));
+  const query = params.toString();
+  return fetchJson(`/transition/plans/${planId}/ips${query ? `?${query}` : ""}`, undefined, { soft404: true });
 }
 
 export async function commitIps(
@@ -6296,6 +6311,8 @@ export async function updateDecisionRecordStatus(
     status: "recorded" | "quiet" | "needs_review" | "revisited" | "resolved";
     outcome?: "reaffirmed" | "revised" | "retired" | "confirmed" | "refuted" | null;
     note?: string | null;
+    decision_id?: number | null;
+    decision_key?: string | null;
   },
 ): Promise<{ current: IpsVersion; history: IpsVersion[]; note: string }> {
   return fetchJson(`/transition/plans/${planId}/ips/status`, {

@@ -38,7 +38,7 @@ const COMMANDS: Command[] = [
   // Views
   { cmd: "/positions", label: "Switch to Positions", stage: "Views", action: { type: "view", view: "positions" } },
   { cmd: "/research", label: "Switch to Research", stage: "Views", action: { type: "view", view: "ideas" } },
-  { cmd: "/saved", label: "Switch to Watch", stage: "Views", action: { type: "view", view: "saved" } },
+  { cmd: "/saved", label: "Open decision monitor", stage: "Views", action: { type: "view", view: "saved" } },
 ];
 
 type Props = {

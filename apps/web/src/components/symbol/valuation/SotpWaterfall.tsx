@@ -36,7 +36,7 @@ export function SotpWaterfall({ segmentModel }: SotpWaterfallProps) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <SectionHeader title="Segment sum-of-parts" />
-        <EmptyState label="No segment breakdown available for this symbol." />
+        <EmptyState label="No segment valuation model is available. Reported operating segments may still appear in Company." />
       </div>
     );
   }

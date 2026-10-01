@@ -79,6 +79,7 @@ import { applyDecisionPreferences, useWorkspacePreferences } from "@/lib/useWork
 import { rememberDemoDecisionContext } from "@/lib/demoHandoff";
 import { percentagePointsToFraction } from "@/lib/weightUnits";
 import type { ResearchContext } from "@/lib/researchContext";
+import { DecisionRecordsSurface } from "@/components/screens/OpportunitiesScreen";
 import {
   clearDecisionWorkspace,
   readDecisionWorkspace,
@@ -90,6 +91,12 @@ function intentNeedsTaxMap(intent: DecisionPathIntent | null): boolean {
 }
 
 const ROUTE_INPUT_RATIONALE = "Target selected for route pricing.";
+
+function isDecisionMonitorHash(): boolean {
+  if (typeof window === "undefined") return false;
+  const hash = window.location.hash.replace(/^#/, "").toLowerCase();
+  return hash === "watch" || hash === "decisions/monitor" || hash === "strategy/monitor";
+}
 
 function currentWeightForMap(intent: DecisionPathIntent): number {
   const weight = intent.currentWeight;
@@ -412,6 +419,7 @@ export function PlanScreen({
   const initialDecisionWorkspace = React.useMemo(() => readDecisionWorkspace(), []);
   const [plan, setPlan] = React.useState<TransitionPlan | null>(null);
   const [stage, setStage] = React.useState<StageKey>(initialDecisionWorkspace?.stage ?? "lab");
+  const [monitorActive, setMonitorActive] = React.useState(isDecisionMonitorHash);
   // The point a user said "start from this" on, carried into Build so the
   // sliders open where they were looking rather than at a default.
   const [seedPoint, setSeedPoint] = React.useState<string | null>(null);
@@ -455,6 +463,12 @@ export function PlanScreen({
   const decisionStartedAtRef = React.useRef(Date.now());
   const trackedDecisionIdRef = React.useRef<string | null>(null);
   const trackedInsightIdRef = React.useRef<string | null>(null);
+
+  React.useEffect(() => {
+    const syncMode = () => setMonitorActive(isDecisionMonitorHash());
+    window.addEventListener("hashchange", syncMode);
+    return () => window.removeEventListener("hashchange", syncMode);
+  }, []);
 
   const queueWorkspace = React.useMemo(() => buildWorkspaceOrganization({
     holdings: enrichedHoldings,
@@ -627,16 +641,12 @@ export function PlanScreen({
   }, [plan?.id, plan?.target?.authored_at, policyRefresh]);
 
   React.useEffect(() => {
-    setSelectedRouteChoice(null);
-  }, [plan?.target?.authored_at]);
-
-  React.useEffect(() => {
     if (!plan?.id) {
       setDecisionRecordSignal({ hasRecord: false, authoredRevisitCount: 0 });
       return;
     }
     let cancelled = false;
-    getIps(plan.id)
+    getIps(plan.id, { decisionKey: activeDecisionCandidate?.id ?? null })
       .then((res) => {
         if (cancelled) return;
         const current = res?.current;
@@ -647,12 +657,25 @@ export function PlanScreen({
           current.rationale?.trim() !== ROUTE_INPUT_RATIONALE
         );
         setDecisionRecordSignal({ hasRecord, authoredRevisitCount: revisit.length });
+        const acceptedRoute = current?.evidence?.accepted_route;
+        const savedCandidateId = current?.evidence?.decision_scope?.candidate_id;
+        const sameDecision = !activeDecisionCandidate?.id || !savedCandidateId || savedCandidateId === activeDecisionCandidate.id;
+        if (
+          sameDecision &&
+          acceptedRoute &&
+          typeof acceptedRoute === "object" &&
+          (acceptedRoute.kind === "sale" || acceptedRoute.kind === "contribution" || acceptedRoute.kind === "hold") &&
+          typeof acceptedRoute.id === "string" &&
+          typeof acceptedRoute.label === "string"
+        ) {
+          setSelectedRouteChoice(acceptedRoute as RouteChoice);
+        }
       })
       .catch(() => {
         if (!cancelled) setDecisionRecordSignal({ hasRecord: false, authoredRevisitCount: 0 });
       });
     return () => { cancelled = true; };
-  }, [plan?.id, policyRefresh]);
+  }, [activeDecisionCandidate?.id, plan?.id, policyRefresh]);
 
   const handleTaxMapLoaded = React.useCallback((map: TaxCostMap) => {
     setTaxCostMap(map);
@@ -806,11 +829,30 @@ export function PlanScreen({
   };
 
   const hasTarget = Boolean(plan?.target?.weights || pendingMix?.weights);
+  const selectDecisionStage = React.useCallback((next: StageKey) => {
+    setMonitorActive(false);
+    if (isDecisionMonitorHash()) history.replaceState(null, "", "#strategy");
+    void goTo(next);
+  }, [goTo]);
+  const openDecisionMonitor = React.useCallback(() => {
+    setMonitorActive(true);
+    if (typeof window !== "undefined" && window.location.hash !== "#decisions/monitor") {
+      history.replaceState(null, "", "#decisions/monitor");
+    }
+    trackEvent("decision_monitor_opened", { source: "decision_navigation" });
+  }, []);
   const activeDecisionHasTarget = isClusterScopeDecision
     ? draftTargetWeight != null
     : isPortfolioScopeDecision
       ? Boolean(pendingMix?.weights || plan?.target?.weights)
-      : hasTarget;
+      : activeDecisionCandidate
+        ? draftTargetWeight != null || hasTarget
+        : hasTarget;
+
+  React.useEffect(() => {
+    if (!plan || activeDecisionHasTarget || (stage !== "path" && stage !== "tracking")) return;
+    setStage("lab");
+  }, [activeDecisionHasTarget, plan, stage]);
   const taxMapFirstMode = stage === "lab" && !decisionIntent && (focusTaxCostMap || isTaxCostMapHash());
 
   const resetSamplePlan = React.useCallback(async () => {
@@ -1165,10 +1207,10 @@ export function PlanScreen({
       try {
         const saved = await setTransitionTarget(
           plan.id,
-          {
-            weights: currentPortfolioWeights,
-            position_targets: clusterTargets,
-            label: `${activeDecisionCandidate.title.split("·")[0]?.trim() || "Cluster"} target`,
+        {
+          weights: currentPortfolioWeights,
+          position_targets: clusterTargets,
+          label: `Current portfolio mix (preserved) with ${activeDecisionCandidate.title.split("·")[0]?.trim() || "cluster"} target`,
           },
           ROUTE_INPUT_RATIONALE,
         );
@@ -1211,11 +1253,12 @@ export function PlanScreen({
         {
           weights: currentPortfolioWeights,
           position_targets: { [symbol]: draftTargetWeight },
-          label: `Current mix with ${symbol} target`,
+          label: `Current portfolio mix (preserved) with ${symbol} target`,
         },
         ROUTE_INPUT_RATIONALE,
       );
       setPlan(saved.plan);
+      setSelectedRouteChoice(null);
       trackEvent("target_committed", {
         plan_id: plan.id,
         scope: "position",
@@ -1305,6 +1348,26 @@ export function PlanScreen({
     return <Frame><div style={{ color: "var(--muted)", padding: 48 }}>Loading your plan…</div></Frame>;
   }
 
+  if (monitorActive) {
+    return (
+      <Frame>
+        <div ref={rootRef} data-plan-screen>
+          <div className="tabStickyHeader">
+            <StageRail
+              active={stage}
+              reached={(plan?.stage ?? "lab") as StageKey}
+              hasTarget={hasTarget}
+              monitorActive
+              onSelect={selectDecisionStage}
+              onMonitor={openDecisionMonitor}
+            />
+          </div>
+          <DecisionRecordsSurface onOpenResearch={(symbol) => onOpenResearch?.(symbol)} />
+        </div>
+      </Frame>
+    );
+  }
+
   if (error || !plan) {
     return (
       <Frame>
@@ -1338,7 +1401,8 @@ export function PlanScreen({
           active={stage}
           reached={plan.stage as StageKey}
           hasTarget={hasTarget}
-          onSelect={goTo}
+          onSelect={selectDecisionStage}
+          onMonitor={openDecisionMonitor}
         />
       </div>
 
@@ -1611,7 +1675,7 @@ function DecisionContinuityBar({
     : impact.currentWeight != null ? pct(impact.currentWeight, 1) : candidateWeight != null ? pct(candidateWeight, 1) : null;
   const target = impact.targetSelected && impact.targetWeight != null ? pct(impact.targetWeight, 1) : null;
   const next = hasRecord
-    ? { label: "Open Watch", stage: "tracking" as StageKey }
+    ? { label: "Open record", stage: "tracking" as StageKey }
     : !hasTarget
       ? { label: "Choose size or mix", stage: "target" as StageKey }
       : !routeChoice

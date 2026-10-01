@@ -257,8 +257,15 @@ def me_legacy(
     return _me_payload(user_id=user_id, authorization=authorization)
 
 
-_VALID_CURRENCIES = {"USD", "GBP", "EUR"}
-_VALID_COUNTRIES = {"US", "GB", "DE", "FR", "NL", "IE", "AT", "BE", "ES", "IT", "PT", "FI", "LU"}
+_VALID_CURRENCIES = {
+    "USD", "GBP", "EUR", "CHF", "CAD", "AUD", "NZD", "JPY", "SGD",
+    "HKD", "INR", "SEK", "DKK", "NOK",
+}
+_VALID_COUNTRIES = {
+    "US", "GB", "DE", "FR", "NL", "IE", "AT", "BE", "ES", "IT", "PT",
+    "FI", "LU", "CH", "CA", "AU", "NZ", "JP", "SG", "HK", "IN", "SE",
+    "DK", "NO", "PL", "CZ", "GR", "HU", "RO", "AE", "ZA", "BR", "MX",
+}
 
 
 @router.patch("/auth/preferences")

@@ -46,13 +46,30 @@ export function SectionNav<K extends string>({
   notice?: React.ReactNode;
 }) {
   const activeItem = items.find((item) => item.key === active);
+  const itemsRef = React.useRef<HTMLDivElement>(null);
+
+  React.useLayoutEffect(() => {
+    const scroller = itemsRef.current;
+    const selected = scroller?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!scroller || !selected || scroller.clientWidth <= 0) return;
+    const left = selected.offsetLeft;
+    const right = left + selected.offsetWidth;
+    const visibleLeft = scroller.scrollLeft;
+    const visibleRight = visibleLeft + scroller.clientWidth;
+    if (left < visibleLeft) {
+      scroller.scrollTo({ left: Math.max(0, left - 8), behavior: "auto" });
+    } else if (right > visibleRight) {
+      scroller.scrollTo({ left: right - scroller.clientWidth + 8, behavior: "auto" });
+    }
+  }, [active, items.length]);
+
   return (
     <nav aria-label={`${title} sections`} className="sectionNav">
       <div className="sectionNavContext">
         <span className="sectionNavTitle">{title}</span>
         {activeItem?.hint ? <span className="sectionNavActiveHint">{activeItem.hint}</span> : null}
       </div>
-      <div className="sectionNavItems">
+      <div className="sectionNavItems" ref={itemsRef}>
         {items.map((item) => {
           const isActive = item.key === active;
           return (

@@ -134,8 +134,8 @@ function stageCopy({
     }
     return {
       title: "No single position is dominating. Decide whether anything actually needs to change.",
-      body: "If the current mix still fits, this can become a watch record. If it does not, choose the target Dawo should price before looking at the route.",
-      next: "Next: shape the portfolio target, or skip to a watch decision when no trade is needed.",
+      body: "If the current mix still fits, this can become a monitored decision. If it does not, choose the target Dawo should price before looking at the route.",
+      next: "Next: shape the portfolio target, or record a hold decision when no trade is needed.",
     };
   }
   if (stage === "target") {
@@ -153,8 +153,8 @@ function stageCopy({
         title: "The current portfolio already matches that target.",
         body: hasConcentratedName
           ? `If ${symbol} still feels too large, add a single-name limit to the target rather than changing the whole mix.`
-          : "There is no transition to optimize under this target. If the concern is still real, it may be a watch-only decision.",
-        next: "Next: adjust the target, or save the hold/watch decision.",
+          : "There is no transition to optimize under this target. If the concern is still real, it may be a monitor-only decision.",
+        next: "Next: adjust the target, or save the hold decision and its revisit conditions.",
       };
     }
     return {
@@ -166,7 +166,7 @@ function stageCopy({
     };
   }
   return {
-    title: decisionRecord.hasRecord ? "This decision is now a watch list." : "Save why this route is acceptable, not just what it costs.",
+    title: decisionRecord.hasRecord ? "This decision is recorded and monitored." : "Save why this route is acceptable, not just what it costs.",
     body: hasConcentratedName
       ? `Write the reason for the ${symbol} decision and the conditions that should bring it back: drift, grants, lot dates, tax windows, thesis changes, or missing data becoming available.`
       : "Write the reason for the decision and the conditions that should bring it back: drift, tax windows, thesis changes, or missing data becoming available.",
@@ -221,7 +221,7 @@ export function PlanAdaptiveGuide({
     data ? { label: "Tax data", value: data.value, state: data.state } : null,
     { label: "Target", value: targetText(plan, pendingMix), state: targetState(plan, pendingMix) },
     { label: "Route", value: routeChoice ? routeChoice.label : route.text, state: routeChoice ? "done" : route.state },
-    { label: "Watch", value: decisionRecord.hasRecord ? `${decisionRecord.authoredRevisitCount ?? 0} written` : "needs record", state: decisionRecord.hasRecord ? "done" : "needed" },
+    { label: "Monitor", value: decisionRecord.hasRecord ? `${decisionRecord.authoredRevisitCount ?? 0} conditions` : "needs record", state: decisionRecord.hasRecord ? "done" : "needed" },
   ].filter(Boolean) as GuideFact[];
 
   return (

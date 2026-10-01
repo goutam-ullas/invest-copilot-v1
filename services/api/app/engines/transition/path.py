@@ -1295,6 +1295,19 @@ def compute_path(
 
         # Lots about to change treatment: the single most actionable fact here,
         # and one that is invisible in every rebalancing tool we looked at.
+        # A tax date only belongs in this decision when at least one compared
+        # route can actually sell that lot. The previous implementation swept
+        # every open lot into this list, which could attach an AAPL date to a
+        # META-only decision and then persist that unrelated date as a watch
+        # condition. Use the union of route sales so the timing evidence keeps
+        # the same scope as the route the user is comparing.
+        routed_lot_ids = {
+            str(sale.get("lot_id"))
+            for route in routes
+            for step in route.get("steps", [])
+            for sale in step.get("sales", [])
+            if sale.get("lot_id") is not None
+        }
         crossing = [] if pooled else sorted(
             (
                 {
@@ -1305,7 +1318,8 @@ def compute_path(
                     "acquired": lot["acquired"],
                 }
                 for lot in lots
-                if lot["days_to_long_term"] is not None
+                if str(lot["lot_id"]) in routed_lot_ids
+                and lot["days_to_long_term"] is not None
                 and 0 < lot["days_to_long_term"] <= NEAR_LONG_TERM_DAYS
                 and lot["unrealised_gain"] > 0
             ),
