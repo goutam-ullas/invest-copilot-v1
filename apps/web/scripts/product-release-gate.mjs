@@ -1142,23 +1142,41 @@ function checkSourceProductShape() {
 }
 
 async function dismissCookieBanner(page) {
-  const banner = page.getByRole("dialog", { name: "Cookie preferences" });
-  const essentialOnly = banner.getByRole("button", { name: "Essential only", exact: true });
-  const appeared = await essentialOnly.waitFor({ state: "visible", timeout: 5_000 })
+  const cookieBanner = () => page.getByRole("dialog", { name: "Cookie preferences" });
+  const essentialOnlyButton = () => cookieBanner()
+    .getByRole("button", { name: "Essential only", exact: true });
+  const appeared = await essentialOnlyButton().waitFor({ state: "visible", timeout: 5_000 })
     .then(() => true)
     .catch(() => false);
   if (!appeared) return;
-  for (const settleMs of [1_000, 5_000]) {
-    await essentialOnly.click({ timeout: 5_000 });
-    const dismissed = await banner.waitFor({ state: "hidden", timeout: settleMs })
+
+  let lastClickError = null;
+  for (const settleMs of [1_000, 2_500, 5_000]) {
+    const stillVisible = await cookieBanner().isVisible().catch(() => false);
+    if (!stillVisible) return;
+
+    try {
+      // Hydration can replace the server-rendered banner node. Reacquire the
+      // locator on each attempt so a transient detachment does not fail a release.
+      await essentialOnlyButton().click({ timeout: 5_000 });
+      lastClickError = null;
+    } catch (error) {
+      lastClickError = error;
+      const disappeared = !(await cookieBanner().isVisible().catch(() => false));
+      if (disappeared) return;
+      await page.waitForTimeout(250);
+      continue;
+    }
+
+    const dismissed = await cookieBanner().waitFor({ state: "hidden", timeout: settleMs })
       .then(() => true)
       .catch(() => false);
     if (dismissed) return;
-    // A cold production page can paint server HTML before React has attached
-    // the click handler. Retry once; the second failure is a real blocker.
     await page.waitForTimeout(250);
   }
-  throw new Error("Cookie preferences remained visible after choosing Essential only.");
+
+  const suffix = lastClickError instanceof Error ? ` Last click error: ${lastClickError.message}` : "";
+  throw new Error(`Cookie preferences remained visible after choosing Essential only.${suffix}`);
 }
 
 async function checkBrowserJourneys() {
