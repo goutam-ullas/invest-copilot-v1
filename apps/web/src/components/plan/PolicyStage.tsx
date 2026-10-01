@@ -151,14 +151,23 @@ export function PolicyStage({
   const [currentMix, setCurrentMix] = React.useState<PositionSeed | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<any>(null);
+  const formRevisionRef = React.useRef(0);
+  const markDraftEdited = React.useCallback(() => {
+    formRevisionRef.current += 1;
+  }, []);
 
   React.useEffect(() => {
     let cancelled = false;
+    const requestedAtRevision = formRevisionRef.current;
     getIps(plan.id, { decisionKey: decisionCandidate?.id ?? null })
       .then((res) => {
         if (cancelled) return;
+        if (!res) setIps(null);
+        else setIps(res);
+        // The saved record can arrive after the user has started writing. Keep
+        // that metadata, but never replace an in-progress draft with it.
+        if (formRevisionRef.current !== requestedAtRevision) return;
         if (!res) {
-          setIps(null);
           setRationale(plan.rationale?.trim() === ROUTE_INPUT_RATIONALE ? "" : plan.rationale ?? "");
           setDrift(5);
           setCadence("annual");
@@ -167,7 +176,6 @@ export function PolicyStage({
           setPersonalNote("");
           return;
         }
-        setIps(res);
         setRationale(res.current.rationale?.trim() === ROUTE_INPUT_RATIONALE ? "" : res.current.rationale);
         setDrift(res.current.drift_band_pct ?? 5);
         if (res.current.single_name_limit_pct != null) setNameLimit(Number(res.current.single_name_limit_pct));
@@ -850,7 +858,10 @@ export function PolicyStage({
                 id="policy-why"
                 aria-label="Decision rationale"
                 value={rationale}
-                onChange={(e) => setRationale(e.target.value)}
+                onChange={(e) => {
+                  markDraftEdited();
+                  setRationale(e.target.value);
+                }}
                 rows={4}
                 placeholder="For example: my salary and most of my savings depend on the same company, and I want that to stop being true by the time I am 45."
                 style={{
@@ -877,7 +888,10 @@ export function PolicyStage({
                 <span style={{ ...TYPE.body, flex: 1 }}>{isClusterDecision ? "When the combined cluster drifts by" : "When any holding drifts by"}</span>
                 <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
                   <input type="number" min={0.5} max={25} step={0.5} value={drift}
-                    onChange={(e) => setDrift(Number(e.target.value) || 5)}
+                    onChange={(e) => {
+                      markDraftEdited();
+                      setDrift(Number(e.target.value) || 5);
+                    }}
                     style={numberInput} aria-label="Drift band in percentage points" />
                   <span style={TYPE.caption}>points</span>
                 </span>
@@ -889,7 +903,10 @@ export function PolicyStage({
                     <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
                       <input type="number" min={1} max={50} step={1} value={nameLimit ?? ""}
                         placeholder="—"
-                        onChange={(e) => setNameLimit(e.target.value === "" ? null : Number(e.target.value))}
+                        onChange={(e) => {
+                          markDraftEdited();
+                          setNameLimit(e.target.value === "" ? null : Number(e.target.value));
+                        }}
                         style={numberInput} aria-label="Single-company limit in percent of the portfolio" />
                       <span style={TYPE.caption}>%</span>
                     </span>
@@ -897,7 +914,10 @@ export function PolicyStage({
                   {nameLimit == null && (
                     <button
                       type="button"
-                      onClick={() => setNameLimit(10)}
+                      onClick={() => {
+                        markDraftEdited();
+                        setNameLimit(10);
+                      }}
                       style={{ ...chip, justifySelf: "start", borderStyle: "solid" }}
                     >
                       Use 10% as a single-company limit
@@ -912,7 +932,10 @@ export function PolicyStage({
               </div>
               <label style={{ display: "grid", gap: 4 }}>
                 <span style={TYPE.body}>And I will look</span>
-                <select value={cadence} onChange={(e) => setCadence(e.target.value)}
+                <select value={cadence} onChange={(e) => {
+                  markDraftEdited();
+                  setCadence(e.target.value);
+                }}
                   style={selectStyle} aria-label="Review cadence">
                   {CADENCES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                 </select>
@@ -938,6 +961,7 @@ export function PolicyStage({
                   <span style={{ ...TYPE.body, flex: 1 }}>{line}</span>
                   <button type="button"
                     onClick={() => {
+                      markDraftEdited();
                       setRevisit((prev) => prev.filter((_, i) => i !== index));
                       setConditionPurposes((prev) => {
                         const next = { ...prev };
@@ -955,9 +979,13 @@ export function PolicyStage({
               <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto auto", gap: 6 }}>
                 <input
                   value={draftLine}
-                  onChange={(e) => setDraftLine(e.target.value)}
+                  onChange={(e) => {
+                    markDraftEdited();
+                    setDraftLine(e.target.value);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && draftLine.trim()) {
+                      markDraftEdited();
                       const line = draftLine.trim();
                       setRevisit((prev) => [...prev, line]);
                       setConditionPurposes((prev) => ({ ...prev, [line]: draftPurpose }));
@@ -976,7 +1004,10 @@ export function PolicyStage({
                 <select
                   aria-label="What this condition could justify"
                   value={draftPurpose}
-                  onChange={(event) => setDraftPurpose(event.target.value as DecisionConditionPurpose)}
+                  onChange={(event) => {
+                    markDraftEdited();
+                    setDraftPurpose(event.target.value as DecisionConditionPurpose);
+                  }}
                   style={{ ...selectStyle, minWidth: 108 }}
                 >
                   <option value="increase">Increase</option>
@@ -986,6 +1017,7 @@ export function PolicyStage({
                 <button type="button"
                   onClick={() => {
                     if (!draftLine.trim()) return;
+                    markDraftEdited();
                     const line = draftLine.trim();
                     setRevisit((prev) => [...prev, line]);
                     setConditionPurposes((prev) => ({ ...prev, [line]: draftPurpose }));
@@ -999,6 +1031,7 @@ export function PolicyStage({
                 {availableRevisitSuggestions.slice(0, 3).map((s) => (
                   <button key={s} type="button"
                     onClick={() => {
+                      markDraftEdited();
                       setRevisit((prev) => [...prev, s]);
                       setConditionPurposes((prev) => ({ ...prev, [s]: inferConditionPurpose(s) }));
                     }}
@@ -1013,6 +1046,7 @@ export function PolicyStage({
                       {availableRevisitSuggestions.slice(3).map((s) => (
                         <button key={s} type="button"
                           onClick={() => {
+                            markDraftEdited();
                             setRevisit((prev) => [...prev, s]);
                             setConditionPurposes((prev) => ({ ...prev, [s]: inferConditionPurpose(s) }));
                           }}
@@ -1044,7 +1078,10 @@ export function PolicyStage({
                 id="decision-personal-note"
                 aria-label="Optional personal note"
                 value={personalNote}
-                onChange={(event) => setPersonalNote(event.target.value)}
+                onChange={(event) => {
+                  markDraftEdited();
+                  setPersonalNote(event.target.value);
+                }}
                 rows={3}
                 maxLength={1200}
                 placeholder="For example: I am comfortable taking a year to complete this because the cash is not needed before 2029."
