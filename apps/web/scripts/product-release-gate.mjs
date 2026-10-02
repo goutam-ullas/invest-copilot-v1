@@ -896,9 +896,16 @@ function checkSourceProductShape() {
       appLayout.includes("decisionContext: activePlanAssistantContext") &&
       chatProvider.includes("decisionContext: opts?.decisionContext") &&
       client.includes("payload.decision_context") &&
-      copilotPanel.includes("data-ask-dawo-context"),
+      copilotPanel.includes("data-ask-dawo-context") &&
+      !copilotPanel.includes("Active decision attached") &&
+      !advisorContext.includes("research attached") &&
+      !advisorContext.includes("tax route attached") &&
+      !contextualSuggestions.includes("attached decision context") &&
+      !contextualSuggestions.includes("attached evidence") &&
+      !contextualSuggestions.includes("attached research") &&
+      !contextualSuggestions.includes("attached lot timing"),
     "ask_dawo_inherits_active_decision",
-    "Ask Dawo must carry the active portfolio decision, target, research, tax, replacement, and route context across the journey.",
+    "Ask Dawo must carry the active decision context silently, while showing only a useful decision anchor and exceptional data gaps.",
     { files: [rel(path.join(repoRoot, planPath)), rel(path.join(repoRoot, decisionWorkspacePath)), rel(path.join(repoRoot, advisorContextPath)), rel(path.join(repoRoot, appLayoutPath)), rel(path.join(repoRoot, chatProviderPath)), rel(path.join(repoRoot, clientPath)), rel(path.join(repoRoot, copilotPanelPath))] }
   );
   assertBlock(

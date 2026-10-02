@@ -557,10 +557,10 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
     () => normalizeDecisionAssistantContext(planAssistantContext),
     [planAssistantContext],
   );
-  const attachedDecisionContext = decisionContextAppliesToSymbol(activeDecisionContext, currentSymbolForChat)
+  const relevantDecisionContext = decisionContextAppliesToSymbol(activeDecisionContext, currentSymbolForChat)
     ? activeDecisionContext
     : null;
-  const activeDecisionSummary = decisionContextSummary(attachedDecisionContext);
+  const decisionAnchor = decisionContextSummary(relevantDecisionContext);
 
   // Auto-promote whitelisted tool results to the working surface (right panel),
   // once each. Desktop only — mobile has no side panel, results stay inline.
@@ -630,20 +630,20 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
     return map;
   }, [messages]);
 
-  // Build sendMessage opts with view context automatically attached
+  // Carry the active view and decision data into each message automatically.
   const sendWithContext = useCallback(
     (text: string, extra?: { hidden?: boolean; depth?: string; greeting?: boolean }) => {
       sendMessage(text, {
         ...extra,
         screen,
-        currentSymbol: currentSymbolForChat ?? attachedDecisionContext?.symbol ?? undefined,
-        decisionContext: attachedDecisionContext ?? undefined,
+        currentSymbol: currentSymbolForChat ?? relevantDecisionContext?.symbol ?? undefined,
+        decisionContext: relevantDecisionContext ?? undefined,
         // M2.1 — attach the parsed file (if any) as context for this message.
         documentContext: attachedDoc?.text,
       });
       if (attachedDoc) setAttachedDoc(null);
     },
-    [sendMessage, screen, currentSymbolForChat, attachedDecisionContext, attachedDoc],
+    [sendMessage, screen, currentSymbolForChat, relevantDecisionContext, attachedDoc],
   );
 
   // Wire palette select handler now that sendWithContext is available
@@ -2140,31 +2140,28 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       {/* "Dawo is working" banner removed — streaming is already visible
           in the message stream and stop button is in the input area. */}
 
-      {activeDecisionSummary && (
+      {decisionAnchor && (
         <div
           data-ask-dawo-context
+          aria-label={`Current decision: ${decisionAnchor}`}
           style={{
             display: "flex",
-            alignItems: "flex-start",
+            alignItems: "center",
             justifyContent: "space-between",
             gap: 10,
-            padding: "9px 12px",
+            padding: "7px 12px",
             borderTop: "1px solid var(--border)",
-            borderBottom: "1px solid var(--border)",
-            background: "var(--card2)",
+            background: "transparent",
+            fontSize: "0.74rem",
+            lineHeight: 1.4,
           }}
         >
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: "0.66rem", fontWeight: 750, color: "var(--muted)", textTransform: "uppercase" }}>
-              Active decision attached
-            </div>
-            <div style={{ marginTop: 2, fontSize: "0.74rem", lineHeight: 1.45, color: "var(--text-2)" }}>
-              {activeDecisionSummary}
-            </div>
-          </div>
-          {attachedDecisionContext?.missingData?.length ? (
-            <span style={{ flexShrink: 0, fontSize: "0.68rem", color: "var(--tone-warn)", whiteSpace: "nowrap" }}>
-              {attachedDecisionContext.missingData.length} data {attachedDecisionContext.missingData.length === 1 ? "gap" : "gaps"}
+          <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text-2)", fontWeight: 650 }}>
+            {decisionAnchor}
+          </span>
+          {relevantDecisionContext?.missingData?.length ? (
+            <span style={{ flexShrink: 0, color: "var(--tone-warn)", whiteSpace: "nowrap" }}>
+              {relevantDecisionContext.missingData.length} data {relevantDecisionContext.missingData.length === 1 ? "gap" : "gaps"}
             </span>
           ) : null}
         </div>

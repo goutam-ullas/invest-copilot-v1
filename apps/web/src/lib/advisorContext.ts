@@ -186,17 +186,26 @@ export function normalizeDecisionAssistantContext(value: unknown): DecisionAssis
 }
 
 export function decisionContextSummary(context: DecisionAssistantContext | null | undefined): string | null {
-  if (!context?.candidateId && !context?.symbol) return null;
-  const parts: string[] = [];
-  if (context.symbol) parts.push(context.symbol);
+  if (!context) return null;
+  const symbol = context.symbol?.toUpperCase() ?? null;
+  const hasWeight = context.currentWeight != null || context.targetWeight != null;
+  const title = hasWeight
+    ? context.title?.replace(/\s*·\s*\d+(?:\.\d+)?%\s*$/, "") ?? null
+    : context.title;
+  const subject = context.candidateType === "theme_cluster" || context.action === "reshape"
+    ? title ?? symbol
+    : symbol ?? title;
+  if (!subject) return null;
   if (context.currentWeight != null && context.targetWeight != null) {
-    parts.push(`${(context.currentWeight * 100).toFixed(1)}% to ${(context.targetWeight * 100).toFixed(1)}%`);
-  } else if (context.targetWeight != null) {
-    parts.push(`${(context.targetWeight * 100).toFixed(1)}% target`);
+    const current = `${(context.currentWeight * 100).toFixed(1)}%`;
+    const target = `${(context.targetWeight * 100).toFixed(1)}%`;
+    return Math.abs(context.currentWeight - context.targetWeight) < 0.0005
+      ? `${subject} · ${target} held`
+      : `${subject} · ${current} → ${target}`;
   }
-  if (context.research?.label) parts.push("research attached");
-  if (context.tax?.available) parts.push("tax route attached");
-  return parts.join(" · ") || "Active decision attached";
+  if (context.targetWeight != null) return `${subject} · ${(context.targetWeight * 100).toFixed(1)}% target`;
+  if (context.currentWeight != null) return `${subject} · ${(context.currentWeight * 100).toFixed(1)}% today`;
+  return subject;
 }
 
 export function decisionContextAppliesToSymbol(

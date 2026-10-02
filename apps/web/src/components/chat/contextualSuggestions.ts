@@ -298,19 +298,19 @@ function decisionQuestionChips(context: PlanAssistantContext): SuggestionChip[] 
   const chips: SuggestionChip[] = [
     {
       label: "Does this reduce risk?",
-      message: `Does moving ${symbol} to ${target} meaningfully reduce my portfolio risk? Lead with the conclusion, show the before-and-after arithmetic, cite the attached evidence, name missing data, and tell me the next useful check.`,
+      message: `Does moving ${symbol} to ${target} meaningfully reduce my portfolio risk? Lead with the conclusion, show the before-and-after arithmetic, cite the portfolio and research evidence already in this decision, name missing data, and tell me the next useful check.`,
     },
     {
       label: "Which assumption is weakest?",
-      message: `Which assumption behind my ${symbol} decision is weakest? Use the attached research and decision record, distinguish evidence from inference, and do not invent a missing figure.`,
+      message: `Which assumption behind my ${symbol} decision is weakest? Use the research and saved decision, distinguish evidence from inference, and do not invent a missing figure.`,
     },
     {
       label: "What could replace it?",
-      message: `Which existing, evidence-backed position could replace this exposure without recreating the same portfolio bet? Use only candidates in my attached decision context; if none qualify, say that the replacement is still undecided.`,
+      message: `Which existing, evidence-backed position could replace this exposure without recreating the same portfolio bet? Consider only existing holdings this decision already identifies as candidates; if none qualify, say that the replacement is still undecided.`,
     },
     {
       label: waitingQuestion,
-      message: `${waitingQuestion} Compare any tax benefit with the concentration and evidence risk retained during the wait. Use the attached lot timing only; do not assume a tax date or cost.`,
+      message: `${waitingQuestion} Compare any tax benefit with the concentration and evidence risk retained during the wait. Use only known lot timing; do not assume a tax date or cost.`,
     },
   ];
   if (context.hasRecord) {

@@ -767,6 +767,12 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(EMPTY_STATE_SRC).toContain("planAssistantContext");
     expect(COPILOT_PANEL_SRC).toContain('rightView === "plan" ? "strategy"');
     expect(COPILOT_PANEL_SRC).toContain("planPlaceholder(planAssistantContext)");
+    expect(COPILOT_PANEL_SRC).toContain("data-ask-dawo-context");
+    expect(COPILOT_PANEL_SRC).not.toContain("Active decision attached");
+    expect(CONTEXTUAL_SUGGESTIONS_SRC).not.toContain("attached decision context");
+    expect(CONTEXTUAL_SUGGESTIONS_SRC).not.toContain("attached evidence");
+    expect(CONTEXTUAL_SUGGESTIONS_SRC).not.toContain("attached research");
+    expect(CONTEXTUAL_SUGGESTIONS_SRC).not.toContain("attached lot timing");
     expect(CONTEXTUAL_SUGGESTIONS_SRC).toContain("planChips(holdings, ctx.planAssistantContext)");
   });
 

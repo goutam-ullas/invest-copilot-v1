@@ -38,9 +38,38 @@ describe("Ask Dawo decision context", () => {
       replacement: { candidateSymbols: ["MSFT", "GOOGL"] },
     });
     expect(normalized).not.toHaveProperty("instructions");
-    expect(decisionContextSummary(normalized)).toBe("META · 15.0% target · research attached · tax route attached");
+    expect(decisionContextSummary(normalized)).toBe("META · 15.0% target");
     expect(decisionContextAppliesToSymbol(normalized, "GOOGL")).toBe(true);
     expect(decisionContextAppliesToSymbol(normalized, "NVDA")).toBe(false);
+  });
+
+  it("shows only the decision anchor while keeping normal context implicit", () => {
+    expect(decisionContextSummary(decision)).toBe("META · 26.1% → 15.0%");
+    expect(decisionContextSummary({
+      stage: "target",
+      hasTarget: false,
+      candidateId: "cluster:high-growth",
+      candidateType: "theme_cluster",
+      title: "High Growth · 43%",
+      symbol: "TSM",
+      action: "reshape",
+    })).toBe("High Growth · 43%");
+    expect(decisionContextSummary({
+      stage: "target",
+      hasTarget: true,
+      candidateId: "cluster:high-growth",
+      candidateType: "theme_cluster",
+      title: "High Growth · 43%",
+      symbol: "TSM",
+      action: "reshape",
+      currentWeight: 0.423,
+      targetWeight: 0.35,
+    })).toBe("High Growth · 42.3% → 35.0%");
+    expect(decisionContextSummary({
+      stage: "lab",
+      hasTarget: false,
+      candidateId: "unknown",
+    })).toBeNull();
   });
 
   it("prioritizes the five decision questions and carries the exact wait period", () => {
