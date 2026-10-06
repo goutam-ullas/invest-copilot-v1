@@ -59,6 +59,7 @@ export function hasAnalyticsConsent(): boolean {
 
 export function ConsentProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<ConsentState>("unknown");
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     const stored = localStorage.getItem(STORAGE_KEY);
@@ -71,6 +72,7 @@ export function ConsentProvider({ children }: { children: React.ReactNode }) {
     } else {
       setState("unknown"); // banner will render
     }
+    setReady(true);
   }, []);
 
   const grant = () => {
@@ -88,7 +90,7 @@ export function ConsentProvider({ children }: { children: React.ReactNode }) {
   return (
     <ConsentContext.Provider value={{ state, grant, deny }}>
       {children}
-      {state === "unknown" && <ConsentBanner onGrant={grant} onDeny={deny} />}
+      {ready && state === "unknown" && <ConsentBanner onGrant={grant} onDeny={deny} />}
     </ConsentContext.Provider>
   );
 }
