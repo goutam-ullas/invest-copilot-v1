@@ -1315,8 +1315,8 @@ async function checkBrowserJourneys() {
     await journeyPage.getByText(/Saved\. Monitor uses these conditions\./i).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
     await journeyPage.reload({ waitUntil: "domcontentloaded", timeout: 30_000 });
     await journeyPage.getByText(/Saved\. Monitor uses these conditions\./i).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
-    const openMonitor = journeyPage.getByRole("button", { name: "Monitor", exact: true }).filter({ visible: true }).first();
-    await openMonitor.click({ timeout: 15_000 });
+    const openFollowUp = journeyPage.getByRole("button", { name: "Follow-up", exact: true }).filter({ visible: true }).first();
+    await openFollowUp.click({ timeout: 15_000 });
     await journeyPage.waitForURL((url) => url.hash === "#decisions/monitor", { timeout: 15_000 });
     const monitorAlert = journeyPage.locator("[data-decision-watch-alert]:visible").first();
     await monitorAlert.waitFor({ timeout: 30_000 });
@@ -1327,12 +1327,12 @@ async function checkBrowserJourneys() {
         /Why it matters:/i.test(monitorText) &&
         /Action now:/i.test(monitorText),
       "journey_saved_record_drives_monitor",
-      "The durable META record must reopen in Decisions > Monitor with a condition-specific change, relevance, and action read.",
+      "The durable META record must reopen in Decisions > Follow-up with a condition-specific change, relevance, and action read.",
       { excerpt: monitorText.slice(0, 1400) }
     );
     pass(
       "journey_portfolio_to_monitor_complete",
-      "Desktop demo completes Portfolio to target to research to compare to saved Monitor record, and the record survives reload."
+      "Desktop demo completes Portfolio to target to research to compare to a saved Follow-up record, and the record survives reload."
     );
     await journeyDesktop.close();
 
