@@ -1,187 +1,107 @@
-# Ideal Customer Profile (ICP)
-_Owned by: Strategy (Role 01). Last updated: 2026-03-14._
-_Read by: UX (to design for the right user), Business (to position correctly)._
+# Ideal Customer Profile
 
----
+_Owned by: Strategy. Last updated: 2026-10-06._
 
-## Primary ICP: "The Global Self-Directed Professional"
+## Primary ICP: The Engaged Advised Professional
 
-### Demographics
-- **Age**: 35–55
-- **Profession**: Technology, finance, medicine, law, consulting, entrepreneurship, or a senior corporate role — high earner, intellectually curious
-- **Location**: Global. Initial English-language coverage prioritizes the US, Canada, UK, EU, Australia, and internationally mobile professionals.
-- **Gender**: 70% male (by market data; product is gender-neutral)
+### Profile
 
-### Portfolio Profile
-- **Size**: $100k–$5M, primarily self-managed
-- **Brokerage**: One or more local or global brokers, stock-plan custodians, and retirement accounts
-- **Composition**: Individual equities, ETFs, employer equity, cash, and sometimes private-company exposure across multiple currencies
-- **Activity**: Long-only, fundamental, buy-and-hold oriented (1–5 year horizon)
-- **Self-description**: "I'm not a trader. I try to own great businesses for the long term."
+- Global professional, executive, founder, physician, lawyer, consultant, or internationally mobile household.
+- $100K-$5M invested; the sharpest initial wedge is $500K-$5M.
+- Uses a wealth manager, private bank, financial adviser, or managed account but remains intellectually engaged.
+- Often also holds brokerage assets, retirement plans, employer equity, cash, or assets with another provider.
+- Long-term oriented and not looking for day trading, stock tips, or automated execution.
 
-### Time & Attention
-- 2–5 hours/week on investing research
-- Reads earnings transcripts occasionally; skims Seeking Alpha
-- Follows 3–5 financial Twitter/X accounts
-- Subscribed to 1–2 newsletters (Morning Brew, Stratechery, etc.)
-- **Key tension**: wants to be informed but doesn't want investing to become a second job
+### Core Tension
 
-### Current Tool Stack (and what's wrong with each)
-| Tool | What they use it for | Why it's not enough |
+> "I pay someone to manage my money, but I still need to understand what I own, whether the explanation holds up, and what we agreed to do next."
+
+The customer does not want to replace the adviser. They want enough independent context to participate confidently in the relationship.
+
+### Jobs To Be Done
+
+1. Consolidate the accounts and mandates relevant to the conversation.
+2. Identify the three to five portfolio priorities that deserve attention.
+3. Verify the evidence and uncertainty behind each priority.
+4. Turn priorities into clear questions for the next review.
+5. Compare an adviser proposal with the current portfolio, mandate, fees, tax, liquidity, and stated goals.
+6. Record the decision, rationale, alternatives, owners, dates, and conditions for reconsideration.
+7. Monitor material changes and commitments between meetings without market noise.
+
+### Existing Alternatives
+
+| Alternative | Useful for | Where it breaks |
 |---|---|---|
-| Seeking Alpha | Articles, community ratings | Opinion-based, inconsistent quality, too much noise |
-| CNBC / Bloomberg TV | Market news | Entertainment, not research |
-| Broker research (Fidelity/Schwab) | Consensus ratings | Generic, conflicted, no synthesis |
-| Company IR pages | 10-K, earnings transcripts | Raw data — no synthesis, time-consuming |
-| ChatGPT | Ad hoc questions | No portfolio context, no memory, no data |
+| Wealth-manager portal | Statements, performance, documents | Provider-centric, little independent reasoning, weak cross-provider view |
+| Quarterly review deck | Adviser narrative and recommendations | Episodic, hard to verify, decisions and commitments disappear afterward |
+| Portfolio tracker | Aggregation and performance | Shows what moved, not what deserves a conversation or why |
+| ChatGPT | Ad hoc explanation | No durable household model, proposal record, permissions, or monitoring loop |
+| Spreadsheets and notes | Personal control | Manual, stale, disconnected from evidence and future triggers |
 
-### The Pain (What Keeps Them Up At Night)
-- "I made a gut call on [stock] and it went 30% against me. I should have dug deeper."
-- "I don't have a framework — I just read articles and hope I'm making the right call."
-- "I outperform for a year, then give it all back. There's no discipline."
-- "I don't know what I don't know about my own holdings, especially across accounts and currencies."
-- "By the time I read the 10-K, the thesis has already played out."
+### High-Signal Moments
 
-### The Dream (What They Would Pay For)
-> "Show me which portfolio decisions deserve attention, let me examine the evidence and compare the paths,
-> and bring me back when something changes. I want institutional-quality reasoning without handing over
-> control of the decision."
+- Quarterly, semiannual, or annual wealth review.
+- Adviser sends a rebalance or product proposal.
+- Large vest, liquidity event, inheritance, relocation, or tax-residency change.
+- The household uses multiple managers or providers.
+- A concentrated position or correlated cluster becomes material.
+- The client cannot clearly restate why the portfolio is built as it is.
 
-### Willingness to Pay
-- $29/mo without hesitation if they believe it will help them
-- $79/mo if they're serious investors or have had a painful investing mistake
-- Annual billing preferred if there's a meaningful discount
+### Willingness To Pay
 
-### Behavioural Signals (How to Identify in the Wild)
-- Has $100k–$5M invested across one or more accounts
-- Holds meaningful individual-stock, employer-equity, or correlated thematic exposure
-- Has a recurring trigger such as a vest, relocation, tax-residency change, inheritance, liquidity event, or annual portfolio review
-- Follows $TSLA, $NVDA, $AAPL, $MSFT on social media
-- Has read at least one 10-K or earnings transcript voluntarily
-- Uses spreadsheets to track their portfolio
-- Has opinions about analysts and research quality ("Seeking Alpha is noisy")
+- Client-paid: $25-$75 per month when Dawo materially improves real review conversations and maintains the record between them.
+- Adviser-sponsored: priced per active household or adviser seat only after repeated client-led use proves the shared workflow.
+- The buyer is paying for clarity, continuity, and independent preparation, not more research volume.
 
----
+## Secondary ICP: The Independent Adviser
 
-## Secondary ICP: "The Boutique Fund Manager"
+- Boutique RIA, independent wealth manager, or advice-led firm serving 50-500 households.
+- Values informed clients and wants less time spent reconstructing context before every review.
+- Needs a clean agenda, structured proposal discussion, commitments, and an exportable audit trail.
+- May sponsor Dawo for clients after a client-owned workflow is proven.
 
-_Elevated from secondary to active ICP for H2. Target: 5 design partner accounts by end of H2._
+The adviser is initially a collaborator, not the product administrator. Do not build a broad CRM, portfolio accounting system, or white-label portal before the review loop demonstrates repeat use.
 
-### Who They Are
-- Founder of a boutique fund or emerging RIA, 20–50 client accounts
-- Recently left a large bank, wirehouse, or hedge fund to go independent
-- Manages $10M–$200M in AUM; stock-picker, not quant
-- Probably already using the Pro individual tier — knows the product, wants more
+## Anti-ICP
 
-### Pain
-- Bloomberg Terminal is $25k/year per seat — the #1 cost at every small fund
-- Research process is manual: read 10-Ks, write their own thesis in Word, repeat for each client
-- No systematic framework → inconsistent decisions across client portfolios
-- Client reporting takes 2 days per quarter (manual data pulls, Excel models)
-- Can't hire a junior analyst because the economics don't work below $500M AUM
+- Day traders and investors seeking automated signals or execution.
+- Users who only want a performance tracker or market-news feed.
+- Firms seeking product distribution, lead generation, or a client-acquisition funnel disguised as independent analysis.
+- Enterprises requiring deep white-label customization before the core review workflow is validated.
+- Users asking Dawo to replace regulated personal advice or make discretionary decisions.
 
-### Dream
-- AI analyst team that never sleeps, works across all client portfolios simultaneously
-- Client-ready research output they can share without rewriting (white-label)
-- Systematic conviction framework so every decision has a documented thesis
-- One dashboard to see all client portfolios scored against their strategy
+## Product Promise
 
-### Willingness to Pay
-- $299/mo without hesitation if it saves 10 hours/week of research time
-- $599/mo if it replaces even 1 Bloomberg seat ($2k/mo) — instant ROI
-- Annual contract preferred if they can expense it (which they can: operating cost)
+**Know what matters, ask better questions, and remember what was agreed.**
 
-### Acquisition Path
-1. Individual Pro users who mention "I manage client money" in feedback → proactive outreach
-2. Twitter/LinkedIn: fund manager communities (emerging managers, ex-buyside)
-3. Referral from individual ICPs who have RIA friends
-4. NOT: cold outbound, trade shows, enterprise sales — too slow for this stage
+Dawo is the client-owned intelligence and review layer around an existing wealth relationship. It computes, sources, compares, and records. The client and their human adviser remain responsible for the decision.
 
-### When to Serve This ICP
-- **Now**: Use Pro plan — it already works for them
-- **H2**: Launch Fund Manager plan ($299/mo) with team seats + client portfolios + white-label
-- **H3**: Scale plan ($599/mo) + compliance features + Verified Fund badge
-- **H4**: Investment network — investors can allocate to Verified Funds (needs regulatory work)
+## Activation Journey
 
----
-
-## Anti-ICP (Do NOT Target)
-
-### Passive Index Investors
-- Buys SPY/VTI and never individual stocks
-- **Reason**: Our product is about individual stock research — no value for them
-- **Signal**: "I just buy index funds, I don't pick stocks"
-
-### Day Traders
-- Holds positions for hours or days, focuses on price action and volume
-- **Reason**: Our product is fundamental research for long-term investing, not chart patterns
-- **Signal**: "What's your stop loss recommendation?" / "Do you have a scanner?"
-
-### Institutional Players
-- Hedge funds, large asset managers, bank research desks
-- **Reason**: Different sales motion, compliance requirements, not a self-serve product
-- **Signal**: AUM > $1B, multiple Bloomberg seats, internal research team
-
-### Crypto-First Investors
-- Primary focus is BTC/ETH/altcoins
-- **Reason**: Different market structure, no SEC filings, no earnings — our entire engine is equity-specific
-- **Signal**: "Can you analyse SOL?" / "What about DeFi protocols?"
-
----
-
-## Acquisition Channels (Ranked by Expected CAC)
-
-| Rank | Channel | CAC Estimate | Notes |
-|---|---|---|---|
-| 1 | Founder's own network | ~$0 | Highest trust — do this first |
-| 2 | Twitter/X (investing community) | $10–$30 | $AAPL, $NVDA threads, "I built this" posts |
-| 3 | Hacker News / Product Hunt | $5–$20 | Tech-adjacent investors — exact ICP |
-| 4 | Substack / newsletter ads | $30–$80 | Investing newsletters — high intent |
-| 5 | Reddit (r/investing, r/financialindependence) | $15–$40 | High volume but noisy; must be authentic |
-| 6 | SEO / content (long-tail) | $5–$20 (long-term) | "AAPL stock analysis AI" — takes 6–12 months |
-| 7 | Paid social (Meta/Google) | $50–$150 | Expensive; only after product-market fit |
-
----
-
-## Messaging That Resonates vs. Falls Flat
-
-### Messages That Resonate
-1. **"The same research your fund manager uses — at 1% of the cost."**
-   → Anchors on Bloomberg/institutional quality; makes the price feel trivial
-2. **"Know when your thesis changes — before it hits the price."**
-   → Speaks to the fear of being last to know; thesis monitoring is our differentiation
-3. **"One bad trade costs more than a year of Pro."**
-   → Reframes pricing as insurance, not cost
-
-### Messages That Fall Flat
-1. **"AI-powered investing"** → Too generic; every fintech says this now
-2. **"Beat the market"** → Sounds like a trading newsletter; triggers skepticism
-3. **"Easy to use"** → Our ICP is sophisticated; they don't want "easy", they want "right"
-4. **"Join thousands of investors"** → We don't have thousands yet; it sounds fake
-
----
-
-## Customer Journey to First Value
-
-```
-Discovery (finds us via Twitter/HN/referral)
+```text
+Connect or import the relevant accounts
     ↓
-Landing page → "Institutional-grade equity research. Built for your portfolio."
-    ↓ [30 seconds]
-Demo mode (AAPL analysis, no login required)
-    ↓ [sees real conviction score + thesis + signals]
-Signup (email/Google — 30 seconds)
+See ranked portfolio priorities
     ↓
-Onboarding (3 steps: connect portfolio OR upload CSV OR enter stocks manually)
-    ↓ [2 minutes]
-AHA MOMENT: sees their OWN portfolio scored with conviction alignment
+Examine one priority and its evidence
     ↓
-"This is interesting — what does it say about my NVDA position?"
-    ↓ [reads thesis, sees forensic flag, checks trade plan]
-"This is valuable — I need to upgrade to see the full trade plan and monitor my stocks"
+Add it to the next review with a personal question
     ↓
-Upgrade to Investor ($29/mo or 14-day trial)
+Attach an adviser proposal when one exists
+    ↓
+Record the outcome and at least one owner or monitoring condition
 ```
 
-**Critical insight**: The aha moment requires their own portfolio data. Everything before that is
-appetizer. The product becomes irreplaceable the moment it knows their holdings.
+The activation event is not opening research. It is completing a useful review cycle that changes the quality and continuity of a real adviser conversation.
+
+## Success Measures
+
+- Review-cycle completion with a recorded outcome and monitored condition.
+- Questions taken into a real adviser meeting.
+- Commitments completed by the named owner.
+- Repeat use at the next scheduled review.
+- Improvement in client clarity before versus after the review.
+- Adviser preparation or follow-up time saved.
+- Proposal fields verified or explicitly unresolved before comparison.
+
+Do not optimize for time in app, chat volume, number of alerts, number of trades, or how often the user agrees with Dawo.

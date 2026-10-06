@@ -1,20 +1,20 @@
-# Dawo — Investment research that shows its work
+# Dawo — The intelligent client layer for advised wealth
 
-Investment research for concentrated, taxable portfolios. Dawo shows what you actually own, what the price assumes, the evidence behind each driver, and what a move would cost in tax — grounded in filings, transcripts, market data, and deterministic valuation math.
+Portfolio intelligence for people who invest with a wealth manager but still want to understand the evidence, ask better questions, and preserve what was agreed. Dawo connects the whole portfolio, company research, proposals, decisions, and follow-ups in one client-owned workspace.
 
 ## Vision
 
-A research layer for self-directed investors who manage their own investments, want to stay in control, and need help understanding exposure, market-implied assumptions, and tax-aware tradeoffs. Not a broker dashboard, not a robo-advisor, not a generic AI wrapper — a tool that shows the work behind the read.
+A client-owned companion for advised and hybrid investors with $100K-$5M invested. It ranks the portfolio priorities worth discussing, lets the client verify the evidence, prepares the next review, records its outcome, and monitors the conditions and commitments that follow.
 
-Long-term: a two-sided platform where individual investors and boutique fund managers both use the same portfolio intelligence engine.
+Long-term: a shared review layer where clients and trusted advisers collaborate around the same sourced evidence without giving up clear ownership, permissions, or accountability.
 
 ## Core User Problems
 
-1. I do not fully understand what I actually own across funds and stocks.
-2. I am not sure if I am unintentionally concentrated or overlapping positions.
-3. I do not know which assumptions or exposures deserve attention now.
-4. I do not know what a move would cost before I test it.
-5. I check my portfolio too often and struggle to separate noise from what actually matters.
+1. I do not fully understand what I own across managers, brokers, retirement plans, funds, and employer equity.
+2. I do not know which portfolio issues are important enough to raise in my next review.
+3. I need to verify the evidence behind an insight or adviser proposal before I act.
+4. I forget why a decision was made, what alternatives were considered, and who promised the next step.
+5. Between meetings, I need material changes and due commitments, not another noisy market feed.
 
 ## Product Principles
 

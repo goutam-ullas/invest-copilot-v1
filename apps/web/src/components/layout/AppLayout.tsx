@@ -146,7 +146,7 @@ function opportunitiesInitialView(view: ViewId): OppView {
 }
 
 function routeForView(view: ViewId): { screen: Screen; hash: string } {
-  if (view === "plan") return { screen: "strategy", hash: "strategy" };
+  if (view === "plan") return { screen: "strategy", hash: "review" };
   if (view === "updates") return { screen: "updates", hash: "updates" };
   if (view === "ideas") return { screen: "opportunities", hash: "research/stocks" };
   if (view === "themes") return { screen: "opportunities", hash: "research/themes" };
@@ -1033,6 +1033,9 @@ export function AppLayout() {
     } else if (s === "opportunities") {
       suppressHashSyncRef.current = true;
       window.location.hash = "research/stocks";
+    } else if (s === "strategy") {
+      suppressHashSyncRef.current = true;
+      window.location.hash = "review";
     } else {
       suppressHashSyncRef.current = true;
       window.location.hash = s;

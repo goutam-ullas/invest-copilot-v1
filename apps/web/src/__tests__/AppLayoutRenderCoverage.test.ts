@@ -601,7 +601,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
   it("keeps desktop rail product-first before chat workspace controls", () => {
     expect(APP_RAIL_SRC.indexOf("{railItems.map")).toBeGreaterThan(-1);
     expect(APP_RAIL_SRC.indexOf("navRailWorkspaceGroup")).toBeGreaterThan(APP_RAIL_SRC.indexOf("{railItems.map"));
-    expect(APP_RAIL_SRC).toContain("Portfolio · Decisions · Research");
+    expect(APP_RAIL_SRC).toContain("Portfolio · Review · Research");
     expect(APP_RAIL_SRC).toContain("Monitoring is the final");
   });
 
@@ -777,9 +777,10 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
   });
 
   it("keeps Plan gates actionable instead of dead-ending", () => {
-    expect(STAGE_RAIL_SRC).toContain('label: "Understand"');
-    expect(STAGE_RAIL_SRC).toContain('label: "Action"');
-    expect(STAGE_RAIL_SRC).toContain('label: "Monitor"');
+    expect(STAGE_RAIL_SRC).toContain('label: "Prepare"');
+    expect(STAGE_RAIL_SRC).toContain('label: "Examine"');
+    expect(STAGE_RAIL_SRC).toContain('label: "Decide"');
+    expect(STAGE_RAIL_SRC).toContain('label: "Follow-up"');
     expect(STAGE_RAIL_SRC).toContain("DecisionActionStepper");
     expect(STAGE_RAIL_SRC).toContain("Choose a target before comparing routes.");
     expect(STAGE_RAIL_SRC).toContain("Choose a route before recording the decision.");

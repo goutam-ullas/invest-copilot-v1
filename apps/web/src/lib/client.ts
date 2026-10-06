@@ -6065,6 +6065,193 @@ export async function getNextStep(): Promise<NextStep> {
   return fetchJson("/transition/position/next-step");
 }
 
+// --- Client-owned wealth review workspace -----------------------------------
+
+export type WealthRelationship = {
+  id: string;
+  management_style: "advised" | "hybrid" | "self_directed";
+  adviser_name: string | null;
+  firm_name: string | null;
+  adviser_email: string | null;
+  base_currency: string;
+  review_cadence: string;
+  next_review_at: string | null;
+  status: string;
+};
+
+export type WealthReview = {
+  id: string;
+  title: string;
+  scheduled_for: string | null;
+  status: "preparing" | "ready" | "held" | "complete" | "cancelled";
+  meeting_notes: string | null;
+  outcome_summary: string | null;
+  completed_at: string | null;
+  updated_at: string;
+};
+
+export type WealthReviewItem = {
+  id: string;
+  review_id: string;
+  item_type: "priority" | "question" | "note" | "commitment";
+  title: string;
+  detail: string | null;
+  source_ref: string | null;
+  owner_role: "client" | "adviser" | "shared";
+  status: "open" | "discussed" | "done" | "deferred";
+  sort_order: number;
+  due_at: string | null;
+  created_at: string;
+};
+
+export type WealthProposal = {
+  id: string;
+  review_id: string;
+  title: string;
+  source_filename: string | null;
+  source_format: string | null;
+  source_text: string | null;
+  extraction_status: "review_required" | "verified" | "incomplete";
+  unresolved_notes: string | null;
+  status: "draft" | "ready" | "discussed" | "accepted" | "declined";
+  updated_at: string;
+};
+
+export type WealthReviewWorkspace = {
+  ok: boolean;
+  relationship: WealthRelationship | null;
+  active_review: WealthReview | null;
+  followup_review: WealthReview | null;
+  items: WealthReviewItem[];
+  proposals: WealthProposal[];
+  recent_reviews: WealthReview[];
+  events: Array<Record<string, unknown>>;
+  summary: {
+    open_questions: number;
+    priorities: number;
+    open_commitments: number;
+    proposals: number;
+  };
+};
+
+export async function getWealthReviewWorkspace(): Promise<WealthReviewWorkspace> {
+  return fetchJson("/reviews/workspace");
+}
+
+export type WealthReviewToday = {
+  ok: boolean;
+  all_clear: boolean;
+  headline: string;
+  review: WealthReview | null;
+  days_until_review: number | null;
+  commitments: Array<WealthReviewItem & { days_until_due: number | null }>;
+  unresolved_proposals: WealthProposal[];
+};
+
+export async function getWealthReviewToday(): Promise<WealthReviewToday> {
+  return fetchJson("/reviews/today");
+}
+
+export async function saveWealthRelationship(body: {
+  management_style: "advised" | "hybrid" | "self_directed";
+  adviser_name?: string | null;
+  firm_name?: string | null;
+  adviser_email?: string | null;
+  base_currency?: string;
+  review_cadence?: "monthly" | "quarterly" | "semiannual" | "annual" | "as_needed";
+  next_review_at?: string | null;
+}): Promise<{ ok: boolean; relationship: WealthRelationship }> {
+  return fetchJson("/reviews/relationship", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function createWealthReview(body: {
+  title: string;
+  scheduled_for?: string | null;
+}): Promise<{ ok: boolean; review: WealthReview }> {
+  return fetchJson("/reviews", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function updateWealthReview(
+  reviewId: string,
+  body: Partial<Pick<WealthReview, "title" | "scheduled_for" | "status" | "meeting_notes" | "outcome_summary">>,
+): Promise<{ ok: boolean; review: WealthReview }> {
+  return fetchJson(`/reviews/${encodeURIComponent(reviewId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function addWealthReviewItem(
+  reviewId: string,
+  body: {
+    item_type: WealthReviewItem["item_type"];
+    title: string;
+    detail?: string | null;
+    source_ref?: string | null;
+    owner_role?: WealthReviewItem["owner_role"];
+    due_at?: string | null;
+    sort_order?: number;
+  },
+): Promise<{ ok: boolean; item: WealthReviewItem }> {
+  return fetchJson(`/reviews/${encodeURIComponent(reviewId)}/items`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function updateWealthReviewItem(
+  itemId: string,
+  body: Partial<Pick<WealthReviewItem, "title" | "detail" | "owner_role" | "status" | "sort_order" | "due_at">>,
+): Promise<{ ok: boolean; item: WealthReviewItem }> {
+  return fetchJson(`/reviews/items/${encodeURIComponent(itemId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deleteWealthReviewItem(itemId: string): Promise<{ ok: boolean }> {
+  return fetchJson(`/reviews/items/${encodeURIComponent(itemId)}`, { method: "DELETE" });
+}
+
+export async function addWealthProposal(
+  reviewId: string,
+  body: {
+    title: string;
+    source_filename?: string | null;
+    source_format?: string | null;
+    source_text?: string | null;
+    unresolved_notes?: string | null;
+  },
+): Promise<{ ok: boolean; proposal: WealthProposal }> {
+  return fetchJson(`/reviews/${encodeURIComponent(reviewId)}/proposals`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function updateWealthProposal(
+  proposalId: string,
+  body: Partial<Pick<WealthProposal, "title" | "extraction_status" | "unresolved_notes" | "status">>,
+): Promise<{ ok: boolean; proposal: WealthProposal }> {
+  return fetchJson(`/reviews/proposals/${encodeURIComponent(proposalId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
 // --- Overlays: fund research offered for someone else to test -----------------
 
 export type OverlayStatus = {

@@ -48,6 +48,8 @@ describe('parseHash', () => {
   })
 
   it('maps plan/strategy hashes to the current Plan screen', () => {
+    expect(parseHash('review')).toMatchObject({ screen: 'strategy', symbol: null })
+    expect(parseHash('#review')).toMatchObject({ screen: 'strategy', symbol: null })
     expect(parseHash('strategy')).toMatchObject({ screen: 'strategy', symbol: null })
     expect(parseHash('#strategy')).toMatchObject({ screen: 'strategy', symbol: null })
     expect(parseHash('#plan')).toMatchObject({ screen: 'strategy', symbol: null })

@@ -27,29 +27,34 @@ export const STAGES = [
 export type StageKey = (typeof STAGES)[number]["key"];
 
 const DECISION_MODES = [
-  { key: "understand", label: "Understand", hint: "Review the claim, evidence, and uncertainty" },
-  { key: "action", label: "Action", hint: "Choose a target, compare routes, and record the decision" },
-  { key: "monitor", label: "Monitor", hint: "Review active, due, and resolved decisions" },
+  { key: "prepare", label: "Prepare", hint: "Build the agenda for your next portfolio conversation" },
+  { key: "understand", label: "Examine", hint: "Review the claim, evidence, and uncertainty" },
+  { key: "action", label: "Decide", hint: "Choose a target, compare routes, and record the decision" },
+  { key: "monitor", label: "Follow-up", hint: "Review commitments and decisions that need attention" },
 ] as const;
 
 export function StageRail({
   active,
   reached,
   hasTarget,
+  prepareActive = false,
   monitorActive = false,
   onSelect,
+  onPrepare,
   onMonitor,
 }: {
   active: StageKey;
   reached: StageKey;
   hasTarget: boolean;
+  prepareActive?: boolean;
   monitorActive?: boolean;
   onSelect: (stage: StageKey) => void;
+  onPrepare?: () => void;
   onMonitor?: () => void;
 }) {
   void reached;
   void hasTarget;
-  const activeMode = monitorActive ? "monitor" : active === "lab" ? "understand" : "action";
+  const activeMode = prepareActive ? "prepare" : monitorActive ? "monitor" : active === "lab" ? "understand" : "action";
 
   return (
     <SectionNav
@@ -59,7 +64,8 @@ export function StageRail({
       title={VIEW_TITLES.plan}
       active={activeMode}
       onSelect={(key) => {
-        if (key === "monitor") onMonitor?.();
+        if (key === "prepare") onPrepare?.();
+        else if (key === "monitor") onMonitor?.();
         else if (key === "understand") onSelect("lab");
         else onSelect(active === "lab" ? "target" : active);
       }}

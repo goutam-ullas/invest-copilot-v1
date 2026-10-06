@@ -99,7 +99,7 @@ describe("the landing page matches the model the API serves", () => {
   });
 
   it("keeps valuation language diagnostic rather than presenting forecasts or requirements", () => {
-    expect(SRC).toContain("Backsolve what today&apos;s price already assumes");
+    expect(SRC).toContain("Verify hidden exposure and what today&apos;s price assumes");
     expect(SRC).toContain("saved growth stress");
     expect(SRC).not.toContain("AVGO needs");
     expect(SRC).not.toContain("growth requirement");
@@ -229,19 +229,19 @@ describe("the landing page stays lean", () => {
     }
   });
 
-  it("keeps the hero headline unpilled and oriented around the investment decision system", () => {
+  it("keeps the hero headline unpilled and oriented around the advised review workflow", () => {
     expect(SRC).toContain("HERO_HEADLINE");
     expect(SRC).toContain("PRODUCT_CONTRACT.headline");
     expect(SRC).toContain("PRODUCT_CONTRACT.audience");
     expect(SRC).toContain("PRODUCT_CONTRACT.promise");
-    expect(CONTRACT_SRC).toContain("The decision system for your investments.");
-    expect(CONTRACT_SRC).toContain("Know which positions deserve a decision, compare what each path costs, and return when facts or a scheduled review change the call.");
-    expect(CONTRACT_SRC).toContain("Dawo connects portfolio health, company evidence, tax lots, and your own decisions in one record");
+    expect(CONTRACT_SRC).toContain("Understand your portfolio before the next wealth review.");
+    expect(CONTRACT_SRC).toContain("Know what deserves a conversation, verify the evidence, and keep what was agreed attached to the portfolio.");
+    expect(CONTRACT_SRC).toContain("Dawo turns your accounts, portfolio priorities, adviser proposals, questions, and follow-ups into one client-owned review workspace.");
     expect(SRC).toContain("Inputs are sourced; outputs are labeled.");
-    expect(SRC).toContain("Find the holdings and hidden bets driving your portfolio");
-    expect(SRC).toContain("Backsolve what today&apos;s price already assumes");
-    expect(SRC).toContain("Compare tax and execution costs and know what would change the decision");
-    expect(SRC).toContain("META is <b className=\"rd-num\">25.8%</b> of the portfolio");
+    expect(SRC).toContain("See the whole portfolio and the priorities worth discussing");
+    expect(SRC).toContain("Verify hidden exposure and what today&apos;s price assumes");
+    expect(SRC).toContain("Walk into each review with questions, evidence, and a durable record");
+    expect(SRC).toContain("Growth exposure is <b className=\"rd-num\">42.3%</b>");
     expect(SRC).toContain("Explore a sample portfolio");
     expect(SRC).toContain("Start with my portfolio");
     expect(SRC).toContain('href="/demo"');
@@ -251,20 +251,20 @@ describe("the landing page stays lean", () => {
     expect(SRC).not.toContain("Finds hidden concentration");
     expect(SRC).not.toContain("Maps lot-level tax cost");
     expect(SRC).not.toContain("Watches the decision trigger");
-    expect(SRC).toContain("Start with the portfolio, not a watchlist.");
+    expect(SRC).toContain("Start with the portfolio, then prepare the conversation.");
     expect(SRC).not.toContain("landingScopeStrip");
     expect(SRC).not.toContain("landingWorkflowSteps");
     expect(SRC).toContain("Illustrative ledger row");
     expect(SRC).toContain("Inspect the public ledger");
     expect(SRC).not.toContain("Review resolved reads");
-    expect(SRC).toContain("Whole portfolio mix · $100K across 9 holdings.");
-    expect(SRC).toContain("The destination is the whole mix");
-    expect(SRC).toContain("Priced after target");
-    expect(SRC).toContain("Choose the target mix");
-    expect(SRC).toContain("Understand");
-    expect(SRC).toContain("Decide");
-    expect(SRC).toContain("Compare");
-    expect(SRC).toContain("Record &amp; watch");
+    expect(SRC).toContain("November review · $100K across 9 holdings.");
+    expect(SRC).toContain("Accounts, hidden exposures, and adviser context stay together");
+    expect(SRC).toContain("3 inputs unresolved");
+    expect(SRC).toContain("Verify the growth exposure");
+    expect(SRC).toContain("Prepare");
+    expect(SRC).toContain("Examine");
+    expect(SRC).toContain("Discuss");
+    expect(SRC).toContain("Record &amp; follow-up");
     expect(SRC).toContain("A read should be testable later.");
     expect(SRC).toContain("Start with as little data as you want.");
     expect(SRC).toContain("ManualConcentrationCheck");

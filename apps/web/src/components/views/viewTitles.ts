@@ -11,12 +11,9 @@ import type { ViewId } from "@/components/views/ViewSelector";
  * use `viewTitle()` to resolve it.
  */
 export const VIEW_TITLES: Record<Exclude<ViewId, "board">, string> = {
-  // "Decisions", not "Strategy" or "Plan" (2026-09-26). The surface contains
-  // Exposure → Target → Route → Save & watch, but the user is not here to make
-  // a static plan; they are here to decide what is intentional, what should
-  // change, and what would bring them back. The route id stays `plan`, which it
-  // always was.
-  plan: "Decisions",
+  // Review is the full client loop: prepare the conversation, examine Dawo's
+  // evidence, record the decision, and keep the follow-up attached.
+  plan: "Review",
   updates: "Daily brief",
   portfolio: "Portfolio",
   positions: "Positions",

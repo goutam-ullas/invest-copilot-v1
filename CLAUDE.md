@@ -21,22 +21,27 @@ Worktrees carry stale file copies. Merging without care has caused **multiple pr
 
 ## Product Vision
 
-**Dawo is the second opinion for serious self-directed investors — it helps you decide what you believe about the stocks you own, documents why, and tells you when the facts change.** ("Claude Code + Bloomberg for investors" is the *internal* ambition only — NOT public copy; it invites comparison on data breadth/speed/pro-tooling, fights we lose.)
+**Dawo is the intelligent client layer for advised wealth.** It helps global professionals with $100K-$5M invested understand their whole financial picture, prepare better conversations with a wealth manager, evaluate the evidence behind proposals, record what was agreed, and return when a fact or commitment changes.
 
-**The wedge (narrowed + locked 2026-06-26 — full memo: `~/.claude/plans/our-product-vision-is-memoized-bird.md`):** be the trusted analyst at the moment a self-directed stock-picker has to decide *what they believe about something they already own* — then **capture** that belief, **revisit** it, and **compound** a conviction record. The deepest pain is NOT lack of data (they're drowning in it — more sources make it worse) — it's making consequential money decisions *alone*, with no trusted second opinion, so they never have conviction. → Optimize for **conviction formation, not information delivery.**
+**The customer owns the workspace.** A wealth manager can be invited into a review, but the client owns the data, agenda, questions, decision record, and access controls. Dawo is independent research and decision infrastructure, not a manager-branded portal and not a manager-ranking service.
 
-**The product = ONE loop:** `Answer (built) → Capture (the build) → Revisit → Compound (the moat)`.
-- **Answer** — a trusted, grounded read of a held name (Lead Analyst + the Brief / "Your View" + verdict + variant perception + sources). Built. *Narrow surface + roadmap, NEVER the analytical depth — the depth is what makes the second opinion trusted.*
-- **Capture** — the user commits Hold/Add/Trim/Exit + a required "because →" + an optional revisit condition. **The user authors it; Dawo supplies evidence + keeps the record — never a recommendation** (this framing is BOTH the compliance posture and the product truth: it's *your* conviction, not Dawo's pick). Lead the first capture with *the question Dawo surfaced that you hadn't considered*, not Dawo's verdict.
-- **Revisit / Compound** — fire on a revisit condition (earnings / margin break / rating change), resolve in **weeks**, accumulate a per-user calibration record a general LLM structurally can't fake.
+**The product = ONE loop:** `See → Verify → Prepare → Discuss → Record → Monitor`.
+- **See** — consolidate the accounts the client chooses and rank the portfolio priorities with the most capital and decision leverage.
+- **Verify** — open the claim, portfolio evidence, source provenance, uncertainty, and company research without losing the active review.
+- **Prepare** — turn selected priorities and personal questions into a concise meeting agenda; attach an adviser proposal when one exists.
+- **Discuss** — keep the evidence, questions, notes, and manager explanation together during the review.
+- **Record** — preserve what was agreed, why, alternatives, responsibilities, and dates. The user authors the investment decision; Dawo supplies evidence and keeps the record.
+- **Monitor** — surface only material changes, due commitments, unresolved proposals, and upcoming reviews.
 
-**North star — Authored-Conviction Coverage (ACC)**, price-trigger-gated (a price-triggered exam counts only as a reasoned *hold/add*, never a noise *trim*; a justified hold is a full win). ACC is a *depth* metric → pair with **activation** (portfolio-connected, first-examined-conviction, completion rate). Spec: `~/.claude/plans/north-star-authored-conviction-coverage.md`; build sequence: `~/.claude/plans/infinite-pool-execution.md`.
+**Primary entry:** a client imports a portfolio or adviser statement, Dawo ranks 3-5 priorities, the client examines what matters, prepares questions, records the outcome, and saves at least one follow-up condition. The existing conviction and transition records are the investment-decision spine inside this broader review cycle.
 
-**Discipline — what we are NOT doing (product breadth is the #1 self-inflicted risk):** **REFUSE** execution / agentic trading (the wrong "infinite pool" — Robinhood/Public race into it; Dawo wins by refusing). **DEFER:** Fund-Manager tier, MCP/CLI/API, native-iOS parity (except notifications / read / capture), new signal engines, the broad ideas feed (down-rank unless tied to *considered conviction*). **AVOID** advice/trading language ("action queue", "rebalance/act on this", top-gainers, streaks/badges). The engine is already broad + institutional-grade; the risk was never "can't do enough" — it's that the wedge gets buried. Saying no is free + the highest-leverage move right now.
+**North star:** the percentage of active households completing a Dawo-assisted review cycle with a recorded outcome and at least one monitored condition. Supporting measures are questions taken to the adviser, commitment closure, repeat review cycles, client clarity, and adviser time saved. Chat volume, time in app, alerts sent, and agreement with Dawo are not success metrics.
 
-**Now (the kill-gated 30-day MVP):** ship `examined_conviction` + the nightly ACC snapshot + the "confident hold, because →" capture on the Brief hero + onboarding that ends in **one captured decision** (demo holding first, then connect); concierge-test 10–20 users. **Kill criterion (set in advance):** if <~20–25% of activated users complete one examined conviction, do NOT build the notification/Today routing — pivot to the **weekly-companion** model.
+**Discipline:** refuse execution and agentic trading; avoid personalized trade directives, adviser scoring, generic portal features, and white-label-first enterprise work. Use deterministic calculations for portfolio, fee, tax, and proposal comparisons. AI may extract, synthesize, and explain, but every material input must remain sourced, reviewable, and explicitly unresolved when uncertain.
 
-**Non-goals:** stock picks as the core product; buy/sell price targets as the primary output; executing trades / moving money.
+**Current build priority:** complete the client-owned Review vertical slice before the firm console: relationship-aware onboarding → agenda → proposal context → meeting record → commitments → monitor. Validate it across real client review cycles before broad B2B2C distribution.
+
+**Non-goals:** custody, trade execution, robo-advice, adviser performance rankings, product distribution, or replacing the human adviser relationship.
 
 ---
 

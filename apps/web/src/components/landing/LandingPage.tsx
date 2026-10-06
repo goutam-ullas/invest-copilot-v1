@@ -28,27 +28,27 @@ const SAMPLE_TAX_TIMING = [
 
 const SAMPLE_DECISION_QUEUE = [
   {
-    rank: "Most decision-changing",
-    title: "Whole portfolio mix · $100K",
-    insight: "No single holding explains the destination. Start with the mix you would own on purpose.",
+    rank: "Bring to the review first",
+    title: "Growth exposure · 42.3%",
+    insight: "Four holdings share the same growth exposure. Verify how closely they actually behave before discussing a change.",
     capital: "$100K",
-    next: "Choose target mix",
+    next: "Examine evidence",
     active: true,
   },
   {
     rank: "Priority 2",
     title: "META · 25.8%",
-    insight: "The largest position deserves an intentional-size decision, with the company read and lots attached.",
+    insight: "The largest position deserves an explicit conversation, with the company read and tax lots attached.",
     capital: "$25.8K",
-    next: "Choose intentional size",
+    next: "Add a question",
     active: false,
   },
   {
     rank: "Priority 3",
-    title: "Growth style · 42.3%",
-    insight: "Four holdings share a growth classification; measured correlation shows whether they also behave as one exposure.",
-    capital: "$42.8K",
-    next: "Examine the exposure",
+    title: "Adviser proposal",
+    insight: "The proposed mix still needs its fees, tax assumptions, and implementation timing verified.",
+    capital: "$100K",
+    next: "Resolve 3 inputs",
     active: false,
   },
 ] as const;
@@ -75,7 +75,7 @@ const FAQS = [
   },
   {
     q: "Why do I need an account?",
-    a: "You do not need one to explore the sample or run the quick check. An account saves your portfolio, views, targets, and revisit triggers. Dawo checks connected facts and scheduled reviews in Decisions > Monitor; external alerts are not yet part of the beta.",
+    a: "You do not need one to explore the sample or run the quick check. An account saves your portfolio, review agenda, proposals, decisions, and follow-ups. Dawo checks connected facts and scheduled reviews in Review > Follow-up; external alerts are not yet part of the beta.",
   },
   {
     q: "How is this different from a generic ticker page?",
@@ -89,26 +89,26 @@ const FAQS = [
 
 function HeroDecisionPreview() {
   return (
-    <div className="landingDecisionPreview" aria-label="Illustrative Dawo decision brief for a whole-portfolio decision">
-      <div className="landingDecisionStages" aria-label="Decision workflow">
-        <span className="is-active">Understand</span>
-        <span>Decide</span>
-        <span>Compare</span>
-        <span>Record &amp; watch</span>
+    <div className="landingDecisionPreview" aria-label="Illustrative Dawo wealth review workspace">
+      <div className="landingDecisionStages" aria-label="Review workflow">
+        <span className="is-active">Prepare</span>
+        <span>Examine</span>
+        <span>Discuss</span>
+        <span>Record &amp; follow-up</span>
       </div>
       <div className="landingDecisionPreviewTop">
         <div>
-          <span className="landingProofLabel">Live decision brief</span>
-          <h2>Whole portfolio mix · $100K across 9 holdings.</h2>
+          <span className="landingProofLabel">Next portfolio review</span>
+          <h2>November review · $100K across 9 holdings.</h2>
         </div>
-        <span className="landingDecisionBadge">Needs a target</span>
+        <span className="landingDecisionBadge">2 questions open</span>
       </div>
 
       <div className="landingDecisionPreviewRow landingDecisionExposure">
         <div className="landingDecisionPreviewRowHead">
           <div>
-            <span>Portfolio in scope</span>
-            <strong>The destination is the whole mix; largest contributors are shown below</strong>
+          <span>Whole portfolio in scope</span>
+          <strong>Accounts, hidden exposures, and adviser context stay together</strong>
           </div>
           <b className="rd-num">$100K</b>
         </div>
@@ -121,27 +121,27 @@ function HeroDecisionPreview() {
 
       <div className="landingDecisionPreviewGrid">
         <div className="landingDecisionPreviewFact landingExpectationFact">
-          <span>Largest position</span>
-          <strong>META is <b className="rd-num">25.8%</b> of the portfolio</strong>
-          <small>The company read and tax lots stay attached when its size is examined.</small>
+          <span>First agenda item</span>
+          <strong>Growth exposure is <b className="rd-num">42.3%</b></strong>
+          <small>Classification, measured correlation, and held names are ready to examine.</small>
         </div>
         <div className="landingDecisionPreviewFact">
-          <span>Tax and trading cost</span>
-          <strong>Priced after target</strong>
-          <small>Choose the target mix first; route comparison follows.</small>
+          <span>Adviser proposal</span>
+          <strong>3 inputs unresolved</strong>
+          <small>Fees, tax assumptions, and implementation timing need confirmation.</small>
         </div>
       </div>
 
       <div className="landingDecisionNext">
         <div>
           <span>Next</span>
-          <strong>Choose the target mix</strong>
-          <small>Tax and execution routes come next.</small>
+          <strong>Verify the growth exposure</strong>
+          <small>Then bring the question into the review.</small>
         </div>
-        <a href="/demo">Shape target mix <span aria-hidden>→</span></a>
+        <a href="/demo">Open sample review <span aria-hidden>→</span></a>
       </div>
 
-      <p className="landingDecisionPreviewNote">Illustrative sample portfolio. Dawo supplies the record; you choose the path.</p>
+      <p className="landingDecisionPreviewNote">Illustrative sample portfolio. Dawo prepares the evidence; you and your adviser make the decision.</p>
     </div>
   );
 }
@@ -150,13 +150,13 @@ function ProductWorkflow() {
   return (
     <div className="landingWorkflowFocus">
       <div className="landingWorkflowVisual">
-        <div className="landingDecisionQueue" aria-label="Illustrative Dawo decision queue ranked by portfolio impact">
+        <div className="landingDecisionQueue" aria-label="Illustrative Dawo review priorities ranked by portfolio impact">
           <div className="landingDecisionQueueHeader">
             <div>
-              <span>Decision queue</span>
-              <strong>Needs attention</strong>
+              <span>Review agenda</span>
+              <strong>Worth discussing</strong>
             </div>
-            <small>3 ranked decisions</small>
+            <small>3 ranked priorities</small>
           </div>
           <div className="landingDecisionQueueGrid">
             {SAMPLE_DECISION_QUEUE.map((decision) => (
@@ -175,13 +175,13 @@ function ProductWorkflow() {
                   </div>
                 </div>
                 <a className="landingDecisionQueueAction" href="/demo">
-                  Open decision <span aria-hidden>→</span>
+                  Add to review <span aria-hidden>→</span>
                 </a>
               </article>
             ))}
           </div>
         </div>
-        <p>Illustrative sample portfolio. One queue, ranked by capital at stake and what can actually change.</p>
+        <p>Illustrative sample portfolio. One agenda, ranked by capital at stake and what deserves a real conversation.</p>
       </div>
     </div>
   );
@@ -203,9 +203,9 @@ export function LandingPage() {
               <p className="landingHeroLead">{HERO_PROMISE}</p>
               <p className="landingSub">{HERO_SUBCOPY}</p>
               <div className="landingHeroProofs" aria-label="What Dawo helps you do">
-                <span>Find the holdings and hidden bets driving your portfolio</span>
-                <span>Backsolve what today&apos;s price already assumes</span>
-                <span>Compare tax and execution costs and know what would change the decision</span>
+                <span>See the whole portfolio and the priorities worth discussing</span>
+                <span>Verify hidden exposure and what today&apos;s price assumes</span>
+                <span>Walk into each review with questions, evidence, and a durable record</span>
               </div>
               <div className="landingCtas">
                 <TrackedLandingLink href="/demo" className="landingCtaPrimary" event={{ source: "hero", intent: "explore_sample_portfolio" }}>
@@ -241,9 +241,9 @@ export function LandingPage() {
         </section>
 
         <section id="portfolio" className="landingSection landingWorkflowSection">
-          <h2 className="landingSectionTitle">Start with the portfolio, not a watchlist.</h2>
+          <h2 className="landingSectionTitle">Start with the portfolio, then prepare the conversation.</h2>
           <p className="landingSectionSub">
-            Dawo groups related holdings, ranks the decisions with the most capital at stake, and opens the evidence only when it can change the call.
+            Dawo groups related holdings, ranks the priorities with the most capital at stake, and lets you choose what earns time in the next review.
           </p>
           <ProductWorkflow />
         </section>
@@ -265,9 +265,9 @@ export function LandingPage() {
         </section>
 
         <section id="plan" className="landingSection landingPathsSection">
-          <h2 className="landingSectionTitle">Choose the target before Dawo prices the route.</h2>
+          <h2 className="landingSectionTitle">Bring evidence and tradeoffs into the conversation.</h2>
           <p className="landingSectionSub">
-            Whether the decision is one holding or the whole portfolio, the destination comes first. Tax, timing, and execution become comparable only after Dawo knows what should change.
+            Once a change is genuinely under discussion, Dawo keeps the destination, tax, timing, and execution tradeoffs attached to the review.
           </p>
           <div className="landingPathChoices" aria-label="Dawo decision workflow">
             <div><span>Understand</span><strong>Name the real decision</strong><small>One holding, a related cluster, or the whole portfolio mix.</small></div>
@@ -359,8 +359,8 @@ export function LandingPage() {
         </section>
 
         <section className="landingSection landingClosingCta">
-          <h2>See one portfolio decision from signal to watch.</h2>
-          <p>Open the sample, choose a ranked finding, shape the target, compare the route, and see what Dawo keeps attached.</p>
+          <h2>Make the next wealth review count.</h2>
+          <p>Open the sample, choose a ranked priority, examine the evidence, and see how Dawo preserves the conversation and what follows.</p>
           <div className="landingCtas">
             <TrackedLandingLink href="/demo" className="landingCtaPrimary" event={{ source: "final_cta", intent: "explore_sample_portfolio" }}>
               Explore a sample portfolio

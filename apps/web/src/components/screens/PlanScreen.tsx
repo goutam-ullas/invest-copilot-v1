@@ -80,6 +80,7 @@ import { rememberDemoDecisionContext } from "@/lib/demoHandoff";
 import { percentagePointsToFraction } from "@/lib/weightUnits";
 import type { ResearchContext } from "@/lib/researchContext";
 import { DecisionRecordsSurface } from "@/components/screens/OpportunitiesScreen";
+import { ReviewWorkspace } from "@/components/review/ReviewWorkspace";
 import {
   clearDecisionWorkspace,
   readDecisionWorkspace,
@@ -96,6 +97,11 @@ function isDecisionMonitorHash(): boolean {
   if (typeof window === "undefined") return false;
   const hash = window.location.hash.replace(/^#/, "").toLowerCase();
   return hash === "watch" || hash === "decisions/monitor" || hash === "strategy/monitor";
+}
+
+function isReviewPrepHash(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.location.hash.replace(/^#/, "").toLowerCase() === "review";
 }
 
 function currentWeightForMap(intent: DecisionPathIntent): number {
@@ -420,6 +426,7 @@ export function PlanScreen({
   const [plan, setPlan] = React.useState<TransitionPlan | null>(null);
   const [stage, setStage] = React.useState<StageKey>(initialDecisionWorkspace?.stage ?? "lab");
   const [monitorActive, setMonitorActive] = React.useState(isDecisionMonitorHash);
+  const [reviewPrepActive, setReviewPrepActive] = React.useState(() => isReviewPrepHash());
   // The point a user said "start from this" on, carried into Build so the
   // sliders open where they were looking rather than at a default.
   const [seedPoint, setSeedPoint] = React.useState<string | null>(null);
@@ -465,7 +472,12 @@ export function PlanScreen({
   const trackedInsightIdRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
-    const syncMode = () => setMonitorActive(isDecisionMonitorHash());
+    const syncMode = () => {
+      const monitor = isDecisionMonitorHash();
+      const prepare = isReviewPrepHash();
+      setMonitorActive(monitor);
+      setReviewPrepActive(prepare);
+    };
     window.addEventListener("hashchange", syncMode);
     return () => window.removeEventListener("hashchange", syncMode);
   }, []);
@@ -830,11 +842,22 @@ export function PlanScreen({
 
   const hasTarget = Boolean(plan?.target?.weights || pendingMix?.weights);
   const selectDecisionStage = React.useCallback((next: StageKey) => {
+    setReviewPrepActive(false);
     setMonitorActive(false);
     if (isDecisionMonitorHash()) history.replaceState(null, "", "#strategy");
+    if (isReviewPrepHash()) history.replaceState(null, "", "#strategy");
     void goTo(next);
   }, [goTo]);
+  const openReviewPrep = React.useCallback(() => {
+    setReviewPrepActive(true);
+    setMonitorActive(false);
+    if (typeof window !== "undefined" && window.location.hash !== "#review") {
+      history.replaceState(null, "", "#review");
+    }
+    trackEvent("wealth_review_opened", { source: "review_navigation" });
+  }, []);
   const openDecisionMonitor = React.useCallback(() => {
+    setReviewPrepActive(false);
     setMonitorActive(true);
     if (typeof window !== "undefined" && window.location.hash !== "#decisions/monitor") {
       history.replaceState(null, "", "#decisions/monitor");
@@ -1304,6 +1327,8 @@ export function PlanScreen({
       source: "decision_switcher",
     });
     setActiveDecisionCandidateId(candidate.id);
+    setReviewPrepActive(false);
+    setMonitorActive(false);
     selectDecisionCandidate(candidate.id);
     setPendingMix(null);
     setDraftActionError(null);
@@ -1357,12 +1382,45 @@ export function PlanScreen({
               active={stage}
               reached={(plan?.stage ?? "lab") as StageKey}
               hasTarget={hasTarget}
+              prepareActive={false}
               monitorActive
               onSelect={selectDecisionStage}
+              onPrepare={openReviewPrep}
               onMonitor={openDecisionMonitor}
             />
           </div>
+          <ReviewWorkspace
+            mode="followup"
+            candidates={decisionCandidates}
+            onExamine={handleDecisionCandidateSelect}
+            onAskDawo={onAskDawo}
+          />
           <DecisionRecordsSurface onOpenResearch={(symbol) => onOpenResearch?.(symbol)} />
+        </div>
+      </Frame>
+    );
+  }
+
+  if (reviewPrepActive) {
+    return (
+      <Frame>
+        <div ref={rootRef} data-plan-screen>
+          <div className="tabStickyHeader">
+            <StageRail
+              active={stage}
+              reached={(plan?.stage ?? "lab") as StageKey}
+              hasTarget={hasTarget}
+              prepareActive
+              onSelect={selectDecisionStage}
+              onPrepare={openReviewPrep}
+              onMonitor={openDecisionMonitor}
+            />
+          </div>
+          <ReviewWorkspace
+            candidates={decisionCandidates}
+            onExamine={handleDecisionCandidateSelect}
+            onAskDawo={onAskDawo}
+          />
         </div>
       </Frame>
     );
@@ -1401,7 +1459,9 @@ export function PlanScreen({
           active={stage}
           reached={plan.stage as StageKey}
           hasTarget={hasTarget}
+          prepareActive={false}
           onSelect={selectDecisionStage}
+          onPrepare={openReviewPrep}
           onMonitor={openDecisionMonitor}
         />
       </div>

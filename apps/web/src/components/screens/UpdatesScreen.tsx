@@ -39,6 +39,7 @@ import { DecisionRecord } from "@/components/insights/DecisionRecord";
 import { useWatchlist } from "@/providers/WatchlistProvider";
 import { useChat } from "@/providers/ChatProvider";
 import { useRedesign } from "@/lib/useRedesign";
+import { ReviewToday } from "@/components/review/ReviewToday";
 
 type Props = {
   onOpenResearch: (symbol: string) => void;
@@ -244,6 +245,7 @@ export function UpdatesScreen({ onOpenResearch }: Props) {
         }
       />
     <div ref={containerRef} style={{ maxWidth: 720, margin: "0 auto", padding: "10px 0 60px" }}>
+      <ReviewToday />
       {/* The calm answer first. This screen's job is subtraction, and its best
           outcome is "nothing" — so the verdict on whether anything actually
           touches this person's money goes above the feed, with the list of what

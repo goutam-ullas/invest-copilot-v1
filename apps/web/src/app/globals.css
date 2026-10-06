@@ -16373,14 +16373,26 @@ body:has(.landingFocused) .consentBannerLink {
 @media (max-width: 700px) {
   .landingFocused { padding-top: 10px; }
   .landingFocused .landingNav { width: calc(100% - 20px); margin-top: 0; }
-  .landingFocused .landingHero { padding-top: 34px; }
+  .landingFocused .landingHero { padding-top: 24px; padding-bottom: 20px; }
+  .landingHeroGridFocused { gap: 24px; }
   .landingFocused .landingHeroGrid .landingH1 {
-    max-width: 9em;
-    font-size: clamp(2rem, 9.5vw, 2.65rem);
+    max-width: none;
+    margin-bottom: 12px;
+    font-size: 2rem;
     line-height: 1.04;
   }
   .landingFocused .landingHeroGrid .landingSub { display: none; }
-  .landingHeroLead { font-size: 1.22rem; }
+  .landingHeroLead {
+    margin-bottom: 10px;
+    font-size: 1.02rem;
+    line-height: 1.38;
+  }
+  .landingFocused .landingHeroProofs {
+    margin: 12px 0 16px;
+    gap: 7px;
+    font-size: 0.82rem;
+    line-height: 1.35;
+  }
   .landingFocused .landingHeroGrid .landingCtas { align-items: stretch; }
   .landingFocused .landingHeroGrid .landingCtaPrimary,
   .landingFocused .landingHeroGrid .landingHeroSecondary { width: 100%; max-width: none; }
@@ -16949,4 +16961,314 @@ body:has(.landingFocused) .consentBannerLink {
   .targetIntentSelected { align-items: flex-start; flex-direction: column; }
   .targetAnalysisDisclosure > summary { align-items: flex-start; flex-wrap: wrap; }
   .targetAnalysisSnapshot { order: 3; width: 100%; margin-left: 0; }
+}
+
+/* Advised-wealth review workspace. One calm review surface around the
+   existing evidence and decision tools; detail appears when it is useful. */
+.reviewWorkspace {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  gap: 24px;
+  padding: 22px 0 64px;
+  color: var(--text);
+}
+.reviewWorkspaceLoading,
+.reviewQuiet {
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+.reviewHero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 28px;
+  padding: 10px 0 22px;
+  border-bottom: 1px solid var(--border-soft, var(--border));
+}
+.reviewHero > div:first-child { min-width: 0; display: grid; gap: 6px; }
+.reviewHero h1,
+.reviewSetup h1,
+.reviewEmpty h1 {
+  margin: 0;
+  max-width: 760px;
+  color: var(--text);
+  font-size: clamp(1.75rem, 3vw, 2.45rem);
+  line-height: 1.08;
+  letter-spacing: 0;
+}
+.reviewHero p,
+.reviewSetupIntro p,
+.reviewEmpty p {
+  margin: 0;
+  max-width: 700px;
+  color: var(--text-2);
+  font-size: 0.96rem;
+  line-height: 1.55;
+}
+.reviewEyebrow {
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 760;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+.reviewHeroAction {
+  flex: 0 0 auto;
+  display: grid;
+  justify-items: end;
+  gap: 10px;
+}
+.reviewHeroAction time { color: var(--text-2); font-size: 0.82rem; font-weight: 650; }
+.reviewPrimary,
+.reviewSecondary,
+.reviewCandidateActions button:not(.reviewTextButton),
+.reviewComposer button,
+.reviewCommitmentComposer button {
+  min-height: 38px;
+  border: 1px solid var(--text);
+  border-radius: 7px;
+  padding: 8px 13px;
+  background: var(--text);
+  color: var(--bg);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.reviewSecondary {
+  border-color: var(--border);
+  background: transparent;
+  color: var(--text);
+}
+.reviewPrimary:hover:not(:disabled),
+.reviewCandidateActions button:not(.reviewTextButton):hover:not(:disabled),
+.reviewComposer button:hover:not(:disabled),
+.reviewCommitmentComposer button:hover:not(:disabled) { opacity: 0.82; }
+.reviewWorkspace button:disabled { opacity: 0.45; cursor: not-allowed; }
+.reviewTextButton {
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  padding: 4px 0;
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 680;
+  cursor: pointer;
+}
+.reviewTextButton:hover { color: var(--text); }
+.reviewPulse {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--border-soft, var(--border));
+  border-bottom: 1px solid var(--border-soft, var(--border));
+}
+.reviewPulse > div { display: grid; gap: 2px; min-height: 68px; align-content: center; padding: 10px 16px; }
+.reviewPulse > div + div { border-left: 1px solid var(--border-soft, var(--border)); }
+.reviewPulse strong { font-size: 1.15rem; line-height: 1.1; }
+.reviewPulse span { color: var(--muted); font-size: 0.72rem; }
+.reviewColumns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(280px, 0.8fr);
+  gap: 32px;
+  align-items: start;
+}
+.reviewMainColumn,
+.reviewSideColumn { min-width: 0; display: grid; gap: 32px; }
+.reviewSection { min-width: 0; display: grid; gap: 16px; }
+.reviewSection + .reviewSection { padding-top: 26px; border-top: 1px solid var(--border-soft, var(--border)); }
+.reviewSectionHeading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.reviewSectionHeading > div { display: grid; gap: 4px; }
+.reviewSectionHeading h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 1.08rem;
+  line-height: 1.3;
+  letter-spacing: 0;
+}
+.reviewCandidateList,
+.reviewItemList { display: grid; }
+.reviewCandidate {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 18px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border-soft, var(--border));
+}
+.reviewCandidate:first-child { border-top: 1px solid var(--border-soft, var(--border)); }
+.reviewCandidate > div:first-child { min-width: 0; display: grid; gap: 5px; }
+.reviewCandidate strong { font-size: 0.9rem; line-height: 1.35; }
+.reviewCandidate p,
+.reviewItem p,
+.reviewProposal p { margin: 0; color: var(--text-2); font-size: 0.78rem; line-height: 1.5; }
+.reviewCandidateActions { display: flex; align-items: center; gap: 12px; }
+.reviewCandidateActions button:not(.reviewTextButton) { min-height: 34px; padding: 6px 10px; background: transparent; color: var(--text); border-color: var(--border); }
+.reviewItem {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--border-soft, var(--border));
+}
+.reviewItem > div { min-width: 0; display: grid; gap: 4px; }
+.reviewItem strong { font-size: 0.82rem; line-height: 1.4; }
+.reviewItem small { color: var(--muted); font-size: 0.68rem; text-transform: capitalize; }
+.reviewItem.is-done > div { opacity: 0.58; }
+.reviewItem.is-done strong { text-decoration: line-through; }
+.reviewCheck {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.reviewItem.is-done .reviewCheck { border-color: var(--text); background: var(--text); }
+.reviewItem.is-done .reviewCheck span { width: 6px; height: 3px; border-left: 1px solid var(--bg); border-bottom: 1px solid var(--bg); transform: rotate(-45deg) translateY(-1px); }
+.reviewComposer,
+.reviewCommitmentComposer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.reviewCommitmentComposer { grid-template-columns: minmax(0, 1fr) 92px 38px; }
+.reviewComposer input,
+.reviewCommitmentComposer input,
+.reviewCommitmentComposer select,
+.reviewSetupForm input,
+.reviewSetupForm select,
+.reviewTextarea textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-panel, var(--bg));
+  color: var(--text);
+  padding: 9px 11px;
+  font: inherit;
+  font-size: 0.82rem;
+}
+.reviewComposer input:focus,
+.reviewCommitmentComposer input:focus,
+.reviewSetupForm input:focus,
+.reviewSetupForm select:focus,
+.reviewTextarea textarea:focus { outline: 2px solid color-mix(in srgb, var(--text) 24%, transparent); outline-offset: 1px; }
+.reviewCommitmentComposer button { width: 38px; padding: 0; display: grid; place-items: center; }
+.reviewUpload {
+  min-height: 130px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: var(--bg-inset);
+  color: var(--text);
+  cursor: pointer;
+}
+.reviewUpload strong { font-size: 0.82rem; }
+.reviewUpload span { color: var(--muted); font-size: 0.7rem; }
+.reviewProposal {
+  display: grid;
+  gap: 9px;
+  padding: 14px;
+  border: 1px solid var(--border-soft, var(--border));
+  border-radius: 8px;
+  background: var(--bg-inset);
+}
+.reviewProposalTitle { display: flex; align-items: center; gap: 7px; }
+.reviewProposal > span { color: var(--muted); font-size: 0.69rem; }
+.reviewProposalPreview { border-top: 1px solid var(--border-soft, var(--border)); padding-top: 8px; }
+.reviewProposalPreview summary { color: var(--text-2); font-size: 0.72rem; font-weight: 650; cursor: pointer; }
+.reviewProposalPreview p { max-height: 180px; margin-top: 9px; overflow: auto; white-space: pre-wrap; }
+.reviewProposal .reviewSecondary { justify-self: start; min-height: 34px; }
+.reviewTextarea { display: grid; gap: 7px; }
+.reviewTextarea > span,
+.reviewSetupForm label > span { color: var(--text-2); font-size: 0.74rem; font-weight: 650; }
+.reviewTextarea textarea { min-height: 96px; resize: vertical; line-height: 1.5; }
+.reviewRecordActions { display: flex; justify-content: flex-end; gap: 9px; }
+.reviewError { margin: 0; color: var(--warning-text, #9a5b00); font-size: 0.78rem; line-height: 1.45; }
+.reviewSetup {
+  grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
+  gap: 56px;
+  align-items: start;
+  padding-top: 52px;
+}
+.reviewSetupIntro { display: grid; gap: 12px; }
+.reviewSetupForm {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel, var(--bg));
+}
+.reviewSetupForm label { min-width: 0; display: grid; gap: 6px; }
+.reviewSetupForm label:first-child,
+.reviewSetupForm .reviewPrimary,
+.reviewSetupForm .reviewError { grid-column: 1 / -1; }
+.reviewSetupForm .reviewPrimary { justify-self: start; }
+.reviewEmpty { align-content: start; max-width: 720px; padding-top: 52px; }
+.reviewEmpty .reviewPrimary { justify-self: start; margin-top: 4px; }
+.reviewFollowup { padding-top: 18px; padding-bottom: 24px; }
+.reviewStatus { color: var(--muted); font-size: 0.72rem; }
+.reviewToday {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-panel, var(--card));
+}
+.reviewTodayHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.reviewTodayHead > div { display: grid; gap: 4px; }
+.reviewTodayHead span { color: var(--muted); font-size: 0.68rem; font-weight: 720; text-transform: uppercase; }
+.reviewTodayHead h2 { margin: 0; color: var(--text); font-size: 0.96rem; line-height: 1.35; letter-spacing: 0; }
+.reviewTodayHead button {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--text);
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--bg);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 680;
+  cursor: pointer;
+}
+.reviewTodayItems { display: flex; flex-wrap: wrap; gap: 7px; }
+.reviewTodayItems span { padding: 5px 8px; border: 1px solid var(--border-soft, var(--border)); border-radius: 6px; color: var(--text-2); font-size: 0.7rem; line-height: 1.35; }
+
+@media (max-width: 880px) {
+  .reviewColumns { grid-template-columns: minmax(0, 1fr); }
+  .reviewSideColumn { padding-top: 26px; border-top: 1px solid var(--border-soft, var(--border)); }
+  .reviewSetup { grid-template-columns: minmax(0, 1fr); gap: 28px; padding-top: 28px; }
+}
+@media (max-width: 600px) {
+  .reviewWorkspace { gap: 18px; padding-top: 12px; }
+  .reviewHero { align-items: flex-start; flex-direction: column; gap: 16px; }
+  .reviewHeroAction { width: 100%; justify-items: stretch; }
+  .reviewPulse { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .reviewPulse > div:nth-child(3) { border-left: 0; border-top: 1px solid var(--border-soft, var(--border)); }
+  .reviewPulse > div:nth-child(4) { border-top: 1px solid var(--border-soft, var(--border)); }
+  .reviewCandidate { grid-template-columns: minmax(0, 1fr); }
+  .reviewCandidateActions { justify-content: space-between; }
+  .reviewSetupForm { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+  .reviewSetupForm label { grid-column: 1; }
+  .reviewCommitmentComposer { grid-template-columns: minmax(0, 1fr) 84px 38px; }
+  .reviewRecordActions { justify-content: stretch; }
+  .reviewRecordActions button { flex: 1; }
+  .reviewTodayHead { flex-direction: column; }
 }

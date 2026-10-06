@@ -8,7 +8,8 @@
  *   `#research/stocks`      → { screen: "opportunities", researchTab: "stocks" }
  *   `#watch`                → { screen: "strategy" }  (legacy alias for Decisions > Monitor)
  *   `#decisions/monitor`    → { screen: "strategy" }
- *   `#strategy`             → { screen: "strategy" }
+ *   `#review`               → { screen: "strategy" }
+ *   `#strategy`             → { screen: "strategy" }  (decision deep link)
  *   `#tax-cost-map`         → { screen: "strategy" }  (Plan opens focused map)
  *   `#deploy`               → { screen: "strategy" }  (legacy alias; deploy planner hidden)
  *   `#symbol/AAPL`          → { symbol: "AAPL" }
@@ -101,7 +102,7 @@ export function parseHash(raw?: string): HashState {
   // to break a URL somebody may already have open — and this one has now been
   // renamed twice, which is the argument for accepting both rather than
   // chasing whichever is current.
-  if (h === "strategy" || h === "plan" || h === "decisions/monitor" || h === "strategy/monitor" || h === TAX_COST_MAP_HASH || h === "deploy") {
+  if (h === "review" || h === "strategy" || h === "plan" || h === "decisions/monitor" || h === "strategy/monitor" || h === TAX_COST_MAP_HASH || h === "deploy") {
     return { screen: "strategy", symbol: null, researchTab: null };
   }
   if (h === "markets") {
