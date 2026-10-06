@@ -330,7 +330,9 @@ export function AppLayout() {
       });
     }
     const returnView = decision ? "plan" : prevView === "board" ? "portfolio" : prevView;
-    const destination = routeForView(returnView);
+    const destination = decision
+      ? { screen: "strategy" as Screen, hash: "strategy" }
+      : routeForView(returnView);
     setBoardSymbol(null);
     setBoardContext(null);
     setSelectedSymbol(null);

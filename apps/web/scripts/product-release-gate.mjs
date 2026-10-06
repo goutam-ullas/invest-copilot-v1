@@ -258,9 +258,9 @@ async function checkLiveLanding() {
   const html = await fetch(`${siteBase}/?gate=${Date.now()}`).then((r) => r.text());
   measurements.landingHtmlBytes = html.length;
   assertBlock(
-    /The decision system for your investments/i.test(html),
+    /Understand your portfolio before the next wealth review/i.test(html),
     "landing_current_tagline",
-    "Live landing page must render the current investment decision-system tagline."
+    "Live landing page must render the current advised-wealth review promise."
   );
   assertBlock(
     !/Investment research that shows its work|Know your true exposure, tax cost|Know what you own|shows it math|shows it work/i.test(html),
@@ -1098,12 +1098,12 @@ function checkSourceProductShape() {
 
   const productContract = readSource(productContractPath);
   assertBlock(
-    productContract.includes("The decision system for your investments.") &&
-      productContract.includes("Know which positions deserve a decision, compare what each path costs, and return when facts or a scheduled review change the call.") &&
-      productContract.includes("Dawo connects portfolio health, company evidence, tax lots, and your own decisions in one record") &&
+    productContract.includes("Understand your portfolio before the next wealth review.") &&
+      productContract.includes("Know what deserves a conversation, verify the evidence, and keep what was agreed attached to the portfolio.") &&
+      productContract.includes("Dawo turns your accounts, portfolio priorities, adviser proposals, questions, and follow-ups into one client-owned review workspace.") &&
       !/Investment research that shows its work|Know your true exposure, tax cost|Know what you own|shows it math|shows it work/.test(productContract),
     "landing_source_current_copy",
-    "Product contract must contain the current investment decision-system hero copy and no retired tagline variants.",
+    "Product contract must contain the current advised-wealth review copy and no retired tagline variants.",
     { file: rel(path.join(repoRoot, productContractPath)) }
   );
   const landing = readSource(landingPath);
@@ -1120,14 +1120,15 @@ function checkSourceProductShape() {
   assertBlock(
     landing.includes('className="landingDecisionQueue"') &&
       landing.includes("SAMPLE_DECISION_QUEUE.map") &&
-      landing.includes("Largest position") &&
-      landing.includes("The company read and tax lots stay attached") &&
-      landing.includes("Tax and trading cost") &&
+      landing.includes('className="landingDecisionPreview"') &&
+      landing.includes("Adviser proposal") &&
+      landing.includes("3 inputs unresolved") &&
+      landing.includes("Open sample review") &&
       !landing.includes("/dawo-landing-hero.png") &&
       !landing.includes("/dawo-landing-hero-mobile.png") &&
       !landing.includes("/dawo-valuation-hero.png"),
     "landing_hero_product_system_visual",
-    "Landing must render the current portfolio queue plus read and tax-cost proof without stale screenshots.",
+    "Landing must render the current review workspace and ranked agenda without stale screenshots.",
     { file: rel(path.join(repoRoot, landingPath)) }
   );
   const expectations = readSource(expectationsPath);
@@ -1209,7 +1210,7 @@ async function checkBrowserJourneys() {
     const desktop = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const page = await desktop.newPage();
     await page.goto(`${siteBase}/`, { waitUntil: "domcontentloaded", timeout: 30_000 });
-    await page.getByText(/The decision system for your investments/i).first().waitFor({ timeout: 15_000 });
+    await page.getByText(/Understand your portfolio before the next wealth review/i).first().waitFor({ timeout: 15_000 });
     await dismissCookieBanner(page);
     pass("journey_landing_desktop", "Desktop landing renders the current product promise.");
 
@@ -1343,7 +1344,7 @@ async function checkBrowserJourneys() {
     });
     const mpage = await mobile.newPage();
     await mpage.goto(`${siteBase}/`, { waitUntil: "domcontentloaded", timeout: 30_000 });
-    await mpage.getByText(/The decision system for your investments/i).first().waitFor({ timeout: 15_000 });
+    await mpage.getByText(/Understand your portfolio before the next wealth review/i).first().waitFor({ timeout: 15_000 });
     const overflow = await mpage.evaluate(() => Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth));
     assertBlock(overflow <= 2, "journey_mobile_landing_no_overflow", "Mobile landing must not horizontally overflow.", { overflow });
     await mpage.goto(`${siteBase}/demo`, { waitUntil: "domcontentloaded", timeout: 30_000 });

@@ -886,6 +886,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     const closeBoard = SRC.slice(SRC.indexOf("const closeBoard"), SRC.indexOf("const changeView"));
     expect(closeBoard).toContain("rememberDecisionWorkspace");
     expect(closeBoard).toContain('const returnView = decision ? "plan"');
+    expect(closeBoard).toContain('? { screen: "strategy" as Screen, hash: "strategy" }');
   });
 
   it("explains a selected decision when it differs from Dawo's top rank", () => {
