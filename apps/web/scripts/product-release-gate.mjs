@@ -1357,8 +1357,11 @@ async function checkBrowserJourneys() {
     await dismissCookieBanner(journeyPage);
     const metaInsight = journeyPage.locator('.portfolioDecisionCard[data-candidate-id="single:META"]:visible').first();
     await metaInsight.waitFor({ timeout: 30_000 });
-    const exploreMeta = metaInsight.locator("button:visible").filter({ hasText: /^Examine$/ }).first();
-    await exploreMeta.click();
+    const metaAction = metaInsight.locator("button:visible").filter({ hasText: /^(Examine|Selected)$/ }).first();
+    await metaAction.waitFor({ timeout: 15_000 });
+    if ((await metaAction.textContent())?.trim() === "Examine") {
+      await metaAction.click();
+    }
     const testDecision = journeyPage.locator(".portfolioActiveDecisionActions button:visible").filter({ hasText: /^Test the decision/ }).first();
     await testDecision.waitFor({ timeout: 15_000 });
     await testDecision.click();
