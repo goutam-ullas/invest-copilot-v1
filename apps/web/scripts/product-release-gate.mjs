@@ -258,7 +258,7 @@ async function checkLiveLanding() {
   const html = await fetch(`${siteBase}/?gate=${Date.now()}`).then((r) => r.text());
   measurements.landingHtmlBytes = html.length;
   assertBlock(
-    /Understand your portfolio before the next wealth review/i.test(html),
+    /Prepare for every wealth review with the full portfolio picture/i.test(html),
     "landing_current_tagline",
     "Live landing page must render the current advised-wealth review promise."
   );
@@ -268,7 +268,7 @@ async function checkLiveLanding() {
     "Live landing page must not contain retired tagline variants."
   );
   assertBlock(
-    /Explore a sample portfolio|See it live/i.test(html),
+    /Explore a sample|See it live/i.test(html),
     "landing_demo_entry",
     "Live landing page must expose the sample-portfolio demo entry."
   );
@@ -1197,9 +1197,9 @@ function checkSourceProductShape() {
 
   const productContract = readSource(productContractPath);
   assertBlock(
-    productContract.includes("Understand your portfolio before the next wealth review.") &&
-      productContract.includes("Know what deserves a conversation, verify the evidence, and keep what was agreed attached to the portfolio.") &&
-      productContract.includes("Dawo turns your accounts, portfolio priorities, adviser proposals, questions, and follow-ups into one client-owned review workspace.") &&
+    productContract.includes("Prepare for every wealth review with the full portfolio picture.") &&
+      productContract.includes("Dawo shows what deserves attention, helps you examine your adviser's proposals against the evidence, and keeps every decision and follow-up attached to the portfolio.") &&
+      productContract.includes("Everything stays together in one client-owned decision system before, during, and after the review.") &&
       !/Investment research that shows its work|Know your true exposure, tax cost|Know what you own|shows it math|shows it work/.test(productContract),
     "landing_source_current_copy",
     "Product contract must contain the current advised-wealth review copy and no retired tagline variants.",
@@ -1312,7 +1312,7 @@ async function checkBrowserJourneys() {
     const desktop = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const page = await desktop.newPage();
     await page.goto(`${siteBase}/`, { waitUntil: "domcontentloaded", timeout: 30_000 });
-    await page.getByText(/Understand your portfolio before the next wealth review/i).first().waitFor({ timeout: 15_000 });
+    await page.getByText(/Prepare for every wealth review with the full portfolio picture/i).first().waitFor({ timeout: 15_000 });
     await dismissCookieBanner(page);
     pass("journey_landing_desktop", "Desktop landing renders the current product promise.");
 
@@ -1468,7 +1468,7 @@ async function checkBrowserJourneys() {
     });
     const mpage = await mobile.newPage();
     await mpage.goto(`${siteBase}/`, { waitUntil: "domcontentloaded", timeout: 30_000 });
-    await mpage.getByText(/Understand your portfolio before the next wealth review/i).first().waitFor({ timeout: 15_000 });
+    await mpage.getByText(/Prepare for every wealth review with the full portfolio picture/i).first().waitFor({ timeout: 15_000 });
     const overflow = await mpage.evaluate(() => Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth));
     assertBlock(overflow <= 2, "journey_mobile_landing_no_overflow", "Mobile landing must not horizontally overflow.", { overflow });
     await mpage.goto(`${siteBase}/demo`, { waitUntil: "domcontentloaded", timeout: 30_000 });

@@ -99,7 +99,7 @@ describe("the landing page matches the model the API serves", () => {
   });
 
   it("keeps valuation language diagnostic rather than presenting forecasts or requirements", () => {
-    expect(SRC).toContain("Verify hidden exposure and what today&apos;s price assumes");
+    expect(SRC).toContain("what the current price assumes");
     expect(SRC).toContain("saved growth stress");
     expect(SRC).not.toContain("AVGO needs");
     expect(SRC).not.toContain("growth requirement");
@@ -233,17 +233,15 @@ describe("the landing page stays lean", () => {
     expect(SRC).toContain("HERO_HEADLINE");
     expect(SRC).toContain("PRODUCT_CONTRACT.headline");
     expect(SRC).toContain("PRODUCT_CONTRACT.audience");
-    expect(SRC).toContain("PRODUCT_CONTRACT.promise");
-    expect(CONTRACT_SRC).toContain("Understand your portfolio before the next wealth review.");
-    expect(CONTRACT_SRC).toContain("Know what deserves a conversation, verify the evidence, and keep what was agreed attached to the portfolio.");
-    expect(CONTRACT_SRC).toContain("Dawo turns your accounts, portfolio priorities, adviser proposals, questions, and follow-ups into one client-owned review workspace.");
+    expect(CONTRACT_SRC).toContain("Prepare for every wealth review with the full portfolio picture.");
+    expect(CONTRACT_SRC).toContain("Dawo shows what deserves attention, helps you examine your adviser's proposals against the evidence, and keeps every decision and follow-up attached to the portfolio.");
+    expect(CONTRACT_SRC).toContain("Everything stays together in one client-owned decision system before, during, and after the review.");
     expect(SRC).toContain("Inputs are sourced; outputs are labeled.");
-    expect(SRC).toContain("See the whole portfolio and the priorities worth discussing");
-    expect(SRC).toContain("Verify hidden exposure and what today&apos;s price assumes");
-    expect(SRC).toContain("Walk into each review with questions, evidence, and a durable record");
+    expect(SRC).not.toContain("landingHeroProofs");
     expect(SRC).toContain("META is <b className=\"rd-num\">25.8%</b>");
-    expect(SRC).toContain("Explore a sample portfolio");
-    expect(SRC).toContain("Start with my portfolio");
+    expect(SRC).toContain("First priority");
+    expect(SRC).toContain("Explore a sample");
+    expect(SRC).toContain("Get my portfolio brief");
     expect(SRC).toContain('href="/demo"');
     expect(SRC).not.toContain("Run a sample concentration check");
     expect(SRC).not.toContain("Run the sample check");

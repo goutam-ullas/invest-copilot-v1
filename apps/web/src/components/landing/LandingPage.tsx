@@ -11,7 +11,6 @@ const PRICING_V2 = process.env.NEXT_PUBLIC_PRICING_V2 !== "0";
 
 const HERO_HEADLINE = PRODUCT_CONTRACT.headline;
 const HERO_PROMISE = PRODUCT_CONTRACT.audience;
-const HERO_SUBCOPY = PRODUCT_CONTRACT.promise;
 
 const SAMPLE_PORTFOLIO_PARTS = [
   { label: "META", value: "25.8%", pct: 25.8, swatch: "var(--text)" },
@@ -121,7 +120,7 @@ function HeroDecisionPreview() {
 
       <div className="landingDecisionPreviewGrid">
         <div className="landingDecisionPreviewFact landingExpectationFact">
-          <span>First agenda item</span>
+          <span>First priority</span>
           <strong>META is <b className="rd-num">25.8%</b></strong>
           <small>The largest position, company evidence, and tax lots are ready to examine.</small>
         </div>
@@ -201,24 +200,18 @@ export function LandingPage() {
                 <span className="landingHeroHeadlinePrimary">{HERO_HEADLINE}</span>
               </h1>
               <p className="landingHeroLead">{HERO_PROMISE}</p>
-              <p className="landingSub">{HERO_SUBCOPY}</p>
-              <div className="landingHeroProofs" aria-label="What Dawo helps you do">
-                <span>See the whole portfolio and the priorities worth discussing</span>
-                <span>Verify hidden exposure and what today&apos;s price assumes</span>
-                <span>Walk into each review with questions, evidence, and a durable record</span>
-              </div>
               <div className="landingCtas">
-                <TrackedLandingLink href="/demo" className="landingCtaPrimary" event={{ source: "hero", intent: "explore_sample_portfolio" }}>
-                  Explore a sample portfolio
+                <TrackedLandingLink href="/signup" className="landingCtaPrimary" event={{ source: "hero", intent: "start_with_portfolio" }}>
+                  Get my portfolio brief
                 </TrackedLandingLink>
-                <TrackedLandingLink href="/signup" className="landingHeroSecondary" event={{ source: "hero", intent: "start_with_portfolio" }}>
-                  Start with my portfolio →
+                <TrackedLandingLink href="/demo" className="landingHeroSecondary" event={{ source: "hero", intent: "explore_sample_portfolio" }}>
+                  Explore a sample →
                 </TrackedLandingLink>
               </div>
               <p className="landingHeroFineprint">
                 {PRICING_V2
-                  ? "Free during beta · Read-only broker access · Research, not advice"
-                  : "Read-only broker access · Research, not advice"}
+                  ? "Free during beta · No broker connection required · Research, not advice"
+                  : "No broker connection required · Research, not advice"}
               </p>
             </div>
             <HeroDecisionPreview />
@@ -362,11 +355,11 @@ export function LandingPage() {
           <h2>Make the next wealth review count.</h2>
           <p>Open the sample, choose a ranked priority, examine the evidence, and see how Dawo preserves the conversation and what follows.</p>
           <div className="landingCtas">
-            <TrackedLandingLink href="/demo" className="landingCtaPrimary" event={{ source: "final_cta", intent: "explore_sample_portfolio" }}>
-              Explore a sample portfolio
+            <TrackedLandingLink href="/signup" className="landingCtaPrimary" event={{ source: "final_cta", intent: "start_with_portfolio" }}>
+              Get my portfolio brief
             </TrackedLandingLink>
-            <TrackedLandingLink href="/signup" className="landingHeroSecondary" event={{ source: "final_cta", intent: "start_with_portfolio" }}>
-              Start with my portfolio →
+            <TrackedLandingLink href="/demo" className="landingHeroSecondary" event={{ source: "final_cta", intent: "explore_sample_portfolio" }}>
+              Explore a sample →
             </TrackedLandingLink>
           </div>
         </section>

@@ -1,14 +1,15 @@
 export const PRODUCT_CONTRACT = {
-  headline: "Understand your portfolio before the next wealth review.",
+  headline: "Prepare for every wealth review with the full portfolio picture.",
   primaryCustomer:
     "Global professionals with $100K-$5M invested who work with a wealth manager and want to participate confidently without managing every detail themselves.",
-  audience: "Know what deserves a conversation, verify the evidence, and keep what was agreed attached to the portfolio.",
+  audience:
+    "Dawo shows what deserves attention, helps you examine your adviser's proposals against the evidence, and keeps every decision and follow-up attached to the portfolio.",
   promise:
-    "Dawo turns your accounts, portfolio priorities, adviser proposals, questions, and follow-ups into one client-owned review workspace.",
+    "Everything stays together in one client-owned decision system before, during, and after the review.",
   shortDescription:
-    "The intelligent client layer for advised wealth: understand what matters, prepare better conversations, and preserve what was agreed. Research, not advice.",
+    "Prepare for every wealth review with the full portfolio picture, examine adviser proposals against the evidence, and track what was agreed. Research, not advice.",
   manifestDescription:
-    "Understand your whole portfolio, prepare the next wealth review, and monitor what was agreed.",
+    "Connect your portfolio, evidence, adviser proposals, decisions, and follow-ups across every wealth review.",
   researchOnly:
     "Dawo computes, sources and compares. It does not tell you what to buy, sell or hold, and it does not execute anything.",
   proofPrinciples: [
@@ -29,4 +30,4 @@ export const PRODUCT_CONTRACT = {
     "Historical proof is labeled point-in-time only when every source was available by the anchor date. Anything else is a retrospective replay, not validation.",
 } as const;
 
-export const SITE_TITLE = "Dawo - The intelligent client layer for advised wealth";
+export const SITE_TITLE = "Dawo - Prepare for every wealth review";
