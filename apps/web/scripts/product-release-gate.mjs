@@ -284,6 +284,24 @@ async function checkDemoApiAndReads() {
   measurements.demoMs = demo.ms;
   const token = demo.value.access_token;
 
+  const reviewWorkspace = await timed("review workspace", () => authApi("/reviews/workspace", token));
+  if (!reviewWorkspace.ok || reviewWorkspace.value?.ok !== true) {
+    issue("blocker", "review_workspace_load", "Demo review workspace must load.", {
+      ms: reviewWorkspace.ms,
+      error: reviewWorkspace.error?.message,
+    });
+  } else {
+    const seededPriority = (reviewWorkspace.value?.items || []).find((item) => item?.item_type === "priority");
+    assertBlock(
+      seededPriority?.source_ref === "cluster:growth-style" &&
+        /Growth style is 44%/i.test(seededPriority?.title || "") &&
+        !/behave like one|High Growth exposure is 42%/i.test(`${seededPriority?.title || ""} ${seededPriority?.detail || ""}`),
+      "review_workspace_current_demo_priority",
+      "Demo review agenda must use the current Growth style classification and measured-correlation boundary.",
+      { ms: reviewWorkspace.ms, priority: seededPriority }
+    );
+  }
+
   const metrics = timed("portfolio metrics", () => authApi("/portfolio/metrics?window=year", token));
   const holdings = timed("enriched holdings", () => authApi("/portfolio/enriched-holdings", token));
   const core = await Promise.all([metrics, holdings]);
@@ -583,10 +601,16 @@ function checkSourceProductShape() {
   const expectationsPath = "apps/web/src/components/symbol/consult/expectations.tsx";
   const portfolioPath = "apps/web/src/components/screens/PortfolioScreen.tsx";
   const performanceSectionPath = "apps/web/src/components/portfolio/PerformanceSection.tsx";
+  const performanceChartPath = "apps/web/src/components/portfolio/PerformanceChart.tsx";
+  const stressTestResultPath = "apps/web/src/components/analysis/StressTestResult.tsx";
+  const historicalReplayResultPath = "apps/web/src/components/analysis/HistoricalReplayResult.tsx";
   const decisionImpactPanelPath = "apps/web/src/components/plan/DecisionImpactPanel.tsx";
   const decisionBriefPath = "apps/web/src/components/plan/DecisionBrief.tsx";
   const workspaceOrganizerPath = "apps/web/src/lib/workspaceOrganizer.ts";
   const welcomePath = "apps/web/src/components/onboarding/WelcomeCard.tsx";
+  const reviewWorkspacePath = "apps/web/src/components/review/ReviewWorkspace.tsx";
+  const reviewEnginePath = "services/api/app/engines/review_workspace.py";
+  const docContextPath = "services/api/app/engines/doc_context.py";
   const manualCheckPath = "apps/web/src/components/activation/ManualConcentrationCheck.tsx";
   const manualConcentrationPath = "apps/web/src/lib/manualConcentration.ts";
   const revisitCenterPath = "apps/web/src/components/portfolio/RevisitTriggerCenter.tsx";
@@ -702,10 +726,16 @@ function checkSourceProductShape() {
   );
   const portfolio = readSource(portfolioPath);
   const performanceSection = readSource(performanceSectionPath);
+  const performanceChart = readSource(performanceChartPath);
+  const stressTestResult = readSource(stressTestResultPath);
+  const historicalReplayResult = readSource(historicalReplayResultPath);
   const decisionImpactPanel = readSource(decisionImpactPanelPath);
   const decisionBrief = readSource(decisionBriefPath);
   const workspaceOrganizer = readSource(workspaceOrganizerPath);
   const welcome = readSource(welcomePath);
+  const reviewWorkspace = readSource(reviewWorkspacePath);
+  const reviewEngine = readSource(reviewEnginePath);
+  const docContext = readSource(docContextPath);
   const manualCheck = readSource(manualCheckPath);
   const manualConcentration = readSource(manualConcentrationPath);
   const revisitCenter = readSource(revisitCenterPath);
@@ -776,6 +806,33 @@ function checkSourceProductShape() {
     ] }
   );
   assertBlock(
+    workspaceOrganizer.includes("currency?: string | null") &&
+      workspaceOrganizer.includes("fmtCurrencyCompact(value, currency || \"USD\", locale || \"en-US\")") &&
+      !workspaceOrganizer.includes("formatDollars") &&
+      portfolio.includes("currency: displayCurrency") &&
+      planScreen.includes("currency: displayCurrency") &&
+      opportunities.includes("currency: displayCurrency") &&
+      performanceSection.includes("fmtCC(endValue)") &&
+      performanceChart.includes("currencySymbol") &&
+      analysisTerminal.includes("fmtCC(totalValue * var95)") &&
+      stressTestResult.includes("money(-Math.abs(totalLoss))") &&
+      !stressTestResult.includes('How your ${Math.round(totalValue)') &&
+      historicalReplayResult.includes("tickFormatter={(v) => fmtCC(Number(v))}"),
+    "portfolio_currency_follows_account",
+    "Portfolio-level capital, performance, risk, research, and decision values must follow the account display currency.",
+    { files: [
+      rel(path.join(repoRoot, workspaceOrganizerPath)),
+      rel(path.join(repoRoot, portfolioPath)),
+      rel(path.join(repoRoot, planPath)),
+      rel(path.join(repoRoot, opportunitiesPath)),
+      rel(path.join(repoRoot, performanceSectionPath)),
+      rel(path.join(repoRoot, performanceChartPath)),
+      rel(path.join(repoRoot, analysisTerminalPath)),
+      rel(path.join(repoRoot, stressTestResultPath)),
+      rel(path.join(repoRoot, historicalReplayResultPath)),
+    ] }
+  );
+  assertBlock(
     portfolio.includes("const priorityCandidates = candidates.slice(0, 3)") &&
       portfolio.includes("const reviewCandidates = candidates.slice(3)") &&
       portfolio.includes('aria-label="Top portfolio insights"') &&
@@ -825,13 +882,55 @@ function checkSourceProductShape() {
       portfolio.includes("onOpenQuickCheck") &&
       portfolio.includes('variant="app"') &&
       portfolio.includes("Run quick check") &&
-      welcome.includes("Run a big-position check") &&
+      welcome.includes("Run an optional big-position check") &&
       welcome.includes("MANUAL_CHECK_COMPLETED_EVENT") &&
       manualCheck.includes("Open tax-cost map") &&
       manualCheck.includes("Open tax-cost sample"),
     "app_onboarding_manual_quick_check",
     "Authenticated onboarding must offer a manual big-position check before requiring import or broker connection.",
     { files: [rel(path.join(repoRoot, portfolioPath)), rel(path.join(repoRoot, welcomePath)), rel(path.join(repoRoot, manualCheckPath))] }
+  );
+  assertBlock(
+    welcome.includes("Set up your wealth review") &&
+      welcome.includes("getWealthReviewWorkspace") &&
+      !welcome.includes("Set your investment goal") &&
+      !appLayout.includes("OnboardingConvictionFlow"),
+    "onboarding_leads_to_client_review",
+    "Authenticated onboarding must lead from holdings into the client-owned wealth review instead of the retired conviction and goal flows.",
+    { files: [rel(path.join(repoRoot, welcomePath)), rel(path.join(repoRoot, appLayoutPath))] }
+  );
+  assertBlock(
+    workspaceOrganizer.includes("largestPositionWeightPct") &&
+      workspaceOrganizer.includes("hasNoDominantPosition") &&
+      reviewWorkspace.includes("canExamine") &&
+      reviewWorkspace.includes("Priority changed"),
+    "review_priorities_stay_current",
+    "Portfolio-wide ranking and saved review priorities must preserve current evidence and never expose a dead Examine action.",
+    { files: [rel(path.join(repoRoot, workspaceOrganizerPath)), rel(path.join(repoRoot, reviewWorkspacePath))] }
+  );
+  assertBlock(
+    reviewEngine.includes("_next_review_date") &&
+      reviewWorkspace.includes("openAgendaItems") &&
+      reviewWorkspace.includes("unresolvedProposals") &&
+      reviewWorkspace.includes("Mark agenda ready") &&
+      reviewWorkspace.includes("notesDirtyRef") &&
+      reviewWorkspace.includes("commitmentDueAt") &&
+      !reviewWorkspace.includes('base_currency: "USD"'),
+    "review_lifecycle_is_durable",
+    "Review readiness, completion, recurrence, authoring, due dates, and currency must be explicit and durable.",
+    { file: rel(path.join(repoRoot, reviewWorkspacePath)) }
+  );
+  assertBlock(
+    reviewWorkspace.includes("Confirm source text") &&
+      reviewWorkspace.includes("Mark inputs resolved") &&
+      reviewWorkspace.includes(".docx") &&
+      docContext.includes("_parse_docx") &&
+      reviewEngine.includes("due_days is not None") &&
+      reviewEngine.includes("cluster:growth-style") &&
+      !reviewEngine.includes("behave like one underlying growth exposure"),
+    "review_evidence_and_followup_are_honest",
+    "Proposal verification, Word ingestion, demo evidence, and due follow-ups must preserve the review's trust boundary.",
+    { files: [rel(path.join(repoRoot, reviewWorkspacePath)), rel(path.join(repoRoot, reviewEnginePath)), rel(path.join(repoRoot, docContextPath))] }
   );
   assertBlock(
     portfolio.includes("RevisitTriggerCenter") &&
@@ -1123,6 +1222,9 @@ function checkSourceProductShape() {
       landing.includes('className="landingDecisionPreview"') &&
       landing.includes("Adviser proposal") &&
       landing.includes("3 inputs unresolved") &&
+      landing.indexOf('title: "META · 25.8%"') < landing.indexOf('title: "Growth style · 43.8%"') &&
+      landing.includes("0.01 average correlation does not show one trade") &&
+      !landing.includes("Growth exposure · 42.3%") &&
       landing.includes("Open sample review") &&
       !landing.includes("/dawo-landing-hero.png") &&
       !landing.includes("/dawo-landing-hero-mobile.png") &&
@@ -1229,6 +1331,25 @@ async function checkBrowserJourneys() {
     await page.waitForURL((url) => url.origin === new URL(siteBase).origin && url.pathname === "/" && !url.hash, { timeout: 15_000 });
     pass("journey_demo_exit", "Demo exit returns to the public landing without looping.");
     await desktop.close();
+
+    const reviewDesktop = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    const reviewPage = await reviewDesktop.newPage();
+    await reviewPage.goto(`${siteBase}/demo#review`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    await dismissCookieBanner(reviewPage);
+    const reviewPriority = reviewPage.locator(".reviewItem:visible").filter({ hasText: /Growth style is 44%/i }).first();
+    await reviewPriority.waitFor({ timeout: 30_000 });
+    const reviewText = await reviewPage.locator(".reviewWorkspace:visible").first().innerText();
+    assertBlock(
+      !/High Growth exposure is 42%|behave like one underlying growth exposure/i.test(reviewText),
+      "journey_review_agenda_current",
+      "Live Review preparation must not expose the retired cluster claim.",
+      { excerpt: reviewText.slice(0, 1200) }
+    );
+    await reviewPriority.getByRole("button", { name: "Examine", exact: true }).click({ timeout: 15_000 });
+    await reviewPage.waitForURL((url) => url.hash === "#strategy", { timeout: 15_000 });
+    await reviewPage.getByText(/How strong is the evidence\?/i).filter({ visible: true }).first().waitFor({ timeout: 20_000 });
+    pass("journey_review_priority_examine", "A current Review agenda priority opens its evidence workspace without losing context.");
+    await reviewDesktop.close();
 
     const journeyDesktop = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const journeyPage = await journeyDesktop.newPage();

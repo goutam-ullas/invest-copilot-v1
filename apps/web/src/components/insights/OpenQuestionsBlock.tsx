@@ -19,7 +19,7 @@
 import { useEffect, useState } from "react";
 import { getOpenQuestions } from "@/lib/client";
 import type { OpenQuestionPosition } from "@/lib/types";
-import { fmtCurrencyCompact } from "@/lib/format";
+import { useFormat } from "@/lib/useFormat";
 
 const MAX_SHOWN = 5;
 
@@ -29,6 +29,7 @@ export function OpenQuestionsBlock({
   /** Open a symbol's Brief (same callback Today uses for everything else). */
   onOpenSymbol: (symbol: string) => void;
 }) {
+  const { fmtCC } = useFormat();
   const [open, setOpen] = useState<OpenQuestionPosition[] | null>(null);
   const [heldCount, setHeldCount] = useState<number>(0);
   const [loaded, setLoaded] = useState(false);
@@ -118,7 +119,7 @@ export function OpenQuestionsBlock({
             typeof p.weight_pct === "number" && Number.isFinite(p.weight_pct)
               ? `${p.weight_pct.toFixed(1)}% of portfolio`
               : typeof p.mkt_value === "number" && Number.isFinite(p.mkt_value)
-                ? fmtCurrencyCompact(p.mkt_value)
+                ? fmtCC(p.mkt_value)
                 : null;
           return (
             <button

@@ -19,7 +19,7 @@ import {
 import { LoadingState } from "@/components/shared/LoadingState";
 import { useFormat } from "@/lib/useFormat";
 import { useIsMobile } from "@/lib/useIsMobile";
-import { fmtCurrencyCompact, concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
+import { concentrationLabel, sectorCount as computeSectorCount } from "@/lib/format";
 import { Jargon } from "@/components/shared/Jargon";
 // Inline chart components moved to CopilotPanel
 
@@ -124,7 +124,7 @@ export function PortfolioSectionAsk({
 
 export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false }: Props) {
   const { streaming, sendMessage, clearSuggestions } = useChat();
-  const { fmtDS } = useFormat();
+  const { fmtCC, fmtDS } = useFormat();
   const { ready: authReady } = useAuth();
   const isMobile = useIsMobile();
 
@@ -437,7 +437,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
   // portfolios render as "$279.0B" not "$279022.7M". Was a local fmtMoney
   // that maxed out at the millions tier and forgot grouping in the
   // < $1K branch.
-  const fmtMoney = (v: number) => fmtCurrencyCompact(v);
+  const fmtMoney = (v: number) => fmtCC(v);
   const fmtPct = (v: number) => `${(v * 100).toFixed(1)}%`;
   const fmtPctDelta = (v: number) => { const p = (v * 100).toFixed(2); return v >= 0 ? `+${p}%` : `${p}%`; };
 
@@ -1328,7 +1328,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
       const title = s.type === "international_allocation" ? "International Allocation Gap" : s.type || "Rebalance Opportunity";
       const detail = s.note || `Current: ${s.current_pct?.toFixed(1)}% → Target: ${s.target_pct}%`;
       const extra = s.gap_dollars != null
-        ? ` Gap: $${Math.round(s.gap_dollars).toLocaleString("en-US")}${s.recommended_etf ? ` — ${s.recommended_etf} is a category-typical fit` : ""}${s.months_to_target_via_contributions != null ? ` (~${s.months_to_target_via_contributions} months via contributions)` : ""}.`
+        ? ` Gap: ${fmtMoney(s.gap_dollars)}${s.recommended_etf ? ` — ${s.recommended_etf} is a category-typical fit` : ""}${s.months_to_target_via_contributions != null ? ` (~${s.months_to_target_via_contributions} months via contributions)` : ""}.`
         : "";
       list.push({
         severity: "info",
@@ -1690,7 +1690,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
           <div className="riskMetricCardValue rd-num">{var95 ? `${(var95*100).toFixed(2)}%` : "—"}</div>
           <div className="riskMetricCardExplain">
             {var95 && totalValue
-              ? `~${fmtCurrencyCompact(totalValue * var95)} on a typical bad day`
+              ? `~${fmtCC(totalValue * var95)} on a typical bad day`
               : var95
               ? "Your normal worst-case daily loss"
               : "Needs more price history"}
@@ -1701,7 +1701,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
           <div className="riskMetricCardValue rd-num">{risk?.portfolio_cvar_95 ? `${(risk.portfolio_cvar_95*100).toFixed(2)}%` : "—"}</div>
           <div className="riskMetricCardExplain">
             {risk?.portfolio_cvar_95 && totalValue
-              ? `~${fmtCurrencyCompact(totalValue * risk.portfolio_cvar_95)} on a tail day (worst 5%)`
+              ? `~${fmtCC(totalValue * risk.portfolio_cvar_95)} on a tail day (worst 5%)`
               : risk?.portfolio_cvar_95
               ? "Average loss in the worst 5% of days"
               : "Needs more price history"}

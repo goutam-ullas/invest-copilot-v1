@@ -13,26 +13,33 @@ import { fmtCurrency, fmtCurrencyCompact, fmtDate, fmtDateShort, fmtDateTime, fm
  */
 export function useFormat() {
   const { displayCurrency, locale } = useAuth();
+  const resolvedCurrency = displayCurrency || "USD";
+  const resolvedLocale = locale || "en-US";
 
   return useMemo(() => ({
     /** Full currency: user's display currency by default, override for stock-native prices */
     fmtC: (value: number, currency?: string, opts?: { maximumFractionDigits?: number; minimumFractionDigits?: number }) =>
-      fmtCurrency(value, currency ?? displayCurrency, locale, opts),
+      fmtCurrency(value, currency ?? resolvedCurrency, resolvedLocale, opts),
     /** Compact currency ($1.2M) */
     fmtCC: (value: number, currency?: string) =>
-      fmtCurrencyCompact(value, currency ?? displayCurrency, locale),
+      fmtCurrencyCompact(value, currency ?? resolvedCurrency, resolvedLocale),
     /** Full date */
-    fmtD: (date: Date | string) => fmtDate(date, locale),
+    fmtD: (date: Date | string) => fmtDate(date, resolvedLocale),
     /** Short date (chart axis) */
-    fmtDS: (date: Date | string) => fmtDateShort(date, locale),
+    fmtDS: (date: Date | string) => fmtDateShort(date, resolvedLocale),
     /** Date + time */
-    fmtDT: (date: Date | string) => fmtDateTime(date, locale),
+    fmtDT: (date: Date | string) => fmtDateTime(date, resolvedLocale),
     /** Percentage */
     fmtP: fmtPct,
     /** Plain number */
-    fmtN: (value: number, decimals?: number) => fmtNumber(value, locale, decimals),
+    fmtN: (value: number, decimals?: number) => fmtNumber(value, resolvedLocale, decimals),
     /** Raw values for conditional use */
-    displayCurrency,
-    locale,
-  }), [displayCurrency, locale]);
+    displayCurrency: resolvedCurrency,
+    currencySymbol: new Intl.NumberFormat(resolvedLocale, {
+      style: "currency",
+      currency: resolvedCurrency,
+      maximumFractionDigits: 0,
+    }).formatToParts(0).find((part) => part.type === "currency")?.value ?? resolvedCurrency,
+    locale: resolvedLocale,
+  }), [resolvedCurrency, resolvedLocale]);
 }

@@ -16,6 +16,8 @@ from __future__ import annotations
 import io
 import logging
 import os
+import zipfile
+from xml.etree import ElementTree
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +60,8 @@ def extract_document_context(content: bytes, filename: str, content_type: str | 
             return _parse_csv(content)
         if name.endswith(".xlsx"):
             return _parse_xlsx(content)
+        if name.endswith(".docx"):
+            return _parse_docx(content)
         if name.endswith(".pdf"):
             return _parse_pdf(content)
         if name.endswith((".md", ".markdown")):
@@ -71,6 +75,8 @@ def extract_document_context(content: bytes, filename: str, content_type: str | 
             return _parse_csv(content)
         if "sheet" in ct or "excel" in ct or "spreadsheetml" in ct:
             return _parse_xlsx(content)
+        if "wordprocessingml" in ct:
+            return _parse_docx(content)
         if ct.startswith("text/"):
             return _finalize(content.decode("utf-8", errors="replace"), "txt", "prose")
         ext = name.rsplit(".", 1)[-1] if "." in name else "unknown"
@@ -120,6 +126,24 @@ def _parse_xlsx(content: bytes) -> dict:
     finally:
         wb.close()
     return _finalize("\n\n".join(parts), "xlsx", "table")
+
+
+def _parse_docx(content: bytes) -> dict:
+    """Extract paragraphs and table cells from the WordprocessingML body."""
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        document = archive.read("word/document.xml")
+    root = ElementTree.fromstring(document)
+    namespace = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    parts: list[str] = []
+    for paragraph in root.iter(f"{namespace}p"):
+        text_value = "".join(
+            node.text or "" for node in paragraph.iter(f"{namespace}t")
+        ).strip()
+        if text_value:
+            parts.append(text_value)
+        if sum(len(part) for part in parts) > DOC_MAX_CHARS:
+            break
+    return _finalize("\n".join(parts), "docx", "prose")
 
 
 def _parse_pdf(content: bytes) -> dict:

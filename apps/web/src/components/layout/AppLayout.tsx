@@ -34,7 +34,6 @@ import { supabase } from "@/lib/supabase";
 import { BrokerTrustGate, connectWithTrust } from "@/components/onboarding/BrokerTrustGate";
 import { DemoTourModal, type DemoIntroAction } from "@/components/onboarding/DemoTourModal";
 import { DemoTourStopModal } from "@/components/onboarding/DemoTourStopModal";
-import { OnboardingConvictionFlow } from "@/components/onboarding/OnboardingConvictionFlow";
 import { TOUR_SCRIPTS, type TourPath } from "@/components/onboarding/tourScripts";
 import { ActionsPanel } from "@/components/actions/ActionsPanel";
 import { FeedbackButton } from "@/components/feedback/FeedbackButton";
@@ -248,7 +247,7 @@ export function AppLayout() {
     return () => { alive = false; window.removeEventListener("portfolio-imported", load); };
   }, []);
   const { lastNavigate, consumeNavigate, canvasPanels, focusArtifact, pinnedArtifacts, lastFocusProposal, consumeFocusProposal, dispatch: panelDispatch } = usePanelCommand();
-  const { email, planTier, isDemoSession, endDemoSession, onboardingDone } = useAuth();
+  const { email, planTier, isDemoSession, endDemoSession } = useAuth();
   // Path C (2026-05-18) — ActionsPanel (Recommended/Simulate/Screen/Plan) is the
   // home for action-verb / personalized-recommendation surfaces, so it lives
   // behind the Advisor tier. Non-Advisor users see silent absence — no
@@ -529,23 +528,6 @@ export function AppLayout() {
   }, [boardSymbol]);
 
   const [enrichedHoldings, setEnrichedHoldings] = useState<any[]>([]);
-  // Resolved session user id (Supabase real session OR demo). Used to scope the
-  // once-per-user onboarding-conviction flag (MVP M2).
-  const [sessionUserId, setSessionUserId] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        const uid = (await supabase.auth.getSession())?.data?.session?.user?.id ?? null;
-        if (!alive) return;
-        if (uid) { setSessionUserId(uid); return; }
-        // Demo session — no Supabase session; use the seeded demo user id.
-        const demoUid = typeof window !== "undefined" ? localStorage.getItem("dawo_demo_user_id") : null;
-        if (demoUid) setSessionUserId(demoUid);
-      } catch { /* ignore */ }
-    })();
-    return () => { alive = false; };
-  }, [email, isDemoSession]);
   const [headerLoading, setHeaderLoading] = useState(true);
   const [copilotWidth, setCopilotWidth] = useState(() => {
     if (typeof window !== "undefined") {
@@ -1215,38 +1197,6 @@ export function AppLayout() {
     connectWithTrust(() => { void startBrokerRedirect(); }, () => setBrokerGateOpen(true), email);
   }, [isDemoSession, startBrokerRedirect, email]);
 
-  // MVP M2 — the OnboardingConvictionFlow is the PRIMARY onboarding ask. When
-  // it's eligible/active for this (demo/sample) user, the older demo feedback
-  // pulse would compete with it ("start here" vs "start here"). Suppress that
-  // pulse while the conviction flow is live so exactly ONE onboarding ask shows.
-  //
-  // Mirrors the orchestrator's eligibility (OnboardingConvictionFlow): rd on +
-  // an active backend session (demo OR a sample-loaded real account) + holdings
-  // present + the once-flag not yet set. Flag-OFF (rd false) or already-
-  // onboarded users → false → the existing demo onboarding renders byte-
-  // identically. The `active` shape is the same expression passed to the flow.
-  const onboardingConvictionActive =
-    Array.isArray(enrichedHoldings) &&
-    enrichedHoldings.length > 0 &&
-    (isDemoSession ||
-      (onboardingDone === false && isSampleHoldings(enrichedHoldings)));
-  const shouldShowOnboardingConviction =
-    onboardingConvictionActive &&
-    screen !== "opportunities" &&
-    !selectedSymbol &&
-    !compareSyms;
-  const onboardingConvictionEligible = (() => {
-    if (!rd || !shouldShowOnboardingConviction) return false;
-    try {
-      const done =
-        typeof window !== "undefined" &&
-        localStorage.getItem(`dawo_first_conviction_done_${sessionUserId || "anon"}`) === "1";
-      return !done;
-    } catch {
-      return true;
-    }
-  })();
-
   const canvasDefaultScreen = compareSyms ? (
     <CompareScreen
       symbols={compareSyms}
@@ -1294,7 +1244,7 @@ export function AppLayout() {
           onOpenResearch={(sym, context) => openResearch(sym, context ?? { source: "holding" })}
           onOpenHoldingDetail={openHoldingDetail}
           onUploadCSV={() => setShowCsvModal(true)}
-          onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
+          onOpenReview={() => navigate("strategy")}
           onConnectBroker={handleConnectBroker}
           onAnalysisDataReady={handleAnalysisDataReady}
           onOpenTaxCostMap={openTaxCostMap}
@@ -1528,7 +1478,7 @@ export function AppLayout() {
                 onOpenResearch={openBoard}
                 onOpenHoldingDetail={openHoldingDetail}
                 onUploadCSV={() => setShowCsvModal(true)}
-                onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
+                onOpenReview={() => navigate("strategy")}
                 onConnectBroker={handleConnectBroker}
                 onAnalysisDataReady={handleAnalysisDataReady}
                 onOpenTaxCostMap={openTaxCostMap}
@@ -1539,7 +1489,7 @@ export function AppLayout() {
                 onOpenResearch={openBoard}
                 onOpenHoldingDetail={openHoldingDetail}
                 onUploadCSV={() => setShowCsvModal(true)}
-                onSetGoal={() => setSlideOver({ type: "goal_form", onSave: () => setRefreshKey(k => k + 1) })}
+                onOpenReview={() => navigate("strategy")}
                 onConnectBroker={handleConnectBroker}
                 onAnalysisDataReady={handleAnalysisDataReady}
                 onOpenTaxCostMap={openTaxCostMap}
@@ -1764,36 +1714,13 @@ export function AppLayout() {
           The new WelcomeCard at the top of PortfolioScreen captures
           orientation + first-actions in one inline surface. */}
 
-      {/* MVP M2 — onboarding ends in ONE captured conviction. Active for a
-          brand-new user with a sample/demo portfolio (both backend-authed, so
-          the capture persists). Leads with the biggest open question, routes
-          into the existing Brief (question-first), and on commit confirms +
-          converts to connecting their own holdings. Flag-off / already-onboarded
-          users: renders nothing. */}
-      <OnboardingConvictionFlow
-        userId={sessionUserId}
-        // `active` (demo session → always a seeded demo portfolio, backend-
-        // authed; real new user → only the client-side sample set) is computed
-        // once as `onboardingConvictionActive` above and reused for the
-        // competing-surface suppression, so the two stay in lockstep.
-        active={shouldShowOnboardingConviction}
-        holdings={enrichedHoldings}
-        onOpenBrief={(sym) => openResearch(sym, { source: "onboarding" })}
-        onImportPortfolio={() => setShowCsvModal(true)}
-        onConnectBroker={handleConnectBroker}
-      />
-
       <BrokerTrustGate open={brokerGateOpen} who={email} onClose={() => setBrokerGateOpen(false)}
                        onContinue={() => { setBrokerGateOpen(false); trackEvent("connect_broker_trust_continue", {}); void startBrokerRedirect(); }} />
 
       {/* Feedback Button (bottom-right) */}
       <FeedbackButton />
-      {/* Pulse-check intercept — fires once, ~90s into the session (signed-in
-          beta users; demo sessions self-skip internally). MVP M2: suppressed
-          while the OnboardingConvictionFlow is the live onboarding ask so the
-          two don't compete. Flag-off / already-onboarded →
-          onboardingConvictionEligible is false → renders exactly as before. */}
-      {!onboardingConvictionEligible && <DemoFeedbackIntercept />}
+      {/* Pulse-check intercept — fires once, ~90s into eligible signed-in sessions. */}
+      <DemoFeedbackIntercept />
 
       {/* Mobile: Full-screen chat — renders as content replacement, not overlay.
           Its empty state reflects the screen it was opened from (via the "Ask

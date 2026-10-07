@@ -17009,7 +17009,7 @@ body:has(.landingFocused) .consentBannerLink {
 }
 .reviewEyebrow {
   color: var(--muted);
-  font-size: 0.7rem;
+  font-size: 0.76rem;
   font-weight: 760;
   line-height: 1.3;
   text-transform: uppercase;
@@ -17033,7 +17033,7 @@ body:has(.landingFocused) .consentBannerLink {
   background: var(--text);
   color: var(--bg);
   font: inherit;
-  font-size: 0.78rem;
+  font-size: 0.84rem;
   font-weight: 700;
   cursor: pointer;
 }
@@ -17053,7 +17053,7 @@ body:has(.landingFocused) .consentBannerLink {
   color: var(--text-2);
   padding: 4px 0;
   font: inherit;
-  font-size: 0.76rem;
+  font-size: 0.82rem;
   font-weight: 680;
   cursor: pointer;
 }
@@ -17067,7 +17067,7 @@ body:has(.landingFocused) .consentBannerLink {
 .reviewPulse > div { display: grid; gap: 2px; min-height: 68px; align-content: center; padding: 10px 16px; }
 .reviewPulse > div + div { border-left: 1px solid var(--border-soft, var(--border)); }
 .reviewPulse strong { font-size: 1.15rem; line-height: 1.1; }
-.reviewPulse span { color: var(--muted); font-size: 0.72rem; }
+.reviewPulse span { color: var(--muted); font-size: 0.78rem; }
 .reviewColumns {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(280px, 0.8fr);
@@ -17083,7 +17083,7 @@ body:has(.landingFocused) .consentBannerLink {
 .reviewSectionHeading h2 {
   margin: 0;
   color: var(--text);
-  font-size: 1.08rem;
+  font-size: 1.16rem;
   line-height: 1.3;
   letter-spacing: 0;
 }
@@ -17099,10 +17099,10 @@ body:has(.landingFocused) .consentBannerLink {
 }
 .reviewCandidate:first-child { border-top: 1px solid var(--border-soft, var(--border)); }
 .reviewCandidate > div:first-child { min-width: 0; display: grid; gap: 5px; }
-.reviewCandidate strong { font-size: 0.9rem; line-height: 1.35; }
+.reviewCandidate strong { font-size: 0.94rem; line-height: 1.35; }
 .reviewCandidate p,
 .reviewItem p,
-.reviewProposal p { margin: 0; color: var(--text-2); font-size: 0.78rem; line-height: 1.5; }
+.reviewProposal p { margin: 0; color: var(--text-2); font-size: 0.86rem; line-height: 1.55; }
 .reviewCandidateActions { display: flex; align-items: center; gap: 12px; }
 .reviewCandidateActions button:not(.reviewTextButton) { min-height: 34px; padding: 6px 10px; background: transparent; color: var(--text); border-color: var(--border); }
 .reviewItem {
@@ -17115,8 +17115,10 @@ body:has(.landingFocused) .consentBannerLink {
   border-bottom: 1px solid var(--border-soft, var(--border));
 }
 .reviewItem > div { min-width: 0; display: grid; gap: 4px; }
-.reviewItem strong { font-size: 0.82rem; line-height: 1.4; }
-.reviewItem small { color: var(--muted); font-size: 0.68rem; text-transform: capitalize; }
+.reviewItem strong { font-size: 0.88rem; line-height: 1.4; }
+.reviewItem small { color: var(--muted); font-size: 0.76rem; text-transform: capitalize; }
+.reviewItemActions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.reviewItemActions small { white-space: nowrap; text-transform: none; }
 .reviewItem.is-done > div { opacity: 0.58; }
 .reviewItem.is-done strong { text-decoration: line-through; }
 .reviewCheck {
@@ -17138,7 +17140,7 @@ body:has(.landingFocused) .consentBannerLink {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
 }
-.reviewCommitmentComposer { grid-template-columns: minmax(0, 1fr) 92px 38px; }
+.reviewCommitmentComposer { grid-template-columns: minmax(0, 1fr) 92px 132px 38px; }
 .reviewComposer input,
 .reviewCommitmentComposer input,
 .reviewCommitmentComposer select,
@@ -17155,7 +17157,7 @@ body:has(.landingFocused) .consentBannerLink {
   color: var(--text);
   padding: 9px 11px;
   font: inherit;
-  font-size: 0.82rem;
+  font-size: 0.9rem;
 }
 .reviewComposer input:focus,
 .reviewCommitmentComposer input:focus,
@@ -17175,8 +17177,8 @@ body:has(.landingFocused) .consentBannerLink {
   color: var(--text);
   cursor: pointer;
 }
-.reviewUpload strong { font-size: 0.82rem; }
-.reviewUpload span { color: var(--muted); font-size: 0.7rem; }
+.reviewUpload strong { font-size: 0.88rem; }
+.reviewUpload span { color: var(--muted); font-size: 0.78rem; }
 .reviewProposal {
   display: grid;
   gap: 9px;
@@ -17186,16 +17188,20 @@ body:has(.landingFocused) .consentBannerLink {
   background: var(--bg-inset);
 }
 .reviewProposalTitle { display: flex; align-items: center; gap: 7px; }
-.reviewProposal > span { color: var(--muted); font-size: 0.69rem; }
+.reviewProposal > span { color: var(--muted); font-size: 0.76rem; }
+.reviewProposalUnresolved { padding-left: 10px; border-left: 2px solid var(--warning-text, #9a5b00); }
+.reviewVerified { color: var(--text-2); font-size: 0.8rem; font-weight: 700; }
 .reviewProposalPreview { border-top: 1px solid var(--border-soft, var(--border)); padding-top: 8px; }
-.reviewProposalPreview summary { color: var(--text-2); font-size: 0.72rem; font-weight: 650; cursor: pointer; }
-.reviewProposalPreview p { max-height: 180px; margin-top: 9px; overflow: auto; white-space: pre-wrap; }
+.reviewProposalPreview summary { color: var(--text-2); font-size: 0.8rem; font-weight: 650; cursor: pointer; }
+.reviewProposalPreview p { max-height: 280px; margin-top: 9px; overflow: auto; white-space: pre-wrap; }
 .reviewProposal .reviewSecondary { justify-self: start; min-height: 34px; }
 .reviewTextarea { display: grid; gap: 7px; }
 .reviewTextarea > span,
-.reviewSetupForm label > span { color: var(--text-2); font-size: 0.74rem; font-weight: 650; }
+.reviewSetupForm label > span { color: var(--text-2); font-size: 0.8rem; font-weight: 650; }
 .reviewTextarea textarea { min-height: 96px; resize: vertical; line-height: 1.5; }
 .reviewRecordActions { display: flex; justify-content: flex-end; gap: 9px; }
+.reviewRecordStatus { min-height: 18px; color: var(--muted); font-size: 0.78rem; text-align: right; }
+.reviewCompletionGuide { margin: 0; color: var(--text-2); font-size: 0.84rem; line-height: 1.45; text-align: right; }
 .reviewError { margin: 0; color: var(--warning-text, #9a5b00); font-size: 0.78rem; line-height: 1.45; }
 .reviewSetup {
   grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
@@ -17218,8 +17224,22 @@ body:has(.landingFocused) .consentBannerLink {
 .reviewSetupForm .reviewPrimary,
 .reviewSetupForm .reviewError { grid-column: 1 / -1; }
 .reviewSetupForm .reviewPrimary { justify-self: start; }
+.reviewInlineDetails { grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: end; }
+.reviewInlineDetails label:first-child,
+.reviewInlineDetails .reviewPrimary { grid-column: auto; }
 .reviewEmpty { align-content: start; max-width: 720px; padding-top: 52px; }
 .reviewEmpty .reviewPrimary { justify-self: start; margin-top: 4px; }
+.reviewNextReview { display: flex; align-items: end; gap: 10px; }
+.reviewNextReview label { display: grid; gap: 6px; color: var(--text-2); font-size: 0.8rem; font-weight: 650; }
+.reviewNextReview input { min-height: 40px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-panel, var(--bg)); color: var(--text); padding: 8px 10px; font: inherit; }
+.reviewHistory { border-top: 1px solid var(--border-soft, var(--border)); padding-top: 16px; }
+.reviewHistory > summary { color: var(--text-2); font-size: 0.84rem; font-weight: 700; cursor: pointer; }
+.reviewHistory > summary span { color: var(--muted); font-weight: 500; }
+.reviewHistory > div { display: grid; margin-top: 10px; }
+.reviewHistory article { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; padding: 12px 0; border-bottom: 1px solid var(--border-soft, var(--border)); }
+.reviewHistory article strong { font-size: 0.88rem; }
+.reviewHistory article time { color: var(--muted); font-size: 0.78rem; }
+.reviewHistory article p { grid-column: 1 / -1; margin: 0; color: var(--text-2); font-size: 0.84rem; line-height: 1.5; }
 .reviewFollowup { padding-top: 18px; padding-bottom: 24px; }
 .reviewStatus { color: var(--muted); font-size: 0.72rem; }
 .reviewToday {
@@ -17255,6 +17275,7 @@ body:has(.landingFocused) .consentBannerLink {
   .reviewColumns { grid-template-columns: minmax(0, 1fr); }
   .reviewSideColumn { padding-top: 26px; border-top: 1px solid var(--border-soft, var(--border)); }
   .reviewSetup { grid-template-columns: minmax(0, 1fr); gap: 28px; padding-top: 28px; }
+  .reviewInlineDetails { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 600px) {
   .reviewWorkspace { gap: 18px; padding-top: 12px; }
@@ -17268,6 +17289,12 @@ body:has(.landingFocused) .consentBannerLink {
   .reviewSetupForm { grid-template-columns: minmax(0, 1fr); padding: 16px; }
   .reviewSetupForm label { grid-column: 1; }
   .reviewCommitmentComposer { grid-template-columns: minmax(0, 1fr) 84px 38px; }
+  .reviewCommitmentComposer input[type="date"] { grid-column: 1 / 3; }
+  .reviewCommitmentComposer button { grid-column: 3; grid-row: 2; }
+  .reviewInlineDetails { grid-template-columns: minmax(0, 1fr); }
+  .reviewInlineDetails label,
+  .reviewInlineDetails label:first-child,
+  .reviewInlineDetails .reviewPrimary { grid-column: 1; }
   .reviewRecordActions { justify-content: stretch; }
   .reviewRecordActions button { flex: 1; }
   .reviewTodayHead { flex-direction: column; }

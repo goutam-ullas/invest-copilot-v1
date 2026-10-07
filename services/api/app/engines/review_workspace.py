@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from calendar import monthrange
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
@@ -24,6 +25,24 @@ def _row(value: Any) -> dict[str, Any] | None:
 
 def _rows(values: Any) -> list[dict[str, Any]]:
     return [dict(value._mapping) for value in values]
+
+
+def _next_review_date(value: Any, cadence: str) -> str | None:
+    if cadence == "as_needed":
+        return None
+    try:
+        current = datetime.fromisoformat(str(value or "")[:10]).date()
+    except (TypeError, ValueError):
+        current = datetime.now(timezone.utc).date()
+    months = {"monthly": 1, "quarterly": 3, "semiannual": 6, "annual": 12}.get(cadence, 3)
+    today = datetime.now(timezone.utc).date()
+    while True:
+        month_index = current.month - 1 + months
+        year = current.year + month_index // 12
+        month = month_index % 12 + 1
+        current = current.replace(year=year, month=month, day=min(current.day, monthrange(year, month)[1]))
+        if current > today:
+            return current.isoformat()
 
 
 def _event(
@@ -74,8 +93,6 @@ def _review(conn, user_id: str, review_id: str) -> dict[str, Any] | None:
 def _ensure_demo_workspace(user_id: str) -> None:
     """Give each ephemeral demo user a complete, editable review to explore."""
     with get_engine().begin() as conn:
-        if _relationship(conn, user_id):
-            return
         try:
             is_demo = bool(conn.execute(text("""
                 SELECT COALESCE(is_demo, FALSE) FROM app_users
@@ -84,6 +101,22 @@ def _ensure_demo_workspace(user_id: str) -> None:
         except Exception:
             is_demo = False
         if not is_demo:
+            return
+
+        if _relationship(conn, user_id):
+            # Existing demo sessions survive deploys. Repair only the exact stale
+            # sample priority so client-authored agenda items are never rewritten.
+            conn.execute(text("""
+                UPDATE wealth_review_items SET
+                  title = 'Growth style is 44% of the portfolio',
+                  detail = 'TSM, MSFT, and NVDA share the Growth style classification. Average measured correlation is 0.01, so verify the classification without treating the names as one trade.',
+                  source_ref = 'cluster:growth-style',
+                  updated_at = CURRENT_TIMESTAMP
+                WHERE user_id = :user_id
+                  AND item_type = 'priority'
+                  AND title = 'High Growth exposure is 42% of the portfolio'
+                  AND source_ref = 'cluster:high-growth'
+            """), {"user_id": user_id})
             return
 
         scheduled = (datetime.now(timezone.utc) + timedelta(days=18)).date().isoformat()
@@ -122,9 +155,9 @@ def _ensure_demo_workspace(user_id: str) -> None:
         seeded_items = [
             (
                 "priority",
-                "High Growth exposure is 42% of the portfolio",
-                "TSM, MSFT, NVDA, and AVGO behave like one underlying growth exposure. Verify how strongly they move together before choosing a route.",
-                "cluster:high-growth",
+                "Growth style is 44% of the portfolio",
+                "TSM, MSFT, and NVDA share the Growth style classification. Average measured correlation is 0.01, so verify the classification without treating the names as one trade.",
+                "cluster:growth-style",
                 0,
             ),
             (
@@ -254,7 +287,7 @@ def get_workspace(user_id: str) -> dict[str, Any]:
         "recent_reviews": recent,
         "summary": {
             "open_questions": sum(1 for item in open_items if item.get("item_type") == "question"),
-            "priorities": sum(1 for item in open_items if item.get("item_type") == "priority"),
+            "priorities": sum(1 for item in items if item.get("item_type") == "priority"),
             "open_commitments": sum(1 for item in open_items if item.get("item_type") == "commitment"),
             "proposals": len(proposals),
         },
@@ -290,11 +323,14 @@ def get_today(user_id: str) -> dict[str, Any]:
     due_commitments = []
     for item in commitments:
         due_days = _days_until(item.get("due_at"))
-        if due_days is None or due_days <= 7:
+        if due_days is not None and due_days <= 7:
             due_commitments.append({**item, "days_until_due": due_days})
     unresolved = [
         proposal for proposal in proposals
-        if proposal.get("extraction_status") != "verified" and proposal.get("status") not in ("accepted", "declined")
+        if (
+            proposal.get("extraction_status") != "verified"
+            or bool(str(proposal.get("unresolved_notes") or "").strip())
+        ) and proposal.get("status") not in ("accepted", "declined")
     ]
     review_soon = review_days is not None and -1 <= review_days <= 30 and review.get("status") != "complete"
     all_clear = not review_soon and not due_commitments and not unresolved
@@ -372,6 +408,13 @@ def create_review(
 ) -> dict[str, Any]:
     with get_engine().begin() as conn:
         relationship = _relationship(conn, user_id)
+        existing = _row(conn.execute(text("""
+            SELECT * FROM wealth_reviews
+            WHERE user_id = :user_id AND status IN ('preparing', 'ready', 'held')
+            ORDER BY updated_at DESC LIMIT 1
+        """), {"user_id": user_id}).first())
+        if existing:
+            return {"ok": True, "review": existing, "existing": True}
         review_id = _id("review")
         conn.execute(text("""
             INSERT INTO wealth_reviews (
@@ -397,18 +440,65 @@ def update_review(user_id: str, review_id: str, updates: dict[str, Any]) -> dict
     clean = {key: value for key, value in updates.items() if key in allowed}
     if not clean:
         return {"ok": False, "error": "no_updates"}
-    if clean.get("status") == "complete":
-        clean["completed_at"] = datetime.now(timezone.utc).isoformat()
-    assignments = [f"{key} = :{key}" for key in clean]
-    assignments.append("updated_at = CURRENT_TIMESTAMP")
-    params = {**clean, "user_id": user_id, "review_id": review_id}
     with get_engine().begin() as conn:
-        if not _review(conn, user_id, review_id):
+        current = _review(conn, user_id, review_id)
+        if not current:
             return {"ok": False, "error": "review_not_found"}
+        if clean.get("status") == "ready":
+            agenda_count = int(conn.execute(text("""
+                SELECT COUNT(*) FROM wealth_review_items
+                WHERE review_id = :review_id AND user_id = :user_id
+                  AND item_type IN ('priority', 'question')
+            """), {"review_id": review_id, "user_id": user_id}).scalar() or 0)
+            if agenda_count == 0:
+                return {"ok": False, "error": "review_has_no_agenda"}
+        if clean.get("status") == "complete":
+            outcome = clean.get("outcome_summary", current.get("outcome_summary"))
+            if not str(outcome or "").strip():
+                return {"ok": False, "error": "review_outcome_required"}
+            open_agenda = int(conn.execute(text("""
+                SELECT COUNT(*) FROM wealth_review_items
+                WHERE review_id = :review_id AND user_id = :user_id
+                  AND item_type IN ('priority', 'question')
+                  AND status NOT IN ('discussed', 'done', 'deferred')
+            """), {"review_id": review_id, "user_id": user_id}).scalar() or 0)
+            if open_agenda:
+                return {"ok": False, "error": "review_has_open_agenda"}
+            unresolved_proposals = int(conn.execute(text("""
+                SELECT COUNT(*) FROM wealth_proposals
+                WHERE review_id = :review_id AND user_id = :user_id
+                  AND (
+                    extraction_status != 'verified'
+                    OR COALESCE(TRIM(unresolved_notes), '') != ''
+                  )
+            """), {"review_id": review_id, "user_id": user_id}).scalar() or 0)
+            if unresolved_proposals:
+                return {"ok": False, "error": "review_has_unresolved_proposals"}
+            clean["completed_at"] = datetime.now(timezone.utc).isoformat()
+        assignments = [f"{key} = :{key}" for key in clean]
+        assignments.append("updated_at = CURRENT_TIMESTAMP")
+        params = {**clean, "user_id": user_id, "review_id": review_id}
         conn.execute(text(f"""
             UPDATE wealth_reviews SET {', '.join(assignments)}
             WHERE id = :review_id AND user_id = :user_id
         """), params)
+        if clean.get("status") == "complete":
+            relationship = _relationship(conn, user_id)
+            if relationship:
+                next_review_at = _next_review_date(
+                    current.get("scheduled_for") or relationship.get("next_review_at"),
+                    str(relationship.get("review_cadence") or "quarterly"),
+                )
+                conn.execute(text("""
+                    UPDATE wealth_relationships SET
+                      next_review_at = :next_review_at,
+                      updated_at = CURRENT_TIMESTAMP
+                    WHERE id = :relationship_id AND user_id = :user_id
+                """), {
+                    "next_review_at": next_review_at,
+                    "relationship_id": relationship["id"],
+                    "user_id": user_id,
+                })
         _event(
             conn, user_id, "review_updated", review_id=review_id,
             entity_type="review", entity_id=review_id,

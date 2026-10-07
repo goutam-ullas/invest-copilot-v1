@@ -4,7 +4,7 @@ import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, Line,
 } from "recharts";
 import { CHART_COLORS, getTooltipStyle, CHART_HEIGHTS, CHART_MARGIN } from "./theme";
-import { fmtCurrencyCompact } from "@/lib/format";
+import { useFormat } from "@/lib/useFormat";
 
 type FanPoint = {
   day: number;
@@ -22,6 +22,7 @@ type Props = {
 };
 
 export function FanChart({ data, currentValue, height = CHART_HEIGHTS.full }: Props) {
+  const { fmtC, fmtCC } = useFormat();
   if (!data.length) return null;
 
   return (
@@ -50,7 +51,7 @@ export function FanChart({ data, currentValue, height = CHART_HEIGHTS.full }: Pr
           tickLine={false}
           // Phase 7.48 (C1) — compact billions/millions for portfolio-scale
           // Monte Carlo fan charts (was $K-only, broke for >$1M portfolios).
-          tickFormatter={(v: number) => fmtCurrencyCompact(v)}
+          tickFormatter={(v: number) => fmtCC(v)}
           width={64}
         />
         <Tooltip
@@ -58,7 +59,7 @@ export function FanChart({ data, currentValue, height = CHART_HEIGHTS.full }: Pr
           formatter={(value: number, name: string) => {
             const label = name === "p5" ? "5th %ile" : name === "p25" ? "25th %ile"
               : name === "median" ? "Median" : name === "p75" ? "75th %ile" : "95th %ile";
-            return [`$${Math.round(value).toLocaleString("en-US")}`, label];
+            return [fmtC(value, undefined, { maximumFractionDigits: 0, minimumFractionDigits: 0 }), label];
           }}
           labelFormatter={(d: number) => d === 0 ? "Today" : `Day ${d}`}
         />

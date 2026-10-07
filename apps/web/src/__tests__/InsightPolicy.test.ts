@@ -137,4 +137,35 @@ describe("workspace decision ranking", () => {
     expect(cluster?.relationship?.basis).toBe("classification");
     expect(cluster?.reason).toContain("classification signal only");
   });
+
+  it("does not rank the whole-mix fallback above a dominant holding", () => {
+    const organization = buildWorkspaceOrganization({
+      totalValue: 100_000,
+      holdings: [
+        { symbol: "META", current_weight: 25, mkt_value: 25_000 },
+      ] as any,
+    });
+
+    const wholeMix = organization.decisions.candidates.find((candidate) => candidate.type === "whole_mix");
+    expect(organization.decisions.candidates[0]?.symbol).toBe("META");
+    expect(wholeMix?.largestPositionWeightPct).toBe(25);
+    expect(wholeMix?.insight?.headline).not.toContain("No single holding explains");
+  });
+
+  it("uses the account currency for portfolio-level capital evidence", () => {
+    const organization = buildWorkspaceOrganization({
+      totalValue: 100_000,
+      currency: "GBP",
+      locale: "en-GB",
+      holdings: [
+        { symbol: "META", current_weight: 40, mkt_value: 40_000 },
+        { symbol: "MSFT", current_weight: 35, mkt_value: 35_000 },
+        { symbol: "AAPL", current_weight: 25, mkt_value: 25_000 },
+      ] as any,
+    });
+
+    const meta = organization.decisions.candidates.find((candidate) => candidate.id === "single:META");
+    expect(meta?.evidence[0]).toEqual(expect.objectContaining({ label: "Position value", value: "£40.0K" }));
+    expect(meta?.evidence[0]?.detail).toContain("£40.0K");
+  });
 });

@@ -59,6 +59,8 @@ import {
   type DecisionWatchNotification,
 } from "@/lib/decisionWatch";
 import { rememberDecisionWorkspace, type DecisionWorkspaceAction } from "@/lib/decisionWorkspace";
+import { fmtCurrencyCompact } from "@/lib/format";
+import { useAuth } from "@/providers/AuthProvider";
 
 export type OppView = "ideas" | "themes" | "saved" | "sectors" | "macro" | "ipo";
 
@@ -526,6 +528,7 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
 function PortfolioResearchStarter({ onOpenResearch }: {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
 }) {
+  const { displayCurrency, locale } = useAuth();
   const {
     preferences,
     pinResearchSymbol,
@@ -618,10 +621,12 @@ function PortfolioResearchStarter({ onOpenResearch }: {
   const workspace = useMemo(() => buildWorkspaceOrganization({
     holdings,
     totalValue,
+    currency: displayCurrency,
+    locale,
     xray: workspaceContext.xray,
     risk: workspaceContext.risk,
     coverage: workspaceContext.coverage,
-  }), [holdings, totalValue, workspaceContext.coverage, workspaceContext.risk, workspaceContext.xray]);
+  }), [displayCurrency, holdings, locale, totalValue, workspaceContext.coverage, workspaceContext.risk, workspaceContext.xray]);
   const personalizedCandidates = useMemo(
     () => applyResearchPreferences(workspace.research.candidates, preferences),
     [preferences, workspace.research.candidates],
@@ -708,6 +713,8 @@ function PortfolioResearchStarter({ onOpenResearch }: {
                 key={holding.symbol}
                 holding={holding}
                 totalValue={totalValue}
+                currency={displayCurrency}
+                locale={locale}
                 workspaceReason={researchReasonForSymbol(personalizedCandidates, holding.symbol)}
                 activeDecisionCue={activeDecisionReadCue(activeDecisionCandidate, holding.symbol)}
                 pinned={preferences.pinnedResearchSymbols.includes((holding.symbol || "").toUpperCase())}
@@ -948,9 +955,11 @@ function activeDecisionReadCue(
   };
 }
 
-function PortfolioSymbolCard({ holding, totalValue, workspaceReason, activeDecisionCue, pinned, onPin, onUnpin, onHide, onOpenResearch }: {
+function PortfolioSymbolCard({ holding, totalValue, currency, locale, workspaceReason, activeDecisionCue, pinned, onPin, onUnpin, onHide, onOpenResearch }: {
   holding: EnrichedHolding;
   totalValue: number;
+  currency: string;
+  locale: string;
   workspaceReason?: string | null;
   activeDecisionCue?: ActiveDecisionReadCue | null;
   pinned?: boolean;
@@ -1033,7 +1042,7 @@ function PortfolioSymbolCard({ holding, totalValue, workspaceReason, activeDecis
           value={day == null ? "—" : signedPct(day, 2)}
           tone={day == null ? "neutral" : day >= 0 ? "good" : "bad"}
         />
-        <Metric label="Value" value={value > 0 ? compactMoney(value) : "—"} />
+        <Metric label="Value" value={value > 0 ? fmtCurrencyCompact(value, currency, locale) : "—"} />
       </div>
 
       <div className="portfolioSymbolFooter">

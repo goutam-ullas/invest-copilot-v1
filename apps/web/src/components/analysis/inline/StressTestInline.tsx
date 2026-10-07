@@ -2,6 +2,7 @@
 
 import { ScenarioWaterfall } from "@/components/charts/ScenarioWaterfall";
 import { MetricCard } from "@/components/charts/MetricCard";
+import { useFormat } from "@/lib/useFormat";
 
 const SCENARIO_LABELS: Record<string, string> = {
   market_crash: "Market Crash",
@@ -15,6 +16,7 @@ function normPct(v: number): number {
 }
 
 export function StressTestInline({ data }: { data: any }) {
+  const { fmtC } = useFormat();
   if (!data) return <div className="inlineEmpty">No stress test data</div>;
 
   // Build scenario chart data
@@ -51,7 +53,7 @@ export function StressTestInline({ data }: { data: any }) {
                 key={pos.symbol}
                 label={pos.symbol}
                 value={`-${lossPct.toFixed(0)}%`}
-                sublabel={dollarLoss ? `-$${Math.abs(dollarLoss).toLocaleString(undefined, { maximumFractionDigits: 0 })}` : undefined}
+                sublabel={dollarLoss ? fmtC(-Math.abs(dollarLoss), undefined, { maximumFractionDigits: 0, minimumFractionDigits: 0 }) : undefined}
                 severity={lossPct > 50 ? "critical" : lossPct > 30 ? "warning" : "info"}
                 compact
               />

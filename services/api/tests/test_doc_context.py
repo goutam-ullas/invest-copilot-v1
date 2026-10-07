@@ -1,4 +1,5 @@
 import io
+import zipfile
 
 import pytest
 
@@ -47,6 +48,30 @@ def test_xlsx_parse_flattens_sheets():
     assert r["format"] == "xlsx"
     assert r["kind"] == "table"
     assert "wacc" in r["text"] and "DCF" in r["text"]
+
+
+def test_docx_parse_extracts_wordprocessingml_text():
+    document = b'''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+      <w:body>
+        <w:p><w:r><w:t>Adviser proposal</w:t></w:r></w:p>
+        <w:p><w:r><w:t>Reduce concentrated growth exposure.</w:t></w:r></w:p>
+      </w:body>
+    </w:document>'''
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as archive:
+        archive.writestr("word/document.xml", document)
+
+    r = extract_document_context(
+        buf.getvalue(),
+        "proposal.docx",
+        content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
+
+    assert r["ok"] is True
+    assert r["format"] == "docx"
+    assert "Adviser proposal" in r["text"]
+    assert "concentrated growth" in r["text"]
 
 
 def test_unsupported_format():

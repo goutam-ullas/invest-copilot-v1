@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useFormat } from "@/lib/useFormat";
 import { InfoTooltip, MethodologyCard, Interpretation } from "./RiskGlossary";
 
 type Props = {
@@ -17,6 +18,8 @@ const SCENARIO_LABELS: Record<string, string> = {
 };
 
 export function StressTestResult({ data, onOpenResearch, onAskDawo }: Props) {
+  const { fmtC } = useFormat();
+  const money = (value: number) => fmtC(value, undefined, { maximumFractionDigits: 0, minimumFractionDigits: 0 });
   const [activeScenario, setActiveScenario] = useState<string>("market_crash");
 
   const scenarios = data?.scenarios || {};
@@ -43,7 +46,7 @@ export function StressTestResult({ data, onOpenResearch, onAskDawo }: Props) {
     <div className="analysisResultPanel">
       <h3 className="analysisResultTitle rptChartLabel rptChartLabel--title">Stress test</h3>
       <p className="analysisResultDesc">
-        How your ${Math.round(totalValue).toLocaleString("en-US")} portfolio reacts under different scenarios.
+        How your {money(totalValue)} portfolio reacts under different scenarios.
       </p>
 
       <MethodologyCard>
@@ -72,7 +75,7 @@ export function StressTestResult({ data, onOpenResearch, onAskDawo }: Props) {
         <div className="stressSummaryItem">
           <span className="stressSummaryLabel">Estimated portfolio loss</span>
           <span className="stressSummaryValue rd-num negative">
-            -${Math.round(Math.abs(totalLoss)).toLocaleString("en-US")}
+            {money(-Math.abs(totalLoss))}
           </span>
         </div>
         <div className="stressSummaryItem">
@@ -84,7 +87,7 @@ export function StressTestResult({ data, onOpenResearch, onAskDawo }: Props) {
         <div className="stressSummaryItem">
           <span className="stressSummaryLabel">Post-stress value</span>
           <span className="stressSummaryValue rd-num">
-            ${Math.round(totalValue + totalLoss).toLocaleString("en-US")}
+            {money(totalValue + totalLoss)}
           </span>
         </div>
       </div>
@@ -109,7 +112,7 @@ export function StressTestResult({ data, onOpenResearch, onAskDawo }: Props) {
                   />
                 </div>
                 <span className="stressWfValue rd-num negative">
-                  -${Math.round(Math.abs(p.estimated_loss || 0)).toLocaleString("en-US")}
+                  {money(-Math.abs(p.estimated_loss || 0))}
                 </span>
                 <span className="stressWfPct rd-num negative">
                   {(p.estimated_loss_pct || 0).toFixed(0)}%
@@ -152,7 +155,7 @@ export function StressTestResult({ data, onOpenResearch, onAskDawo }: Props) {
                   />
                 </div>
                 <span className="stressWfValue rd-num">
-                  -${Math.round(Math.abs(p.estimated_loss || 0)).toLocaleString("en-US")}
+                  {money(-Math.abs(p.estimated_loss || 0))}
                 </span>
               </div>
             ))}

@@ -6,7 +6,6 @@ import {
 } from "recharts";
 import { portfolioPerformance } from "@/lib/client";
 import { useFormat } from "@/lib/useFormat";
-import { fmtCurrencyCompact } from "@/lib/format";
 import { getTooltipStyle } from "../charts/theme";
 
 const WINDOWS = [
@@ -24,7 +23,7 @@ type Props = {
 };
 
 export function PerformanceChart({ accountId, region }: Props) {
-  const { fmtD, fmtDS } = useFormat();
+  const { fmtC, fmtCC, fmtD, fmtDS } = useFormat();
   const [window, setWindow] = useState("year");
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -105,7 +104,7 @@ export function PerformanceChart({ accountId, region }: Props) {
                 tickLine={false}
                 axisLine={false}
                 // Phase 7.48 (C1) — compact billions/millions for portfolio-scale.
-                tickFormatter={(v: number) => fmtCurrencyCompact(v)}
+                tickFormatter={(v: number) => fmtCC(v)}
                 width={64}
                 domain={["auto", "auto"]}
               />
@@ -113,7 +112,7 @@ export function PerformanceChart({ accountId, region }: Props) {
                 {...getTooltipStyle()}
                 labelFormatter={(d: string) => fmtD(d)}
                 formatter={(value: number, name: string) => [
-                  `$${Math.round(value).toLocaleString("en-US")}`,
+                  fmtC(value, undefined, { maximumFractionDigits: 0, minimumFractionDigits: 0 }),
                   name === "portfolio" ? "Portfolio" : "S&P 500",
                 ]}
               />

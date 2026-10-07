@@ -100,7 +100,7 @@ interface Props {
 }
 
 export function PerformanceChart({ onUploadCSV, onPerfDataLoaded, onWindowChange }: Props) {
-  const { fmtC, fmtCC, fmtD, fmtDS } = useFormat();
+  const { currencySymbol, fmtC, fmtCC, fmtD, fmtDS } = useFormat();
   const { isDemoSession } = useAuth();
   const [window, setWindow] = useState<WindowKey>("ytd");
   const [chartMode, setChartMode] = useState<ChartMode>("value");
@@ -307,8 +307,8 @@ export function PerformanceChart({ onUploadCSV, onPerfDataLoaded, onWindowChange
             <button
               className={`chartModeBtn ${chartMode === "value" ? "chartModeBtnActive" : ""}`}
               onClick={() => setChartMode("value")}
-              title="Show portfolio value ($)"
-            >$</button>
+              title={`Show portfolio value (${currencySymbol})`}
+            >{currencySymbol}</button>
             <button
               className={`chartModeBtn ${chartMode === "growth" ? "chartModeBtnActive" : ""}`}
               onClick={() => setChartMode("growth")}

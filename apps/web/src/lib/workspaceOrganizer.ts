@@ -1,5 +1,6 @@
 import type { ConvictionCoverage, EnrichedHolding, PortfolioRiskAnalyticsResponse, PortfolioXrayResponse } from "./types";
 import type { TrueConcentration } from "./client";
+import { fmtCurrencyCompact } from "./format";
 import { makeRankedInsight, rankInsights, type RankedInsight } from "./insightPolicy";
 import { fractionToPercentagePoints, percentagePoints } from "./weightUnits";
 
@@ -88,6 +89,7 @@ export type WorkspaceDecisionCandidate = {
   symbols: string[];
   symbol?: string | null;
   weightPct?: number | null;
+  largestPositionWeightPct?: number | null;
   dollarValue?: number | null;
   score: number;
   reason: string;
@@ -128,6 +130,8 @@ export type WorkspaceOrganization = {
 export type WorkspaceOrganizerInput = {
   holdings?: EnrichedHolding[] | null;
   totalValue?: number | null;
+  currency?: string | null;
+  locale?: string | null;
   xray?: PortfolioXrayResponse | any | null;
   risk?: PortfolioRiskAnalyticsResponse | any | null;
   concentration?: TrueConcentration | any | null;
@@ -170,6 +174,8 @@ export function buildWorkspaceOrganization(input: WorkspaceOrganizerInput): Work
   const decisionCandidates = decisionCandidatePriorities({
     holdings,
     totalValue,
+    currency: input.currency,
+    locale: input.locale,
     xray: input.xray,
     risk: riskRead,
     rawRisk: input.risk,
@@ -190,6 +196,8 @@ export function buildWorkspaceOrganization(input: WorkspaceOrganizerInput): Work
     risk: riskRead,
     researchCandidates,
     totalValue,
+    currency: input.currency,
+    locale: input.locale,
     plan: input.plan,
     decisionCandidates,
   });
@@ -397,6 +405,8 @@ function researchCandidatePriorities({
 function decisionCandidatePriorities({
   holdings,
   totalValue,
+  currency,
+  locale,
   xray,
   risk,
   rawRisk,
@@ -407,6 +417,8 @@ function decisionCandidatePriorities({
 }: {
   holdings: EnrichedHolding[];
   totalValue: number;
+  currency?: string | null;
+  locale?: string | null;
   xray: any;
   risk: NormalizedRisk;
   rawRisk: any;
@@ -586,6 +598,7 @@ function decisionCandidatePriorities({
     title: "Whole portfolio mix",
     subtitle: "Target decision",
     symbols: topHoldings.slice(0, 5).map((item) => item.symbol),
+    largestPositionWeightPct: topWeight,
     score: topWeight < 12 ? 68 : 42,
     reason: topWeight < 12
       ? "No single holding dominates, so the target mix may be the real decision."
@@ -621,9 +634,9 @@ function decisionCandidatePriorities({
               : candidate.type === "single_name" || candidate.type === "research_gap"
                 ? "Position value"
                 : "Capital affected",
-            value: formatDollars(dollarValue),
+            value: compactMoney(dollarValue, currency, locale),
             detail: candidate.weightPct != null
-              ? `${formatDollars(dollarValue)} is tied to ${formatPct(candidate.weightPct)} of the current portfolio.`
+              ? `${compactMoney(dollarValue, currency, locale)} is tied to ${formatPct(candidate.weightPct)} of the current portfolio.`
               : "This decision affects the current portfolio as a whole.",
             tone: "focus" as const,
           }
@@ -701,19 +714,21 @@ function decisionCandidateInsight(candidate: WorkspaceDecisionCandidate): Ranked
   }
 
   if (candidate.type === "whole_mix") {
+    const largestPositionWeight = candidate.largestPositionWeightPct ?? 0;
+    const hasNoDominantPosition = largestPositionWeight < 12;
     return makeRankedInsight({
       id: `portfolio:${candidate.id}`,
-      headline: weight < 12
+      headline: hasNoDominantPosition
         ? "No single holding explains the portfolio decision; the destination mix does."
         : "A single-name target is incomplete until the released capital has a destination.",
       whyItMatters: "The mix determines which risk is actually removed, retained, or recreated elsewhere.",
       context: candidate.reason,
       dimensions: {
-        novelty: weight < 12 ? 0.76 : 0.58,
-        materiality: weight < 12 ? 0.76 : 0.62,
-        decisionLeverage: 0.9,
+        novelty: hasNoDominantPosition ? 0.76 : 0.25,
+        materiality: hasNoDominantPosition ? 0.76 : 0.62,
+        decisionLeverage: hasNoDominantPosition ? 0.9 : 0.65,
         confidence: 0.84,
-        obviousness: 0.12,
+        obviousness: hasNoDominantPosition ? 0.12 : 0.6,
       },
     });
   }
@@ -1099,6 +1114,8 @@ function workspaceReadFor({
   risk,
   researchCandidates,
   totalValue,
+  currency,
+  locale,
   plan,
   decisionCandidates,
 }: {
@@ -1108,6 +1125,8 @@ function workspaceReadFor({
   risk: NormalizedRisk;
   researchCandidates: WorkspaceResearchCandidate[];
   totalValue: number;
+  currency?: string | null;
+  locale?: string | null;
   plan?: WorkspaceOrganizerInput["plan"];
   decisionCandidates: WorkspaceDecisionCandidate[];
 }): WorkspaceRead {
@@ -1117,7 +1136,7 @@ function workspaceReadFor({
     primaryQuestionFor({ userState, concentration, coverage, risk }),
   );
   const topCandidate = researchCandidates[0];
-  const portfolioValue = totalValue > 0 ? compactMoney(totalValue) : "portfolio";
+  const portfolioValue = totalValue > 0 ? compactMoney(totalValue, currency, locale) : "portfolio";
   const planSymbol = plan?.symbol ?? concentration.symbol ?? "the largest position";
   const planCurrentWeight = finite(plan?.currentWeight) != null ? (fractionToPercentagePoints(plan?.currentWeight) ?? 0) : concentration.weightPct;
   const planTargetWeight = finite(plan?.targetWeight) != null ? fractionToPercentagePoints(plan?.targetWeight) : null;
@@ -1150,7 +1169,7 @@ function workspaceReadFor({
 
   if (plan?.targetSelected && planTargetWeight != null && Math.abs(planChangePct) > 0.05) {
     const adding = planChangePct > 0;
-    const dollars = totalValue > 0 ? compactMoney(Math.abs(planChangePct / 100) * totalValue) : null;
+    const dollars = totalValue > 0 ? compactMoney(Math.abs(planChangePct / 100) * totalValue, currency, locale) : null;
     return {
       headline: adding
         ? `You are testing a larger ${planSymbol} position.`
@@ -1395,13 +1414,6 @@ function finite(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function formatDollars(value: number): string {
-  const abs = Math.abs(value);
-  if (abs >= 1_000_000) return `$${(value / 1_000_000).toFixed(abs >= 10_000_000 ? 0 : 1)}M`;
-  if (abs >= 1_000) return `$${(value / 1_000).toFixed(abs >= 10_000 ? 0 : 1)}K`;
-  return `$${Math.round(value).toLocaleString("en-US")}`;
-}
-
 function formatPct(value: number): string {
   if (!Number.isFinite(value)) return "0%";
   return `${value.toFixed(Math.abs(value) >= 10 ? 0 : 1)}%`;
@@ -1413,12 +1425,8 @@ function formatSignedPct(value: number): string {
   return `${sign}${formatPct(value)}`;
 }
 
-function compactMoney(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) return "$0";
-  if (value >= 1_000_000_000) return `$${(value / 1_000_000_000).toFixed(value >= 10_000_000_000 ? 0 : 1)}B`;
-  if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(value >= 10_000_000 ? 0 : 1)}M`;
-  if (value >= 1_000) return `$${(value / 1_000).toFixed(value >= 10_000 ? 0 : 1)}k`;
-  return `$${Math.round(value).toLocaleString("en-US")}`;
+function compactMoney(value: number, currency?: string | null, locale?: string | null): string {
+  return fmtCurrencyCompact(value, currency || "USD", locale || "en-US");
 }
 
 function sentence(parts: string[]): string {

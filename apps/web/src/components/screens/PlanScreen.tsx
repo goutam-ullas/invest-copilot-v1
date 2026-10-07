@@ -415,7 +415,7 @@ export function PlanScreen({
   onAskDawo?: (prompt: string) => void;
   onAssistantContextChange?: (context: PlanAssistantContext) => void;
 }) {
-  const { isDemoSession } = useAuth();
+  const { isDemoSession, displayCurrency, locale } = useAuth();
   const {
     preferences,
     selectDecisionCandidate,
@@ -484,6 +484,8 @@ export function PlanScreen({
 
   const queueWorkspace = React.useMemo(() => buildWorkspaceOrganization({
     holdings: enrichedHoldings,
+    currency: displayCurrency,
+    locale,
     xray: portfolioXrayContext,
     risk: riskContext,
     concentration: concentrationContext,
@@ -491,7 +493,9 @@ export function PlanScreen({
   }), [
     concentrationContext,
     convictionCoverage,
+    displayCurrency,
     enrichedHoldings,
+    locale,
     portfolioXrayContext,
     riskContext,
   ]);
@@ -721,7 +725,7 @@ export function PlanScreen({
         const first = existing.plans[0];
         const loaded = first
           ? await getTransitionPlan(first.id)
-          : await createTransitionPlan({ base_currency: "USD" });
+          : await createTransitionPlan({ base_currency: displayCurrency });
         if (cancelled) return;
         setPlan(loaded.plan);
         const resumedStage = storedIntent
@@ -739,7 +743,7 @@ export function PlanScreen({
     return () => {
       cancelled = true;
     };
-  }, [initialDecisionIntent, initialDecisionWorkspace?.stage]);
+  }, [displayCurrency, initialDecisionIntent, initialDecisionWorkspace?.stage]);
 
   React.useEffect(() => {
     const onFocusTaxCostMap = () => {
@@ -886,7 +890,7 @@ export function PlanScreen({
       const fresh = await createTransitionPlan({
         account_id: plan?.account_id ?? undefined,
         residence: plan?.residence ?? undefined,
-        base_currency: plan?.base_currency ?? "USD",
+        base_currency: plan?.base_currency ?? displayCurrency,
         name: "Sample strategy",
       });
       setPlan(fresh.plan);
@@ -912,7 +916,7 @@ export function PlanScreen({
     } finally {
       setResettingSamplePlan(false);
     }
-  }, [isDemoSession, plan?.account_id, plan?.base_currency, plan?.residence]);
+  }, [displayCurrency, isDemoSession, plan?.account_id, plan?.base_currency, plan?.residence]);
 
   const handleDraftTargetChange = React.useCallback((weight: number) => {
     const normalized = Math.max(0, Math.min(0.95, weight));
@@ -938,7 +942,7 @@ export function PlanScreen({
     holdings: enrichedHoldings,
     coverage: convictionCoverage,
     replacementMode,
-    currency: plan?.base_currency ?? "USD",
+    currency: plan?.base_currency ?? displayCurrency,
     taxRequired: !isPortfolioScopeDecision || activeDecisionHasTarget,
   }), [
     activeDecisionHasTarget,
@@ -947,6 +951,7 @@ export function PlanScreen({
     enrichedHoldings,
     focusConcentration,
     decisionTaxCostMap,
+    displayCurrency,
     plan?.base_currency,
     portfolioXrayContext,
     positionSeed,
@@ -1329,6 +1334,7 @@ export function PlanScreen({
     setActiveDecisionCandidateId(candidate.id);
     setReviewPrepActive(false);
     setMonitorActive(false);
+    if (isReviewPrepHash()) history.replaceState(null, "", "#strategy");
     selectDecisionCandidate(candidate.id);
     setPendingMix(null);
     setDraftActionError(null);

@@ -39,17 +39,15 @@ import { buildWorkspaceOrganization, type WorkspaceDecisionCandidate } from "@/l
 import { applyDecisionPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
 import { clearDemoHandoff, readDemoHandoff, type DemoHandoff } from "@/lib/demoHandoff";
 import { rememberDecisionWorkspace } from "@/lib/decisionWorkspace";
+import { fmtCurrencyCompact } from "@/lib/format";
 
 type Props = {
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
   onOpenHoldingDetail?: (symbol: string, holdingData?: any) => void;
   onUploadCSV?: () => void;
   // 2026-05-17 — passed through from AppLayout so the new-user
-  // WelcomeCard can trigger the same SlideOver/broker-connect flows
-  // the TopNav already exposes. Optional so existing callers don't
-  // break; when unset the WelcomeCard's "Set goal" / "Connect" CTAs
-  // hash-navigate as a fallback.
-  onSetGoal?: () => void;
+  // WelcomeCard can open the client-owned review workspace directly.
+  onOpenReview?: () => void;
   onConnectBroker?: () => void;
   // 2026-05-19 — Portfolio is now the unified diagnostic surface. The
   // ActionsPanel data feed that AnalysisTerminal used to populate
@@ -124,14 +122,6 @@ function mergePositionOverlay(enriched: EnrichedHolding[], posItems: any[]): Enr
       mkt_price: h.mkt_price ?? pos.mkt_price ?? pos.price ?? null,
     };
   });
-}
-
-function compactMoney(v: number | null | undefined): string {
-  const n = Number(v || 0);
-  if (!Number.isFinite(n) || n <= 0) return "$0";
-  if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`;
-  if (n >= 1_000) return `$${(n / 1_000).toFixed(n >= 100_000 ? 0 : 1)}k`;
-  return `$${n.toFixed(0)}`;
 }
 
 function pct(v: number | null | undefined, digits = 1): string {
@@ -271,8 +261,8 @@ const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "exposure", label: "Risk" },
 ];
 
-export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadCSV, onSetGoal, onConnectBroker, onAnalysisDataReady, onOpenTaxCostMap, holdingsOnly }: Props & { holdingsOnly?: boolean }) {
-  const { planTier, isDemoSession } = useAuth();
+export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadCSV, onOpenReview, onConnectBroker, onAnalysisDataReady, onOpenTaxCostMap, holdingsOnly }: Props & { holdingsOnly?: boolean }) {
+  const { planTier, isDemoSession, displayCurrency, locale } = useAuth();
   const { sendMessage: _chatSend, toggleChatDrawer } = useChat();
   const { isHighlighted: panelHighlighted } = usePanelCommand();
   const {
@@ -1147,6 +1137,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const workspace = buildWorkspaceOrganization({
     holdings,
     totalValue,
+    currency: displayCurrency,
+    locale,
     xray,
     risk,
     taxLotsBySymbol: taxSplitBySymbol,
@@ -1222,9 +1214,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         {!isDemoSession && (
           <WelcomeCard
             hasRealPortfolio={false}
-            onOpenGoalSheet={() => {
-              if (onSetGoal) onSetGoal();
-              else window.location.hash = "goal";
+            onOpenReview={() => {
+              if (onOpenReview) onOpenReview();
+              else window.location.hash = "review";
             }}
             onOpenCsvImport={() => setShowCsvImport(true)}
             onOpenQuickCheck={() => setShowManualCheck(true)}
@@ -1600,9 +1592,9 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       {!holdingsOnly && !isDemoSession && (
         <WelcomeCard
           hasRealPortfolio={hasRealPortfolio}
-          onOpenGoalSheet={() => {
-            if (onSetGoal) onSetGoal();
-            else window.location.hash = "goal";
+          onOpenReview={() => {
+            if (onOpenReview) onOpenReview();
+            else window.location.hash = "review";
           }}
           onOpenCsvImport={() => setShowCsvImport(true)}
           onOpenQuickCheck={() => setShowManualCheck(true)}
@@ -1724,6 +1716,8 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 candidate={activeDecisionCandidate}
                 holdings={holdings}
                 totalValue={totalValue}
+                currency={displayCurrency}
+                locale={locale}
                 taxSplitBySymbol={taxSplitBySymbol}
                 risk={risk}
                 rank={decisionCandidates.findIndex((candidate) => candidate.id === activeDecisionCandidate.id) + 1}
@@ -2313,6 +2307,8 @@ function PortfolioActiveDecisionLens({
   candidate,
   holdings,
   totalValue,
+  currency,
+  locale,
   taxSplitBySymbol,
   risk,
   rank,
@@ -2326,6 +2322,8 @@ function PortfolioActiveDecisionLens({
   candidate: WorkspaceDecisionCandidate;
   holdings: EnrichedHolding[];
   totalValue: number;
+  currency: string;
+  locale: string;
   taxSplitBySymbol?: Record<string, { st: number; lt: number }>;
   risk?: any;
   rank: number;
@@ -2359,11 +2357,11 @@ function PortfolioActiveDecisionLens({
       ? pct(candidate.weightPct, 1)
       : "—";
   const valueLabel = wholePortfolioScope && totalValue > 0
-    ? compactMoney(totalValue)
+    ? fmtCurrencyCompact(totalValue, currency, locale)
     : combinedValue > 0
-    ? compactMoney(combinedValue)
+    ? fmtCurrencyCompact(combinedValue, currency, locale)
     : selectedHoldings.length === 0 && candidate.weightPct != null && totalValue > 0
-      ? compactMoney((candidate.weightPct / 100) * totalValue)
+      ? fmtCurrencyCompact((candidate.weightPct / 100) * totalValue, currency, locale)
       : "—";
   const routeValue = scopedSymbols.length === 0
     ? "—"
@@ -2375,9 +2373,9 @@ function PortfolioActiveDecisionLens({
     ? correlationPairs.reduce((sum, pair) => sum + pair.correlation, 0) / correlationPairs.length
     : null;
   const nextValue = nextCandidate?.dollarValue != null
-    ? compactMoney(nextCandidate.dollarValue)
+    ? fmtCurrencyCompact(nextCandidate.dollarValue, currency, locale)
     : nextCandidate?.weightPct != null && totalValue > 0
-      ? compactMoney((nextCandidate.weightPct / 100) * totalValue)
+      ? fmtCurrencyCompact((nextCandidate.weightPct / 100) * totalValue, currency, locale)
       : null;
   const rankingScope = wholePortfolioScope
     ? `the full ${valueLabel} portfolio`
@@ -2452,7 +2450,7 @@ function PortfolioActiveDecisionLens({
                     <button key={symbol} type="button" onClick={() => openSymbol(symbol)}>
                       <strong>{symbol}</strong>
                       <span>{pct(holdingWeightPct(holding, totalValue), 1)} of portfolio</span>
-                      <b className="rd-num">{compactMoney(Number(holding.mkt_value || 0))}</b>
+                      <b className="rd-num">{fmtCurrencyCompact(Number(holding.mkt_value || 0), currency, locale)}</b>
                     </button>
                   );
                 })}

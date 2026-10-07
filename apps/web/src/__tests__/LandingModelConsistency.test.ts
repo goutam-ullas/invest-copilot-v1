@@ -241,7 +241,7 @@ describe("the landing page stays lean", () => {
     expect(SRC).toContain("See the whole portfolio and the priorities worth discussing");
     expect(SRC).toContain("Verify hidden exposure and what today&apos;s price assumes");
     expect(SRC).toContain("Walk into each review with questions, evidence, and a durable record");
-    expect(SRC).toContain("Growth exposure is <b className=\"rd-num\">42.3%</b>");
+    expect(SRC).toContain("META is <b className=\"rd-num\">25.8%</b>");
     expect(SRC).toContain("Explore a sample portfolio");
     expect(SRC).toContain("Start with my portfolio");
     expect(SRC).toContain('href="/demo"');
@@ -260,7 +260,7 @@ describe("the landing page stays lean", () => {
     expect(SRC).toContain("November review · $100K across 9 holdings.");
     expect(SRC).toContain("Accounts, hidden exposures, and adviser context stay together");
     expect(SRC).toContain("3 inputs unresolved");
-    expect(SRC).toContain("Verify the growth exposure");
+    expect(SRC).toContain("Examine the META position");
     expect(SRC).toContain("Prepare");
     expect(SRC).toContain("Examine");
     expect(SRC).toContain("Discuss");

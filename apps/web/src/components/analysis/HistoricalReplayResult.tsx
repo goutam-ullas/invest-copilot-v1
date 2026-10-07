@@ -51,7 +51,7 @@ type Props = {
 };
 
 export function HistoricalReplayResult({ data, onOpenResearch }: Props) {
-  const { fmtC } = useFormat();
+  const { fmtC, fmtCC } = useFormat();
   const fc = (v: number) =>
     fmtC(v, undefined, { maximumFractionDigits: 0, minimumFractionDigits: 0 });
   const [showFallback, setShowFallback] = useState(false);
@@ -175,7 +175,7 @@ export function HistoricalReplayResult({ data, onOpenResearch }: Props) {
               <YAxis
                 yAxisId="left"
                 tick={{ fontSize: 10, fill: "var(--muted)" }}
-                tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`}
+                tickFormatter={(v) => fmtCC(Number(v))}
               />
               <YAxis
                 yAxisId="right"
@@ -277,7 +277,7 @@ export function HistoricalReplayResult({ data, onOpenResearch }: Props) {
             <div className="rd-sechead" style={{ color: "var(--muted)", fontWeight: 600 }}>Symbol</div>
             <div className="rd-sechead" style={{ color: "var(--muted)", fontWeight: 600, textAlign: "right" }}>Wt</div>
             <div className="rd-sechead" style={{ color: "var(--muted)", fontWeight: 600, textAlign: "right" }}>Period</div>
-            <div className="rd-sechead" style={{ color: "var(--muted)", fontWeight: 600, textAlign: "right" }}>$ Impact</div>
+            <div className="rd-sechead" style={{ color: "var(--muted)", fontWeight: 600, textAlign: "right" }}>Money impact</div>
             {data.worst_positions.map((p) => (
               <>
                 <button

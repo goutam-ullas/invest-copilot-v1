@@ -2,8 +2,10 @@
 
 import { FanChart } from "@/components/charts/FanChart";
 import { MetricCard } from "@/components/charts/MetricCard";
+import { useFormat } from "@/lib/useFormat";
 
 export function MonteCarloInline({ data }: { data: any }) {
+  const { fmtC } = useFormat();
   if (!data) return <div className="inlineEmpty">No simulation data</div>;
 
   // Build fan chart data from sample_paths or percentile data
@@ -71,7 +73,7 @@ export function MonteCarloInline({ data }: { data: any }) {
         {data.median_value && (
           <MetricCard
             label="Median Value"
-            value={`$${data.median_value.toLocaleString(undefined, { maximumFractionDigits: 0 })}`}
+            value={fmtC(data.median_value, undefined, { maximumFractionDigits: 0, minimumFractionDigits: 0 })}
           />
         )}
       </div>

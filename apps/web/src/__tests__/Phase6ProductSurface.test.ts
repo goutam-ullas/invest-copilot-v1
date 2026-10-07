@@ -63,7 +63,7 @@ describe("Phase 6 product surface", () => {
 
     const meta = workspace.decisions.candidates.find((candidate) => candidate.id === "single:META");
     expect(meta?.dollarValue).toBe(40_000);
-    expect(meta?.evidence[0]).toEqual(expect.objectContaining({ label: "Position value", value: "$40K" }));
+    expect(meta?.evidence[0]).toEqual(expect.objectContaining({ label: "Position value", value: "$40.0K" }));
   });
 
   it("keeps the workspace warm, visually quiet, and tool-first", () => {

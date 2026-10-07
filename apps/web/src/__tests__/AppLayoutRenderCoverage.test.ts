@@ -856,8 +856,10 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain("Run quick check");
     expect(PORTFOLIO_SCREEN_SRC).toContain("onOpenQuickCheck");
     expect(PORTFOLIO_SCREEN_SRC).toContain('variant="app"');
-    expect(WELCOME_CARD_SRC).toContain("Run a big-position check");
+    expect(WELCOME_CARD_SRC).toContain("Run an optional big-position check");
     expect(WELCOME_CARD_SRC).toContain("MANUAL_CHECK_COMPLETED_EVENT");
+    expect(WELCOME_CARD_SRC).toContain("Set up your wealth review");
+    expect(WELCOME_CARD_SRC).not.toContain("Set your investment goal");
   });
 
   it("explicit screen navigation clears stale symbol boards", () => {

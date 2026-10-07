@@ -29,18 +29,18 @@ const SAMPLE_TAX_TIMING = [
 const SAMPLE_DECISION_QUEUE = [
   {
     rank: "Bring to the review first",
-    title: "Growth exposure · 42.3%",
-    insight: "Four holdings share the same growth exposure. Verify how closely they actually behave before discussing a change.",
-    capital: "$100K",
-    next: "Examine evidence",
+    title: "META · 25.8%",
+    insight: "The largest position deserves an explicit conversation, with the company read and tax lots attached.",
+    capital: "$25.8K",
+    next: "Examine company evidence",
     active: true,
   },
   {
     rank: "Priority 2",
-    title: "META · 25.8%",
-    insight: "The largest position deserves an explicit conversation, with the company read and tax lots attached.",
-    capital: "$25.8K",
-    next: "Add a question",
+    title: "Growth style · 43.8%",
+    insight: "Three holdings share a style classification, but 0.01 average correlation does not show one trade. Verify both before acting.",
+    capital: "$44.8K",
+    next: "Verify classification",
     active: false,
   },
   {
@@ -122,8 +122,8 @@ function HeroDecisionPreview() {
       <div className="landingDecisionPreviewGrid">
         <div className="landingDecisionPreviewFact landingExpectationFact">
           <span>First agenda item</span>
-          <strong>Growth exposure is <b className="rd-num">42.3%</b></strong>
-          <small>Classification, measured correlation, and held names are ready to examine.</small>
+          <strong>META is <b className="rd-num">25.8%</b></strong>
+          <small>The largest position, company evidence, and tax lots are ready to examine.</small>
         </div>
         <div className="landingDecisionPreviewFact">
           <span>Adviser proposal</span>
@@ -135,7 +135,7 @@ function HeroDecisionPreview() {
       <div className="landingDecisionNext">
         <div>
           <span>Next</span>
-          <strong>Verify the growth exposure</strong>
+          <strong>Examine the META position</strong>
           <small>Then bring the question into the review.</small>
         </div>
         <a href="/demo">Open sample review <span aria-hidden>→</span></a>

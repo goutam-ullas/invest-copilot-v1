@@ -16,7 +16,6 @@
 
 import React from "react";
 import { useFormat } from "@/lib/useFormat";
-import { fmtCurrencyCompact } from "@/lib/format";
 import { Jargon } from "@/components/shared/Jargon";
 import type { GlossaryTerm } from "@/lib/glossary";
 
@@ -65,7 +64,7 @@ function fmtPctDelta(v: number): string {
 }
 
 export function PerformanceSection({ perfData, divYield, totalValue, onAskDawo }: Props) {
-  const { fmtDS: _fmtDS } = useFormat();
+  const { fmtCC, fmtDS: _fmtDS } = useFormat();
   void _fmtDS; // available for future formatting; unused for now
 
   if (!perfData?.metrics) return null;
@@ -182,17 +181,17 @@ export function PerformanceSection({ perfData, divYield, totalValue, onAskDawo }
       <div className="portfolioPerformanceImpact" aria-label="Portfolio performance impact in dollars">
         <div>
           <span>Portfolio value</span>
-          <strong className="rd-num">{endValue != null ? fmtCurrencyCompact(endValue) : "—"}</strong>
+          <strong className="rd-num">{endValue != null ? fmtCC(endValue) : "—"}</strong>
           <p>Latest value in this performance window</p>
         </div>
         <div>
           <span>Period change</span>
-          <strong className="rd-num">{periodDollarChange != null ? fmtCurrencyCompact(periodDollarChange) : "—"}</strong>
+          <strong className="rd-num">{periodDollarChange != null ? fmtCC(periodDollarChange) : "—"}</strong>
           <p>{typeof m.total_return === "number" ? fmtPctDelta(m.total_return) : "Return is still being calculated"}</p>
         </div>
         <div>
           <span>Largest fall</span>
-          <strong className="rd-num">{largestFallDollars != null ? fmtCurrencyCompact(largestFallDollars) : "—"}</strong>
+          <strong className="rd-num">{largestFallDollars != null ? fmtCC(largestFallDollars) : "—"}</strong>
           <p>{typeof m.max_drawdown === "number" ? `${(Math.abs(m.max_drawdown) * 100).toFixed(1)}% peak to trough` : "Waiting for enough history"}</p>
         </div>
       </div>

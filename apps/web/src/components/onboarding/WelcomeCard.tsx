@@ -11,12 +11,11 @@
  *
  * The user lands on the home screen, the sample portfolio auto-loads
  * within 1s (see PortfolioScreen.loadSamplePortfolio), and this card
- * appears at the top with a 3-item checklist:
+ * appears at the top with a short path into the advised-investor workflow:
  *
  *     ✓ Account created
- *     ○ Set your investment goal       [Set goal →]
  *     ○ Import your portfolio          [Upload CSV →]
- *     ○ Connect a broker               [Connect →]
+ *     ○ Set up your wealth review      [Set up review →]
  *
  * Behaviour:
  *   - Hidden in demo session (demo tour entry points live in the app chrome).
@@ -26,13 +25,13 @@
  *   - Collapsed to a pill row when user clicks the ⌃ icon
  *     (localStorage `dawo_welcome_collapsed_{userId}` = "1").
  *
- * Fetches its own status (goal / real portfolio / broker) so the
+ * Fetches its own review status so the
  * parent (PortfolioScreen) only needs to pass action handlers.
  */
 
 import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
-import { fetchGoals } from "@/lib/client";
+import { getWealthReviewWorkspace } from "@/lib/client";
 import {
   MANUAL_CHECK_COMPLETED_EVENT,
   readSavedRevisitTriggers,
@@ -46,7 +45,7 @@ type WelcomeCardProps = {
   hasRealPortfolio: boolean;
   // Trigger handlers — parent wires these to existing TopNav/SlideOver
   // flows so we reuse the same modals.
-  onOpenGoalSheet: () => void;
+  onOpenReview: () => void;
   onOpenCsvImport: () => void;
   onOpenQuickCheck?: () => void;
 };
@@ -56,7 +55,7 @@ function collapsedKey(uid: string) { return `dawo_welcome_collapsed_${uid}`; }
 
 export function WelcomeCard({
   hasRealPortfolio,
-  onOpenGoalSheet,
+  onOpenReview,
   onOpenCsvImport,
   onOpenQuickCheck,
 }: WelcomeCardProps) {
@@ -64,7 +63,7 @@ export function WelcomeCard({
   const [userId, setUserId] = useState<string | null>(null);
   const [hidden, setHidden] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const [goalSet, setGoalSet] = useState(false);
+  const [reviewReady, setReviewReady] = useState(false);
   const [manualCheckDone, setManualCheckDone] = useState(false);
   const [statusReady, setStatusReady] = useState(false);
 
@@ -82,11 +81,10 @@ export function WelcomeCard({
           setHidden(localStorage.getItem(hiddenKey(uid)) === "1");
           setCollapsed(localStorage.getItem(collapsedKey(uid)) === "1");
         } catch {}
-        // Fetch goal status — best-effort; on failure treat as not-yet-done.
+        // Fetch review setup status — best-effort; on failure treat as not-yet-done.
         try {
-          const goals = (await fetchGoals()) as any;
-          const list = goals?.goals || [];
-          if (!cancelled) setGoalSet(Array.isArray(list) && list.length > 0);
+          const review = await getWealthReviewWorkspace();
+          if (!cancelled) setReviewReady(Boolean(review.relationship));
         } catch {}
         try {
           const hasManualResult = !!sessionStorage.getItem("dawo_manual_check_result");
@@ -101,14 +99,11 @@ export function WelcomeCard({
     return () => { cancelled = true; };
   }, []);
 
-  // Listen for goal-saved so we update without a full reload.
+  // Keep the optional quick check status current without a full reload.
   useEffect(() => {
-    const onGoalSaved = () => setGoalSet(true);
     const onManualCheckCompleted = () => setManualCheckDone(true);
-    window.addEventListener("goal-saved", onGoalSaved);
     window.addEventListener(MANUAL_CHECK_COMPLETED_EVENT, onManualCheckCompleted);
     return () => {
-      window.removeEventListener("goal-saved", onGoalSaved);
       window.removeEventListener(MANUAL_CHECK_COMPLETED_EVENT, onManualCheckCompleted);
     };
   }, []);
@@ -135,7 +130,7 @@ export function WelcomeCard({
   // empty checklist before goal/broker fetches resolve.
   if (!userId || !statusReady) return null;
 
-  const allDone = goalSet && hasRealPortfolio;
+  const allDone = reviewReady && hasRealPortfolio;
   if (hidden || allDone) return null;
 
   // Account creation is always done (we only render for authenticated users),
@@ -143,7 +138,7 @@ export function WelcomeCard({
   // the user is still in sample/no-real-portfolio mode.
   const showQuickCheck = Boolean(!hasRealPortfolio && onOpenQuickCheck);
   const totalCount = showQuickCheck ? 4 : 3;
-  const completedCount = 1 + Number(showQuickCheck && manualCheckDone) + Number(goalSet) + Number(hasRealPortfolio);
+  const completedCount = 1 + Number(showQuickCheck && manualCheckDone) + Number(reviewReady) + Number(hasRealPortfolio);
 
   // Collapsed pill — small chip at the top of the portfolio screen so
   // the user can return to the checklist without losing screen space.
@@ -203,26 +198,26 @@ export function WelcomeCard({
           <span className="welcomeCardItemCheck" aria-hidden>✓</span>
           <span className="welcomeCardItemLabel">Account created</span>
         </li>
-        {showQuickCheck && (
-          <Item
-            done={manualCheckDone}
-            label="Run a big-position check"
-            action="Run check →"
-            onClick={onOpenQuickCheck ?? (() => undefined)}
-          />
-        )}
-        <Item
-          done={goalSet}
-          label="Set your investment goal"
-          action="Set goal →"
-          onClick={onOpenGoalSheet}
-        />
         <Item
           done={hasRealPortfolio}
           label="Import your holdings"
           action="Upload CSV →"
           onClick={onOpenCsvImport}
         />
+        <Item
+          done={reviewReady}
+          label="Set up your wealth review"
+          action="Set up review →"
+          onClick={onOpenReview}
+        />
+        {showQuickCheck && (
+          <Item
+            done={manualCheckDone}
+            label="Run an optional big-position check"
+            action="Run check →"
+            onClick={onOpenQuickCheck ?? (() => undefined)}
+          />
+        )}
       </ul>
     </div>
   );
