@@ -97,7 +97,7 @@ describe("ReviewWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Examine" }));
     expect(examine).toHaveBeenCalledWith(candidate);
 
-    fireEvent.click(screen.getByRole("button", { name: "Add to agenda" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add to review" }));
     await waitFor(() => expect(client.addWealthReviewItem).toHaveBeenCalledWith("review_1", expect.objectContaining({
       item_type: "priority",
       source_ref: "cluster:growth-style",
@@ -198,7 +198,7 @@ describe("ReviewWorkspace", () => {
     render(<ReviewWorkspace candidates={[candidate]} onExamine={vi.fn()} />);
     fireEvent.change(await screen.findByPlaceholderText("What did you agree, defer, or decide not to change?"), { target: { value: "Keep the portfolio." } });
 
-    expect(screen.getByRole("button", { name: "Complete review" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save review and follow-up" })).toBeDisabled();
     expect(screen.getByText(/Discuss or defer 1 agenda item/)).toBeInTheDocument();
   });
 });

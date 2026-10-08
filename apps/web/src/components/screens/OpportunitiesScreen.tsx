@@ -214,10 +214,10 @@ export function OpportunitiesScreen({ onOpenResearch, initialView = "ideas", hid
       decision_id: decision.record_id ?? null,
       decision_key: decision.decision_key ?? null,
       note: status === "quiet"
-        ? "Reviewed in Decisions; the decision still holds."
+        ? "Checked in Review; the decision still holds."
         : status === "revisited"
-          ? "Reopened from Decisions for revision."
-          : "Retired from Decisions.",
+          ? "Reopened from Review for revision."
+          : "Retired from Review.",
     });
     const current = result.current;
     setDecisionItems((items) => items.map((item) => item.id === decision.id ? {
@@ -790,7 +790,7 @@ function activeResearchCopy(candidate: WorkspaceDecisionCandidate, selected: boo
       kicker: prefix,
       title: `Research ${symbol} before deciding the size.`,
       body: `The Decisions workspace is testing how much ${symbol} should be owned on purpose. The read should answer what has to be true for that size to deserve its place.`,
-      next: "Open the read, check the driver bar and evidence, then return to Decisions with a clearer target.",
+      next: "Open the read, check the driver bar and evidence, then return to Review with a clearer target.",
     };
   }
   if (candidate.type === "research_gap") {
@@ -814,7 +814,7 @@ function activeResearchCopy(candidate: WorkspaceDecisionCandidate, selected: boo
       kicker: prefix,
       title: "Find what is driving the portfolio behavior.",
       body: "The question is whether the risk profile is intentional. Research should start with the names most tied to the risk signal, then connect that back to the target mix.",
-      next: "Inspect the driver names, then use Decisions to decide whether the route should solve risk, concentration, or both.",
+      next: "Inspect the driver names, then use Review to decide whether the route should solve risk, concentration, or both.",
     };
   }
   return {
@@ -889,7 +889,7 @@ function ActiveResearchDecisionPanel({
             className={primarySymbol && candidate.type !== "whole_mix" ? "activeResearchSecondary" : "activeResearchPrimary"}
             onClick={onOpenPlan}
           >
-            Open in Decisions
+            Open in Review
           </button>
         </div>
       </div>
@@ -1544,10 +1544,10 @@ export function DecisionRecordsSurface({ onOpenResearch }: {
       decision_id: decision.record_id ?? null,
       decision_key: decision.decision_key ?? null,
       note: status === "quiet"
-        ? "Reviewed in Decisions; the decision still holds."
+        ? "Checked in Review; the decision still holds."
         : status === "revisited"
-          ? "Reopened from Decisions for revision."
-          : "Retired from Decisions.",
+          ? "Reopened from Review for revision."
+          : "Retired from Review.",
     });
     await load();
     trackEvent("decision_record_status_changed", {

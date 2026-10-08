@@ -23,10 +23,10 @@ const COMMANDS: Command[] = [
   { cmd: "/risk", label: "Stress test my portfolio", stage: "Portfolio", action: { type: "prompt", prompt: "Stress test my portfolio against historical crashes, rate shocks, and a drawdown in my largest exposure. Show impact, not instructions." } },
 
   // Decisions
-  { cmd: "/plan", label: "Open Decisions", stage: "Decisions", action: { type: "view", view: "plan" } },
-  { cmd: "/policy", label: "Draft target policy", stage: "Decisions", action: { type: "prompt", prompt: "Help me write a target policy for this portfolio. Keep it user-authored: target ranges, reasons, limits, and what I refuse to optimize." } },
-  { cmd: "/path", label: "Compare paths to target", stage: "Decisions", action: { type: "prompt", prompt: "Compare paths from my current portfolio to the target I wrote. Show cost, tax timing, exposure left behind, and what each path gives up." } },
-  { cmd: "/revisit", label: "Set revisit triggers", stage: "Decisions", action: { type: "prompt", prompt: "Turn my policy into revisit triggers: concentration drift, vest dates, tax-lot dates, thesis breaks, and life changes." } },
+  { cmd: "/plan", label: "Open Review", stage: "Review", action: { type: "view", view: "plan" } },
+  { cmd: "/policy", label: "Draft target policy", stage: "Review", action: { type: "prompt", prompt: "Help me write a target policy for this portfolio. Keep it user-authored: target ranges, reasons, limits, and what I refuse to optimize." } },
+  { cmd: "/path", label: "Compare paths to target", stage: "Review", action: { type: "prompt", prompt: "Compare paths from my current portfolio to the target I wrote. Show cost, tax timing, exposure left behind, and what each path gives up." } },
+  { cmd: "/revisit", label: "Set revisit triggers", stage: "Review", action: { type: "prompt", prompt: "Turn my policy into revisit triggers: concentration drift, vest dates, tax-lot dates, thesis breaks, and life changes." } },
 
   // Holding research
   { cmd: "/holding", label: "Research one of my holdings", stage: "Holding Research", action: { type: "prompt", prompt: "Deep dive on one of my holdings: what the price assumes, the evidence behind the key drivers, and what would break the thesis." } },

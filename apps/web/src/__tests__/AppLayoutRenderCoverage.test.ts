@@ -431,7 +431,8 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PORTFOLIO_SCREEN_SRC).not.toContain("See it live");
     expect(PORTFOLIO_SCREEN_SRC).not.toContain("Portfolio first");
     expect(PORTFOLIO_SCREEN_SRC).toContain('holdingsCount={holdings.length}');
-    expect(PORTFOLIO_SCREEN_SRC).toContain("Today's portfolio brief is preparing from your latest holdings.");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("Your portfolio update is preparing from the latest holdings.");
+    expect(PORTFOLIO_SCREEN_SRC).toContain("Add to next review");
   });
 
   it("keeps the portfolio page in investor workflow language", () => {
@@ -683,7 +684,7 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(drawer).not.toMatch(/>\s*Help\s*<\/button>/);
     expect(EMPTY_STATE_SRC).toContain("Sample portfolio mode");
     expect(CHAT_PROVIDER_SRC).toContain("Sample portfolio mode.");
-    expect(WELCOME_CARD_SRC).toContain("Sample portfolio mode.");
+    expect(WELCOME_CARD_SRC).toContain("Start with rough values or import your holdings.");
     expect(EMPTY_STATE_SRC).not.toContain("You're exploring");
     expect(CHAT_PROVIDER_SRC).not.toContain("You're exploring");
     expect(WELCOME_CARD_SRC).not.toContain("You're exploring");
@@ -858,7 +859,8 @@ describe("AppLayout keeps a renderer for everything it can route to", () => {
     expect(PORTFOLIO_SCREEN_SRC).toContain('variant="app"');
     expect(WELCOME_CARD_SRC).toContain("Run an optional big-position check");
     expect(WELCOME_CARD_SRC).toContain("MANUAL_CHECK_COMPLETED_EVENT");
-    expect(WELCOME_CARD_SRC).toContain("Set up your wealth review");
+    expect(WELCOME_CARD_SRC).toContain("Build your first review brief");
+    expect(WELCOME_CARD_SRC).toContain("Add your next wealth review");
     expect(WELCOME_CARD_SRC).not.toContain("Set your investment goal");
   });
 

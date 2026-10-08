@@ -27,10 +27,10 @@ export const STAGES = [
 export type StageKey = (typeof STAGES)[number]["key"];
 
 const DECISION_MODES = [
-  { key: "prepare", label: "Prepare", hint: "Build the agenda for your next portfolio conversation" },
+  { key: "prepare", label: "Prepare", hint: "Build the agenda for your next wealth review" },
   { key: "understand", label: "Examine", hint: "Review the claim, evidence, and uncertainty" },
   { key: "action", label: "Decide", hint: "Choose a target, compare routes, and record the decision" },
-  { key: "monitor", label: "Follow-up", hint: "Review commitments and decisions that need attention" },
+  { key: "monitor", label: "Follow-up", hint: "Track commitments and changed conditions" },
 ] as const;
 
 export function StageRail({

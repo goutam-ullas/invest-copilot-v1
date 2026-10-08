@@ -19,7 +19,7 @@ export const PUBLIC_SECONDARY_LINKS: PublicNavLink[] = [
 
 export const PUBLIC_PRIMARY_CTA: PublicNavLink = {
   href: "/demo",
-  label: "Explore sample",
+  label: "Sample review",
 };
 
 export const PUBLIC_FOOTER_LINKS: PublicNavLink[] = [

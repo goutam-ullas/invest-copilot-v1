@@ -9,6 +9,7 @@ import {
   clearApiCache, getTaxUnrealized,
   fetchGoals, brokerConnections, fetchMorningBrief,
   getExaminedConvictions, getOpenQuestions,
+  addWealthReviewItem, getWealthReviewWorkspace,
 } from "@/lib/client";
 import type { EnrichedHolding, MorningBrief } from "@/lib/types";
 import { useRedesign } from "@/lib/useRedesign";
@@ -171,9 +172,9 @@ function PortfolioDailyBriefPreview({
   const hasPortfolioBrief = Boolean(brief?.ok && !brief.empty && !brief.skipped && !brief.market_only);
   const fallbackHeadline = holdingsCount > 0
     ? isDemo
-      ? "The sample portfolio brief is ready to inspect."
-      : "Today's portfolio brief is preparing from your latest holdings."
-    : "Your daily brief appears after you add holdings.";
+      ? "The sample portfolio update is ready to inspect."
+      : "Your portfolio update is preparing from the latest holdings."
+    : "Your portfolio update appears after you add holdings.";
   const recap = hasPortfolioBrief ? brief?.portfolio_recap : null;
   const mover = Array.isArray(recap?.top_movers) ? recap.top_movers[0] : null;
   const thesis = hasPortfolioBrief ? brief?.thesis_dashboard : null;
@@ -208,15 +209,15 @@ function PortfolioDailyBriefPreview({
         at_risk: atRisk,
       });
     } catch { /* ignore analytics failures */ }
-    onAsk("Summarize my daily brief. What changed, what matters, and what should I inspect first?");
+    onAsk("Summarize my portfolio update. What changed, what matters, and what should I inspect first?");
   };
 
   return (
-    <section className="portfolioDailyBriefPreview" aria-label="Daily brief preview">
+    <section className="portfolioDailyBriefPreview" aria-label="Portfolio update preview">
       <div className="portfolioDailyBriefMain">
         <div className="portfolioDailyBriefKicker">
           <span className={`portfolioDailyBriefDot portfolioDailyBriefDot-${pulse}`} />
-          <span>Daily brief</span>
+          <span>Portfolio update</span>
           {isDemo && <em>sample portfolio</em>}
         </div>
         <div className="portfolioDailyBriefHeadline rd-display">{headline}</div>
@@ -356,7 +357,33 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   // Toast notification
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [taxSplitBySymbol, setTaxSplitBySymbol] = useState<Record<string, { st: number; lt: number }>>({});
+  const [reviewAgendaCandidateIds, setReviewAgendaCandidateIds] = useState<Set<string>>(() => new Set());
+  const [reviewWorkspaceAvailable, setReviewWorkspaceAvailable] = useState<boolean | null>(null);
+  const [reviewAgendaSavingId, setReviewAgendaSavingId] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    if (!showDecisionWorkspace) {
+      setReviewWorkspaceAvailable(null);
+      setReviewAgendaCandidateIds(new Set());
+      return () => { alive = false; };
+    }
+    getWealthReviewWorkspace()
+      .then((next) => {
+        if (!alive) return;
+        setReviewWorkspaceAvailable(Boolean(next.relationship && next.active_review));
+        setReviewAgendaCandidateIds(new Set(
+          next.items
+            .filter((item) => item.item_type === "priority" && Boolean(item.source_ref))
+            .map((item) => String(item.source_ref)),
+        ));
+      })
+      .catch(() => {
+        if (alive) setReviewWorkspaceAvailable(false);
+      });
+    return () => { alive = false; };
+  }, [showDecisionWorkspace]);
 
   useEffect(() => {
     if (!isDemoSession) setDemoHandoff(readDemoHandoff());
@@ -1585,6 +1612,46 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const askDecisionCandidate = (candidate: WorkspaceDecisionCandidate) => {
     askDawo(`Why is this portfolio decision worth reviewing first?\n\nDecision: ${candidate.title}\nReason: ${candidate.reason}\nUse my holdings, research coverage, risk, related exposure, and tax context. Research only, not advice.`);
   };
+  const addDecisionCandidateToReview = async (candidate: WorkspaceDecisionCandidate) => {
+    rememberPortfolioDecisionCandidate(candidate);
+    if (reviewAgendaCandidateIds.has(candidate.id)) {
+      if (onOpenReview) onOpenReview();
+      else if (typeof window !== "undefined") window.location.hash = "review";
+      return;
+    }
+    setReviewAgendaSavingId(candidate.id);
+    try {
+      const reviewWorkspace = await getWealthReviewWorkspace();
+      if (!reviewWorkspace.relationship || !reviewWorkspace.active_review) {
+        setReviewWorkspaceAvailable(false);
+        showToast("Set up your next wealth review, then add this priority to it.");
+        if (onOpenReview) onOpenReview();
+        else if (typeof window !== "undefined") window.location.hash = "review";
+        return;
+      }
+      const alreadyAdded = reviewWorkspace.items.some((item) => item.item_type === "priority" && item.source_ref === candidate.id);
+      if (!alreadyAdded) {
+        await addWealthReviewItem(reviewWorkspace.active_review.id, {
+          item_type: "priority",
+          title: candidate.title,
+          detail: candidate.reason,
+          source_ref: candidate.id,
+        });
+      }
+      setReviewWorkspaceAvailable(true);
+      setReviewAgendaCandidateIds((current) => new Set(current).add(candidate.id));
+      showToast("Added to your next wealth review");
+      trackEvent("wealth_review_priority_added", {
+        review_id: reviewWorkspace.active_review.id,
+        candidate_id: candidate.id,
+        source: "portfolio_priority",
+      });
+    } catch {
+      showToast("Dawo could not add this priority. Open Review and try again.");
+    } finally {
+      setReviewAgendaSavingId(null);
+    }
+  };
 
   return (
     <div className="portfolioScreen" ref={rootRef}>
@@ -1723,6 +1790,10 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
                 rank={decisionCandidates.findIndex((candidate) => candidate.id === activeDecisionCandidate.id) + 1}
                 totalPriorities={decisionCandidates.length}
                 nextCandidate={decisionCandidates[decisionCandidates.findIndex((candidate) => candidate.id === activeDecisionCandidate.id) + 1] ?? null}
+                inReview={reviewAgendaCandidateIds.has(activeDecisionCandidate.id)}
+                reviewAvailable={reviewWorkspaceAvailable}
+                addingToReview={reviewAgendaSavingId === activeDecisionCandidate.id}
+                onAddToReview={() => void addDecisionCandidateToReview(activeDecisionCandidate)}
                 onOpenPlan={() => openDecisionCandidateInPlan(activeDecisionCandidate)}
                 onOpenTaxCostMap={() => openDecisionCandidateTaxMap(activeDecisionCandidate)}
                 onOpenResearch={onOpenResearch}
@@ -2200,11 +2271,11 @@ function PortfolioDecisionInbox({
           {reviewCandidates.length > 0 && (
             <details className="portfolioReviewQueue">
               <summary>
-                <span>Review queue</span>
+                <span>More portfolio context</span>
                 <b>{reviewCandidates.length}</b>
                 <small>Useful context, not an immediate decision</small>
               </summary>
-              <div className="portfolioReviewQueueList" role="list" aria-label="Portfolio review queue">
+              <div className="portfolioReviewQueueList" role="list" aria-label="More portfolio context">
                 {reviewCandidates.map((candidate) => (
                   <div key={candidate.id} className="portfolioReviewQueueRow" role="listitem">
                     <div>
@@ -2240,14 +2311,14 @@ function portfolioActiveDecisionCopy(candidate: WorkspaceDecisionCandidate): {
     return {
       title: `${symbol} is the portfolio decision in focus.`,
       body: "Treat the rest of this page as evidence for one question: how much of this company should still be owned on purpose?",
-      planLabel: "Size it in Decisions",
+      planLabel: "Work this decision",
     };
   }
   if (candidate.type === "research_gap") {
     return {
       title: `${symbol} needs a current view before the portfolio decision is trusted.`,
       body: "The position is already material enough that the read should come before a saved target, route, or watch rule.",
-      planLabel: "Carry to Decisions",
+      planLabel: "Work this decision",
     };
   }
   if (candidate.type === "theme_cluster") {
@@ -2266,7 +2337,7 @@ function portfolioActiveDecisionCopy(candidate: WorkspaceDecisionCandidate): {
   }
   return {
     title: "The whole portfolio mix is the active decision.",
-    body: "Use the health and exposure sections as inputs to the target mix, then test the mix and historical behavior in Decisions.",
+    body: "Use the health and exposure sections as inputs to the target mix, then test the mix and historical behavior in Review.",
     planLabel: "Shape the mix",
   };
 }
@@ -2314,6 +2385,10 @@ function PortfolioActiveDecisionLens({
   rank,
   totalPriorities,
   nextCandidate,
+  inReview,
+  reviewAvailable,
+  addingToReview,
+  onAddToReview,
   onOpenPlan,
   onOpenTaxCostMap,
   onOpenResearch,
@@ -2329,6 +2404,10 @@ function PortfolioActiveDecisionLens({
   rank: number;
   totalPriorities: number;
   nextCandidate: WorkspaceDecisionCandidate | null;
+  inReview: boolean;
+  reviewAvailable: boolean | null;
+  addingToReview: boolean;
+  onAddToReview: () => void;
   onOpenPlan: () => void;
   onOpenTaxCostMap?: () => void;
   onOpenResearch: (symbol: string, context?: ResearchContext) => void;
@@ -2517,20 +2596,21 @@ function PortfolioActiveDecisionLens({
 
       <aside className="portfolioActiveDecisionActions" aria-label={`Next steps for ${candidate.title}`}>
         <div className="portfolioPriorityActionHeader">
-          <span>Ready when you are</span>
-          <strong>Examine the evidence or act</strong>
+          <span>Next steps</span>
+          <strong>Choose what happens next</strong>
         </div>
-        <button type="button" className="portfolioActiveDecisionPrimary" onClick={onOpenPlan}>
-          <span>{copy.planLabel}</span>
-          <small>Set a target, compare routes, and record the decision</small>
+        <button type="button" className="portfolioActiveDecisionPrimary" disabled={addingToReview} onClick={onAddToReview}>
+          <span>{addingToReview ? "Adding…" : inReview ? "In next review" : reviewAvailable === false ? "Set up review" : "Add to next review"}</span>
+          <small>{inReview ? "This priority is attached to the agenda" : reviewAvailable === false ? "Create the review brief that will hold this priority" : "Carry the insight and evidence into the conversation"}</small>
         </button>
         <div className="portfolioDecisionActionLinks" aria-label="Examine this insight">
+          <button type="button" onClick={onOpenPlan}>{copy.planLabel}</button>
           <button type="button" onClick={onOpenTaxCostMap ?? onOpenPlan}>
             {primarySymbol ? `Check ${primarySymbol} lots` : "Check lots"}
           </button>
           {primarySymbol && (
             <button type="button" onClick={() => openSymbol(primarySymbol)}>
-              {symbols.length > 1 ? `Review ${symbols.length} reads` : `Open ${primarySymbol} read`}
+              {symbols.length > 1 ? `Examine ${symbols.length} reads` : `Open ${primarySymbol} read`}
             </button>
           )}
           <button type="button" onClick={onAsk}>Ask Dawo</button>

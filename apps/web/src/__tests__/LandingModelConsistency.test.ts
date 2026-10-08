@@ -235,12 +235,12 @@ describe("the landing page stays lean", () => {
     expect(SRC).toContain("PRODUCT_CONTRACT.audience");
     expect(CONTRACT_SRC).toContain("Prepare for every wealth review with the full portfolio picture.");
     expect(CONTRACT_SRC).toContain("Dawo shows what deserves attention, helps you examine your adviser's proposals against the evidence, and keeps every decision and follow-up attached to the portfolio.");
-    expect(CONTRACT_SRC).toContain("Everything stays together in one client-owned decision system before, during, and after the review.");
+    expect(CONTRACT_SRC).toContain("Your client-owned decision system before, during, and after every wealth review.");
     expect(SRC).toContain("Inputs are sourced; outputs are labeled.");
     expect(SRC).not.toContain("landingHeroProofs");
     expect(SRC).toContain("META is <b className=\"rd-num\">25.8%</b>");
     expect(SRC).toContain("First priority");
-    expect(SRC).toContain("Explore a sample");
+    expect(SRC).toContain("Explore a sample review");
     expect(SRC).toContain("Get my portfolio brief");
     expect(SRC).toContain('href="/demo"');
     expect(SRC).not.toContain("Run a sample concentration check");
@@ -249,7 +249,9 @@ describe("the landing page stays lean", () => {
     expect(SRC).not.toContain("Finds hidden concentration");
     expect(SRC).not.toContain("Maps lot-level tax cost");
     expect(SRC).not.toContain("Watches the decision trigger");
-    expect(SRC).toContain("Start with the portfolio, then prepare the conversation.");
+    expect(SRC).toContain("One system across every wealth review.");
+    expect(SRC).toContain("Examine the proposal before you agree on a path.");
+    expect(SRC).toContain("Does Dawo replace my adviser?");
     expect(SRC).not.toContain("landingScopeStrip");
     expect(SRC).not.toContain("landingWorkflowSteps");
     expect(SRC).toContain("Illustrative ledger row");

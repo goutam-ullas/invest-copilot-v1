@@ -268,7 +268,7 @@ async function checkLiveLanding() {
     "Live landing page must not contain retired tagline variants."
   );
   assertBlock(
-    /Explore a sample|See it live/i.test(html),
+    /Explore a sample review|See it live/i.test(html),
     "landing_demo_entry",
     "Live landing page must expose the sample-portfolio demo entry."
   );
@@ -836,12 +836,15 @@ function checkSourceProductShape() {
     portfolio.includes("const priorityCandidates = candidates.slice(0, 3)") &&
       portfolio.includes("const reviewCandidates = candidates.slice(3)") &&
       portfolio.includes('aria-label="Top portfolio insights"') &&
+      portfolio.includes("addDecisionCandidateToReview") &&
+      portfolio.includes("Add to next review") &&
+      portfolio.includes("In next review") &&
       planScreen.includes("function DecisionPrioritySwitcher") &&
       planScreen.includes('aria-label="Choose a portfolio decision"') &&
       !planScreen.includes("function DecisionQueue") &&
       analysisTerminal.includes("const needsAttention") &&
       analysisTerminal.includes("Interesting information") &&
-      analysisTerminal.includes("Review queue"),
+      analysisTerminal.includes("Worth inspecting"),
     "top_three_decisions_dominate",
     "The top three decisions must remain dominant, with lower-priority findings separated into a review queue and informational context.",
     { files: [
@@ -891,7 +894,8 @@ function checkSourceProductShape() {
     { files: [rel(path.join(repoRoot, portfolioPath)), rel(path.join(repoRoot, welcomePath)), rel(path.join(repoRoot, manualCheckPath))] }
   );
   assertBlock(
-    welcome.includes("Set up your wealth review") &&
+    welcome.includes("Build your first review brief") &&
+      welcome.includes("Add your next wealth review") &&
       welcome.includes("getWealthReviewWorkspace") &&
       !welcome.includes("Set your investment goal") &&
       !appLayout.includes("OnboardingConvictionFlow"),
@@ -1199,7 +1203,7 @@ function checkSourceProductShape() {
   assertBlock(
     productContract.includes("Prepare for every wealth review with the full portfolio picture.") &&
       productContract.includes("Dawo shows what deserves attention, helps you examine your adviser's proposals against the evidence, and keeps every decision and follow-up attached to the portfolio.") &&
-      productContract.includes("Everything stays together in one client-owned decision system before, during, and after the review.") &&
+      productContract.includes("Your client-owned decision system before, during, and after every wealth review.") &&
       !/Investment research that shows its work|Know your true exposure, tax cost|Know what you own|shows it math|shows it work/.test(productContract),
     "landing_source_current_copy",
     "Product contract must contain the current advised-wealth review copy and no retired tagline variants.",
@@ -1451,7 +1455,7 @@ async function checkBrowserJourneys() {
         /Why it matters:/i.test(monitorText) &&
         /Action now:/i.test(monitorText),
       "journey_saved_record_drives_monitor",
-      "The durable META record must reopen in Decisions > Follow-up with a condition-specific change, relevance, and action read.",
+      "The durable META record must reopen in Review > Follow-up with a condition-specific change, relevance, and action read.",
       { excerpt: monitorText.slice(0, 1400) }
     );
     pass(

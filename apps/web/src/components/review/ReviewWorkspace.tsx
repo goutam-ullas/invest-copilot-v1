@@ -323,13 +323,13 @@ export function ReviewWorkspace({ candidates, mode = "prepare", onExamine, onAsk
     return (
       <section className="reviewWorkspace reviewSetup" aria-labelledby="review-setup-title">
         <div className="reviewSetupIntro">
-          <span className="reviewEyebrow">Your review workspace</span>
-          <h1 id="review-setup-title">Prepare for the conversation, not just the portfolio.</h1>
-          <p>Bring Dawo&apos;s priorities, your questions, and your adviser&apos;s proposal into one review you can return to.</p>
+          <span className="reviewEyebrow">Your client-owned review</span>
+          <h1 id="review-setup-title">Build the brief for your next wealth review.</h1>
+          <p>Bring Dawo&apos;s priorities, your questions, and your adviser&apos;s proposal into one record that stays useful after the conversation.</p>
         </div>
         <div className="reviewSetupForm">
           <ReviewProfileFields profile={profile} onChange={setProfile} />
-          <button type="button" className="reviewPrimary" disabled={saving} onClick={saveSetup}>{saving ? "Setting up…" : "Start my review"}</button>
+          <button type="button" className="reviewPrimary" disabled={saving} onClick={saveSetup}>{saving ? "Building…" : "Build my review brief"}</button>
           {error && <p className="reviewError" role="alert">{error}</p>}
         </div>
       </section>
@@ -340,11 +340,11 @@ export function ReviewWorkspace({ candidates, mode = "prepare", onExamine, onAsk
     return (
       <section className="reviewWorkspace reviewFollowup" aria-labelledby="review-followup-title">
         <div className="reviewSectionHeading">
-          <div><span className="reviewEyebrow">Review follow-up</span><h2 id="review-followup-title">{followup ? `Commitments from ${followup.title}` : "No review commitments yet"}</h2></div>
+          <div><span className="reviewEyebrow">After the review</span><h2 id="review-followup-title">{followup ? `What still needs to happen from ${followup.title}` : "No follow-up yet"}</h2></div>
           <span className="reviewStatus">{commitments.filter((item) => item.status !== "done").length} open</span>
         </div>
         <ReviewItems items={commitments} saving={saving} onToggle={(item) => void run(() => updateWealthReviewItem(item.id, { status: item.status === "done" ? "open" : "done" }))} />
-        {!commitments.length && <p className="reviewQuiet">No follow-ups have been recorded for the latest review.</p>}
+        {!commitments.length && <p className="reviewQuiet">No open commitments remain from the latest wealth review.</p>}
       </section>
     );
   }
@@ -357,7 +357,7 @@ export function ReviewWorkspace({ candidates, mode = "prepare", onExamine, onAsk
         <p>{workspace.recent_reviews[0]?.outcome_summary || "Start the next review when another conversation is on the horizon."}</p>
         <div className="reviewNextReview">
           <label><span>Next review</span><input type="date" value={profile.next_review_at} onChange={(event) => setProfile((value) => ({ ...value, next_review_at: event.target.value }))} /></label>
-          <button type="button" className="reviewPrimary" disabled={saving} onClick={startNextReview}>{saving ? "Starting…" : "Start next review"}</button>
+          <button type="button" className="reviewPrimary" disabled={saving} onClick={startNextReview}>{saving ? "Starting…" : "Start next wealth review"}</button>
         </div>
         <ReviewHistory reviews={workspace.recent_reviews} />
         {error && <p className="reviewError" role="alert">{error}</p>}
@@ -438,7 +438,7 @@ export function ReviewWorkspace({ candidates, mode = "prepare", onExamine, onAsk
                     <div><strong>{candidate.title}</strong><p>{candidate.reason}</p></div>
                     <div className="reviewCandidateActions">
                       <button type="button" className="reviewTextButton" onClick={() => onExamine(candidate)}>Examine</button>
-                      <button type="button" disabled={added || saving} onClick={() => addPriority(candidate)}>{added ? "In agenda" : "Add to agenda"}</button>
+                      <button type="button" disabled={added || saving} onClick={() => addPriority(candidate)}>{added ? "In next review" : "Add to review"}</button>
                     </div>
                   </article>
                 );
@@ -465,14 +465,14 @@ export function ReviewWorkspace({ candidates, mode = "prepare", onExamine, onAsk
             )}
             <div className="reviewRecordActions">
               <button type="button" className="reviewSecondary" disabled={saving} onClick={() => void saveNotes()}>Save now</button>
-              <button type="button" className="reviewPrimary" disabled={saving || !canComplete} onClick={() => void completeReview()}>Complete review</button>
+              <button type="button" className="reviewPrimary" disabled={saving || !canComplete} onClick={() => void completeReview()}>Save review and follow-up</button>
             </div>
           </section>
         </div>
 
         <aside className="reviewSideColumn">
           <section className="reviewSection reviewProposalSection">
-            <div className="reviewSectionHeading"><div><span className="reviewEyebrow">Proposal</span><h2>Verify before you compare</h2></div></div>
+            <div className="reviewSectionHeading"><div><span className="reviewEyebrow">Adviser proposal</span><h2>Examine before you compare</h2></div></div>
             <input ref={proposalInputRef} type="file" accept=".pdf,.csv,.xlsx,.docx,.md,.txt" hidden onChange={(event) => void handleProposal(event)} />
             {!workspace.proposals.length ? (
               <button type="button" className="reviewUpload" disabled={saving} onClick={() => proposalInputRef.current?.click()}><Icon name="document" size={20} /><strong>Add adviser proposal</strong><span>PDF, spreadsheet, Word, or text</span></button>
@@ -496,6 +496,7 @@ export function ReviewWorkspace({ candidates, mode = "prepare", onExamine, onAsk
               </article>
             ))}
             {workspace.proposals.length > 0 && <button type="button" className="reviewTextButton" onClick={() => proposalInputRef.current?.click()}>Add another proposal</button>}
+            <p className="reviewQuiet">Dawo examines the proposal and its portfolio consequences, not the adviser.</p>
           </section>
 
           <section className="reviewSection">

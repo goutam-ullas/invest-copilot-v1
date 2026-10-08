@@ -5,7 +5,13 @@ export const PRODUCT_CONTRACT = {
   audience:
     "Dawo shows what deserves attention, helps you examine your adviser's proposals against the evidence, and keeps every decision and follow-up attached to the portfolio.",
   promise:
-    "Everything stays together in one client-owned decision system before, during, and after the review.",
+    "Your client-owned decision system before, during, and after every wealth review.",
+  lifecycle: [
+    "Prepare what deserves the conversation",
+    "Examine the evidence and proposals",
+    "Record what was decided",
+    "Follow up when commitments or facts change",
+  ],
   shortDescription:
     "Prepare for every wealth review with the full portfolio picture, examine adviser proposals against the evidence, and track what was agreed. Research, not advice.",
   manifestDescription:

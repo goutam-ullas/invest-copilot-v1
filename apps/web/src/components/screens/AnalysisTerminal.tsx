@@ -1404,7 +1404,7 @@ export function AnalysisTerminal({ onOpenResearch, onDataReady, embedded = false
         {reviewCount > 0 && (
           <details className="portfolioFindingQueue">
             <summary>
-              <span>Review queue</span>
+              <span>Worth inspecting</span>
               <b>{reviewCount}</b>
               <small>Context that does not outrank the decisions above</small>
             </summary>

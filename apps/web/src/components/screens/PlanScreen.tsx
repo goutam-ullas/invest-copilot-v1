@@ -1740,7 +1740,7 @@ function DecisionContinuityBar({
   routeChoice: RouteChoice | null;
   onStage: (stage: StageKey) => void;
 }) {
-  const stageLabel = STAGES.find((item) => item.key === stage)?.label ?? "Decisions";
+  const stageLabel = STAGES.find((item) => item.key === stage)?.label ?? "Review";
   const portfolioScope = candidate.type === "theme_cluster" || candidate.type === "risk_driver" || candidate.type === "whole_mix";
   const symbol = portfolioScope ? "Portfolio exposure" : candidate.symbol ?? candidate.symbols[0] ?? impact.symbol ?? "Portfolio";
   const candidateWeight = percentagePointsToFraction(candidate.weightPct);

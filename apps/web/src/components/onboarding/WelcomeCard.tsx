@@ -15,7 +15,7 @@
  *
  *     ✓ Account created
  *     ○ Import your portfolio          [Upload CSV →]
- *     ○ Set up your wealth review      [Set up review →]
+ *     ○ Add your next wealth review    [Create review →]
  *
  * Behaviour:
  *   - Hidden in demo session (demo tour entry points live in the app chrome).
@@ -164,7 +164,7 @@ export function WelcomeCard({
     <div className="welcomeCard" role="region" aria-label="Get started checklist">
       <div className="welcomeCardHeader">
         <div className="welcomeCardTitle">
-          <span className="rd-display">Welcome to Dawo</span>
+          <span className="rd-display">Build your first review brief</span>
         </div>
         <div className="welcomeCardHeaderActions">
           <button
@@ -187,8 +187,8 @@ export function WelcomeCard({
       </div>
       <div className="welcomeCardSubtitle">
         {hasRealPortfolio
-          ? "Set up the rest to unlock Dawo's full analysis."
-          : "Sample portfolio mode. Start with rough values, then bring in your holdings when you are ready."}
+          ? "Your holdings are ready. Add the next review so Dawo can carry priorities, questions, and follow-up into one record."
+          : "Start with rough values or import your holdings. Dawo will rank what deserves the next conversation."}
         <span className="welcomeCardContext">
           Portfolio context: {countryCode} · {displayCurrency} <a href="/settings?section=preferences">Change</a>
         </span>
@@ -196,18 +196,18 @@ export function WelcomeCard({
       <ul className="welcomeCardChecklist">
         <li className="welcomeCardItem welcomeCardItemDone">
           <span className="welcomeCardItemCheck" aria-hidden>✓</span>
-          <span className="welcomeCardItemLabel">Account created</span>
+          <span className="welcomeCardItemLabel">Account ready</span>
         </li>
         <Item
           done={hasRealPortfolio}
-          label="Import your holdings"
+          label="Add holdings for your brief"
           action="Upload CSV →"
           onClick={onOpenCsvImport}
         />
         <Item
           done={reviewReady}
-          label="Set up your wealth review"
-          action="Set up review →"
+          label="Add your next wealth review"
+          action="Create review →"
           onClick={onOpenReview}
         />
         {showQuickCheck && (

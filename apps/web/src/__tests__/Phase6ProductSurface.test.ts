@@ -29,7 +29,7 @@ describe("Phase 6 product surface", () => {
     expect(performance).toContain("Performance detail");
   });
 
-  it("makes three decisions dominant and moves the remainder into a review queue", () => {
+  it("makes three decisions dominant and moves the remainder into supporting context", () => {
     expect(portfolio).toContain("const priorityCandidates = candidates.slice(0, 3)");
     expect(portfolio).toContain("const reviewCandidates = candidates.slice(3)");
     expect(portfolio).toContain("Top portfolio insights");
@@ -39,12 +39,17 @@ describe("Phase 6 product surface", () => {
     expect(plan).not.toContain("planDecisionSwitcherSelect");
     expect(plan).not.toContain("function DecisionQueue");
     expect(plan).not.toContain("Review queue");
+    expect(portfolio).toContain("More portfolio context");
+    expect(portfolio).toContain("addDecisionCandidateToReview");
+    expect(portfolio).toContain("addWealthReviewItem");
+    expect(portfolio).toContain("Add to next review");
+    expect(portfolio).toContain("In next review");
   });
 
   it("separates action from information and uses direct decision language", () => {
     expect(findings).toContain("const needsAttention");
     expect(findings).toContain("Interesting information");
-    expect(findings).toContain("Review queue");
+    expect(findings).toContain("Worth inspecting");
     expect(decisionImpact).not.toContain("Save readiness");
     expect(decisionImpact).toContain('label: "Decision record"');
     expect(decisionBrief).not.toContain("Not chosen yet");

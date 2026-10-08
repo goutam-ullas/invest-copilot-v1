@@ -81,6 +81,10 @@ const FAQS = [
     a: "A ticker page stops at the company. Dawo connects company evidence to the position you actually own, the target you choose, the tax cost of changing it, and the condition that should bring the decision back later.",
   },
   {
+    q: "Does Dawo replace my adviser?",
+    a: "No. Dawo helps you prepare your side of the conversation. It examines portfolio priorities, proposal assumptions, evidence, costs, and follow-ups so you can participate with the full picture; you and your adviser remain responsible for the decisions.",
+  },
+  {
     q: "Will Dawo tell me what to buy or sell?",
     a: "No. Dawo computes, sources, and compares. It shows what the current price assumes, where the evidence leans, and what different paths would cost. You decide what belongs in your portfolio.",
   },
@@ -205,7 +209,7 @@ export function LandingPage() {
                   Get my portfolio brief
                 </TrackedLandingLink>
                 <TrackedLandingLink href="/demo" className="landingHeroSecondary" event={{ source: "hero", intent: "explore_sample_portfolio" }}>
-                  Explore a sample →
+                  Explore a sample review →
                 </TrackedLandingLink>
               </div>
               <p className="landingHeroFineprint">
@@ -234,9 +238,9 @@ export function LandingPage() {
         </section>
 
         <section id="portfolio" className="landingSection landingWorkflowSection">
-          <h2 className="landingSectionTitle">Start with the portfolio, then prepare the conversation.</h2>
+          <h2 className="landingSectionTitle">One system across every wealth review.</h2>
           <p className="landingSectionSub">
-            Dawo groups related holdings, ranks the priorities with the most capital at stake, and lets you choose what earns time in the next review.
+            {PRODUCT_CONTRACT.promise} Start with ranked portfolio priorities, carry the evidence into the conversation, and keep what follows attached.
           </p>
           <ProductWorkflow />
         </section>
@@ -258,14 +262,14 @@ export function LandingPage() {
         </section>
 
         <section id="plan" className="landingSection landingPathsSection">
-          <h2 className="landingSectionTitle">Bring evidence and tradeoffs into the conversation.</h2>
+          <h2 className="landingSectionTitle">Examine the proposal before you agree on a path.</h2>
           <p className="landingSectionSub">
-            Once a change is genuinely under discussion, Dawo keeps the destination, tax, timing, and execution tradeoffs attached to the review.
+            Dawo separates what the proposal states from what still needs confirmation, then keeps the destination, tax, timing, and execution tradeoffs attached to the review.
           </p>
           <div className="landingPathChoices" aria-label="Dawo decision workflow">
-            <div><span>Understand</span><strong>Name the real decision</strong><small>One holding, a related cluster, or the whole portfolio mix.</small></div>
-            <div><span>Decide</span><strong>Choose the destination</strong><small>Set the intended position size or target portfolio mix.</small></div>
-            <div><span>Compare</span><strong>Price the route</strong><small>Compare lots, tax, timing, and execution without placing a trade.</small></div>
+            <div><span>Examine</span><strong>Test the proposal</strong><small>Verify the evidence, assumptions, fees, and missing inputs.</small></div>
+            <div><span>Decide</span><strong>Choose the destination</strong><small>You and your adviser set the intended position size or portfolio mix.</small></div>
+            <div><span>Record</span><strong>Preserve the agreement</strong><small>Keep the route, reasoning, open questions, and revisit conditions together.</small></div>
           </div>
           <div className="landingOutcomeGrid">
             <div className="landingOutcomePanel">
@@ -352,14 +356,14 @@ export function LandingPage() {
         </section>
 
         <section className="landingSection landingClosingCta">
-          <h2>Make the next wealth review count.</h2>
-          <p>Open the sample, choose a ranked priority, examine the evidence, and see how Dawo preserves the conversation and what follows.</p>
+          <h2>Carry the full picture into every wealth review.</h2>
+          <p>Choose a ranked priority, examine the evidence, and preserve the conversation, decision, and follow-up in one client-owned record.</p>
           <div className="landingCtas">
             <TrackedLandingLink href="/signup" className="landingCtaPrimary" event={{ source: "final_cta", intent: "start_with_portfolio" }}>
               Get my portfolio brief
             </TrackedLandingLink>
             <TrackedLandingLink href="/demo" className="landingHeroSecondary" event={{ source: "final_cta", intent: "explore_sample_portfolio" }}>
-              Explore a sample →
+              Explore a sample review →
             </TrackedLandingLink>
           </div>
         </section>
@@ -372,7 +376,7 @@ export function LandingPage() {
         <div className="landingFooterCopy">&copy; 2026 Dawo</div>
         <div className="landingFooterBeta">
           <span className="landingFooterBetaTag">BETA</span>
-          <span>{PRICING_V2 ? "Free during beta · Read-only broker access · Research, not advice" : "Read-only broker access · Research, not advice"}</span>
+          <span>{PRICING_V2 ? "Free during beta · Broker connection optional · Read-only when connected · Research, not advice" : "Broker connection optional · Read-only when connected · Research, not advice"}</span>
           <a href="/contact" className="landingFooterBetaLink">Send feedback →</a>
         </div>
         <p className="landingDisclaimer">
