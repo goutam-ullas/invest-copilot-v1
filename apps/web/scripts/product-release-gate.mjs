@@ -996,7 +996,8 @@ function checkSourceProductShape() {
     planScreen.includes("decisionAssistantContext") &&
       decisionWorkspace.includes("assistantContext") &&
       advisorContext.includes("normalizeDecisionAssistantContext") &&
-      appLayout.includes("decisionContext: activePlanAssistantContext") &&
+      appLayout.includes("decisionContext: reviewAssistantContext ? undefined : activePlanAssistantContext ?? undefined") &&
+      appLayout.includes("reviewContext: reviewAssistantContext ?? undefined") &&
       chatProvider.includes("decisionContext: opts?.decisionContext") &&
       client.includes("payload.decision_context") &&
       copilotPanel.includes("data-ask-dawo-context") &&
