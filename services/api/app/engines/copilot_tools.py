@@ -233,8 +233,12 @@ def _apply_workflow_metadata(tool_name: str, result: Any) -> Any:
     """Attach workflow stage and next-action suggestions to a tool result."""
     if not isinstance(result, dict):
         return result
+    if tool_name == "propose_review_action":
+        return result
     result["workflow_stage"] = _TOOL_STAGE.get(tool_name)
-    result["next_actions"] = _workflow_next_actions(tool_name, result)
+    # The conversation owns the recommendation. Tool cards may offer one
+    # directly related continuation, never a competing menu of actions.
+    result["next_actions"] = _workflow_next_actions(tool_name, result)[:1]
     return result
 
 
@@ -3419,6 +3423,87 @@ _register(
         "required": ["question"],
     },
     handler=_passthrough,
+)
+
+
+_REVIEW_ACTIONS = {
+    "add_question",
+    "add_priority",
+    "add_commitment",
+    "add_note",
+    "mark_item_discussed",
+    "mark_item_deferred",
+    "mark_item_done",
+    "record_outcome",
+}
+
+
+def _propose_review_action(params: dict, user_id: str | None = None) -> dict:
+    """Return a bounded proposal for explicit confirmation in the client.
+
+    This tool never writes review data. The browser renders a confirmation card
+    and uses the authenticated review API only after the user approves it.
+    """
+    action = str(params.get("action") or "").strip()
+    review_id = str(params.get("review_id") or "").strip()[:120]
+    if action not in _REVIEW_ACTIONS:
+        raise ValueError("unsupported review action")
+    if not review_id:
+        raise ValueError("review_id is required")
+
+    result: dict[str, Any] = {
+        "type": "review_action_proposal",
+        "action": action,
+        "review_id": review_id,
+    }
+    limits = {
+        "item_id": 120,
+        "title": 240,
+        "detail": 1200,
+        "due_at": 40,
+        "outcome_summary": 1200,
+        "reason": 400,
+    }
+    for key, limit in limits.items():
+        value = params.get(key)
+        if isinstance(value, str) and value.strip():
+            result[key] = value.strip()[:limit]
+    owner = str(params.get("owner_role") or "").strip()
+    if owner in {"client", "adviser", "shared"}:
+        result["owner_role"] = owner
+    if action.startswith("mark_item_") and not result.get("item_id"):
+        raise ValueError("item_id is required for an item status change")
+    return result
+
+
+_register(
+    name="propose_review_action",
+    description=(
+        "Prepare ONE user-confirmed change to the active wealth-review workspace. "
+        "Only call when ACTIVE WEALTH REVIEW CONTEXT is present and the user has "
+        "asked to capture, add, save, mark, defer, or record something. This tool "
+        "DOES NOT write data: it renders a confirmation card. Use the exact review_id "
+        "and item_id from context. Never invent IDs. Keep the title short and useful."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "action": {
+                "type": "string",
+                "enum": sorted(_REVIEW_ACTIONS),
+            },
+            "review_id": {"type": "string"},
+            "item_id": {"type": "string"},
+            "title": {"type": "string"},
+            "detail": {"type": "string"},
+            "owner_role": {"type": "string", "enum": ["client", "adviser", "shared"]},
+            "due_at": {"type": "string"},
+            "outcome_summary": {"type": "string"},
+            "reason": {"type": "string"},
+        },
+        "required": ["action", "review_id"],
+    },
+    handler=_propose_review_action,
 )
 
 

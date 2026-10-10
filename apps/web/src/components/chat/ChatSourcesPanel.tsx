@@ -13,10 +13,10 @@ import type { ChatSources } from "@/lib/chat-types";
  * footer notes how many came from general knowledge.
  */
 export function ChatSourcesPanel({ sources }: { sources: ChatSources }) {
-  const [open, setOpen] = useState(false);
   const syms = (sources?.symbols || []).filter((s) => sources.by_symbol?.[s]?.evidence_buckets?.total);
   const total = syms.reduce((n, s) => n + (sources.by_symbol[s]?.evidence_buckets?.total || 0), 0);
   const ungroundedCt = sources?.ungrounded_figure_count || 0;
+  const [open, setOpen] = useState(total > 0 && total <= 3);
   if (!total && ungroundedCt <= 0) return null;
 
   return (
@@ -35,7 +35,7 @@ export function ChatSourcesPanel({ sources }: { sources: ChatSources }) {
             aria-expanded={open}
           >
             <span style={{ fontSize: "0.7rem" }}>{open ? "▾" : "▸"}</span>
-            Sources ({total}) — what backs this
+            Evidence checked · {total} source{total === 1 ? "" : "s"}
           </button>
           {open && (
             <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 12 }}>

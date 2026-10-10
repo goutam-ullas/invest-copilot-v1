@@ -19,6 +19,10 @@ import {
 import type { WorkspaceDecisionCandidate } from "@/lib/workspaceOrganizer";
 import { useAuth } from "@/providers/AuthProvider";
 import { trackEvent } from "@/providers/PostHogProvider";
+import {
+  buildReviewAssistantContext,
+  type ReviewAssistantContext,
+} from "@/lib/reviewAssistantContext";
 
 
 type Props = {
@@ -26,6 +30,7 @@ type Props = {
   mode?: "prepare" | "followup";
   onExamine: (candidate: WorkspaceDecisionCandidate) => void;
   onAskDawo?: (prompt: string) => void;
+  onAssistantContextChange?: (context: ReviewAssistantContext | null) => void;
 };
 
 type ReviewProfile = {
@@ -57,7 +62,7 @@ function errorMessage(value: unknown): string {
   return "That did not save. Please try again.";
 }
 
-export function ReviewWorkspace({ candidates, mode = "prepare", onExamine, onAskDawo }: Props) {
+export function ReviewWorkspace({ candidates, mode = "prepare", onExamine, onAskDawo, onAssistantContextChange }: Props) {
   const { displayCurrency } = useAuth();
   const [workspace, setWorkspace] = React.useState<WealthReviewWorkspace | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -112,6 +117,17 @@ export function ReviewWorkspace({ candidates, mode = "prepare", onExamine, onAsk
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   React.useEffect(() => { void load(); }, [load]);
+
+  React.useEffect(() => {
+    const refresh = () => { void load(); };
+    window.addEventListener("wealth-review-updated", refresh);
+    return () => window.removeEventListener("wealth-review-updated", refresh);
+  }, [load]);
+
+  React.useEffect(() => {
+    onAssistantContextChange?.(buildReviewAssistantContext(workspace, mode));
+    return () => onAssistantContextChange?.(null);
+  }, [mode, onAssistantContextChange, workspace]);
 
   const active = workspace?.active_review ?? null;
   const followup = workspace?.followup_review ?? active;

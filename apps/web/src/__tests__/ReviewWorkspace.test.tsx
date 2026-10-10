@@ -115,6 +115,18 @@ describe("ReviewWorkspace", () => {
     })));
   });
 
+  it("publishes the active review as structured assistant context", async () => {
+    const onContext = vi.fn();
+    render(<ReviewWorkspace candidates={[candidate]} onExamine={vi.fn()} onAssistantContextChange={onContext} />);
+
+    await screen.findByRole("heading", { name: "November portfolio review" });
+    await waitFor(() => expect(onContext).toHaveBeenCalledWith(expect.objectContaining({
+      reviewId: "review_1",
+      adviserName: "Maya Chen",
+      mode: "prepare",
+    })));
+  });
+
   it("does not offer a dead Examine action for a priority that no longer resolves", async () => {
     client.getWealthReviewWorkspace.mockResolvedValue({
       ...payload(),

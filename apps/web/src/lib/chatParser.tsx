@@ -2,7 +2,8 @@ import React from "react";
 
 // ── Inline parser ──────────────────────────────────────────────────────────
 // Replaces the old parseBold(). Detects bold, colored percentages, verdict
-// badges, and dollar amounts in a single regex pass.
+// source tags, percentages, and dollar amounts in a single regex pass. Trade
+// verbs deliberately stay plain text: Dawo publishes research, not verdict CTAs.
 
 // Order matters: a markdown citation link [label](url) must be tried before the
 // bare citation-tag bracket so [Source · date](url) becomes a clickable pill,
@@ -11,19 +12,7 @@ import React from "react";
 // Source / Earlier — "LA verdict" kept for messages saved before the rename) or
 // contains the "·" separator the advisor uses in its tags.
 const INLINE_RE =
-  /(\*\*.*?\*\*)|\[([^\]\n]+?)\]\((https?:\/\/[^\s)]+?)\)|(\[(?:(?:Dawo Research|LA verdict|10-[KQ]|8-K|SEC|Source|Earlier)[^\]\n]*|[^\]\n]*·[^\]\n]*)\])|([+-]\d[\d,.]*%)|\b((?:STRONG )?(?:BUY|SELL|HOLD|TRIM|ADD))\b(?![a-z])|(\$[\d,]+(?:\.\d{1,2})?)/g;
-
-function verdictClass(v: string): string {
-  const lower = v.toLowerCase().replace(/\s+/g, "");
-  if (lower === "strongbuy") return "chatVerdict chatVerdict--strongbuy";
-  if (lower === "buy") return "chatVerdict chatVerdict--buy";
-  if (lower === "strongsell") return "chatVerdict chatVerdict--strongsell";
-  if (lower === "sell") return "chatVerdict chatVerdict--sell";
-  if (lower === "hold") return "chatVerdict chatVerdict--hold";
-  if (lower === "trim") return "chatVerdict chatVerdict--trim";
-  if (lower === "add") return "chatVerdict chatVerdict--add";
-  return "chatVerdict";
-}
+  /(\*\*.*?\*\*)|\[([^\]\n]+?)\]\((https?:\/\/[^\s)]+?)\)|(\[(?:(?:Dawo Research|LA verdict|10-[KQ]|8-K|SEC|Source|Earlier)[^\]\n]*|[^\]\n]*·[^\]\n]*)\])|([+-]\d[\d,.]*%)|(\$[\d,]+(?:\.\d{1,2})?)/g;
 
 export function parseInline(text: string): React.ReactNode {
   const parts: React.ReactNode[] = [];
@@ -37,7 +26,7 @@ export function parseInline(text: string): React.ReactNode {
       parts.push(text.slice(lastIndex, match.index));
     }
 
-    const [full, bold, linkLabel, linkUrl, citeTag, pct, verdict, dollar] = match;
+    const [full, bold, linkLabel, linkUrl, citeTag, pct, dollar] = match;
     const key = match.index;
 
     if (bold) {
@@ -67,12 +56,6 @@ export function parseInline(text: string): React.ReactNode {
       parts.push(
         <span key={key} className={isUp ? "chatPctUp" : "chatPctDown"}>
           {pct}
-        </span>
-      );
-    } else if (verdict) {
-      parts.push(
-        <span key={key} className={verdictClass(verdict)}>
-          {verdict}
         </span>
       );
     } else if (dollar) {

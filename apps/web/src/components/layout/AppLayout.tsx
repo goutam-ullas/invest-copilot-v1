@@ -65,6 +65,7 @@ import {
 } from "@/lib/decisionWorkspace";
 import type { PlanAssistantContext } from "@/components/plan/assistantContext";
 import { decisionContextAppliesToSymbol } from "@/lib/advisorContext";
+import type { ReviewAssistantContext } from "@/lib/reviewAssistantContext";
 // BetaWelcomeModal retired — Pro trial now auto-activated during onboarding
 
 export type Screen = HashScreen;
@@ -281,6 +282,7 @@ export function AppLayout() {
       : rightViewForHashState(_initialHashState, "portfolio") || "portfolio"
   );
   const [planAssistantContext, setPlanAssistantContext] = useState<PlanAssistantContext | null>(null);
+  const [reviewAssistantContext, setReviewAssistantContext] = useState<ReviewAssistantContext | null>(null);
   const [boardSymbol, setBoardSymbol] = useState<string | null>(null);
   // Pitch context carried into the desktop board (why_now/channel) so the deep
   // dive opens mid-thread referencing why the idea was surfaced.
@@ -1135,7 +1137,9 @@ export function AppLayout() {
     }
   }, [chatDrawerOpen, toggleChatDrawer, navigate, changeView, isDemoSession]);
 
-  const mobileAskPrompt = selectedSymbol ? `Ask about ${selectedSymbol.symbol}…`
+  const mobileAskPrompt = reviewAssistantContext
+    ? reviewAssistantContext.mode === "followup" ? "Ask about open follow-ups…" : "Ask about this review…"
+    : selectedSymbol ? `Ask about ${selectedSymbol.symbol}…`
     : compareSyms ? `Ask about ${compareSyms.join(" vs. ")}…`
     : screen === "updates" ? "Ask about today…"
     : screen === "portfolio" ? (rightView === "positions" ? "Ask about your positions…" : "Ask about your portfolio…")
@@ -1165,12 +1169,13 @@ export function AppLayout() {
     setMobileAskExpanded(false);
     sendMessage(text, {
       screen,
-      currentSymbol: selectedSymbol?.symbol ?? boardSymbol ?? activePlanAssistantContext?.symbol ?? undefined,
-      decisionContext: decisionContextForSymbol(selectedSymbol?.symbol ?? boardSymbol),
+      currentSymbol: reviewAssistantContext ? undefined : selectedSymbol?.symbol ?? boardSymbol ?? activePlanAssistantContext?.symbol ?? undefined,
+      decisionContext: reviewAssistantContext ? undefined : decisionContextForSymbol(selectedSymbol?.symbol ?? boardSymbol),
+      reviewContext: reviewAssistantContext ?? undefined,
     });
     trackEvent("chat_message_sent", { source: "mobile_inline_dock" });
     if (!chatDrawerOpen) toggleChatDrawer();
-  }, [mobileAskExpanded, mobileAskText, streaming, sendMessage, screen, selectedSymbol?.symbol, boardSymbol, activePlanAssistantContext?.symbol, decisionContextForSymbol, chatDrawerOpen, toggleChatDrawer, openMobileAskDock]);
+  }, [mobileAskExpanded, mobileAskText, streaming, sendMessage, screen, selectedSymbol?.symbol, boardSymbol, activePlanAssistantContext?.symbol, reviewAssistantContext, decisionContextForSymbol, chatDrawerOpen, toggleChatDrawer, openMobileAskDock]);
 
   const [brokerGateOpen, setBrokerGateOpen] = useState(false);
   const startBrokerRedirect = useCallback(async () => {
@@ -1233,10 +1238,12 @@ export function AppLayout() {
           onConnectBroker={handleConnectBroker}
           onAskDawo={(prompt) => sendMessage(prompt, {
             screen: "strategy",
-            currentSymbol: activePlanAssistantContext?.symbol ?? undefined,
-            decisionContext: activePlanAssistantContext ?? undefined,
+            currentSymbol: reviewAssistantContext ? undefined : activePlanAssistantContext?.symbol ?? undefined,
+            decisionContext: reviewAssistantContext ? undefined : activePlanAssistantContext ?? undefined,
+            reviewContext: reviewAssistantContext ?? undefined,
           })}
           onAssistantContextChange={setPlanAssistantContext}
+          onReviewAssistantContextChange={setReviewAssistantContext}
         />
       )}
       {screen === "portfolio" && (
@@ -1406,6 +1413,7 @@ export function AppLayout() {
             onChangeView={changeView}
             boardSymbol={boardSymbol}
             planAssistantContext={activePlanAssistantContext}
+            reviewAssistantContext={reviewAssistantContext}
             onCloseBoard={closeBoard}
           />
           </div>
@@ -1467,10 +1475,12 @@ export function AppLayout() {
                 onConnectBroker={handleConnectBroker}
                 onAskDawo={(prompt) => sendMessage(prompt, {
                   screen: "strategy",
-                  currentSymbol: activePlanAssistantContext?.symbol ?? undefined,
-                  decisionContext: activePlanAssistantContext ?? undefined,
+                  currentSymbol: reviewAssistantContext ? undefined : activePlanAssistantContext?.symbol ?? undefined,
+                  decisionContext: reviewAssistantContext ? undefined : activePlanAssistantContext ?? undefined,
+                  reviewContext: reviewAssistantContext ?? undefined,
                 })}
                 onAssistantContextChange={setPlanAssistantContext}
+                onReviewAssistantContextChange={setReviewAssistantContext}
               />
             )}
             {rightView === "portfolio" && (
@@ -1736,6 +1746,7 @@ export function AppLayout() {
           onNavigate={(s) => { navigate(s); toggleChatDrawer(); }}
           onClose={toggleChatDrawer}
           planAssistantContext={activePlanAssistantContext}
+          reviewAssistantContext={reviewAssistantContext}
         />
       </div>
 

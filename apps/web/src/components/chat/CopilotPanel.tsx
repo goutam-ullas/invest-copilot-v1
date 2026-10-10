@@ -19,6 +19,7 @@ import { SensitivityCard, ReverseDcfCard, BatchWhatIfCard, SweepCard } from "./A
 import { PlanCard } from "./PlanCard";
 import { SynthesisCard } from "./SynthesisCard";
 import { AskUserCard } from "./AskUserCard";
+import { ReviewActionCard } from "./ReviewActionCard";
 import { NextActionsBar } from "./NextActionsBar";
 import { contextualSuggestions } from "./contextualSuggestions";
 import { EmptyState, type TodayInsight } from "./EmptyState";
@@ -33,6 +34,10 @@ import {
   decisionContextSummary,
   normalizeDecisionAssistantContext,
 } from "@/lib/advisorContext";
+import {
+  reviewContextSummary,
+  type ReviewAssistantContext,
+} from "@/lib/reviewAssistantContext";
 
 // Phase 8.1 — names of the agentic structural tools. These don't render
 // as generic "Running ... ✓" rows; they render as dedicated cards or
@@ -42,6 +47,7 @@ const STRUCTURAL_TOOLS = new Set<string>([
   "update_plan_step",
   "finalize_analysis",
   "ask_user",
+  "propose_review_action",
 ]);
 // Subset that produces NO visible chat row at all — pure side-effect.
 const INVISIBLE_STRUCTURAL_TOOLS = new Set<string>(["update_plan_step"]);
@@ -84,6 +90,7 @@ type Props = {
   // empty state is pinned to one screen (Today) instead of the open view.
   emptyScreenOverride?: Screen;
   planAssistantContext?: PlanAssistantContext | null;
+  reviewAssistantContext?: ReviewAssistantContext | null;
 };
 
 // Concise single-line prompts — the previous dual-example strings
@@ -106,6 +113,15 @@ function planPlaceholder(context?: PlanAssistantContext | null): string {
   if (context?.stage === "tracking") return `What should reopen this${symbol} decision?`;
   if (context?.focusTaxCostMap) return "What would trimming this cost?";
   return "Set a rule, price the move";
+}
+
+function reviewPlaceholder(context: ReviewAssistantContext): string {
+  if (context.mode === "followup") return "Ask about an open follow-up";
+  if (context.proposals.some((proposal) => proposal.verificationStatus !== "verified" || proposal.unresolved)) {
+    return "Ask what still needs verifying";
+  }
+  if (context.summary.openQuestions > 0) return "Ask about your review questions";
+  return "Ask about this wealth review";
 }
 
 // 2026-05-15 (Phase 8.1 Day 4) — QUICK_ACTIONS + DEMO_QUICK_ACTIONS
@@ -167,6 +183,7 @@ const TOOL_LABELS: Record<string, string> = {
   // Agent tools
   create_finding: "Creating finding",
   propose_change: "Proposing change",
+  propose_review_action: "Preparing a review update",
   conclude_investigation: "Wrapping up",
 };
 function toolLabel(raw: string): string {
@@ -417,7 +434,7 @@ function deriveTodayInsight(b: _BriefLite | null | undefined): TodayInsight | nu
   return { text: "Quiet on your holdings — a good day to look at what you're missing.", items: [], kind: "quiet" };
 }
 
-export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate, onClose, initialShowSessions, showSessions: showSessionsControlled, onSetShowSessions, metrics, expanded, onToggleExpand, onSetGoal, onImportCsv, rightView, onChangeView, boardSymbol, emptyScreenOverride, planAssistantContext }: Props) {
+export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate, onClose, initialShowSessions, showSessions: showSessionsControlled, onSetShowSessions, metrics, expanded, onToggleExpand, onSetGoal, onImportCsv, rightView, onChangeView, boardSymbol, emptyScreenOverride, planAssistantContext, reviewAssistantContext }: Props) {
   const {
     messages, streaming, thinking, thinkingSlow, thinkingText, streamError,
     sendMessage, steerMessage, addLocalMessage, stopStreaming, retryLastMessage, setArtifact,
@@ -547,10 +564,15 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
   // Derive current symbol — activeSymbol (from AppLayout's selectedSymbol)
   // takes priority over the artifact, since it reflects what's actually
   // visible in the center panel.
+  const artifactCanLead = !reviewAssistantContext && (
+    rightView === "board" || screen === "research" || emptyScreenOverride === "research"
+  );
   const currentSymbolForChat =
-    activeSymbol
+    reviewAssistantContext
+      ? null
+      : activeSymbol
       ? activeSymbol.toUpperCase()
-      : artifact && artifact.type === "stock_research" && (artifact as any).symbol
+      : artifactCanLead && artifact && artifact.type === "stock_research" && (artifact as any).symbol
         ? String((artifact as any).symbol).toUpperCase()
         : null;
   const activeDecisionContext = useMemo(
@@ -561,6 +583,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
     ? activeDecisionContext
     : null;
   const decisionAnchor = decisionContextSummary(relevantDecisionContext);
+  const reviewAnchor = reviewContextSummary(reviewAssistantContext);
 
   // Auto-promote whitelisted tool results to the working surface (right panel),
   // once each. Desktop only — mobile has no side panel, results stay inline.
@@ -636,14 +659,15 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       sendMessage(text, {
         ...extra,
         screen,
-        currentSymbol: currentSymbolForChat ?? relevantDecisionContext?.symbol ?? undefined,
-        decisionContext: relevantDecisionContext ?? undefined,
+        currentSymbol: reviewAssistantContext ? undefined : currentSymbolForChat ?? relevantDecisionContext?.symbol ?? undefined,
+        decisionContext: reviewAssistantContext ? undefined : relevantDecisionContext ?? undefined,
+        reviewContext: reviewAssistantContext ?? undefined,
         // M2.1 — attach the parsed file (if any) as context for this message.
         documentContext: attachedDoc?.text,
       });
       if (attachedDoc) setAttachedDoc(null);
     },
-    [sendMessage, screen, currentSymbolForChat, relevantDecisionContext, attachedDoc],
+    [sendMessage, screen, currentSymbolForChat, relevantDecisionContext, reviewAssistantContext, attachedDoc],
   );
 
   // Wire palette select handler now that sendWithContext is available
@@ -1278,6 +1302,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
             updatesInsight={todayInsight}
             todaySnapshot={todaySnapshot}
             planAssistantContext={planAssistantContext}
+            reviewAssistantContext={reviewAssistantContext}
             onOpenToday={() => onNavigate("updates")}
             onSend={(msg) => { sendWithContext(msg); setChatSendCount((c) => c + 1); }}
             onUpload={() => fileInputRef.current?.click()}
@@ -1429,6 +1454,14 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                   key={m.id}
                   data={(m as any).result || {}}
                   onAnswer={(reply) => sendWithContext(reply)}
+                />
+              );
+            }
+            if (toolName === "propose_review_action") {
+              return (
+                <ReviewActionCard
+                  key={m.id}
+                  proposal={(m as any).result || {}}
                 />
               );
             }
@@ -2140,10 +2173,10 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       {/* "Dawo is working" banner removed — streaming is already visible
           in the message stream and stop button is in the input area. */}
 
-      {decisionAnchor && (
+      {(reviewAnchor || decisionAnchor) && (
         <div
           data-ask-dawo-context
-          aria-label={`Current decision: ${decisionAnchor}`}
+          aria-label={reviewAnchor ? `Current review: ${reviewAnchor}` : `Current decision: ${decisionAnchor}`}
           style={{
             display: "flex",
             alignItems: "center",
@@ -2157,9 +2190,15 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
           }}
         >
           <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--text-2)", fontWeight: 650 }}>
-            {decisionAnchor}
+            {reviewAnchor || decisionAnchor}
           </span>
-          {relevantDecisionContext?.missingData?.length ? (
+          {reviewAssistantContext
+            ? reviewAssistantContext.proposals.some((proposal) => proposal.verificationStatus !== "verified" || proposal.unresolved) && (
+              <span style={{ flexShrink: 0, color: "var(--tone-warn)", whiteSpace: "nowrap" }}>
+                Needs verification
+              </span>
+            )
+            : relevantDecisionContext?.missingData?.length ? (
             <span style={{ flexShrink: 0, color: "var(--tone-warn)", whiteSpace: "nowrap" }}>
               {relevantDecisionContext.missingData.length} data {relevantDecisionContext.missingData.length === 1 ? "gap" : "gaps"}
             </span>
@@ -2167,7 +2206,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
         </div>
       )}
 
-      <div className="copilotChips">
+      {messages.length > 0 && <div className="copilotChips">
         {contextualSuggestions({
           screen:
             emptyScreenOverride ? emptyScreenOverride
@@ -2192,6 +2231,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
           streaming,
           lastToolResults: lastToolResultsMap,
           planAssistantContext,
+          reviewAssistantContext,
         }).map((a) => (
           <button
             key={a.label}
@@ -2202,7 +2242,7 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
             {uploading && a.action === "upload" ? "Uploading..." : a.label}
           </button>
         ))}
-      </div>
+      </div>}
 
       {/* Hidden file input */}
       <input
@@ -2399,7 +2439,9 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
                     : "Dawo is replying — click ◼ to stop, or wait to send a follow-up")
                 : currentSymbolForChat
                   ? `Ask about ${currentSymbolForChat} — 'Is it fairly valued?' or 'What's the risk?'`
-                  : (rightView === "plan" || screen === "strategy") ? planPlaceholder(planAssistantContext) : PLACEHOLDERS[screen]
+                  : reviewAssistantContext
+                    ? reviewPlaceholder(reviewAssistantContext)
+                    : (rightView === "plan" || screen === "strategy") ? planPlaceholder(planAssistantContext) : PLACEHOLDERS[screen]
             }
             value={input}
             onChange={handleInputChange}
@@ -2449,16 +2491,19 @@ export function CopilotPanel({ screen, activeSymbol, onOpenResearch, onNavigate,
       {/* ── Usage counter (Starter only) ─────────────────────── */}
       {/* The depth toggle, the standalone "/" hint, and the persistent tool-
           shortcut pill row all moved into the "+" composer menu (2026-06-26).
-          Render the meta row only when there's something to show so non-Starter
-          users don't get an empty bar. */}
-      {isStarter && chatUsage && (
-        <div className="copilotInputMeta">
+          The compact boundary now lives here once instead of being repeated in
+          every assistant answer; Starter usage shares the same quiet row. */}
+      <div className="copilotInputMeta">
+        <span style={{ color: "var(--muted)", fontSize: "0.66rem" }}>
+          Research, not advice. You decide.
+        </span>
+        {isStarter && chatUsage && (
           <div className="copilotUsage">
             {chatUsage.remaining} of {chatUsage.limit} left{" "}
             <a href="/pricing" className="copilotUsageUpgrade">Upgrade</a>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* ── Action Picker (one of: stress/whatif/forensics) ─── */}
       {openAction && (

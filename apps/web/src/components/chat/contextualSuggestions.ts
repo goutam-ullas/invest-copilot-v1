@@ -9,6 +9,7 @@
  */
 
 import type { PlanAssistantContext } from "@/components/plan/assistantContext";
+import type { ReviewAssistantContext } from "@/lib/reviewAssistantContext";
 
 export type SuggestionChip = {
   label: string;
@@ -32,6 +33,7 @@ export type SuggestionContext = {
   streaming?: boolean;
   lastToolResults?: Map<string, Record<string, unknown>>;
   planAssistantContext?: PlanAssistantContext | null;
+  reviewAssistantContext?: ReviewAssistantContext | null;
 };
 
 // ─── Demo chips — sample portfolio, no real entities ────────────────
@@ -322,6 +324,48 @@ function decisionQuestionChips(context: PlanAssistantContext): SuggestionChip[] 
   return chips.slice(0, 5);
 }
 
+function reviewChips(context: ReviewAssistantContext): SuggestionChip[] {
+  const openQuestion = context.items.find((item) => item.type === "question" && item.status === "open");
+  const openCommitment = context.items.find((item) => item.type === "commitment" && item.status === "open");
+  const unresolvedProposal = context.proposals.find((proposal) => (
+    proposal.verificationStatus !== "verified" || Boolean(proposal.unresolved)
+  ));
+
+  if (context.mode === "followup") {
+    const chips: SuggestionChip[] = [];
+    if (openCommitment) {
+      chips.push({
+        label: "Check the next follow-up",
+        message: `Help me close this review follow-up: ${openCommitment.title}. Tell me what is known, what is still missing, and the single next step.`,
+      });
+    }
+    chips.push(
+      { label: "What remains open?", message: "Summarize the unresolved commitments and adviser follow-ups from this wealth review. Rank them by urgency and tell me the next useful action." },
+      { label: "Prepare the next review", message: "Which unresolved outcome from the last review should become the first agenda item for the next one, and why?" },
+    );
+    return chips.slice(0, 3);
+  }
+
+  const chips: SuggestionChip[] = [];
+  if (unresolvedProposal) {
+    chips.push({
+      label: "Verify the proposal",
+      message: `Examine ${unresolvedProposal.title}. Separate what the document states, what Dawo can verify, and what I still need to ask my adviser.`,
+    });
+  }
+  if (openQuestion) {
+    chips.push({
+      label: "Sharpen my top question",
+      message: `Help me prepare this review question: ${openQuestion.title}. Show the evidence behind it and draft the clearest version to ask my adviser.`,
+    });
+  }
+  chips.push({
+    label: "Brief me for the review",
+    message: "Brief me for this wealth review. Lead with the most important portfolio issue, then the questions I need answered and what remains unverified.",
+  });
+  return chips.slice(0, 3);
+}
+
 function opportunitiesChips(holdings: Holding[]): SuggestionChip[] {
   const top = topHoldingsByWeight(holdings, 1)[0];
   const chips: SuggestionChip[] = [];
@@ -536,6 +580,8 @@ export function contextualSuggestions(ctx: SuggestionContext): SuggestionChip[] 
   if (ctx.streaming && mc > 0) {
     return [];
   }
+
+  if (ctx.reviewAssistantContext) return reviewChips(ctx.reviewAssistantContext);
 
   // A decision opened from Portfolio remains the subject while the investor
   // verifies its Research or Watch state. An unrelated symbol page still gets

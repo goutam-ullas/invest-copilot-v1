@@ -81,6 +81,7 @@ import { percentagePointsToFraction } from "@/lib/weightUnits";
 import type { ResearchContext } from "@/lib/researchContext";
 import { DecisionRecordsSurface } from "@/components/screens/OpportunitiesScreen";
 import { ReviewWorkspace } from "@/components/review/ReviewWorkspace";
+import type { ReviewAssistantContext } from "@/lib/reviewAssistantContext";
 import {
   clearDecisionWorkspace,
   readDecisionWorkspace,
@@ -408,12 +409,14 @@ export function PlanScreen({
   onConnectBroker,
   onAskDawo,
   onAssistantContextChange,
+  onReviewAssistantContextChange,
 }: {
   onOpenResearch?: (symbol: string, context?: ResearchContext) => void;
   onUploadCSV?: () => void;
   onConnectBroker?: () => void;
   onAskDawo?: (prompt: string) => void;
   onAssistantContextChange?: (context: PlanAssistantContext) => void;
+  onReviewAssistantContextChange?: (context: ReviewAssistantContext | null) => void;
 }) {
   const { isDemoSession, displayCurrency, locale } = useAuth();
   const {
@@ -1400,6 +1403,7 @@ export function PlanScreen({
             candidates={decisionCandidates}
             onExamine={handleDecisionCandidateSelect}
             onAskDawo={onAskDawo}
+            onAssistantContextChange={onReviewAssistantContextChange}
           />
           <DecisionRecordsSurface onOpenResearch={(symbol) => onOpenResearch?.(symbol)} />
         </div>
@@ -1426,6 +1430,7 @@ export function PlanScreen({
             candidates={decisionCandidates}
             onExamine={handleDecisionCandidateSelect}
             onAskDawo={onAskDawo}
+            onAssistantContextChange={onReviewAssistantContextChange}
           />
         </div>
       </Frame>

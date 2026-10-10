@@ -16,6 +16,8 @@ import { usePanelCommand } from "@/providers/PanelCommandProvider";
 import { trackEvent } from "@/providers/PostHogProvider";
 import { fallbackMessageForContext } from "@/lib/chatFallback";
 import type { DecisionAssistantContext } from "@/lib/advisorContext";
+import type { ReviewAssistantContext } from "@/lib/reviewAssistantContext";
+import { extractSuggestions, FIRST_RESPONSE_TIMEOUT_MS, matchesToolInvocation } from "@/lib/chatStreamUtils";
 
 type ChatSendOptions = {
   hidden?: boolean;
@@ -26,6 +28,7 @@ type ChatSendOptions = {
   greeting?: boolean;
   documentContext?: string;
   decisionContext?: DecisionAssistantContext;
+  reviewContext?: ReviewAssistantContext;
 };
 
 function genId() {
@@ -85,16 +88,6 @@ function normalizeServerMessage(m: any): UnifiedMessage {
       error: m.content || "",
     };
   return { ...base, type: "user" as const, content: m.content || "" };
-}
-
-// ── Parse [SUGGEST: ...] markers from text ───────────────────────────────
-function extractSuggestions(text: string): { cleanText: string; suggestions: string[] } {
-  const suggestions: string[] = [];
-  const cleanText = text.replace(/\[SUGGEST:\s*([^\]]+)\]/g, (_, q) => {
-    suggestions.push(q.trim());
-    return "";
-  }).trim();
-  return { cleanText, suggestions };
 }
 
 type ChatContextValue = {
@@ -567,8 +560,18 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           { id: genId(), type: "suggestions" as const, items: ["Retry deeper analysis"], ts: Date.now() },
         ]);
         trackEvent("analyst_fallback_shown", { reason: "first_answer_timeout", screen: opts?.screen || "unknown" });
-      }, 15_000);
+      }, FIRST_RESPONSE_TIMEOUT_MS);
       firstAnswerTimerRef.current = firstAnswerTimer;
+      const markResponseActivity = (hideThinking = true) => {
+        responseStarted = true;
+        window.clearTimeout(firstAnswerTimer);
+        if (firstAnswerTimerRef.current === firstAnswerTimer) firstAnswerTimerRef.current = null;
+        if (hideThinking) setThinking(false);
+        if (hideThinking && thinkingTimerRef.current) {
+          clearTimeout(thinkingTimerRef.current);
+          thinkingTimerRef.current = null;
+        }
+      };
 
       const history = messages
         .filter((m) => m.type === "user" || (m.type === "assistant" && !m.streaming))
@@ -580,6 +583,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         currentSessionId,
         // onToolStart
         (tool, id) => {
+          markResponseActivity();
           // Flush accumulated text before tool card
           if (textAccumRef.current.trim()) {
             const { cleanText, suggestions } = extractSuggestions(textAccumRef.current);
@@ -596,6 +600,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         },
         // onToolComplete
         (tool, id, result, summary) => {
+          markResponseActivity();
           // Phase 8.1 — structural agentic tools drive PlanContext side
           // effects. Frontend renders dedicated cards (PlanCard /
           // SynthesisCard) for the visible ones; update_plan_step is
@@ -662,7 +667,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
             // structural-tool payload. The card just won't update.
           }
           setMessages((prev) => prev.map((m) =>
-            m.type === "tool_start" && (m as any).tool === tool
+            matchesToolInvocation(m, tool, id)
               ? { id: m.id, type: "tool_complete" as const, tool, toolId: id, result, summary, ts: Date.now() }
               : m
           ));
@@ -719,8 +724,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         },
         // onToolError
         (tool, id, error) => {
+          markResponseActivity();
           setMessages((prev) => prev.map((m) =>
-            m.type === "tool_start" && (m as any).tool === tool
+            matchesToolInvocation(m, tool, id)
               ? { id: m.id, type: "tool_error" as const, tool, toolId: id, error, ts: Date.now() }
               : m
           ));
@@ -728,11 +734,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         // onToken — accumulate in ref, flush to state via rAF for smooth streaming
         (token) => {
           if (requestSettled) return;
-          responseStarted = true;
-          window.clearTimeout(firstAnswerTimer);
-          firstAnswerTimerRef.current = null;
-          setThinking(false);
-          if (thinkingTimerRef.current) { clearTimeout(thinkingTimerRef.current); thinkingTimerRef.current = null; }
+          markResponseActivity();
           textAccumRef.current += token;
           // Create assistant message on first token (synchronous to avoid flicker)
           if (!assistantMsgId) {
@@ -839,17 +841,19 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         onFindingsUpdateCb || undefined,
         // onThinking — accumulate extended thinking text from Claude
         (text: string) => {
+          markResponseActivity(false);
           setThinkingText((prev) => prev + text);
         },
         opts?.depth,
         undefined, // accountId — auto-read from localStorage inside streamAnalysis
-        opts?.screen || opts?.currentSymbol || opts?.greeting || opts?.documentContext || opts?.decisionContext
+        opts?.screen || opts?.currentSymbol || opts?.greeting || opts?.documentContext || opts?.decisionContext || opts?.reviewContext
           ? {
               screen: opts?.screen,
               currentSymbol: opts?.currentSymbol,
               greeting: opts?.greeting,
               documentContext: opts?.documentContext,
               decisionContext: opts?.decisionContext,
+              reviewContext: opts?.reviewContext,
             }
           : undefined,
         // onSources — attach the verdict-backed evidence trail to the current
@@ -867,6 +871,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         // currently no-ops on the client (the steered row renders optimistically).
         (event: any) => {
           if (event?.type === "stream_id" && event.id) {
+            markResponseActivity(false);
             streamIdRef.current = String(event.id);
           }
         },

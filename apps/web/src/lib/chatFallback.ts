@@ -1,4 +1,7 @@
-export function fallbackMessageForContext(opts?: { screen?: string; currentSymbol?: string }): string {
+export function fallbackMessageForContext(opts?: { screen?: string; currentSymbol?: string; reviewContext?: unknown }): string {
+  if (opts?.reviewContext) {
+    return "I couldn't complete that review check. Your agenda, proposal, and follow-ups are unchanged; retry when you're ready and I will continue from the active review rather than fill the gap with an unsupported answer.";
+  }
   if (opts?.screen === "strategy" || opts?.screen === "plan") {
     return "I couldn't complete the deeper explanation in time. The live decision brief is still computed from your current portfolio inputs: confirm the decision scope, capital affected, tax coverage, and research read before you price or save the route.";
   }

@@ -4,6 +4,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { portfolioImportCsv } from "@/lib/client";
 import type { Screen } from "@/components/layout/AppLayout";
 import type { PlanAssistantContext } from "@/components/plan/assistantContext";
+import type { ReviewAssistantContext } from "@/lib/reviewAssistantContext";
 
 type Holding = { symbol: string; sector?: string; weight?: number | null };
 
@@ -45,6 +46,7 @@ type Props = {
   todaySnapshot?: { pulse?: string; headline?: string; mover?: { symbol?: string; change_pct?: number } | null; atRisk: number } | null;
   /** Plan tab: lets the empty-state cards follow the stage the user is actually on. */
   planAssistantContext?: PlanAssistantContext | null;
+  reviewAssistantContext?: ReviewAssistantContext | null;
   onOpenToday?: () => void;
   onSend: (message: string) => void;
   onUpload: () => void;
@@ -88,6 +90,31 @@ function biggestSector(holdings: Holding[]): { name: string; pct: number } | nul
 
 function buildCards(props: Props): { heading: string; cards: Card[] } {
   const { screen, holdings, hasPortfolio, updatesInsight } = props;
+
+  if (props.reviewAssistantContext) {
+    const review = props.reviewAssistantContext;
+    const question = review.items.find((item) => item.type === "question" && item.status === "open");
+    const commitment = review.items.find((item) => item.type === "commitment" && item.status === "open");
+    const proposal = review.proposals.find((item) => item.verificationStatus !== "verified" || item.unresolved);
+    if (review.mode === "followup") {
+      return {
+        heading: review.summary.openCommitments > 0 ? "Close what was agreed" : "Carry the review forward",
+        cards: [
+          ...(commitment ? [{ icon: "M5 13l4 4L19 7", label: "Check the next follow-up", subtitle: commitment.title, message: `Help me close this review follow-up: ${commitment.title}. Tell me what is known, what is still missing, and the single next step.` }] : []),
+          { icon: "M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z", label: "Summarize what remains", subtitle: "Open commitments and adviser answers", message: "Summarize the unresolved commitments and adviser follow-ups from this wealth review. Rank them by urgency and tell me the next useful action." },
+          { icon: "M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z", label: "Prepare the next review", subtitle: "Carry unresolved work into the agenda", message: "Which unresolved outcome from the last review should become the first agenda item for the next one, and why?" },
+        ].slice(0, 3),
+      };
+    }
+    return {
+      heading: "Make the review count",
+      cards: [
+        ...(proposal ? [{ icon: "M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z", label: "Verify the proposal", subtitle: "Claims, evidence, and missing inputs", message: `Examine ${proposal.title}. Separate what the document states, what Dawo can verify, and what I still need to ask my adviser.` }] : []),
+        ...(question ? [{ icon: "M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z", label: "Sharpen my top question", subtitle: question.title, message: `Help me prepare this review question: ${question.title}. Show the evidence behind it and draft the clearest version to ask my adviser.` }] : []),
+        { icon: "M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z", label: "Brief me for the review", subtitle: "Priorities, questions, and unknowns", message: "Brief me for this wealth review. Lead with the most important portfolio issue, then the questions I need answered and what remains unverified." },
+      ].slice(0, 3),
+    };
+  }
 
   // Demo runs the same per-tab logic as a signed-in session — the sample
   // portfolio (holdings populated, hasPortfolio true) drives the cards. The
@@ -360,7 +387,7 @@ export function EmptyState(props: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const { heading, cards } = useMemo(() => buildCards(props), [
-    props.screen, props.currentSymbol, props.holdings, props.hasPortfolio, props.isDemoSession, props.updatesInsight, props.planAssistantContext,
+    props.screen, props.currentSymbol, props.holdings, props.hasPortfolio, props.isDemoSession, props.updatesInsight, props.planAssistantContext, props.reviewAssistantContext,
   ]);
 
   const handleFile = useCallback(async (file: File) => {
