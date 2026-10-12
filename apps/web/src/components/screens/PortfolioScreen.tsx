@@ -37,7 +37,11 @@ import { ManualConcentrationCheck } from "@/components/activation/ManualConcentr
 import { AnalysisTerminal } from "@/components/screens/AnalysisTerminal";
 import { PerformanceSection } from "@/components/portfolio/PerformanceSection";
 import { buildWorkspaceOrganization, type WorkspaceDecisionCandidate } from "@/lib/workspaceOrganizer";
-import { applyDecisionPreferences, useWorkspacePreferences } from "@/lib/useWorkspacePreferences";
+import {
+  applyDecisionPreferences,
+  resolveVisibleDecisionCandidate,
+  useWorkspacePreferences,
+} from "@/lib/useWorkspacePreferences";
 import { clearDemoHandoff, readDemoHandoff, type DemoHandoff } from "@/lib/demoHandoff";
 import { rememberDecisionWorkspace } from "@/lib/decisionWorkspace";
 import { fmtCurrencyCompact } from "@/lib/format";
@@ -360,6 +364,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [reviewAgendaCandidateIds, setReviewAgendaCandidateIds] = useState<Set<string>>(() => new Set());
   const [reviewWorkspaceAvailable, setReviewWorkspaceAvailable] = useState<boolean | null>(null);
   const [reviewAgendaSavingId, setReviewAgendaSavingId] = useState<string | null>(null);
+  const [examinedDecisionCandidateId, setExaminedDecisionCandidateId] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -1184,10 +1189,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     const availableIds = new Set(rawDecisionCandidates.map((candidate) => candidate.id));
     return preferences.hiddenDecisionCandidateIds.filter((id) => availableIds.has(id)).length;
   })();
-  const activeDecisionCandidate =
-    decisionCandidates.find((candidate) => candidate.id === preferences.activeDecisionCandidateId)
-    ?? decisionCandidates[0]
-    ?? null;
+  const activeDecisionCandidate = resolveVisibleDecisionCandidate(
+    decisionCandidates,
+    preferences.activeDecisionCandidateId,
+    examinedDecisionCandidateId,
+  );
 
   // ── Empty state for new users with no holdings ────────────────────────
   // `auto` flag distinguishes the silent first-visit preload from the
@@ -1574,6 +1580,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
     });
   };
   const exploreDecisionCandidate = (candidate: WorkspaceDecisionCandidate) => {
+    setExaminedDecisionCandidateId(candidate.id);
     rememberPortfolioDecisionCandidate(candidate);
     try {
       trackEvent("portfolio_decision_candidate_explored", {
@@ -1783,7 +1790,10 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
             onSelect={exploreDecisionCandidate}
             onPin={(candidate) => pinDecisionCandidate(candidate.id)}
             onUnpin={(candidate) => unpinDecisionCandidate(candidate.id)}
-            onHide={(candidate) => hideDecisionCandidate(candidate.id)}
+            onHide={(candidate) => {
+              if (examinedDecisionCandidateId === candidate.id) setExaminedDecisionCandidateId(null);
+              hideDecisionCandidate(candidate.id);
+            }}
             onRestore={showAllDecisionCandidates}
             onAsk={askDecisionCandidate}
             detail={activeDecisionCandidate ? (

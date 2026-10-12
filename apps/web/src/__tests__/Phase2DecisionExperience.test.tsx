@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { RevisitTriggerCenter } from "@/components/portfolio/RevisitTriggerCenter";
 import { buildPlanDecisionImpact } from "@/components/plan/PlanDecisionImpact";
 import { rememberDecisionWorkspace } from "@/lib/decisionWorkspace";
+import { resolveVisibleDecisionCandidate } from "@/lib/useWorkspacePreferences";
 import { buildWorkspaceOrganization } from "@/lib/workspaceOrganizer";
 
 function installLocalStorage() {
@@ -92,6 +93,17 @@ describe("Phase 2 decision experience", () => {
 
     const meta = workspace.decisions.candidates.find((candidate) => candidate.id === "single:META");
     expect(meta?.evidence).toContainEqual(expect.objectContaining({ label: "Route data", value: "Lots visible" }));
+  });
+
+  it("does not let a stale lower-ranked selection skip the visible priorities", () => {
+    const candidates = [1, 2, 3, 4, 5].map((rank) => ({
+      id: `priority-${rank}`,
+      score: 100 - rank,
+    })) as any;
+
+    expect(resolveVisibleDecisionCandidate(candidates, "priority-5", null)?.id).toBe("priority-1");
+    expect(resolveVisibleDecisionCandidate(candidates, "priority-2", null)?.id).toBe("priority-2");
+    expect(resolveVisibleDecisionCandidate(candidates, "priority-5", "priority-5")?.id).toBe("priority-5");
   });
 
   it("describes missing evidence in investor language", () => {

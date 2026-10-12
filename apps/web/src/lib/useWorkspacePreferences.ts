@@ -152,6 +152,21 @@ export function applyDecisionPreferences(
     .map((candidate, index) => ({ ...candidate, default: index === 0 }));
 }
 
+export function resolveVisibleDecisionCandidate(
+  candidates: WorkspaceDecisionCandidate[],
+  persistedId: string | null,
+  explicitlySelectedId: string | null,
+  visibleCount = 3,
+): WorkspaceDecisionCandidate | null {
+  const explicit = explicitlySelectedId
+    ? candidates.find((candidate) => candidate.id === explicitlySelectedId)
+    : null;
+  if (explicit) return explicit;
+
+  const visible = candidates.slice(0, visibleCount);
+  return visible.find((candidate) => candidate.id === persistedId) ?? visible[0] ?? null;
+}
+
 function normalize(value: Partial<WorkspacePreferences> | null | undefined): WorkspacePreferences {
   return {
     pinnedHealthMetric: value?.pinnedHealthMetric ?? null,
