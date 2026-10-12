@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from app.migrations.runner import run_migrations
-from app.engines.demo_seeder import TEMPLATES, seed_demo_portfolio
+from app.engines.demo_seeder import TEMPLATES, _DEMO_LOT_TRANCHES, seed_demo_portfolio
 
 
 @pytest.fixture
@@ -32,7 +32,7 @@ def test_seed_creates_positions(db_engine, monkeypatch):
 
     with db_engine.connect() as conn:
         rows = conn.execute(
-            text("SELECT symbol, qty, avg_cost FROM portfolio_positions WHERE user_id = :uid"),
+            text("SELECT symbol, qty, avg_cost, mkt_price, mkt_value FROM portfolio_positions WHERE user_id = :uid"),
             {"uid": "demo-test-user"},
         ).fetchall()
     assert len(rows) == 9
@@ -43,6 +43,60 @@ def test_seed_creates_positions(db_engine, monkeypatch):
     assert "NVDA" in symbols
     assert "TSM" in symbols
     assert "UBER" in symbols                                   # 2026-09-13: the marketplace name beside the chip names
+    assert all(float(row[3]) > 0 for row in rows)
+    assert all(float(row[4]) == pytest.approx(float(row[1]) * float(row[3])) for row in rows)
+
+
+def test_seed_creates_complete_lot_history(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.demo_seeder.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.demo_seeder.DEMO_MODE_ENABLED", True)
+    result = seed_demo_portfolio("demo-test-user")
+
+    assert result["ok"] is True
+    assert result["lots"] == {
+        "count": len(TEMPLATES["tech_heavy"]) * len(_DEMO_LOT_TRANCHES),
+        "symbols": len(TEMPLATES["tech_heavy"]),
+        "coverage": 1.0,
+    }
+
+    with db_engine.connect() as conn:
+        lots = conn.execute(
+            text("""
+                SELECT symbol, qty, price, trade_date, notes, source, remaining_qty
+                FROM portfolio_lots
+                WHERE user_id = :uid
+                ORDER BY symbol, trade_date
+            """),
+            {"uid": "demo-test-user"},
+        ).mappings().all()
+
+    assert len(lots) == len(TEMPLATES["tech_heavy"]) * len(_DEMO_LOT_TRANCHES)
+    assert {row["symbol"] for row in lots} == {h["symbol"] for h in TEMPLATES["tech_heavy"]}
+    assert {row["source"] for row in lots} == {"demo"}
+    assert all(row["notes"].startswith("Illustrative sample transaction:") for row in lots)
+
+    for holding in TEMPLATES["tech_heavy"]:
+        symbol_lots = [row for row in lots if row["symbol"] == holding["symbol"]]
+        assert sum(float(row["remaining_qty"]) for row in symbol_lots) == pytest.approx(holding["qty"])
+        weighted_basis = sum(float(row["qty"]) * float(row["price"]) for row in symbol_lots)
+        assert weighted_basis / holding["qty"] == pytest.approx(holding["avg_cost"], abs=0.01)
+
+
+def test_seeded_lots_are_visible_to_tax_engine(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.demo_seeder.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.demo_seeder.DEMO_MODE_ENABLED", True)
+    monkeypatch.setattr("app.engines.tax_engine.get_engine", lambda: db_engine)
+    seed_demo_portfolio("demo-test-user")
+
+    from app.engines.tax_engine import compute_unrealized_gains
+
+    result = compute_unrealized_gains("demo-test-user")
+    assert result["ok"] is True
+    assert len(result["positions"]) == len(TEMPLATES["tech_heavy"]) * len(_DEMO_LOT_TRANCHES)
+    assert {lot["symbol"] for lot in result["positions"]} == {
+        holding["symbol"] for holding in TEMPLATES["tech_heavy"]
+    }
+    assert {lot["term"] for lot in result["positions"]} == {"short", "long"}
 
 
 def test_seed_creates_insight(db_engine, monkeypatch):

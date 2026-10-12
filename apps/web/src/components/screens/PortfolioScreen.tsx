@@ -356,7 +356,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
   const [bulkSaving, setBulkSaving] = useState(false);
   // Toast notification
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [taxSplitBySymbol, setTaxSplitBySymbol] = useState<Record<string, { st: number; lt: number }>>({});
+  const [taxSplitBySymbol, setTaxSplitBySymbol] = useState<Record<string, { st: number; lt: number; count: number }>>({});
   const [reviewAgendaCandidateIds, setReviewAgendaCandidateIds] = useState<Set<string>>(() => new Set());
   const [reviewWorkspaceAvailable, setReviewWorkspaceAvailable] = useState<boolean | null>(null);
   const [reviewAgendaSavingId, setReviewAgendaSavingId] = useState<string | null>(null);
@@ -610,19 +610,25 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
           );
         }
 
-        // Non-blocking: load tax lot split for ST/LT display (Pro only)
-        if (isPro) {
-          getTaxUnrealized().then(r => {
-            if (cancelled || !r?.positions) return;
-            const bySymbol: Record<string, { st: number; lt: number }> = {};
-            for (const lot of r.positions) {
-              const sym = lot.symbol;
-              if (!bySymbol[sym]) bySymbol[sym] = { st: 0, lt: 0 };
-              if (lot.term === "short") bySymbol[sym].st += lot.total_gain;
-              else bySymbol[sym].lt += lot.total_gain;
-            }
-            setTaxSplitBySymbol(bySymbol);
-          }).catch(() => {});
+        const applyTaxLots = (result: Awaited<ReturnType<typeof getTaxUnrealized>>) => {
+          if (cancelled || !result?.positions) return;
+          const bySymbol: Record<string, { st: number; lt: number; count: number }> = {};
+          for (const lot of result.positions) {
+            const sym = lot.symbol;
+            if (!bySymbol[sym]) bySymbol[sym] = { st: 0, lt: 0, count: 0 };
+            bySymbol[sym].count += 1;
+            if (lot.term === "short") bySymbol[sym].st += lot.total_gain;
+            else bySymbol[sym].lt += lot.total_gain;
+          }
+          setTaxSplitBySymbol(bySymbol);
+        };
+
+        // Demo sessions are entitled server-side even though they do not carry
+        // a visible paid subscription. Load their seeded lots as core portfolio
+        // data so the first priority never flashes a false missing-data warning.
+        const taxLotsPromise = (isPro || isDemoSession) ? getTaxUnrealized() : null;
+        if (taxLotsPromise && !isDemoSession) {
+          taxLotsPromise.then(applyTaxLots).catch(() => {});
         }
 
         const metricsPromise = portfolioMetrics(undefined, acct);
@@ -637,9 +643,11 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
         const coreResults = await Promise.allSettled([
           metricsPromise,
           enrichedPromise,
+          ...(isDemoSession && taxLotsPromise ? [taxLotsPromise] : []),
         ]);
         if (cancelled) return;
         if (coreResults[0].status === "fulfilled") setMetrics(coreResults[0].value);
+        if (coreResults[2]?.status === "fulfilled") applyTaxLots(coreResults[2].value);
         setMetricsReady(true);
 
         // Merge enriched holdings with positions day_change data. The positions
@@ -809,7 +817,7 @@ export function PortfolioScreen({ onOpenResearch, onOpenHoldingDetail, onUploadC
       }
     })();
     return () => { cancelled = true; };
-  }, [selectedAccount]);
+  }, [selectedAccount, isDemoSession, isPro]);
 
   // Lightweight re-fetch after add/edit/delete — avoids full page reload
   const refreshHoldings = useCallback(async () => {
@@ -2399,7 +2407,7 @@ function PortfolioActiveDecisionLens({
   totalValue: number;
   currency: string;
   locale: string;
-  taxSplitBySymbol?: Record<string, { st: number; lt: number }>;
+  taxSplitBySymbol?: Record<string, { st: number; lt: number; count?: number }>;
   risk?: any;
   rank: number;
   totalPriorities: number;

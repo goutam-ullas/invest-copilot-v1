@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
 
@@ -644,49 +644,79 @@ _DEMO_NOTE: dict = {
 }
 
 
-# Lot tranches as (share of the position, cost multiple vs average, days held).
+# Lot tranches as (share of the position, cost multiple vs average, days held,
+# description).
 # The cost multiples are chosen so the weighted average lands back on the
 # position's stated avg_cost — a demo whose lots contradict its own cost basis
 # would be visibly wrong on the first screen that adds them up.
 _DEMO_LOT_TRANCHES = (
-    (0.70, 0.70, 2100),   # long-held, well below average cost
-    (0.30, 1.70, 300),    # recent, above average, ~2 months from long-term
+    (0.50, 0.60, 2100, "Original position"),
+    (0.30, 1.20, 720, "Conviction add"),
+    (0.20, 1.70, 240, "Recent add"),
 )
 
 
-def _seed_demo_lots(conn, user_id: str, account_id: str, holdings: list[dict], now_iso: str) -> None:
-    """Give the demo portfolio a purchase history. Never raises."""
-    from datetime import timedelta
-
+def _seed_demo_lots(conn, user_id: str, account_id: str, holdings: list[dict], now_iso: str) -> dict:
+    """Give every demo holding complete, internally reconciled purchase lots."""
     today = datetime.now(timezone.utc).date()
+    seeded = 0
     for h in holdings:
-        for index, (share, cost_multiple, days_held) in enumerate(_DEMO_LOT_TRANCHES):
+        for index, (share, cost_multiple, days_held, description) in enumerate(_DEMO_LOT_TRANCHES):
             qty = round(h["qty"] * share, 4)
             if qty <= 0:
                 continue
-            try:
-                with conn.begin_nested():
-                    conn.execute(
-                        text("""
-                            INSERT INTO portfolio_lots
-                                (lot_id, user_id, account_id, symbol, action, qty,
-                                 price, trade_date, remaining_qty)
-                            VALUES
-                                (:lot_id, :uid, :acct, :sym, 'buy', :qty,
-                                 :price, :trade_date, :qty)
-                        """),
-                        {
-                            "lot_id": f"demo-{user_id[:8]}-{h['symbol']}-{index}",
-                            "uid": user_id,
-                            "acct": account_id,
-                            "sym": h["symbol"],
-                            "qty": qty,
-                            "price": round(h["avg_cost"] * cost_multiple, 4),
-                            "trade_date": (today - timedelta(days=days_held)).isoformat(),
-                        },
-                    )
-            except Exception as exc:
-                log.warning("demo lot seed failed for %s: %s", h["symbol"], exc)
+            conn.execute(
+                text("""
+                    INSERT INTO portfolio_lots
+                        (lot_id, user_id, account_id, symbol, action, qty,
+                         price, trade_date, notes, source, created_at, remaining_qty)
+                    VALUES
+                        (:lot_id, :uid, :acct, :sym, 'buy', :qty,
+                         :price, :trade_date, :notes, 'demo', :created_at, :qty)
+                    ON CONFLICT (lot_id) DO UPDATE SET
+                        qty = EXCLUDED.qty,
+                        price = EXCLUDED.price,
+                        trade_date = EXCLUDED.trade_date,
+                        notes = EXCLUDED.notes,
+                        source = EXCLUDED.source,
+                        remaining_qty = EXCLUDED.remaining_qty
+                """),
+                {
+                    "lot_id": f"demo-{user_id[:8]}-{h['symbol']}-{index}",
+                    "uid": user_id,
+                    "acct": account_id,
+                    "sym": h["symbol"],
+                    "qty": qty,
+                    "price": round(h["avg_cost"] * cost_multiple, 4),
+                    "trade_date": (today - timedelta(days=days_held)).isoformat(),
+                    "notes": f"Illustrative sample transaction: {description}",
+                    "created_at": now_iso,
+                },
+            )
+            seeded += 1
+
+    rows = conn.execute(
+        text("""
+            SELECT symbol, COUNT(*) AS lot_count,
+                   SUM(COALESCE(remaining_qty, qty)) AS open_qty
+            FROM portfolio_lots
+            WHERE user_id = :uid AND account_id = :acct
+              AND action = 'buy' AND source = 'demo'
+            GROUP BY symbol
+        """),
+        {"uid": user_id, "acct": account_id},
+    ).mappings().all()
+    coverage = {str(row["symbol"]): row for row in rows}
+    incomplete = [
+        h["symbol"]
+        for h in holdings
+        if h["symbol"] not in coverage
+        or int(coverage[h["symbol"]]["lot_count"] or 0) != len(_DEMO_LOT_TRANCHES)
+        or abs(float(coverage[h["symbol"]]["open_qty"] or 0) - float(h["qty"])) > 0.0001
+    ]
+    if incomplete:
+        raise RuntimeError(f"demo lot coverage incomplete for: {', '.join(incomplete)}")
+    return {"count": seeded, "symbols": len(coverage), "coverage": 1.0}
 
 
 def _seed_demo_rankings(conn, holdings: list[dict], now_iso: str) -> None:
@@ -807,17 +837,26 @@ def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
 
             # ── 1. Portfolio positions ────────────────────────────────────
             for h in holdings:
-                mkt_value = h["qty"] * h["avg_cost"]
+                market_price = float((_DEMO_SCREEN_DATA.get(h["symbol"]) or {}).get("price") or h["avg_cost"])
+                mkt_value = h["qty"] * market_price
+                purchase_date = (
+                    datetime.now(timezone.utc).date()
+                    - timedelta(days=max(tranche[2] for tranche in _DEMO_LOT_TRANCHES))
+                ).isoformat()
                 conn.execute(
                     text("""
                         INSERT INTO portfolio_positions
-                            (account_id, symbol, user_id, qty, avg_cost, mkt_value, currency, updated_at, source)
+                            (account_id, symbol, user_id, qty, avg_cost, mkt_price,
+                             mkt_value, currency, purchase_date, updated_at, source)
                         VALUES
-                            (:account_id, :symbol, :user_id, :qty, :avg_cost, :mkt_value, :currency, :updated_at, :source)
+                            (:account_id, :symbol, :user_id, :qty, :avg_cost, :mkt_price,
+                             :mkt_value, :currency, :purchase_date, :updated_at, :source)
                         ON CONFLICT (account_id, symbol, user_id) DO UPDATE SET
                             qty = EXCLUDED.qty,
                             avg_cost = EXCLUDED.avg_cost,
+                            mkt_price = EXCLUDED.mkt_price,
                             mkt_value = EXCLUDED.mkt_value,
+                            purchase_date = EXCLUDED.purchase_date,
                             updated_at = EXCLUDED.updated_at
                     """),
                     {
@@ -826,8 +865,10 @@ def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
                         "user_id": user_id,
                         "qty": h["qty"],
                         "avg_cost": h["avg_cost"],
+                        "mkt_price": market_price,
                         "mkt_value": mkt_value,
                         "currency": "USD",
+                        "purchase_date": purchase_date,
                         "updated_at": now_iso,
                         "source": "demo",
                     },
@@ -841,12 +882,11 @@ def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
             # worth looking at. A demo that stops one screen short of it is
             # not a demo of this product.
             #
-            # Two tranches per holding, deliberately: one bought years ago and
-            # deep in gain, one recent and still short-term. That is the shape
-            # that makes the trade-off visible — the old lot is cheap to sell
-            # in rate terms and expensive in gain, the new one the reverse,
-            # and one of them is about to cross into long-term treatment.
-            _seed_demo_lots(conn, user_id, demo_account_id, holdings, now_iso)
+            # Three tranches per holding: an original lot, a later conviction
+            # add, and a recent short-term lot. Together they reconcile exactly
+            # to the position quantity and average cost while exposing useful
+            # gain/loss and holding-period trade-offs.
+            lot_summary = _seed_demo_lots(conn, user_id, demo_account_id, holdings, now_iso)
 
             # ── 2. Thesis versions (user-scoped) ────────────────────────
             for sym, thesis in _DEMO_THESES.items():
@@ -1008,7 +1048,8 @@ def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
         except Exception as e:
             log.debug("demo occasions seed: %s", e)
 
-        return {"ok": True, "positions": len(holdings), "theses": len(_DEMO_THESES),
+        return {"ok": True, "positions": len(holdings), "lots": lot_summary,
+                "theses": len(_DEMO_THESES),
                 "insights": len(_DEMO_INSIGHTS), "template": template,
                 "occasions": occasions_built}
 

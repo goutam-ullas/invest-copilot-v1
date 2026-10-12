@@ -136,7 +136,7 @@ export type WorkspaceOrganizerInput = {
   risk?: PortfolioRiskAnalyticsResponse | any | null;
   concentration?: TrueConcentration | any | null;
   coverage?: ConvictionCoverage | null;
-  taxLotsBySymbol?: Record<string, { st: number; lt: number }> | null;
+  taxLotsBySymbol?: Record<string, { st: number; lt: number; count?: number }> | null;
   plan?: {
     stage?: WorkspacePlanStage;
     hasTarget?: boolean;
@@ -357,7 +357,7 @@ function researchCandidatePriorities({
   holdings: EnrichedHolding[];
   totalValue: number;
   coverage?: ConvictionCoverage | null;
-  taxLotsBySymbol?: Record<string, { st: number; lt: number }> | null;
+  taxLotsBySymbol?: Record<string, { st: number; lt: number; count?: number }> | null;
   topSymbol?: string | null;
 }): WorkspaceResearchCandidate[] {
   const coverageBySymbol = new Map((coverage?.holdings ?? []).map((item) => [item.symbol.toUpperCase(), item]));
@@ -423,7 +423,7 @@ function decisionCandidatePriorities({
   risk: NormalizedRisk;
   rawRisk: any;
   coverage?: ConvictionCoverage | null;
-  taxLotsBySymbol?: Record<string, { st: number; lt: number }> | null;
+  taxLotsBySymbol?: Record<string, { st: number; lt: number; count?: number }> | null;
   concentration: NormalizedConcentration;
   researchCandidates: WorkspaceResearchCandidate[];
 }): WorkspaceDecisionCandidate[] {
@@ -447,7 +447,9 @@ function decisionCandidatePriorities({
     const hasRead = Boolean(coverageItem?.read || holding.covered || holding.coverage_tier === "active_coverage");
     const dayMove = Math.abs(finite(holding.day_change_pct) ?? 0);
     const taxLots = taxLotsBySymbol?.[symbol];
-    const taxAvailable = Boolean(taxLots && (taxLots.st !== 0 || taxLots.lt !== 0));
+    const taxAvailable = Boolean(
+      taxLots && ((taxLots.count ?? 0) > 0 || taxLots.st !== 0 || taxLots.lt !== 0),
+    );
     const score =
       weightPct * 4 +
       (symbol === topSymbol ? 65 : 0) +
@@ -642,7 +644,12 @@ function decisionCandidatePriorities({
           }
         : null;
       const evidence = dollarEvidence
-        ? [dollarEvidence, ...candidate.evidence.filter((item) => item.label !== "Held dollars")].slice(0, 3)
+        ? [
+            dollarEvidence,
+            ...candidate.evidence.filter(
+              (item) => item.label !== "Held dollars" && item.label !== "Portfolio weight",
+            ),
+          ].slice(0, 3)
         : candidate.evidence;
       return { ...candidate, dollarValue, evidence, score: insight.score, insight };
     }),

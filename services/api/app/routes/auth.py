@@ -384,6 +384,12 @@ def demo_session():
 
     seed_result = seed_demo_portfolio(demo_user_id)
     log.info("Demo seed result for %s: %s", demo_user_id, seed_result)
+    if not seed_result.get("ok"):
+        log.error("demo_session: portfolio seed failed for %s", demo_user_id)
+        raise HTTPException(
+            status_code=503,
+            detail="The sample portfolio is temporarily unavailable. Please try again.",
+        )
 
     # Sign a JWT matching Supabase format (HS256)
     from datetime import timedelta

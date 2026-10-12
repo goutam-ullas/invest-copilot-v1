@@ -87,6 +87,36 @@ def test_demo_session_creates_account_flagged_as_demo(db_engine, monkeypatch):
     assert bool(done) is True
 
 
+def test_demo_session_does_not_open_an_incomplete_sample(db_engine, monkeypatch):
+    import dataclasses
+
+    from fastapi import HTTPException
+
+    from app.routes import auth as auth_routes
+    from app.core.config import settings
+    from app.engines import demo_seeder
+
+    monkeypatch.setattr(auth_routes, "get_engine", lambda: db_engine)
+    monkeypatch.setattr(
+        auth_routes,
+        "settings",
+        dataclasses.replace(
+            settings, DEMO_MODE_ENABLED=True, SUPABASE_JWT_SECRET="test-secret"
+        ),
+    )
+    monkeypatch.setattr(
+        demo_seeder,
+        "seed_demo_portfolio",
+        lambda _user_id: {"ok": False, "error": "lot coverage incomplete"},
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        auth_routes.demo_session()
+
+    assert exc.value.status_code == 503
+    assert "temporarily unavailable" in str(exc.value.detail)
+
+
 def test_touch_user_persists_demo_claim(db_engine, monkeypatch):
     """A demo session that reaches /auth/me before (or instead of) the route
     write still gets flagged — this is the path that created the 576 rows."""

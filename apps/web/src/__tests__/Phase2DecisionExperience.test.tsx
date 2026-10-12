@@ -53,6 +53,47 @@ describe("Phase 2 decision experience", () => {
     expect(meta?.evidence).not.toContainEqual(expect.objectContaining({ label: "Research", value: "View saved" }));
   });
 
+  it("uses complete tax lots instead of presenting a false route-data blocker", () => {
+    const workspace = buildWorkspaceOrganization({
+      holdings: [{
+        symbol: "META",
+        mkt_value: 26_000,
+        current_weight: 26,
+        analyst_view_raw: "hold",
+      } as any],
+      totalValue: 100_000,
+      concentration: {
+        ok: true,
+        symbol: "META",
+        broker_weight: 0.26,
+        combined_weight: 0.26,
+        notable: true,
+      },
+      coverage: {
+        holdings: [{ symbol: "META", view: { stance: "hold" }, read: { status: "current" } }],
+      } as any,
+      taxLotsBySymbol: { META: { st: -1_250, lt: 8_400, count: 3 } },
+    });
+
+    const meta = workspace.decisions.candidates.find((candidate) => candidate.id === "single:META");
+    expect(meta?.evidence).toContainEqual(expect.objectContaining({ label: "Route data", value: "Lots visible" }));
+    expect(meta?.insight?.headline).toContain("A 30% move in META");
+    expect(meta?.insight?.headline).not.toContain("lot data");
+  });
+
+  it("recognizes mapped lots even when their gains net to zero", () => {
+    const workspace = buildWorkspaceOrganization({
+      holdings: [{ symbol: "META", mkt_value: 26_000, analyst_view_raw: "hold" } as any],
+      totalValue: 100_000,
+      concentration: { symbol: "META", broker_weight: 0.26, combined_weight: 0.26 },
+      coverage: { holdings: [{ symbol: "META", view: { stance: "hold" } }] } as any,
+      taxLotsBySymbol: { META: { st: 0, lt: 0, count: 3 } },
+    });
+
+    const meta = workspace.decisions.candidates.find((candidate) => candidate.id === "single:META");
+    expect(meta?.evidence).toContainEqual(expect.objectContaining({ label: "Route data", value: "Lots visible" }));
+  });
+
   it("describes missing evidence in investor language", () => {
     const impact = buildPlanDecisionImpact({
       concentration: {

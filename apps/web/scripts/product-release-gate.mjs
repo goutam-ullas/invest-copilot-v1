@@ -333,6 +333,40 @@ async function checkDemoApiAndReads() {
   measurements.symbols = symbols;
   assertBlock(symbols.length >= 8, "demo_holdings_universe", "Demo holdings universe must include the see-it-live portfolio.", { symbols });
 
+  const lotHistory = await timed("demo lot history", () => authApi("/portfolio/tax/unrealized", token));
+  if (!lotHistory.ok) {
+    issue("blocker", "demo_lot_history_api", "Demo tax-lot history must load.", {
+      ms: lotHistory.ms,
+      error: lotHistory.error?.message,
+    });
+  } else {
+    const lots = lotHistory.value?.positions || [];
+    const lotsBySymbol = new Map();
+    for (const lot of lots) {
+      const symbol = String(lot?.symbol || "").toUpperCase();
+      if (!symbol) continue;
+      const rows = lotsBySymbol.get(symbol) || [];
+      rows.push(lot);
+      lotsBySymbol.set(symbol, rows);
+    }
+    const incompleteSymbols = holdingSymbols.filter((symbol) => {
+      const rows = lotsBySymbol.get(symbol) || [];
+      const terms = new Set(rows.map((lot) => lot?.term));
+      return rows.length < 3 || !terms.has("short") || !terms.has("long");
+    });
+    measurements.demoTaxLots = {
+      ms: lotHistory.ms,
+      lots: lots.length,
+      symbols: lotsBySymbol.size,
+    };
+    assertBlock(
+      incompleteSymbols.length === 0 && lots.length >= holdingSymbols.length * 3,
+      "demo_lot_history_complete",
+      "Every demo holding must expose three reconciled lots across short- and long-term treatment.",
+      { lots: lots.length, symbols: lotsBySymbol.size, incompleteSymbols },
+    );
+  }
+
   const tax = await timed("tax-cost map", () => authApi("/transition/position/tax-cost-map", token, {
     method: "POST",
     headers: { "content-type": "application/json" },
