@@ -2923,7 +2923,7 @@ def get_rebalancing(
 # Tax Intelligence routes (Pro-gated)
 # ---------------------------------------------------------------------------
 
-@router.get("/portfolio/tax/config")
+@router.get("/tax/config")
 async def get_tax_config_route(
     user_id: str = Depends(require_plan("pro")),
 ):
@@ -2932,7 +2932,7 @@ async def get_tax_config_route(
     return get_tax_config(user_id)
 
 
-@router.put("/portfolio/tax/config")
+@router.put("/tax/config")
 async def update_tax_config_route(
     body: dict,
     user_id: str = Depends(require_plan("pro")),
@@ -2946,7 +2946,7 @@ async def update_tax_config_route(
     return get_tax_config(user_id)
 
 
-@router.put("/portfolio/tax/profile")
+@router.put("/tax/profile")
 async def update_tax_profile(
     request: Request,
     user_id: str = Depends(get_authenticated_user_id),
@@ -2970,7 +2970,7 @@ async def update_tax_profile(
     return {"ok": True, "citizenship": citizenship, "tax_residence": tax_residence, "state": state}
 
 
-@router.get("/portfolio/tax/profile")
+@router.get("/tax/profile")
 async def get_tax_profile(
     user_id: str = Depends(get_authenticated_user_id),
 ):
@@ -2985,7 +2985,7 @@ async def get_tax_profile(
     }
 
 
-@router.get("/portfolio/tax/derived-rates")
+@router.get("/tax/derived-rates")
 async def get_derived_tax_rates(
     tax_residence: str = "US",
     state: str = "",
@@ -3003,7 +3003,7 @@ async def get_derived_tax_rates(
     )
 
 
-@router.get("/portfolio/tax/unrealized")
+@router.get("/tax/unrealized")
 async def get_unrealized_gains(
     account_id: str | None = None,
     method: str = "fifo",
@@ -3017,7 +3017,7 @@ async def get_unrealized_gains(
     return result
 
 
-@router.get("/portfolio/tax/realized")
+@router.get("/tax/realized")
 async def get_realized_gains(
     year: int | None = None,
     account_id: str | None = None,
@@ -3031,7 +3031,7 @@ async def get_realized_gains(
     return result
 
 
-@router.get("/portfolio/tax/liability")
+@router.get("/tax/liability")
 async def get_tax_liability(
     user_id: str = Depends(require_plan("pro")),
 ):
@@ -3043,7 +3043,7 @@ async def get_tax_liability(
     return result
 
 
-@router.get("/portfolio/tax/harvest-candidates")
+@router.get("/tax/harvest-candidates")
 async def get_harvest_candidates(
     account_id: str | None = None,
     user_id: str = Depends(require_plan("pro")),
@@ -3056,7 +3056,7 @@ async def get_harvest_candidates(
     return result
 
 
-@router.get("/portfolio/tax/wash-sales")
+@router.get("/tax/wash-sales")
 async def get_wash_sales(
     account_id: str | None = None,
     user_id: str = Depends(require_plan("pro")),
@@ -3069,7 +3069,7 @@ async def get_wash_sales(
     return result
 
 
-@router.get("/portfolio/tax/uk-cgt")
+@router.get("/tax/uk-cgt")
 async def get_uk_cgt(
     account_id: str | None = None,
     tax_year: int | None = None,
@@ -3083,7 +3083,7 @@ async def get_uk_cgt(
     return result
 
 
-@router.get("/portfolio/tax/section-104-pools")
+@router.get("/tax/section-104-pools")
 async def get_section_104_pools(
     account_id: str | None = None,
     user_id: str = Depends(require_plan("pro")),
@@ -3100,7 +3100,7 @@ async def get_section_104_pools(
 # Income Projections (Pro-gated)
 # ---------------------------------------------------------------------------
 
-@router.get("/portfolio/income")
+@router.get("/income")
 async def get_income_projections(
     account_id: str | None = None,
     user_id: str = Depends(require_plan("pro", v2_free=True)),

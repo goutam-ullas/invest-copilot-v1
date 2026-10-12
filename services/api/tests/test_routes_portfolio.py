@@ -61,3 +61,15 @@ def test_goals_empty(client):
     assert resp.status_code == 200
     data = resp.json()
     assert isinstance(data, (dict, list))
+
+
+def test_tax_and_income_routes_do_not_duplicate_portfolio_prefix():
+    from app.main import app
+
+    paths = {route.path for route in app.routes}
+
+    assert "/portfolio/tax/unrealized" in paths
+    assert "/portfolio/tax/profile" in paths
+    assert "/portfolio/income" in paths
+    assert "/portfolio/portfolio/tax/unrealized" not in paths
+    assert "/portfolio/portfolio/income" not in paths
