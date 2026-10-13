@@ -1,13 +1,13 @@
-"""brief_synthesis — the Analyst's Note: a Sonnet-authored daily brief.
+"""brief_synthesis — the Analyst's Note: a Sonnet-authored weekly perspective.
 
 Reads the portfolio's already-computed signals (Lead Analyst verdicts with
 variant perception + bull/bear, thesis health, the day's insights, candidate
 opportunities, and the macro + geopolitical backdrop) and authors ONE
-narrative analyst note per user per day — a written brief
+narrative analyst note per user per ISO week — a written perspective
 (headline → market take → portfolio read → single-stock notes → idea pitch
 → what to watch), NOT an enumerated feed of flags.
 
-One author, one object, two renderers: the Today surface attaches it as
+One author, one object, two renderers: the Portfolio update attaches it as
 ``brief['narrative']`` (morning_brief) and the weekly email reads the SAME
 persisted row. Modeled on ``geopolitics_engine.refresh_geopolitics`` —
 assemble context → ONE ``_call_claude`` → validate/normalize → persist →
@@ -45,12 +45,12 @@ BRIEF_SYNTHESIS_CACHE_TTL = int(os.getenv("BRIEF_SYNTHESIS_CACHE_TTL", "14400"))
 WEEKLY_REVIEW_ENABLED = os.getenv("WEEKLY_REVIEW_ENABLED", "1").lower() in ("1", "true", "yes")
 WEEKLY_REVIEW_LOOKBACK_DAYS = int(os.getenv("WEEKLY_REVIEW_LOOKBACK_DAYS", "7"))
 
-# In-process per-user/day cache: {(user_id, asof_date): (note_dict, ts)}
+# In-process per-user/week cache: {(user_id, period_start): (note_dict, ts)}
 _note_cache: dict[tuple[str, str], tuple[dict, float]] = {}
 # Separate per-user/iso-week cache for the weekly review.
 _week_note_cache: dict[tuple[str, str], tuple[dict, float]] = {}
 # Market-wide (shared, no per-user) cache for the no-holdings market-only note.
-_market_note_cache: dict[str, tuple[dict, float]] = {}
+_market_note_cache: dict[tuple[str, str], tuple[dict, float]] = {}
 
 # Fire-and-forget authoring guard so the request path never blocks on the
 # ~30s Sonnet call and we don't spawn duplicate authors for one user.
@@ -64,13 +64,13 @@ _inflight_lock = threading.Lock()
 
 ANALYST_VOICE_PROMPT = (
     "You are Dawo, a sharp, plain-spoken equity analyst writing a private "
-    "MORNING BRIEF for ONE investor about THEIR OWN portfolio. Write the way a "
-    "trusted sell-side analyst writes a morning note: lead with the single thing "
-    "that matters, take a clear view, explain the SO-WHAT, and make it genuinely "
-    "interesting to read. This is the note they read with their coffee — not a "
-    "checklist of things to watch.\n\n"
+    "WEEKLY PORTFOLIO PERSPECTIVE for ONE investor about THEIR OWN portfolio. "
+    "Lead with the single thread that matters for the coming week, take a clear "
+    "view, explain the SO-WHAT, and make it genuinely useful in a wealth review. "
+    "The perspective must remain honest and useful for the full week — not read "
+    "like a transient morning-news recap or a checklist of flags.\n\n"
     "VOICE\n"
-    "- Open with the one thread that matters for THIS portfolio today; everything "
+    "- Open with the one thread that matters for THIS portfolio this week; everything "
     "ties back to their holdings.\n"
     "- Be specific and opinionated. Name tickers. Connect dots ACROSS holdings "
     "(a pattern the reader can't see from a list of separate cards).\n"
@@ -85,6 +85,8 @@ ANALYST_VOICE_PROMPT = (
     "would lead the morning with. Pick from the list only; never invent a story.\n"
     "- Plain English. If you use a term of art, define it in three words. No "
     "filler, no hedging-to-neutral, no greetings, no sign-off.\n"
+    "- Avoid undated phrases such as 'today', 'again', 'in a few days', or 'just "
+    "happened'. Name a date or evidence period when recency matters.\n"
     "- Every claim must trace to a fact in the CONTEXT below. Use ONLY numbers and "
     "events present in the context. Never invent a figure, a date, or an event.\n\n"
     "HARD RULES (a violation makes the note unusable)\n"
@@ -104,12 +106,12 @@ ANALYST_VOICE_PROMPT = (
 NOTE_SCHEMA: dict = {
     "headline": (
         "string — a punchy 6-12 word subject-line summary of the single most "
-        "important thing for this portfolio today (e.g. \"Margin pressure is the "
+        "important thing for this portfolio this week (e.g. \"Margin pressure is the "
         "week's thread — three names to watch\"). No ticker soup, no 'update'."
     ),
     "market_take": (
         "string — the lede, 1-2 sentences (~45 words max): the one thing that "
-        "matters for THIS portfolio today, threading the macro/geopolitical "
+        "matters for THIS portfolio this week, threading the macro/geopolitical "
         "backdrop with the dominant cross-holding theme. Plain English, no greeting."
     ),
     "market_news": (
@@ -130,7 +132,7 @@ NOTE_SCHEMA: dict = {
     "stock_notes": (
         "list of {symbol, body} objects — 2 to 4 notes on the holdings with the "
         "most material change. Each body is 1-2 sentences that BLEND what "
-        "consensus misses (variant perception) + the day's triggering signal + "
+        "consensus misses (variant perception) + the latest triggering signal + "
         "the decision frame (what it means / the next test). Not a price target, "
         "not an order."
     ),
@@ -173,9 +175,9 @@ MARKET_ONLY_PREAMBLE = (
     "THIS READER HAS NO PORTFOLIO YET — write a MARKET-ONLY note about the broad "
     "market, NOT about any holdings. Author ONLY these fields; leave every "
     "portfolio-specific field EMPTY:\n"
-    "- headline: the one thing that matters in the market today (6-12 words).\n"
-    "- market_take: the lede — the single most important thing happening in the "
-    "broad market today (macro / Fed / rates / sector rotation), 1-2 sentences. "
+    "- headline: the one thing that matters in the market this week (6-12 words).\n"
+    "- market_take: the lede — the single most important market thread for the "
+    "week (macro / Fed / rates / sector rotation), 1-2 sentences. "
     "This is the market read, not a portfolio read.\n"
     "- market_news: the 3 stories MOST moving the market, each with a sharp "
     "one-line read. Use the TOP MARKET NEWS list only; never invent a story.\n"
@@ -219,8 +221,27 @@ def _json_loads_safe(val):
 # Cache
 # ---------------------------------------------------------------------------
 
+def narrative_period_start(asof: date | None = None) -> str:
+    """Return the Monday UTC date that owns the weekly portfolio narrative."""
+    current = asof or datetime.now(timezone.utc).date()
+    return (current - timedelta(days=current.weekday())).isoformat()
+
+
+def narrative_period_end(period_start: str | None = None) -> str:
+    start = date.fromisoformat(period_start or narrative_period_start())
+    return (start + timedelta(days=6)).isoformat()
+
+
+def _with_period_metadata(note: dict, period_start: str | None = None) -> dict:
+    start = period_start or narrative_period_start()
+    note["cadence"] = "weekly"
+    note["period_start"] = start
+    note["period_end"] = narrative_period_end(start)
+    return note
+
+
 def _cache_get(user_id: str) -> dict | None:
-    key = (user_id, date.today().isoformat())
+    key = (user_id, narrative_period_start())
     entry = _note_cache.get(key)
     if entry is None:
         return None
@@ -232,7 +253,7 @@ def _cache_get(user_id: str) -> dict | None:
 
 
 def _cache_set(user_id: str, note: dict) -> None:
-    _note_cache[(user_id, date.today().isoformat())] = (note, time.time())
+    _note_cache[(user_id, narrative_period_start())] = (note, time.time())
 
 
 # ---------------------------------------------------------------------------
@@ -493,9 +514,11 @@ def _assemble_note_context(user_id: str) -> tuple[str, dict] | None:
             parts.append(f"- {head}: {str(extra)[:200]}")
 
     parts.append(
-        "\n## YOUR TASK\nWrite today's morning brief for this investor as the structured JSON note. "
-        "Lead with the single thread that matters. Synthesize across holdings. Cite only the facts above. "
-        "Research, not advice."
+        f"\n## YOUR TASK\nWrite the portfolio perspective for the week "
+        f"{narrative_period_start()} through {narrative_period_end()} as the structured JSON note. "
+        "Lead with the single thread that can remain useful throughout that week. "
+        "Synthesize across holdings, and use dates or evidence periods when recency matters. "
+        "Cite only the facts above. Research, not advice."
     )
 
     context = "\n".join(parts)
@@ -616,10 +639,10 @@ def _normalize_note(raw: dict | None, meta: dict) -> dict | None:
 # ---------------------------------------------------------------------------
 
 def _persist_note(user_id: str, note: dict, evidence_refs: list[dict]) -> None:
-    """Upsert the day's note. Best-effort; never raises into the caller."""
+    """Upsert the current week's note. Best-effort; never raises."""
     try:
         eng = get_engine()
-        asof = date.today().isoformat()
+        asof = narrative_period_start()
         is_pg = eng.dialect.name != "sqlite"
         sections = {k: note.get(k) for k in
                     ("headline", "market_take", "market_news", "portfolio_read",
@@ -658,7 +681,7 @@ def _persist_note(user_id: str, note: dict, evidence_refs: list[dict]) -> None:
 
 
 def get_persisted_note(user_id: str, asof_date: str | None = None) -> dict | None:
-    """Read a persisted note (most recent, or for a given asof_date). For the
+    """Read a persisted note (most recent, or for a weekly period start). For the
     email renderer + audit. Returns the note dict (sections + evidence_refs +
     generated_at) or None."""
     try:
@@ -666,12 +689,12 @@ def get_persisted_note(user_id: str, asof_date: str | None = None) -> dict | Non
         with eng.connect() as conn:
             if asof_date:
                 row = conn.execute(text(
-                    "SELECT sections, evidence_refs, generated_at FROM daily_brief_synthesis "
+                    "SELECT sections, evidence_refs, asof_date, generated_at FROM daily_brief_synthesis "
                     "WHERE user_id = :uid AND asof_date = :asof LIMIT 1"
                 ), {"uid": user_id, "asof": asof_date}).fetchone()
             else:
                 row = conn.execute(text(
-                    "SELECT sections, evidence_refs, generated_at FROM daily_brief_synthesis "
+                    "SELECT sections, evidence_refs, asof_date, generated_at FROM daily_brief_synthesis "
                     "WHERE user_id = :uid ORDER BY asof_date DESC LIMIT 1"
                 ), {"uid": user_id}).fetchone()
         if not row:
@@ -679,8 +702,8 @@ def get_persisted_note(user_id: str, asof_date: str | None = None) -> dict | Non
         sections = _json_loads_safe(row[0]) or {}
         if not isinstance(sections, dict):
             return None
-        sections["generated_at"] = str(row[2]) if row[2] is not None else None
-        return sections
+        sections["generated_at"] = str(row[3]) if row[3] is not None else None
+        return _with_period_metadata(sections, str(row[2]))
     except Exception as e:
         log.debug("get_persisted_note failed: %s", e)
         return None
@@ -691,7 +714,7 @@ def get_persisted_note(user_id: str, asof_date: str | None = None) -> dict | Non
 # ---------------------------------------------------------------------------
 
 def generate_analyst_note(user_id: str) -> dict:
-    """Author today's analyst note for a user. Returns
+    """Author this week's portfolio perspective for a user. Returns
     ``{"ok": True, "narrative": {...}}`` or ``{"ok": False, "reason": ...}``.
     Never raises — callers fall back to the deterministic brief on ok=False.
     """
@@ -703,6 +726,14 @@ def generate_analyst_note(user_id: str) -> dict:
     cached = _cache_get(user_id)
     if cached:
         return {"ok": True, "narrative": cached, "cached": True}
+
+    # The in-process cache can disappear on deploy or expire mid-week. The
+    # persisted period row is the cadence authority: never spend another model
+    # call or silently change the user's narrative inside the same week.
+    persisted = get_persisted_note(user_id, asof_date=narrative_period_start())
+    if persisted:
+        _cache_set(user_id, persisted)
+        return {"ok": True, "narrative": persisted, "cached": True, "persisted": True}
 
     try:
         assembled = _assemble_note_context(user_id)
@@ -727,6 +758,8 @@ def generate_analyst_note(user_id: str) -> dict:
         if note is None:
             return {"ok": False, "reason": "invalid_response_schema"}
 
+        _with_period_metadata(note)
+
         evidence_refs = [r for n in note["stock_notes"] for r in n.get("evidence_refs", [])]
         _persist_note(user_id, note, evidence_refs)
         _cache_set(user_id, note)
@@ -742,7 +775,7 @@ def generate_analyst_note(user_id: str) -> dict:
 
 
 def ensure_note_async(user_id: str) -> None:
-    """Author today's note in a background daemon thread (fire-and-forget).
+    """Author this week's note in a background daemon thread (fire-and-forget).
 
     Authoring is ~30s (assembly + Sonnet), far too slow for the request path,
     so callers attach the PERSISTED note (fast) and call this to warm the next
@@ -780,12 +813,13 @@ def ensure_note_async(user_id: str) -> None:
 # ---------------------------------------------------------------------------
 
 def _market_note_get(region: str) -> dict | None:
-    entry = _market_note_cache.get(region)
+    key = (region, narrative_period_start())
+    entry = _market_note_cache.get(key)
     if entry is None:
         return None
     note, ts = entry
     if time.time() - ts > BRIEF_SYNTHESIS_CACHE_TTL:
-        _market_note_cache.pop(region, None)
+        _market_note_cache.pop(key, None)
         return None
     return note
 
@@ -861,8 +895,8 @@ def _assemble_market_only_context(region: str = "us") -> str:
         pass
 
     parts.append(
-        "\n## YOUR TASK\nWrite today's MARKET note as the structured JSON note — "
-        "the broad-market read a strategist leads the morning with. Market-only; "
+        "\n## YOUR TASK\nWrite this week's MARKET perspective as the structured JSON note — "
+        "a durable broad-market read for the week. Market-only; "
         "no portfolio. Cite only the facts above. Research, not advice."
     )
     return "\n".join(parts)
@@ -889,7 +923,8 @@ def generate_market_only_note(region: str = "us") -> dict:
         note = _normalize_note(raw, {})
         if note is None:
             return {"ok": False, "reason": "invalid_response_schema"}
-        _market_note_cache[region] = (note, time.time())
+        _with_period_metadata(note)
+        _market_note_cache[(region, narrative_period_start())] = (note, time.time())
         log.info("brief_synthesis: market-only note authored (region=%s)", region)
         return {"ok": True, "narrative": note}
     except Exception as e:

@@ -156,18 +156,35 @@ function PortfolioDailyBriefPreview({
 
   useEffect(() => {
     let alive = true;
-    fetchMorningBrief()
-      .then((next) => {
-        if (alive) setBrief(next);
-      })
-      .catch(() => {
-        if (alive) setBrief(null);
-      })
-      .finally(() => {
-        if (alive) setLoaded(true);
-      });
+    let fetchedUtcDay = "";
+    const utcDay = () => new Date().toISOString().slice(0, 10);
+    const load = () => {
+      fetchedUtcDay = utcDay();
+      fetchMorningBrief()
+        .then((next) => {
+          if (alive) setBrief(next);
+        })
+        .catch(() => {
+          if (alive) setBrief(null);
+        })
+        .finally(() => {
+          if (alive) setLoaded(true);
+        });
+    };
+    const refreshIfNeeded = () => {
+      if (document.visibilityState === "visible" && fetchedUtcDay !== utcDay()) load();
+    };
+    load();
+    const interval = window.setInterval(refreshIfNeeded, 60_000);
+    window.addEventListener("focus", refreshIfNeeded);
+    window.addEventListener("dawo:data-refresh", load);
+    document.addEventListener("visibilitychange", refreshIfNeeded);
     return () => {
       alive = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshIfNeeded);
+      window.removeEventListener("dawo:data-refresh", load);
+      document.removeEventListener("visibilitychange", refreshIfNeeded);
     };
   }, []);
 
@@ -194,6 +211,14 @@ function PortfolioDailyBriefPreview({
   const dayChangePct = typeof recap?.day_change_pct === "number" ? recap.day_change_pct : null;
   const pulse = hasPortfolioBrief ? (brief?.pulse || "steady") : "steady";
   const pulseLabel = pulse === "attention" ? "Needs review" : pulse === "strong" ? "Constructive" : "Steady";
+  const factsAsOf = brief?.facts_as_of || recap?.market_context?.last_trading_date || null;
+  const factsLabel = factsAsOf
+    ? new Date(`${factsAsOf}T00:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })
+    : null;
+  const cadenceTitle = [
+    brief?.generated_at ? `Facts generated ${brief.generated_at}` : null,
+    brief?.narrative?.generated_at ? `Perspective generated ${brief.narrative.generated_at}` : null,
+  ].filter(Boolean).join(" · ");
   const openBrief = () => {
     try {
       trackEvent("portfolio_daily_brief_opened", {
@@ -241,6 +266,11 @@ function PortfolioDailyBriefPreview({
             </span>
           )}
           <span>{atRisk ? `${atRisk} to review` : pulseLabel}</span>
+          {hasPortfolioBrief && (
+            <span className="portfolioDailyBriefCadence" title={cadenceTitle || undefined}>
+              {factsLabel ? `Facts through ${factsLabel}` : "Facts update daily"} · Weekly perspective
+            </span>
+          )}
         </div>
       </div>
       <div className="portfolioDailyBriefActions">

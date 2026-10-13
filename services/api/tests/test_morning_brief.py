@@ -7,11 +7,20 @@ from sqlalchemy import create_engine, text
 from app.migrations.runner import run_migrations
 from app.engines.morning_brief import (
     generate_morning_brief,
+    invalidate_morning_brief,
     record_brief_read,
     _build_portfolio_recap,
     _build_suggested_action,
     _compute_pulse,
 )
+
+
+@pytest.fixture(autouse=True)
+def _clear_brief_cache():
+    from app.engines.morning_brief import _brief_cache
+    _brief_cache.clear()
+    yield
+    _brief_cache.clear()
 
 
 @pytest.fixture
@@ -102,6 +111,8 @@ def test_generate_brief_with_positions(db_engine, monkeypatch):
     assert result["pulse"] in ("strong", "steady", "attention")
     assert result["portfolio_recap"]["position_count"] == 3
     assert result["portfolio_recap"]["total_value"] > 0
+    assert result["facts_cadence"] == "daily"
+    assert result["facts_as_of"] == result["portfolio_recap"]["market_context"]["last_trading_date"]
 
 
 def test_portfolio_recap_movers(db_engine, monkeypatch):
@@ -229,3 +240,15 @@ def test_generate_brief_caching(db_engine, monkeypatch):
     result1 = generate_morning_brief("u1")
     result2 = generate_morning_brief("u1")
     assert result1["generated_at"] == result2["generated_at"]
+
+
+def test_invalidate_morning_brief_only_drops_target_user():
+    from app.engines.morning_brief import _brief_cache, _cache_set
+
+    _cache_set("u1", {"generated_at": "first"})
+    _cache_set("u2", {"generated_at": "second"})
+
+    invalidate_morning_brief("u1")
+
+    assert not any(key[0] == "u1" for key in _brief_cache)
+    assert any(key[0] == "u2" for key in _brief_cache)

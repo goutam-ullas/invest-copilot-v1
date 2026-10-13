@@ -2211,6 +2211,10 @@ export type MorningBrief = {
   pulse: "strong" | "steady" | "attention";
   streak: BriefStreak;
   generated_at: string;
+  /** Structured portfolio facts are rebuilt once per UTC day and immediately
+   * after portfolio mutations. */
+  facts_cadence?: "daily";
+  facts_as_of?: string | null;
   /** The Analyst's Note — a synthesized narrative brief. Present only when
    *  BRIEF_SYNTHESIS_ENABLED and authoring succeeded; the surface leads with
    *  it and demotes the structured sections below to an evidence layer. */
@@ -2250,6 +2254,9 @@ export type AnalystNote = {
   watch_items: AnalystWatchItem[];
   generated_at?: string;
   model_version?: string;
+  cadence?: "weekly";
+  period_start?: string;
+  period_end?: string;
 };
 
 // ── IPO Research ────────────────────────────────────────────────────────────

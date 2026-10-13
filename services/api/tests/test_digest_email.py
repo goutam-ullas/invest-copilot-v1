@@ -4,6 +4,7 @@ failure-sentinel logging.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import uuid
 
 import pytest
@@ -28,9 +29,10 @@ def db(tmp_path, monkeypatch):
     return eng
 
 
-def _insight(c, uid, typ, sym, urg="high", date="2026-06-14"):
+def _insight(c, uid, typ, sym, urg="high", date=None):
+    insight_date = date or datetime.now(timezone.utc).date().isoformat()
     c.execute(text("INSERT INTO user_advisor_insights (user_id, type, symbol, headline, detail, urgency, insight_date, dismissed) VALUES (:u,:t,:s,:h,:d,:ur,:dt,0)"),
-              {"u": uid, "t": typ, "s": sym, "h": f"{sym} {typ}", "d": "detail", "ur": urg, "dt": date})
+              {"u": uid, "t": typ, "s": sym, "h": f"{sym} {typ}", "d": "detail", "ur": urg, "dt": insight_date})
 
 
 def test_dedup_by_symbol(db):
@@ -149,6 +151,7 @@ _NOTE = {
 
 def test_render_digest_html_with_narrative():
     html = de.render_digest_html([], "http://x/#updates", narrative=_NOTE)
+    assert "Dawo&#39;s weekly perspective" in html
     assert "Late-cycle signals are firming" in html   # market take prose
     assert "What stands out" in html                  # section label
     assert "datacenter thesis" in html                # stock note body

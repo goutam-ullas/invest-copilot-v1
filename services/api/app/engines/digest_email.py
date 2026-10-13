@@ -4,7 +4,7 @@ Sends each opt-in user the same brief the Today surface shows, rendered as a
 written email and laid out in the SAME 4-tier IA (2026-06-15):
   1. Hero — pulse verdict + Dawo's headline + portfolio value (de-emphasized).
   2. Facts — 'The market' + 'Your portfolio' cards (structured facts).
-  3. Dawo's analysis — the Analyst's Note prose.
+  3. Dawo's weekly perspective — the portfolio narrative.
   4. What changed — the top flagged insights.
 Skips users whose only material picks have all been viewed in-app and who have
 no note (suppression rule: if you already saw it, you don't get an email).
@@ -443,7 +443,7 @@ def render_digest_html(insights: list[dict], updates_url: str,
          no daily-P&L hero, per the trust-based-engagement guardrail).
       2. Facts — 'The market' + 'Your portfolio' cards (stacked for email
          robustness; structured facts only).
-      3. Dawo's analysis — the Analyst's Note prose (incl. 'What's moving markets').
+      3. Dawo's weekly perspective — the portfolio narrative (incl. 'What's moving markets').
       4. What changed — the top flagged insights.
 
     Every tier degrades gracefully: with `brief` facts absent only the note
@@ -567,7 +567,7 @@ def render_digest_html(insights: list[dict], updates_url: str,
     if market_block or portfolio_block:
         facts = f'<div style="padding:8px 16px 0;">{market_block}{portfolio_block}</div>'
 
-    # ── Tier 3: Dawo's analysis (the note prose) ──
+    # ── Tier 3: Dawo's weekly perspective (the note prose) ──
     # Held symbols (from the recap movers + tracked theses) drive accent vs
     # 'watch' ticker styling so the reader can tell their names from context.
     held_set: set[str] = set()
@@ -581,7 +581,7 @@ def render_digest_html(insights: list[dict], updates_url: str,
     analysis = ""
     if narrative:
         analysis = (
-            f'<div style="{_SECTION_LABEL}padding:14px 16px 0;">Dawo&#39;s analysis</div>'
+            f'<div style="{_SECTION_LABEL}padding:14px 16px 0;">Dawo&#39;s weekly perspective</div>'
             f'{_render_narrative_html(narrative, held_set)}'
         )
 
@@ -684,8 +684,8 @@ def send_user_digest(user_id: str, email: str, cadence: str = "weekly", depth: s
     except Exception as e:
         log.warning("digest_email: morning brief fetch failed (non-blocking): %s", e)
 
-    # The Analyst's Note — when the brief didn't already carry it (not yet
-    # authored today), read the persisted row or author one. Same object the
+    # The weekly portfolio perspective — when the brief didn't already carry
+    # the current period, read the persisted row or author one. Same object the
     # Today surface shows; two renderers.
     if narrative is None:
         try:
@@ -705,9 +705,9 @@ def send_user_digest(user_id: str, email: str, cadence: str = "weekly", depth: s
             log.warning("digest_email: narrative fetch failed (non-blocking): %s", e)
             narrative = None
 
-    # Weekly cadence → replace the daily note with a TRUE week-in-review
+    # Weekly email cadence → replace the standing perspective with a TRUE week-in-review
     # (week-windowed context, same voice/schema/renderer). Falls back to the
-    # daily note fetched above when the weekly author returns empty, so the
+    # standing perspective fetched above when the weekly author returns empty, so the
     # Monday email reads as a week recap, not Monday-morning's snapshot.
     if cadence == "weekly":
         try:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 import json
 import logging
 import os
@@ -590,58 +591,110 @@ _DEMO_RESEARCH: dict[str, dict] = {
 }
 
 
-# Curated Analyst's Note for the demo's "Dawo's analysis" section on Today.
-# The real note is authored async (~30s Sonnet) per user, which never completes
-# for a throwaway demo session — so we seed a representative, research-framed
-# note (matched to the tech-heavy sample book) so the marquee section renders
-# instantly. References held names only (AAPL/MSFT/NVDA/GOOGL/META/AMZN/TSM/AVGO)
-# + CF (the demo ideas feed). No advice verbs.
-_DEMO_NOTE: dict = {
-    "headline": "Your AI leaders are carrying the book — concentration is the quiet risk.",
-    "market_take": (
-        "Mega-cap AI continues to lead the market, and your portfolio is riding that "
-        "strength. The flip side: it's concentrated in a single theme, so an AI-capex "
-        "scare would hit you harder than the broad index."
-    ),
-    "market_news": [
-        {"headline": "Rates held steady again",
-         "analysis": "A higher-for-longer backdrop keeps pressure on the richest "
-                     "multiples — most relevant to your growth names like NVDA and AVGO."},
-        {"headline": "Hyperscaler capex guidance holds firm",
-         "analysis": "Supports the demand thesis under NVDA, MSFT and GOOGL — the "
-                     "read-through your book cares about most."},
-    ],
-    "portfolio_read": (
-        "This is effectively one high-conviction bet — large-cap AI and semis — spread "
-        "across nine public holdings, with UBER the one operating model outside the AI-infrastructure "
-        "cluster. The businesses are durable, but AAPL, MSFT, NVDA, GOOGL, META, AMZN, TSM and AVGO "
-        "would likely fall together in a tech drawdown. There's no defensive ballast here."
-    ),
-    "stock_notes": [
-        {"symbol": "NVDA",
-         "body": "An undeniable franchise priced for perfection — the real debate is the "
-                 "durability of hyperscaler capex, not the technology."},
-        {"symbol": "MSFT",
-         "body": "The clearest enterprise-AI monetization path via Azure + Copilot; "
-                 "quality is high and the AI attach rate is the number to watch."},
-        {"symbol": "GOOGL",
-         "body": "The cheapest of your mega-caps — search + YouTube + Cloud, with AI "
-                 "Overviews so far adding to engagement rather than eroding it."},
-    ],
-    "idea_pitch": {
-        "symbol": "CF",
-        "body": "Fills the Basic Materials gap your tech-heavy book is missing — a "
-                "cash-generative, cyclical counterweight to the AI concentration.",
+# The demo uses a deterministic weekly perspective. A new ephemeral demo user is
+# created on every visit, so model-authored prose would be slow and expensive;
+# rotating a small set by ISO week makes the cadence truthful without pretending
+# old news was written today. Daily prices, weights, movers, and calendar facts
+# are assembled independently by morning_brief.
+_DEMO_WEEKLY_NOTES: tuple[dict, ...] = (
+    {
+        "headline": "The shared AI-spending dependency deserves the first question this week.",
+        "market_take": "Several holdings benefit from the same investment cycle, but a shared theme is not proof that the stocks move as one. Keep classification and measured correlation separate.",
+        "market_news": [
+            {"headline": "AI infrastructure is the common driver", "analysis": "TSM, NVDA, AVGO, MSFT, GOOGL and AMZN touch different layers of the same spending chain."},
+            {"headline": "Rates remain the cross-portfolio sensitivity", "analysis": "Higher discount rates matter most where expectations and valuation leave little room for disappointment."},
+        ],
+        "portfolio_read": "The portfolio is concentrated in growth businesses with overlapping economic drivers, while the measured correlation evidence must decide how much of that overlap has actually behaved like one trade.",
+        "stock_notes": [
+            {"symbol": "TSM", "body": "Leading-edge demand and utilization connect the semiconductor names to the same customer spending cycle."},
+            {"symbol": "MSFT", "body": "Azure and Copilot provide one of the clearest tests of whether AI spending is turning into durable revenue."},
+            {"symbol": "NVDA", "body": "The central question is the durability of customer capex, not the quality of the technology."},
+        ],
+        "idea_pitch": None,
+        "watch_items": [{"body": "Revisit the cluster when measured correlation or the shared driver evidence changes materially."}],
     },
-    "watch_items": [
-        {"symbol": "NVDA",
-         "body": "Earnings land in a few weeks — hyperscaler capex commentary is the "
-                 "swing factor for the whole portfolio."},
-        {"body": "A sharp move in rates is the macro risk to a growth-tilted book — "
-                 "worth watching as the Fed's path shifts."},
-    ],
-    "model_version": "demo",
-}
+    {
+        "headline": "META's size deserves an explicit target, not an accidental default.",
+        "market_take": "The largest position has enough influence to move the whole portfolio, so its intended size and the evidence supporting it belong in the wealth-review agenda.",
+        "market_news": [
+            {"headline": "Position size is the portfolio-level question", "analysis": "A strong company read does not by itself answer how much capital should depend on one name."},
+            {"headline": "Tax lots shape the feasible route", "analysis": "The destination can be discussed first; implementation should then reflect the actual lot-level cost."},
+        ],
+        "portfolio_read": "The useful sequence is to verify the company evidence, choose an intentional target, and only then compare the tax and timing routes that could reach it.",
+        "stock_notes": [
+            {"symbol": "META", "body": "Separate the quality of the business from the portfolio decision about how large the position should remain."},
+            {"symbol": "AAPL", "body": "Another large position makes the destination mix as important as any single trim."},
+            {"symbol": "UBER", "body": "Its different operating model adds useful contrast to the portfolio's dominant growth exposures."},
+        ],
+        "idea_pitch": None,
+        "watch_items": [{"symbol": "META", "body": "Bring the position back when the company evidence, target weight, or lot economics changes."}],
+    },
+    {
+        "headline": "The growth label is a starting point; the relationship evidence is the decision test.",
+        "market_take": "TSM, MSFT, NVDA and AVGO can share a style classification without sharing the same return path. The portfolio decision should reflect both the common driver and the observed co-movement.",
+        "market_news": [
+            {"headline": "Classification shows where to investigate", "analysis": "It identifies a possible concentration, not a conclusion that every holding is interchangeable."},
+            {"headline": "Correlation shows what actually moved together", "analysis": "Use the measured relationship and downside periods before treating the cluster as one position."},
+        ],
+        "portfolio_read": "This week is about verification: understand which risks are genuinely shared, which are company-specific, and whether changing one ticker would materially alter the portfolio exposure.",
+        "stock_notes": [
+            {"symbol": "TSM", "body": "Foundry utilization and leading-edge demand are distinct from a software monetization thesis."},
+            {"symbol": "MSFT", "body": "Enterprise adoption and cloud economics create a different evidence path from semiconductor supply."},
+            {"symbol": "AVGO", "body": "Custom silicon and infrastructure software make its driver mix different again."},
+        ],
+        "idea_pitch": None,
+        "watch_items": [{"body": "Treat the cluster as one decision only to the extent the evidence supports the shared dependency."}],
+    },
+    {
+        "headline": "Connect the destination, tax lots, and follow-up before the review ends.",
+        "market_take": "A concentration insight becomes actionable only when the released capital has a destination and the implementation costs are visible.",
+        "market_news": [
+            {"headline": "The destination determines which risk disappears", "analysis": "Moving capital can remove, retain, or recreate the same exposure elsewhere in the portfolio."},
+            {"headline": "Implementation belongs after the target", "analysis": "Tax and timing routes are comparable only after the intended position or portfolio mix is explicit."},
+        ],
+        "portfolio_read": "Use the portfolio priorities to choose the meeting question, inspect the evidence until it is convincing, then preserve the target, route, and revisit conditions in one record.",
+        "stock_notes": [
+            {"symbol": "META", "body": "Its size makes it a natural place to connect company evidence with a portfolio-level target."},
+            {"symbol": "NVDA", "body": "A strong company case can coexist with a need to define the portfolio's exposure ceiling."},
+            {"symbol": "GOOGL", "body": "Destination choices should be checked for hidden overlap before they are treated as diversification."},
+        ],
+        "idea_pitch": None,
+        "watch_items": [{"body": "Leave the review with an owner and revisit condition for every unresolved input."}],
+    },
+)
+
+
+def demo_weekly_note(now: datetime | None = None) -> dict:
+    current = now or datetime.now(timezone.utc)
+    iso = current.isocalendar()
+    note = deepcopy(_DEMO_WEEKLY_NOTES[(iso.week - 1) % len(_DEMO_WEEKLY_NOTES)])
+    note["model_version"] = "demo-weekly:v1"
+    note["week_key"] = f"{iso.year}-W{iso.week:02d}"
+    return note
+
+
+def ensure_demo_weekly_note(user_id: str) -> dict:
+    """Return the demo perspective for the current ISO week, seeding it once.
+
+    Demo sessions are normally short-lived, but keeping this check on the read
+    path makes the cadence true even if a session survives a week boundary or a
+    seeded row is missing. It never calls a model.
+    """
+    from .brief_synthesis import (
+        _persist_note,
+        _with_period_metadata,
+        get_persisted_note,
+        narrative_period_start,
+    )
+
+    period_start = narrative_period_start()
+    persisted = get_persisted_note(user_id, asof_date=period_start)
+    if persisted:
+        return persisted
+
+    note = demo_weekly_note()
+    _persist_note(user_id, note, [])
+    return get_persisted_note(user_id, asof_date=period_start) or _with_period_metadata(note, period_start)
 
 
 # Lot tranches as (share of the position, cost multiple vs average, days held,
@@ -1000,15 +1053,12 @@ def seed_demo_portfolio(user_id: str, template: str = "tech_heavy") -> dict:
 
             conn.commit()
 
-        # ── 6. Analyst's Note (the "Dawo's analysis" section on Today) ──────
-        # Seed a curated note (asof today) so the marquee section renders
-        # instantly — the real note is authored async and never lands for a
-        # throwaway demo session. _persist_note manages its own connection +
-        # is best-effort; gated downstream by BRIEF_SYNTHESIS_ENABLED in
-        # morning_brief._attach_narrative (on in prod, where the demo lives).
+        # ── 6. Weekly portfolio perspective ─────────────────────────────────
+        # Seed the ISO-week variant so every demo opened in the same week tells
+        # the same story while daily facts continue to come from live prices.
         try:
             from .brief_synthesis import _persist_note
-            _persist_note(user_id, dict(_DEMO_NOTE), [])
+            _persist_note(user_id, demo_weekly_note(), [])
         except Exception as e:
             log.debug("demo note seed: %s", e)
 

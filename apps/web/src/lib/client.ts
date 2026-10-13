@@ -82,6 +82,9 @@ function setCache(key: string, data: any) {
 /** Clear all cached API data — call after portfolio imports to force re-fetch. */
 export function clearApiCache() {
   _apiCache.clear();
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("dawo:data-refresh"));
+  }
 }
 
 // ── In-flight request deduplication ─────────────────────────────────────────
@@ -1867,7 +1870,7 @@ export async function portfolioImportCsv(file: File, accountId?: string | null, 
   const qs = q.toString() ? `?${q.toString()}` : "";
   const form = new FormData();
   form.append("file", file);
-  return fetchJson<{
+  const result = await fetchJson<{
     ok: boolean;
     imported?: number;
     mode?: string;
@@ -1886,6 +1889,8 @@ export async function portfolioImportCsv(file: File, accountId?: string | null, 
     },
     { directBackend: true, timeoutMs: 120_000 },
   );
+  clearApiCache();
+  return result;
 }
 
 export async function setAccountType(accountId: string, accountType: string) {
@@ -1914,10 +1919,12 @@ export async function portfolioExtractScreenshot(file: File): Promise<{
 
 export async function addPosition(symbol: string, qty: number, avgCost: number, accountId?: string) {
   const q = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
-  return fetchJson(`/portfolio/positions${q}`, {
+  const result = await fetchJson(`/portfolio/positions${q}`, {
     method: "POST",
     body: JSON.stringify({ symbol, qty, avg_cost: avgCost }),
   }, { directBackend: true });
+  clearApiCache();
+  return result;
 }
 
 export async function updatePosition(
@@ -1928,17 +1935,21 @@ export async function updatePosition(
   accountId?: string,
 ) {
   const q = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
-  return fetchJson(`/portfolio/positions/${encodeURIComponent(symbol)}${q}`, {
+  const result = await fetchJson(`/portfolio/positions/${encodeURIComponent(symbol)}${q}`, {
     method: "PATCH",
     body: JSON.stringify(updates),
   }, { directBackend: true });
+  clearApiCache();
+  return result;
 }
 
 export async function deletePosition(symbol: string, accountId?: string) {
   const q = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
-  return fetchJson(`/portfolio/positions/${encodeURIComponent(symbol)}${q}`, {
+  const result = await fetchJson(`/portfolio/positions/${encodeURIComponent(symbol)}${q}`, {
     method: "DELETE",
   }, { directBackend: true });
+  clearApiCache();
+  return result;
 }
 
 export async function exportPortfolioCsv(accountId?: string) {
@@ -2168,10 +2179,12 @@ export async function updatePortfolioAccount(accountId: string, updates: { name?
 }
 
 export async function portfolioDeleteAccount(accountId: string) {
-  return fetchJson<{ ok: boolean; account_id: string; positions_deleted: number; lots_deleted: number }>(
+  const result = await fetchJson<{ ok: boolean; account_id: string; positions_deleted: number; lots_deleted: number }>(
     `/portfolio/accounts/${encodeURIComponent(accountId)}`,
     { method: "DELETE" },
   );
+  clearApiCache();
+  return result;
 }
 
 export async function portfolioListLots(accountId?: string | null) {
@@ -2184,18 +2197,22 @@ export async function portfolioAddLot(
   accountId?: string | null,
 ) {
   const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
-  return fetchJson<{ ok: boolean; lot_id: string; symbol: string; net_qty: number }>(
+  const result = await fetchJson<{ ok: boolean; lot_id: string; symbol: string; net_qty: number }>(
     `/portfolio/lots${qs}`,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(lot) },
   );
+  clearApiCache();
+  return result;
 }
 
 export async function portfolioDeleteLot(lotId: string, accountId?: string | null) {
   const qs = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
-  return fetchJson<{ ok: boolean; lot_id: string; deleted: boolean }>(
+  const result = await fetchJson<{ ok: boolean; lot_id: string; deleted: boolean }>(
     `/portfolio/lots/${encodeURIComponent(lotId)}${qs}`,
     { method: "DELETE" },
   );
+  clearApiCache();
+  return result;
 }
 
 /* Equity grants (RSU / option / ESPP) — unvested-concentration awareness. */

@@ -80,6 +80,15 @@ router = APIRouter(prefix="/portfolio", tags=["portfolio"])
 
 def _invalidate_all_portfolio_caches(user_id: str) -> None:
     """Bust every portfolio-related in-memory cache for a user."""
+    # The Portfolio update is user-facing and date-bound, so invalidate it in
+    # its own guard. A failure in an unrelated analytics cache must never leave
+    # the visible daily facts stale after a write.
+    try:
+        from ..engines.morning_brief import invalidate_morning_brief
+        invalidate_morning_brief(user_id)
+    except Exception as e:
+        log.warning("morning brief cache invalidation failed for %s: %s", user_id, e)
+
     try:
         from ..engines.portfolio_rebalance import invalidate_enrich_cache
         from ..engines.portfolio_performance import invalidate_perf_cache
@@ -973,6 +982,7 @@ def add_position(
             "acct": acct, "sym": sym, "uid": uid, "qty": qty, "cost": avg_cost,
             "pd": purchase_date, "ts": now,
         })
+    _invalidate_all_portfolio_caches(uid)
     return {
         "ok": True, "symbol": sym, "qty": qty, "avg_cost": avg_cost,
         "purchase_date": purchase_date.isoformat() if purchase_date else None,
@@ -1024,6 +1034,7 @@ def update_position(
         """), params)
         if result.rowcount == 0:
             raise HTTPException(status_code=404, detail=f"Position {sym} not found")
+    _invalidate_all_portfolio_caches(uid)
     # Sync lifecycle after position update
     try:
         from ..engines.symbol_lifecycle import sync_lifecycle_from_portfolio
@@ -1649,6 +1660,7 @@ def add_lot(
             "updated_at": now,
         })
 
+    _invalidate_all_portfolio_caches(uid)
     return {"ok": True, "lot_id": lot_id, "symbol": sym, "net_qty": round(net_qty, 6)}
 
 
@@ -1710,6 +1722,7 @@ def delete_lot(
             "updated_at": now,
         })
 
+    _invalidate_all_portfolio_caches(uid)
     return {"ok": True, "lot_id": lot_id, "deleted": True}
 
 

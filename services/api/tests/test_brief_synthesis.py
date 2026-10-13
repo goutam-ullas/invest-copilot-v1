@@ -7,6 +7,8 @@ tests are deterministic and offline.
 """
 from __future__ import annotations
 
+from datetime import date, datetime, timezone
+
 import pytest
 
 import app.engines.brief_synthesis as bs
@@ -163,6 +165,47 @@ def test_successful_note_persists_and_refs(db_engine, monkeypatch):
     assert persisted is not None
     assert persisted["headline"].startswith("Margin pressure")
     assert len(persisted["stock_notes"]) == 2
+    assert persisted["cadence"] == "weekly"
+    assert persisted["period_start"] == bs.narrative_period_start()
+    assert persisted["period_end"] == bs.narrative_period_end()
+
+
+def test_weekly_period_starts_on_monday():
+    assert bs.narrative_period_start(date(2026, 10, 13)) == "2026-10-12"
+    assert bs.narrative_period_end("2026-10-12") == "2026-10-18"
+
+
+def test_persisted_week_prevents_reauthor_after_cache_loss(db_engine, monkeypatch):
+    monkeypatch.setattr(bs, "BRIEF_SYNTHESIS_ENABLED", True)
+    monkeypatch.setattr(bs, "get_engine", lambda: db_engine)
+    monkeypatch.setattr(bs, "_assemble_note_context", lambda uid: ("CTX", {"insight_by_symbol": {}}))
+    calls = {"n": 0}
+
+    def _llm(**kwargs):
+        calls["n"] += 1
+        return dict(_VALID_RAW)
+
+    monkeypatch.setattr("app.integrations.openai_llm._call_claude", _llm)
+    first = bs.generate_analyst_note("u-week")
+    assert first["ok"] is True
+    bs._note_cache.clear()  # simulate a deploy or worker restart
+    second = bs.generate_analyst_note("u-week")
+    assert second["ok"] is True
+    assert second.get("persisted") is True
+    assert calls["n"] == 1
+
+
+def test_demo_perspective_is_stable_within_week_and_rotates_next_week():
+    from app.engines.demo_seeder import demo_weekly_note
+
+    monday = demo_weekly_note(datetime(2026, 10, 12, tzinfo=timezone.utc))
+    sunday = demo_weekly_note(datetime(2026, 10, 18, tzinfo=timezone.utc))
+    next_monday = demo_weekly_note(datetime(2026, 10, 19, tzinfo=timezone.utc))
+
+    assert monday["week_key"] == sunday["week_key"] == "2026-W42"
+    assert monday["headline"] == sunday["headline"]
+    assert next_monday["week_key"] == "2026-W43"
+    assert next_monday["headline"] != monday["headline"]
 
 
 def test_market_news_normalized():

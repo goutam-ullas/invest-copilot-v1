@@ -4,7 +4,13 @@ import pytest
 from sqlalchemy import create_engine, text
 
 from app.migrations.runner import run_migrations
-from app.engines.demo_seeder import TEMPLATES, _DEMO_LOT_TRANCHES, seed_demo_portfolio
+from app.engines.demo_seeder import (
+    TEMPLATES,
+    _DEMO_LOT_TRANCHES,
+    demo_weekly_note,
+    ensure_demo_weekly_note,
+    seed_demo_portfolio,
+)
 
 
 @pytest.fixture
@@ -45,6 +51,23 @@ def test_seed_creates_positions(db_engine, monkeypatch):
     assert "UBER" in symbols                                   # 2026-09-13: the marketplace name beside the chip names
     assert all(float(row[3]) > 0 for row in rows)
     assert all(float(row[4]) == pytest.approx(float(row[1]) * float(row[3])) for row in rows)
+
+
+def test_demo_weekly_perspective_is_persisted_once_per_period(db_engine, monkeypatch):
+    monkeypatch.setattr("app.engines.demo_seeder.get_engine", lambda: db_engine)
+    monkeypatch.setattr("app.engines.brief_synthesis.get_engine", lambda: db_engine)
+
+    first = ensure_demo_weekly_note("demo-weekly-user")
+    second = ensure_demo_weekly_note("demo-weekly-user")
+
+    assert first["cadence"] == "weekly"
+    assert second["headline"] == first["headline"] == demo_weekly_note()["headline"]
+    with db_engine.connect() as conn:
+        count = conn.execute(
+            text("SELECT COUNT(*) FROM daily_brief_synthesis WHERE user_id = :uid"),
+            {"uid": "demo-weekly-user"},
+        ).scalar()
+    assert count == 1
 
 
 def test_seed_creates_complete_lot_history(db_engine, monkeypatch):

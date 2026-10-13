@@ -21,7 +21,11 @@ from .thesis_health import compute_thesis_health
 log = logging.getLogger(__name__)
 
 MORNING_BRIEF_ENABLED = os.getenv("MORNING_BRIEF_ENABLED", "1").lower() in ("1", "true", "yes")
-MORNING_BRIEF_CACHE_TTL = int(os.getenv("MORNING_BRIEF_CACHE_TTL", "14400"))
+# Portfolio facts are a daily snapshot. The UTC date is already part of the
+# cache key; a one-day TTL prevents needless intraday rebuilds while still
+# guaranteeing a fresh snapshot after the date rolls over. Portfolio writes
+# explicitly invalidate this cache below.
+MORNING_BRIEF_CACHE_TTL = int(os.getenv("MORNING_BRIEF_CACHE_TTL", "86400"))
 # 2026-06-14 — trust-based engagement: the brief streak is gamification
 # (rewards daily opens, which behavioral-finance evidence says harms
 # investors). Off by default; the table is left intact (additive rule).
@@ -53,6 +57,14 @@ def _cache_set(user_id: str, brief: dict) -> None:
     import time
     key = (user_id, datetime.now(timezone.utc).strftime("%Y-%m-%d"))
     _brief_cache[key] = (brief, time.time())
+
+
+def invalidate_morning_brief(user_id: str) -> None:
+    """Drop every in-process fact snapshot for a user after portfolio changes."""
+    if not user_id:
+        return
+    for key in [k for k in _brief_cache if k[0] == user_id]:
+        _brief_cache.pop(key, None)
 
 
 def _json_loads_safe(val):
@@ -711,7 +723,7 @@ def record_brief_read(user_id: str) -> dict:
 # ---------------------------------------------------------------------------
 
 def _attach_narrative(user_id: str, brief: dict) -> None:
-    """Attach today's Analyst's Note to the brief from the PERSISTED row — a
+    """Attach this week's portfolio perspective from the persisted period row — a
     fast DB read, never the synchronous Sonnet author (that is ~30s and would
     time out the request, leaving the Today surface blank). If today's note
     isn't authored yet, kick off a background author so the next fetch has it;
@@ -720,17 +732,24 @@ def _attach_narrative(user_id: str, brief: dict) -> None:
         if not brief.get("ok") or brief.get("empty") or brief.get("skipped"):
             return
         from .brief_synthesis import (BRIEF_SYNTHESIS_ENABLED, ensure_note_async,
-                                       get_persisted_note)
-        if not BRIEF_SYNTHESIS_ENABLED:
+                                       get_persisted_note, narrative_period_start)
+        from ..core.demo_users import is_demo_user
+
+        # Demo copy is curated and deterministic, so it remains available even
+        # when paid synthesis is disabled. Existing demo sessions also rotate at
+        # the week boundary without waiting for a new session to be seeded.
+        if is_demo_user(user_id):
+            from .demo_seeder import ensure_demo_weekly_note
+            note = ensure_demo_weekly_note(user_id)
+        elif BRIEF_SYNTHESIS_ENABLED:
+            # The narrative is intentionally stable for the ISO week. Facts
+            # beneath it refresh daily; prose changes only when the period rolls.
+            note = get_persisted_note(user_id, asof_date=narrative_period_start())
+        else:
             return
-        # Always sync to the freshest persisted note (a fast indexed read) so a
-        # re-authored note — e.g. a new section added today — propagates even
-        # when the brief itself is still cache-warm.
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        note = get_persisted_note(user_id, asof_date=today)
         if note and note.get("market_take"):
             brief["narrative"] = note
-        elif not brief.get("narrative"):
+        elif BRIEF_SYNTHESIS_ENABLED and not brief.get("narrative"):
             ensure_note_async(user_id)
     except Exception as e:
         log.warning("morning_brief: attach narrative failed (non-blocking): %s", e)
@@ -806,6 +825,8 @@ def generate_morning_brief(user_id: str) -> dict:
                     "empty": True,
                     "reason": "no_positions",
                     "generated_at": datetime.now(timezone.utc).isoformat(),
+                    "facts_cadence": "daily",
+                    "facts_as_of": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
                 }
                 if BRIEF_MARKET_ONLY_ENABLED:
                     # Market read + Dawo's market note + (ideas come from the
@@ -857,6 +878,8 @@ def generate_morning_brief(user_id: str) -> dict:
             "pulse": pulse,
             "streak": streak,
             "generated_at": datetime.now(timezone.utc).isoformat(),
+            "facts_cadence": "daily",
+            "facts_as_of": recap.get("market_context", {}).get("last_trading_date"),
         }
 
         _cache_set(user_id, brief)

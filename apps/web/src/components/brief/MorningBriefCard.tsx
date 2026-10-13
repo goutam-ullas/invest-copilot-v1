@@ -280,7 +280,31 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
   const markedRef = useRef(false);
 
   useEffect(() => {
-    fetchMorningBrief().then(setBrief).catch(() => {}).finally(() => setLoading(false));
+    let alive = true;
+    let fetchedUtcDay = "";
+    const utcDay = () => new Date().toISOString().slice(0, 10);
+    const load = () => {
+      fetchedUtcDay = utcDay();
+      fetchMorningBrief()
+        .then((next) => { if (alive) setBrief(next); })
+        .catch(() => {})
+        .finally(() => { if (alive) setLoading(false); });
+    };
+    const refreshIfNeeded = () => {
+      if (document.visibilityState === "visible" && fetchedUtcDay !== utcDay()) load();
+    };
+    load();
+    const interval = window.setInterval(refreshIfNeeded, 60_000);
+    window.addEventListener("focus", refreshIfNeeded);
+    window.addEventListener("dawo:data-refresh", load);
+    document.addEventListener("visibilitychange", refreshIfNeeded);
+    return () => {
+      alive = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshIfNeeded);
+      window.removeEventListener("dawo:data-refresh", load);
+      document.removeEventListener("visibilitychange", refreshIfNeeded);
+    };
   }, []);
 
   const markRead = useCallback(() => {
@@ -318,14 +342,14 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
       <div style={{ marginBottom: 14 }}>
         <div style={{ marginBottom: 14 }}>
           <div className="rd-display" style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.4 }}>{marketHeadline}</div>
-          <div style={{ fontSize: "0.8rem", color: "var(--muted)", marginTop: 4 }}>The market today — your personalized brief unlocks when you add holdings.</div>
+          <div style={{ fontSize: "0.8rem", color: "var(--muted)", marginTop: 4 }}>Daily market facts with a weekly perspective — your portfolio view unlocks when you add holdings.</div>
         </div>
         {marketSnapshot && (
           <div style={{ marginBottom: 16 }}><MarketCard snap={marketSnapshot} onOpenSymbol={onOpenSymbol} onNavigate={onNavigate} /></div>
         )}
         {narrative && (
           <div style={{ marginBottom: 16 }}>
-            <div className="rd-sechead" style={LABEL}>Dawo&apos;s analysis</div>
+            <div className="rd-sechead" style={LABEL}>Dawo&apos;s weekly perspective</div>
             <AnalystNoteBlock note={narrative} onOpenSymbol={onOpenSymbol} />
           </div>
         )}
@@ -334,7 +358,7 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
           style={{ display: "block", width: "100%", textAlign: "left", cursor: "pointer", padding: "12px 14px", borderRadius: 10, border: "1px solid var(--accent-border)", background: "var(--accent-bg)", color: "var(--text)", fontFamily: "inherit" }}
         >
           <strong style={{ color: "var(--accent)", fontSize: "0.88rem" }}>Connect your portfolio →</strong>
-          <div style={{ color: "var(--muted)", marginTop: 2, fontSize: "0.8rem" }}>Import or link your holdings to get your own daily brief — thesis health, your movers, and what changed.</div>
+          <div style={{ color: "var(--muted)", marginTop: 2, fontSize: "0.8rem" }}>Import or link your holdings for daily facts and a weekly portfolio perspective.</div>
         </button>
       </div>
     );
@@ -384,6 +408,14 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
   const weekLabel = mctx?.period_type === "week" ? (mctx?.period_label || "This week") : "This week";
   const dayRelPct = dayPct != null && spyPct != null ? dayPct - spyPct : null;
   const wtdRelPct = wtdPct != null && spyWtdPct != null ? wtdPct - spyWtdPct : null;
+  const factsAsOf = brief.facts_as_of || mctx?.last_trading_date || null;
+  const factsLabel = factsAsOf
+    ? new Date(`${factsAsOf}T00:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })
+    : null;
+  const freshnessTitle = [
+    brief.generated_at ? `Facts generated ${brief.generated_at}` : null,
+    narrative?.generated_at ? `Perspective generated ${narrative.generated_at}` : null,
+  ].filter(Boolean).join(" · ");
 
   return (
     <div style={{ marginBottom: 14 }}>
@@ -397,6 +429,9 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
           )}
         </div>
         <div className="rd-display" style={{ fontSize: "1rem", fontWeight: 600, color: "var(--text)", lineHeight: 1.4 }}>{heroLine}</div>
+        <div title={freshnessTitle || undefined} style={{ fontSize: "0.7rem", color: "var(--muted)", marginTop: 5 }}>
+          {factsLabel ? `Facts through ${factsLabel}` : "Facts update daily"} · Weekly perspective
+        </div>
         {(hasValue || dayPct != null) && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(106px, 1fr))", gap: 10, marginTop: 12 }}>
             {hasValue && (() => {
@@ -447,10 +482,10 @@ export function MorningBriefCard({ onOpenSymbol, onNavigate, portfolioValue, por
         </div>
       )}
 
-      {/* Tier 3 — Dawo's analysis (prose) */}
+      {/* Tier 3 — Dawo's weekly perspective (prose) */}
       {narrative && (
         <div>
-          <div className="rd-sechead" style={LABEL}>Dawo&apos;s analysis</div>
+          <div className="rd-sechead" style={LABEL}>Dawo&apos;s weekly perspective</div>
           <AnalystNoteBlock note={narrative} onOpenSymbol={onOpenSymbol} />
         </div>
       )}
