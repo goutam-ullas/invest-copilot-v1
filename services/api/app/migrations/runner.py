@@ -1611,6 +1611,11 @@ MIGRATIONS: list[Migration] = [
         down_revision="v20261001_0294",
         module="app.migrations.versions.v20261006_0295_advised_review_workspace",
     ),
+    Migration(
+        revision="v20261109_0296",
+        down_revision="v20261006_0295",
+        module="app.migrations.versions.v20261109_0296_retire_digest_email",
+    ),
 ]
 
 

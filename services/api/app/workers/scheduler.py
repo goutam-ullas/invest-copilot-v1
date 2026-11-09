@@ -1856,36 +1856,6 @@ def job_advisor_insights():
         log.exception("scheduler: advisor_insights failed: %s", e)
 
 
-def job_send_daily_digest():
-    """2026-05-18 — daily email digest at 12:00 UTC (≈7am ET / 8am London).
-
-    Sends the top-3 unviewed insights per opt-in active user via Resend.
-    Suppression: users whose top picks are all already viewed get no
-    email. Gated behind DIGEST_EMAIL_ENABLED env flag (default off).
-    """
-    log.info("scheduler: starting send_daily_digest")
-    try:
-        from ..engines.digest_email import run_daily_digest_batch
-        result = run_daily_digest_batch(cadence="weekly")
-        log.info("scheduler: send_daily_digest done: %s", result)
-    except Exception as e:
-        log.exception("scheduler: send_daily_digest failed: %s", e)
-
-
-def job_send_brief_email_daily():
-    """Daily email summary for users who chose the 'daily' cadence in
-    Settings → Notifications (default is 'weekly', so this reaches only
-    self-selected users). Same render as the weekly digest; daily dedup key.
-    Gated behind DIGEST_EMAIL_ENABLED (default off)."""
-    log.info("scheduler: starting send_brief_email_daily")
-    try:
-        from ..engines.digest_email import run_daily_digest_batch
-        result = run_daily_digest_batch(cadence="daily")
-        log.info("scheduler: send_brief_email_daily done: %s", result)
-    except Exception as e:
-        log.exception("scheduler: send_brief_email_daily failed: %s", e)
-
-
 def job_decision_review_reminders():
     """Bring due authored decisions back into the in-app notification stream."""
     log.info("scheduler: starting decision_review_reminders")
@@ -4613,29 +4583,6 @@ def start_scheduler():
             job_advisor_insights_intraday,
             CronTrigger(day_of_week="mon-fri", hour="14,17,20", minute=30),
             id="advisor.insights.intraday",
-            replace_existing=True,
-            max_instances=1,
-            coalesce=True,
-        )
-
-        # 2026-05-18 — daily email digest at 12:00 UTC. Gated behind
-        # DIGEST_EMAIL_ENABLED env var (default off). Job runs every
-        # day; the runtime no-op when DIGEST_EMAIL_ENABLED=0 so we can
-        # ship the wiring before flipping the flag.
-        sched.add_job(
-            job_send_daily_digest,
-            CronTrigger(day_of_week="mon", hour=12, minute=0),  # weekly Monday pulse
-            id="advisor.insights.daily_digest",
-            replace_existing=True,
-            max_instances=1,
-            coalesce=True,
-        )
-        # Daily cadence — only reaches users who picked 'daily' in Settings →
-        # Notifications (default 'weekly'). Same DIGEST_EMAIL_ENABLED gate.
-        sched.add_job(
-            job_send_brief_email_daily,
-            CronTrigger(hour=12, minute=10),  # daily, just after the weekly slot
-            id="advisor.insights.brief_email_daily",
             replace_existing=True,
             max_instances=1,
             coalesce=True,

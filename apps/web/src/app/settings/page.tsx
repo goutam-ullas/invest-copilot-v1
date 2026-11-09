@@ -141,8 +141,6 @@ function SettingsPageInner() {
   const [currency, setCurrency] = useState("USD");
   const [prefsBusy, setPrefsBusy] = useState(false);
   const [prefsMsg, setPrefsMsg] = useState<string | null>(null);
-  const [notifyCadence, setNotifyCadence] = useState<"daily" | "weekly" | "off">("weekly");
-  const [notifyDepth, setNotifyDepth] = useState<"concise" | "detailed">("concise");
   const [emailPaused, setEmailPaused] = useState(false);
   const [notifBusy, setNotifBusy] = useState(false);
   const [notifMsg, setNotifMsg] = useState<string | null>(null);
@@ -292,17 +290,13 @@ function SettingsPageInner() {
       const me = await getMe();
       if (me?.country_code) setCountry(me.country_code);
       if (me?.display_currency) setCurrency(me.display_currency);
-      if (me?.notify_cadence) setNotifyCadence(me.notify_cadence);
-      if (me?.notify_depth) setNotifyDepth(me.notify_depth);
       if (typeof me?.email_optout === "boolean") setEmailPaused(me.email_optout);
     } catch { /* prefs may not exist yet */ }
   }
 
   // Notification prefs save immediately on change (no Save button — a calmer,
   // lighter interaction than the Region form). Optimistic local update + PATCH.
-  async function saveNotif(patch: { notify_cadence?: "daily" | "weekly" | "off"; notify_depth?: "concise" | "detailed"; email_optout?: boolean }) {
-    if (patch.notify_cadence) setNotifyCadence(patch.notify_cadence);
-    if (patch.notify_depth) setNotifyDepth(patch.notify_depth);
+  async function saveNotif(patch: { email_optout: boolean }) {
     if (typeof patch.email_optout === "boolean") setEmailPaused(patch.email_optout);
     setNotifBusy(true); setNotifMsg(null);
     try {
@@ -848,53 +842,15 @@ function SettingsPageInner() {
           >
             <h2 className="settingsSectionTitle rd-display">Notifications</h2>
             <p className="small settingsMuted" style={{ marginBottom: 14 }}>
-              Dawo only pings you when something material happens to a name you hold or watch &mdash; at most a couple of times a week. Choose how you&rsquo;d like the bigger picture summarized.
+              Portfolio briefs and material updates stay inside Dawo. Automated summary emails are off.
             </p>
 
-            {/* Email summary cadence */}
-            <div style={{ marginBottom: 16 }}>
-              <div className="small settingsMuted" style={{ marginBottom: 6 }}>Email me a summary</div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {([["daily", "Daily"], ["weekly", "Weekly"], ["off", "Off"]] as const).map(([v, label]) => (
-                  <button
-                    key={v}
-                    onClick={() => void saveNotif({ notify_cadence: v })}
-                    disabled={notifBusy}
-                    className={`settingsThemeBtn${notifyCadence === v ? " settingsThemeBtnActive" : ""}`}
-                  >
-                    <span>{label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Depth */}
-            <div style={{ marginBottom: 16 }}>
-              <div className="small settingsMuted" style={{ marginBottom: 6 }}>Level of detail</div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {([["concise", "Concise"], ["detailed", "Detailed"]] as const).map(([v, label]) => (
-                  <button
-                    key={v}
-                    onClick={() => void saveNotif({ notify_depth: v })}
-                    disabled={notifBusy || notifyCadence === "off"}
-                    className={`settingsThemeBtn${notifyDepth === v ? " settingsThemeBtnActive" : ""}`}
-                    style={notifyCadence === "off" ? { opacity: 0.5 } : undefined}
-                  >
-                    <span>{label}</span>
-                  </button>
-                ))}
-              </div>
-              <div className="small settingsMuted" style={{ marginTop: 6, fontSize: "0.72rem" }}>
-                Concise &mdash; the headline and the one line that matters. Detailed &mdash; the full Analyst&rsquo;s Note.
-              </div>
-            </div>
-
-            {/* In-app bell note + pause-all-email */}
-            <div style={{ borderTop: "1px solid var(--border-soft, var(--border))", paddingTop: 12, marginTop: 4 }}>
+            <div>
               <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
                 <input
                   type="checkbox"
                   checked={emailPaused}
+                  disabled={notifBusy}
                   onChange={(e) => void saveNotif({ email_optout: e.target.checked })}
                 />
                 <span className="small">Pause all emails</span>

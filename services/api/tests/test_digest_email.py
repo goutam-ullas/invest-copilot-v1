@@ -12,6 +12,35 @@ from sqlalchemy import create_engine, text
 
 import app.engines.digest_email as de
 import app.engines.email_sender as es
+from app.migrations.versions.v20261109_0296_retire_digest_email import upgrade as retire_digest_email
+
+
+def test_automated_digest_channel_is_retired():
+    assert de.DIGEST_EMAIL_ENABLED is False
+    assert de.run_daily_digest_batch() == {
+        "ok": True,
+        "sent": 0,
+        "skipped": True,
+        "reason": "channel_retired",
+    }
+
+
+def test_retirement_migration_turns_existing_cadences_off(tmp_path):
+    eng = create_engine(f"sqlite:///{tmp_path / 'prefs.db'}")
+    with eng.begin() as conn:
+        conn.execute(text(
+            "CREATE TABLE app_users (id TEXT PRIMARY KEY, notify_cadence TEXT DEFAULT 'weekly')"
+        ))
+        conn.execute(text(
+            "INSERT INTO app_users (id, notify_cadence) VALUES "
+            "('daily-user', 'daily'), ('weekly-user', 'weekly'), ('legacy-user', NULL)"
+        ))
+        retire_digest_email(conn)
+    with eng.connect() as conn:
+        cadences = conn.execute(text(
+            "SELECT notify_cadence FROM app_users ORDER BY id"
+        )).scalars().all()
+    assert cadences == ["off", "off", "off"]
 
 
 @pytest.fixture

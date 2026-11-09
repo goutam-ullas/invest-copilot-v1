@@ -17,11 +17,10 @@ Flow:
    `render_digest_html(insights, url, narrative=…, brief=…)` to build the body.
 3. `send_user_digest(user_id, email)` ties them together + calls
    email_sender._send.
-4. `job_send_daily_digest` (in workers/scheduler.py) iterates active opt-in
-   users Monday at 12:00 UTC.
+4. Delivery is retained only as dormant rendering code. Automated brief
+   emails were retired in November 2026 and no scheduler registers this batch.
 
-Env flags:
-- DIGEST_EMAIL_ENABLED — kill switch (default "0", flip to "1" to send live)
+Environment:
 - APP_BASE_URL — already used by email_sender; CTA deep-links to
   {APP_BASE_URL}/#updates
 
@@ -45,7 +44,9 @@ from .email_sender import APP_BASE_URL, _send, is_email_opted_out, with_email_sr
 
 log = logging.getLogger(__name__)
 
-DIGEST_EMAIL_ENABLED = os.getenv("DIGEST_EMAIL_ENABLED", "0").lower() in ("1", "true", "yes")
+# Retired product channel. Keep this as a source-level stop rather than an
+# environment flag so a stale Fly secret cannot reactivate unsolicited briefs.
+DIGEST_EMAIL_ENABLED = False
 DIGEST_LIMIT = int(os.getenv("DIGEST_EMAIL_LIMIT", "3"))
 DIGEST_SEND_PACING_MS = int(os.getenv("DIGEST_EMAIL_PACING_MS", "200"))
 
@@ -852,12 +853,10 @@ def _record_batch_run(status: str, *, cadence: str = "weekly", eligible: int = 0
 
 
 def run_daily_digest_batch(cadence: str = "weekly") -> dict:
-    """Iterate active users on the given email cadence ('weekly' | 'daily') and
-    send the digest. Returns summary. Users pick cadence in Settings → Notifications
-    (`app_users.notify_cadence`); 'off' is excluded; legacy NULL = 'weekly'."""
+    """Dormant batch entrypoint retained for old callers and audit tooling."""
     if not DIGEST_EMAIL_ENABLED:
-        log.info("digest_email: DIGEST_EMAIL_ENABLED=0 — skipping batch")
-        return {"ok": True, "sent": 0, "skipped": True}
+        log.info("digest_email: automated brief emails are retired — skipping batch")
+        return {"ok": True, "sent": 0, "skipped": True, "reason": "channel_retired"}
     # Refresh emails from Supabase auth first so newly-onboarded users (whose
     # app_users.email is NULL until a login happens to write it) are reachable.
     try:

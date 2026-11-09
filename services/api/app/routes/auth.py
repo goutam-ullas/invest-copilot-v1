@@ -178,7 +178,7 @@ def backfill_app_users() -> dict:
 
 _PREF_DEFAULTS = {
     "country_code": "US", "display_currency": "USD", "locale": "en-US",
-    "onboarding_done": False, "notify_cadence": "weekly", "notify_depth": "concise",
+    "onboarding_done": False, "notify_cadence": "off", "notify_depth": "concise",
     "email_optout": False,
 }
 
@@ -200,7 +200,7 @@ def _get_user_prefs(user_id: str) -> dict:
                 "display_currency": row[1] or "USD",
                 "locale": row[2] or "en-US",
                 "onboarding_done": bool(row[3]) if row[3] is not None else False,
-                "notify_cadence": row[4] or "weekly",
+                "notify_cadence": row[4] or "off",
                 "notify_depth": row[5] or "concise",
                 "email_optout": bool(row[6]) if row[6] is not None else False,
             }
