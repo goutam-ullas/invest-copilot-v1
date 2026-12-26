@@ -21,7 +21,7 @@ DEFAULT_REGISTRY_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_idea_registry_initial"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 REGISTRY_STATUS = "owner_approved_bridge_governance_registry"
 
 REGISTRY_AUTHORITY = {

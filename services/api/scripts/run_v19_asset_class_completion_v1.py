@@ -22,7 +22,7 @@ from app.fund_policy.v19_asset_class_completion import (  # noqa: E402
 )
 
 OUTPUT = ROOT / "docs/fund/v19-asset-class-completion-result-v1-2026-08-18.json"
-FX_PATH = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/stage4-canonical-evidence-v1/DEXUSEU-standard-history-snapshot.csv"
+FX_PATH = ROOT / "services/api/.fund-account-truth/demo_fund/stage4-canonical-evidence-v1/DEXUSEU-standard-history-snapshot.csv"
 SOURCE_MAP = {
     "SPY": "yfinance", "IEF": "yfinance_deep", "SHY": "yfinance_deep",
     "GLD": "yfinance", "DBC": "yfinance", "VNQ": "yfinance",

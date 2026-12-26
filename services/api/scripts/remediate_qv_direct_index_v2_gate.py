@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "services/api"))
 SOURCE = ROOT / "docs/fund/qv-direct-index-compression-result-v2-2026-08-22.json"
-PRIVATE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/qv-direct-index-v2/private-paths-v2.json"
+PRIVATE = ROOT / "services/api/.fund-account-truth/demo_fund/qv-direct-index-v2/private-paths-v2.json"
 OUTPUT = ROOT / "docs/fund/qv-direct-index-compression-result-v2a-2026-08-22.json"
 
 

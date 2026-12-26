@@ -12,7 +12,7 @@ export const metadata: Metadata = {
     type: "article",
     url: "https://www.dawo.ai/blog/nvidia-valuation-decomposition",
     publishedTime: "2026-06-15T00:00:00Z",
-    authors: ["project_owner Mahapatra"],
+    authors: ["Project Owner Mahapatra"],
     images: [{ url: "https://www.dawo.ai/blog/nvda/scenario-distribution.png", width: 1440, height: 800, alt: "Scenario-weighted price distribution: Bear $176, Base $290, Bull $429" }],
   },
   twitter: {

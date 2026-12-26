@@ -48,7 +48,7 @@ from app.fund_policy.raw_source_archive import (
 
 
 FRED_BASE_URL = "https://api.stlouisfed.org/fred"
-RESEARCH_PROFILE_ID = "pilot_project_owner_personal_fund"
+RESEARCH_PROFILE_ID = "demo_fund"
 OBSERVATION_LIMIT = 100_000
 MINIMUM_REQUEST_INTERVAL_SECONDS = 0.6
 OUTPUT_CHUNK_SIZE = {2: 100, 3: 50, 4: 500}

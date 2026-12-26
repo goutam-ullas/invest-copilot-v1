@@ -9,7 +9,7 @@ from typing import Any, Mapping
 
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-DEFAULT_PATH = REPO_ROOT / "services/api/config/fund_factor_bindings/pilot_project_owner_personal_fund-successor-v3.json"
+DEFAULT_PATH = REPO_ROOT / "services/api/config/fund_factor_bindings/demo_fund-successor-v3.json"
 CANONICAL_SHA256 = "5303ab004cdda6971a0513f0049ea7913ade742a1ea542bdc03f6c07857d0317"
 
 EXPECTED_SOURCE_MANIFESTS = {

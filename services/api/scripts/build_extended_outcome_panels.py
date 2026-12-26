@@ -36,7 +36,7 @@ from app.fund_policy.pre_inception_proxy_evidence import (  # noqa: E402
 )
 
 
-OWNER = "pilot_project_owner_personal_fund"
+OWNER = "demo_fund"
 PRIVATE_OWNER = REPO_ROOT / "services/api/.fund-account-truth" / OWNER
 EVIDENCE_ROOT = PRIVATE_OWNER / "strategic-proxies/evidence-v1"
 OUTPUT_ROOT = PRIVATE_OWNER / "strategic-outcomes/extended-panels-v1"

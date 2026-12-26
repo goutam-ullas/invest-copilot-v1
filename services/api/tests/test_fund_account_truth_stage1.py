@@ -242,7 +242,7 @@ def test_bound_reconciliation_replaces_stale_snapshot_blockers_with_quantified_w
     reconciliation = {
         "schema_version": "1.0",
         "artifact": "stage_1_ibkr_reconciliation",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "statement_end_date": "2026-08-03",
         "source_evidence": {"intake_complete": True},
         "positions": {
@@ -344,7 +344,7 @@ def test_bound_reconciliation_replaces_stale_snapshot_blockers_with_quantified_w
         activity_position_roll={
             "schema_version": "1.0",
             "artifact": "stage_1_ibkr_activity_position_roll",
-            "owner_profile_id": "pilot_project_owner_personal_fund",
+            "owner_profile_id": "demo_fund",
             "coverage_end": "2026-08-03",
             "status": "reconciled_from_archive_closing_snapshot",
             "identity_mismatch_count": 0,
@@ -358,7 +358,7 @@ def test_bound_reconciliation_replaces_stale_snapshot_blockers_with_quantified_w
         external_mark_check={
             "schema_version": "1.0",
             "artifact": "stage_1_external_mark_reasonableness_check",
-            "owner_profile_id": "pilot_project_owner_personal_fund",
+            "owner_profile_id": "demo_fund",
             "statement_date": "2026-08-03",
             "status": "reconciled",
             "security_count": 2,
@@ -371,7 +371,7 @@ def test_bound_reconciliation_replaces_stale_snapshot_blockers_with_quantified_w
         realized_results={
             "schema_version": "1.0",
             "artifact": "stage_1_ibkr_realized_results_reconciliation",
-            "owner_profile_id": "pilot_project_owner_personal_fund",
+            "owner_profile_id": "demo_fund",
             "coverage_end": "2026-08-03",
             "status": "reconciled",
             "archive_2021": {"within_tolerance": True, "difference_eur": -0.5, "tolerance_eur": 1.0},
@@ -382,7 +382,7 @@ def test_bound_reconciliation_replaces_stale_snapshot_blockers_with_quantified_w
         deployable_capital={
             "schema_version": "1.0",
             "artifact": "stage_1_deployable_capital_calculation",
-            "owner_profile_id": "pilot_project_owner_personal_fund",
+            "owner_profile_id": "demo_fund",
             "statement_date": "2026-08-03",
             "currency": "EUR",
             "status": "calculated_pending_independent_review_and_owner_signature",

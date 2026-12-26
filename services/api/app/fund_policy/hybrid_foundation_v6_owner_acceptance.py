@@ -68,7 +68,7 @@ def validate_raw(raw: bytes, *, repo_root: Path = REPO_ROOT) -> Mapping[str, Any
     ) != (
         "1.0",
         "stage4_hybrid_foundation_v6_owner_acceptance",
-        "pilot_project_owner_personal_fund",
+        "demo_fund",
         "accept_v6_for_canonical_real_outcome_and_forward_prior_evidence_construction_and_independent_review_only",
     ):
         raise ValueError("owner acceptance identity or decision differs")

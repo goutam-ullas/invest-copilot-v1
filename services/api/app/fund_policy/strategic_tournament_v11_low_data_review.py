@@ -105,7 +105,7 @@ def validate_strategic_tournament_v11_low_data_review(
         "artifact": "stage4_strategic_allocation_tournament_prereg_v11_low_data_independent_review",
         "review_version": "strategic-allocation-tournament-v11-low-data-review:v1",
         "as_of_date": "2026-08-08",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": "independent_review_complete_v11_exact_package_accepted_as_lower_data_synthetic_research_executor_only",
         "additive_review_only": True,
     }

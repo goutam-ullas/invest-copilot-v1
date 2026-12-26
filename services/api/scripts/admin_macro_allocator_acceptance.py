@@ -29,7 +29,7 @@ from app.fund_policy.macro_state_acceptance import (
 from app.migrations.runner import run_migrations
 
 
-OWNER_PROFILE = "pilot_project_owner_personal_fund"
+OWNER_PROFILE = "demo_fund"
 OWNER_IDENTITY = "contact@example.com"
 PREFLIGHT_SHA256 = "fec0345e64f0bd48abb55e9f03023c4c63f232dc064554605fd97767af2ba48c"
 EVIDENCE_DIGEST = "1e94ba2e40e663cd7c44628b37b994ffbba30a41b504c4f50b4e39e24b5a3226"

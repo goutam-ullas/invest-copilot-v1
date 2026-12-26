@@ -16,7 +16,7 @@ from sqlalchemy import create_engine, text
 
 ROOT = Path(__file__).resolve().parents[3]
 API = ROOT / "services/api"
-OUTPUT = API / ".fund-account-truth/pilot_project_owner_personal_fund/v15-program-a-equity-payout-v2"
+OUTPUT = API / ".fund-account-truth/demo_fund/v15-program-a-equity-payout-v2"
 RECEIPT = ROOT / "docs/fund/v15-program-a-equity-payout-source-receipt-v2-2026-08-21.json"
 QUERY = """
 WITH raw AS (

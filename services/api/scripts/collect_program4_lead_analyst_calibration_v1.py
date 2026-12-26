@@ -38,7 +38,7 @@ def main() -> int:
     parser.add_argument("--legacy-v1", action="store_true")
     args = parser.parse_args()
     version = "v1" if args.legacy_v1 else "v2"
-    private = ROOT / f"services/api/.fund-account-truth/pilot_project_owner_personal_fund/program4-lead-analyst-calibration-{version}"
+    private = ROOT / f"services/api/.fund-account-truth/demo_fund/program4-lead-analyst-calibration-{version}"
     public = ROOT / f"docs/fund/program4-lead-analyst-calibration-status-{version}-2026-08-19.json"
     records = sorted((private / "records").glob("*.json")) if (private / "records").exists() else []
     cursor, previous = 0, None

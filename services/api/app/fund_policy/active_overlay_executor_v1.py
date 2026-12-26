@@ -327,7 +327,7 @@ def _validate_payload(payload: Mapping[str, Any], *, repo_root: Path = REPO_ROOT
     expected_keys = {"schema_version", "artifact", "as_of_date", "owner_profile_id", "status", "purpose", "bindings", "input_contract", "trend_rule", "timing", "matched_risk", "portfolio_and_accounting", "failure_ledger", "results_blind_boundary", "authority"}
     if set(payload) != expected_keys:
         raise ValueError("active overlay prereg schema differs")
-    if (payload["schema_version"], payload["artifact"], payload["as_of_date"], payload["owner_profile_id"]) != ("1.0", "stage4_active_overlay_executor_prereg_v1", "2026-08-08", "pilot_project_owner_personal_fund"):
+    if (payload["schema_version"], payload["artifact"], payload["as_of_date"], payload["owner_profile_id"]) != ("1.0", "stage4_active_overlay_executor_prereg_v1", "2026-08-08", "demo_fund"):
         raise ValueError("active overlay prereg identity differs")
     for binding in payload["bindings"].values():
         path = repo_root / binding["path"]

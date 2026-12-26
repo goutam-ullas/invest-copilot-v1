@@ -106,7 +106,7 @@ def test_attestation_metadata_is_frozen(field):
 def test_missing_or_altered_binding_file_fails_closed(tmp_path):
     with pytest.raises(ValueError, match="binding file is missing"):
         validate_proxy_acceptance(_acceptance(), repo_root=tmp_path)
-    target = tmp_path / "services/api/config/fund_factor_bindings/pilot_project_owner_personal_fund-v2.json"
+    target = tmp_path / "services/api/config/fund_factor_bindings/demo_fund-v2.json"
     target.parent.mkdir(parents=True)
     target.write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="file hash differs"):

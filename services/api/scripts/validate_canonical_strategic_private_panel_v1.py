@@ -22,7 +22,7 @@ class CanonicalPanelValidationRunnerError(RuntimeError):
 
 
 ROOT = Path(__file__).resolve().parents[3]
-OWNER_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+OWNER_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund"
 PANEL_PATH = OWNER_ROOT / "strategic-outcomes/extended-panels-v1/extended-panels.csv"
 LINEAGE_PATH = OWNER_ROOT / "strategic-outcomes/extended-panels-v1/lineage.json"
 RUN_STATE = OWNER_ROOT / "canonical-strategic-private-panel-validation-v1.run-state.json"

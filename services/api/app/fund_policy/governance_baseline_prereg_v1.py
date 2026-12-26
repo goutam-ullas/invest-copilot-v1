@@ -20,7 +20,7 @@ def _validate_payload(payload: Mapping[str, Any], *, repo_root: Path = REPO_ROOT
     required = {"schema_version", "artifact", "as_of_date", "owner_profile_id", "status", "bindings", "design", "sleeves", "fixed_candidate_grid", "owner_constraints", "stress_contract", "measurement_and_rebalancing", "gates", "authority"}
     if set(payload) != required:
         raise ValueError("baseline prereg schema differs")
-    if (payload["schema_version"], payload["artifact"], payload["owner_profile_id"], payload["status"]) != ("1.0", "stage4_governance_baseline_policy_prereg_v1", "pilot_project_owner_personal_fund", "results_blind_draft_pending_independent_review_and_owner_acceptance"):
+    if (payload["schema_version"], payload["artifact"], payload["owner_profile_id"], payload["status"]) != ("1.0", "stage4_governance_baseline_policy_prereg_v1", "demo_fund", "results_blind_draft_pending_independent_review_and_owner_acceptance"):
         raise ValueError("baseline prereg identity differs")
     if payload["design"]["primary_candidate_id"] != "baseline_balanced_prior" or payload["design"]["outcomes_used_to_define_candidates"] is not False or payload["design"]["backtest_winner_switching_permitted"] is not False:
         raise ValueError("baseline selection rule differs")

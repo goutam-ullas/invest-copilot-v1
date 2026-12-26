@@ -22,7 +22,7 @@ DEFAULT_RECEIPT_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_layer1_rank3_dbmfe_execution_nav_deviation_plan"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 STATUS = "dbmfe_execution_nav_deviation_plan_ready_nav_snapshot_bound_no_selection"
 
 AUTHORITY = {

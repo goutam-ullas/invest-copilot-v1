@@ -14,7 +14,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "services/api"))
-OWNER = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+OWNER = ROOT / "services/api/.fund-account-truth/demo_fund"
 REGIONAL_SOURCE = OWNER / "v20-global-equity-architecture-v1/adjusted-levels.json"
 JST_SOURCE = OWNER / "d4-source-data/JSTdatasetR6.dta"
 OUTPUT = ROOT / "docs/fund/eqa2-equity-architecture-falsification-result-v1-2026-08-19.json"

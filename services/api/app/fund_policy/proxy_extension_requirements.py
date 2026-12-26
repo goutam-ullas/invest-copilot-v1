@@ -16,7 +16,7 @@ EXPECTED_IDENTITY = {
     "schema_version": "1.0",
     "artifact": "stage3_stage4_proxy_extension_requirements",
     "as_of_date": "2026-08-07",
-    "owner_profile_id": "pilot_project_owner_personal_fund",
+    "owner_profile_id": "demo_fund",
     "status": "results_blind_metadata_only_proxy_extension_requirements_and_withheld_splice_candidate",
     "purpose": "Define the exact-product proxy-extension metadata requirements needed to assess calendar feasibility without accessing series or provider values.",
 }

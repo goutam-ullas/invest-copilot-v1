@@ -149,7 +149,7 @@ def main() -> None:
     artifact = {
         "schema_version": "1.0",
         "artifact": "stage4_alfred_successor_v4_value_blind_v3_replay",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "accepted_design_sha256": "5b09c6b8999db99c0c88c7599bc95e03f07800fdacd029ea5b640c81210082b3",
         "owner_acceptance_sha256": "1df610d67f13fdb53963e78d28610ee97595d52ea2981c8e5d3b676941a598ad",
         "sealed_v3_manifest_hash": V3_MANIFEST_HASH,

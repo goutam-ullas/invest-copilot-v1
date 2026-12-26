@@ -147,7 +147,7 @@ def validate_framework_semantics(document: Mapping[str, Any]) -> None:
         "schema_version": "1.0",
         "artifact": "stage4_strategic_selection_power_framework_candidate",
         "as_of_date": "2026-08-08",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": "results_blind_synthetic_framework_candidate_tournament_v4_bound_complete_replay_and_all_empirical_authorities_closed",
         "purpose": "define_deterministic_synthetic_selection_adjustment_size_power_and_economic_margin_primitives_without_real_outcomes",
     }

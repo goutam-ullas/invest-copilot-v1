@@ -17,7 +17,7 @@ from app.fund_policy.dexuseu_date_export import file_hash, validate_attestation
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_PATH = REPO_ROOT / "docs/fund/stage3-stage4-exact-date-eligibility-v2-2026-08-08.json"
 DEFAULT_ATTESTATION = REPO_ROOT / "docs/fund/stage3-dexuseu-date-export-attestation-2026-08-08.json"
-DEFAULT_PRIVATE_ROOT = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+DEFAULT_PRIVATE_ROOT = REPO_ROOT / "services/api/.fund-account-truth/demo_fund"
 DEFAULT_OUTCOME_MANIFEST = REPO_ROOT / "docs/fund/stage3-existing-outcome-source-manifest-2026-08-06.json"
 SLEEVES = (
     "broad_commodities", "cash", "global_equity", "gold",
@@ -234,7 +234,7 @@ def execute(
         )
     private = attestation["private_payload"]
     fx_path = _safe_private_path(private_root, str(Path(private["path"]).relative_to(
-        "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+        "services/api/.fund-account-truth/demo_fund"
     )))
     dates["DEXUSEU"] = scan_date_column(
         fx_path, expected_sha256=private["sha256"], projected_field="observation_date"

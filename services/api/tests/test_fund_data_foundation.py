@@ -160,8 +160,8 @@ def _engine(*, complete_prices: bool = True):
             })
         conn.execute(text("INSERT INTO market_price_daily VALUES (:s, 'us', :d, :v, :v, 'fixture')"), price_rows)
         conn.execute(text("INSERT INTO macro_fred_series VALUES ('us','CPIAUCSL',:d,:v,'fred','{}',:d,:d,:d)"), monthly_rows)
-        conn.execute(text("INSERT INTO fund_measurement_series VALUES ('pilot_project_owner_personal_fund_measurement',:s,:d,:v,'total_return_index',:c,:p,:d,:d,'v1',:hash)"), [{**row, "hash": "c" * 64} for row in canonical_rows])
-        conn.execute(text("INSERT INTO fund_inflation_vintages VALUES ('pilot_project_owner_personal_fund_measurement','NL','prc_hicp_midx:NL:CP00',:d,:v,:r,:p,:source,:hash)"), [{**row, "hash": "d" * 64} for row in inflation_rows])
+        conn.execute(text("INSERT INTO fund_measurement_series VALUES ('demo_fund_measurement',:s,:d,:v,'total_return_index',:c,:p,:d,:d,'v1',:hash)"), [{**row, "hash": "c" * 64} for row in canonical_rows])
+        conn.execute(text("INSERT INTO fund_inflation_vintages VALUES ('demo_fund_measurement','NL','prc_hicp_midx:NL:CP00',:d,:v,:r,:p,:source,:hash)"), [{**row, "hash": "d" * 64} for row in inflation_rows])
         conn.execute(text("INSERT INTO fund_benchmark_history VALUES ('test_owner',:d,:v,'EUR','v1','v1',:d)"), daily_rows)
         conn.execute(
             text("INSERT INTO fund_cost_assumptions VALUES ('test_owner',:instrument,:component,'2026-08-01',0.0,'fraction','fixture','v1',:hash,:rule,'validated')"),

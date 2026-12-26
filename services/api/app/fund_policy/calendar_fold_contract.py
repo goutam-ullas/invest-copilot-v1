@@ -426,7 +426,7 @@ def validate_calendar_fold_contract(
         "schema_version": "1.0",
         "artifact": "stage3_stage4_calendar_fold_contract",
         "as_of_date": "2026-08-07",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": (
             "results_blind_calendar_and_nested_fold_feasibility_contract_"
             "not_a_preregistration_or_tournament_result"

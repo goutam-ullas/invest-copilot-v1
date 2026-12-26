@@ -26,7 +26,7 @@ from app.fund_policy.eurostat_hicp_full_history_v1 import (  # noqa: E402
 )
 
 
-OWNER = "pilot_project_owner_personal_fund"
+OWNER = "demo_fund"
 VARIANT = "eq_55_35_10__gold_base__bond_D7_DE_NL_IT_equal"
 PRIVATE = API / ".fund-account-truth" / OWNER
 SOURCE_PANEL = PRIVATE / "strategic-outcomes/extended-panels-v1/extended-panels.csv"

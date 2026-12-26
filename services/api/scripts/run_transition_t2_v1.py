@@ -17,7 +17,7 @@ from app.fund_policy.transition_aware_allocation_t2_runner import run_probabilit
 
 
 ROOT = Path(__file__).resolve().parents[3]
-PRIVATE = API / ".fund-account-truth/pilot_project_owner_personal_fund/transition-aware-t1"
+PRIVATE = API / ".fund-account-truth/demo_fund/transition-aware-t1"
 PANEL = PRIVATE / "label-free-feature-panel-v2.json"
 CENSUS = PRIVATE / "label-census-v1.json"
 OUTPUT = PRIVATE / "t2-probability-falsification-v1.json"
@@ -64,7 +64,7 @@ def atomic_write(path: Path, payload: dict, *, mode: int) -> None:
 
 def validate_authority(payload: dict) -> None:
     expected_keys = {"schema_version", "artifact", "owner_profile_id", "decision", "implementation_hashes", "independent_review", "authority"}
-    if set(payload) != expected_keys or payload["schema_version"] != "1.0" or payload["owner_profile_id"] != "pilot_project_owner_personal_fund" or payload["artifact"] != "transition_aware_t2_execution_authority_v1" or payload["decision"] != "APPROVED_ONE_PROBABILITY_ONLY_HISTORICAL_RUN":
+    if set(payload) != expected_keys or payload["schema_version"] != "1.0" or payload["owner_profile_id"] != "demo_fund" or payload["artifact"] != "transition_aware_t2_execution_authority_v1" or payload["decision"] != "APPROVED_ONE_PROBABILITY_ONLY_HISTORICAL_RUN":
         raise ValueError("T2 execution authority identity changed")
     permitted = {"implementation": True, "synthetic_testing": True, "one_historical_probability_run": True, "portfolio_outcomes": False, "allocation": False, "deployment": False, "orders": False, "trades": False}
     if payload["authority"] != permitted or payload["independent_review"].get("verdict") != "CLEAN" or payload["independent_review"].get("severity_counts") != {"P0": 0, "P1": 0, "P2": 0, "P3": 0}:
@@ -81,14 +81,14 @@ def validate_authority(payload: dict) -> None:
 
 
 def build_public_receipt(private: dict) -> dict:
-    if private.get("artifact") != "transition_aware_t2_probability_falsification_v1" or private.get("owner_profile_id") != "pilot_project_owner_personal_fund":
+    if private.get("artifact") != "transition_aware_t2_probability_falsification_v1" or private.get("owner_profile_id") != "demo_fund":
         raise ValueError("private T2 result identity changed")
     result = private.get("result")
     if not isinstance(result, dict):
         raise ValueError("private T2 result body changed")
     public = {
         "schema_version": "1.0", "artifact": "transition_aware_t2_public_receipt_v1",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "summaries": result["summaries"], "abstentions": result["abstentions"],
         "portfolio_family": result["portfolio_family"],
         "external_validity_diagnostics": result["external_validity_diagnostics"],
@@ -159,7 +159,7 @@ def main() -> None:
     result = run_probability_falsification(panel, census)
     payload = {
         "schema_version": "1.0", "artifact": "transition_aware_t2_probability_falsification_v1",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "input_hashes": dict(EXPECTED), "result": result,
         "authority": {
             "historical_probability_scoring": True, "portfolio_outcomes": False,

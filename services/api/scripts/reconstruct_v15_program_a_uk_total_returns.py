@@ -29,10 +29,10 @@ from app.fund_policy.v15_uk_raw_source import (  # noqa: E402
 
 
 SOURCE_RECEIPT = ROOT / "docs/fund/v15-program-a-uk-raw-source-acquisition-receipt-v1-2026-08-22.json"
-SOURCE_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/v15-program-a-uk-raw-sources-v1"
+SOURCE_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund/v15-program-a-uk-raw-sources-v1"
 RPI_RECEIPT = ROOT / "docs/fund/v15-program-a-uk-rpi-acquisition-receipt-v2-2026-08-22.json"
-RPI_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/v15-program-a-uk-rpi-v2"
-OUTPUT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/v15-program-a-uk-quarterly-reconstruction-v5"
+RPI_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund/v15-program-a-uk-rpi-v2"
+OUTPUT = ROOT / "services/api/.fund-account-truth/demo_fund/v15-program-a-uk-quarterly-reconstruction-v5"
 RECEIPT = ROOT / "docs/fund/v15-program-a-uk-quarterly-reconstruction-result-v5-2026-08-22.json"
 WARMUP_QUARTERS = 20
 TRIALS = 200_000

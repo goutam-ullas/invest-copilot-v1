@@ -118,7 +118,7 @@ def validate_strategic_foundation_disposition_review(
         "artifact": "stage4_strategic_foundation_disposition_independent_review",
         "review_version": "strategic-foundation-disposition-review:v1",
         "as_of_date": "2026-08-08",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": "independent_review_complete_exact_package_rejected_baseline_preregistration_development_closed",
         "additive_review_only": True,
         "reviewed_package_edited": False,

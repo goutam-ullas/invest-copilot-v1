@@ -10,13 +10,13 @@ from typing import Any, Mapping
 
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 PROTOCOL = "stage4_pareto_owner_options_prereg_v3"
 SYNTHETIC_FIXTURE_ID = "pareto_v3_exact_15_candidate_diagnostic_fixture_2026_08_08"
 
 FOUNDATION_BINDINGS = {
     "owner_profile": {
-        "path": "services/api/config/fund_owners/pilot_project_owner_personal_fund.json",
+        "path": "services/api/config/fund_owners/demo_fund.json",
         "sha256": "d96d94f8caba41a6682293db56750d8f5aaf7f4b91c92f9f1963faa70bf6df78",
     },
     "rejected_v4_review": {

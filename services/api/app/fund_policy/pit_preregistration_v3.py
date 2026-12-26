@@ -13,14 +13,14 @@ DEFAULT_PATH = REPO_ROOT / "docs/fund/stage3-pit-calibration-methodology-prereg-
 CANONICAL_SHA256 = "910e74dfec66ffeac6204de440fe0538877a086d2e2dcba0d4c96ff29722f339"
 
 EXPECTED_BINDINGS = {
-    "successor_factor_binding_v3": ("services/api/config/fund_factor_bindings/pilot_project_owner_personal_fund-successor-v3.json", "ab1c46afea5ed2be5b4aa3db8e30e7264fe7509d07a2bc734c8e60d1f03db640", "normative_input_contract"),
+    "successor_factor_binding_v3": ("services/api/config/fund_factor_bindings/demo_fund-successor-v3.json", "ab1c46afea5ed2be5b4aa3db8e30e7264fe7509d07a2bc734c8e60d1f03db640", "normative_input_contract"),
     "successor_binding_clean_review": ("docs/fund/stage3-successor-factor-binding-v3-independent-review-2026-08-06.json", "5483712f4bad44b696b41820c58c01b46dd61ab84c420d04d02c21deaf053df7", "normative_review_evidence"),
     "proxy_owner_acceptance": ("docs/fund/stage3-final-proxy-reassessment-owner-acceptance-2026-08-06.json", "d568c567994bc727526baf1fe4f359c95ba50c610f6da44e6fdd43491c04f95a", "normative_owner_decision"),
     "proxy_acceptance_clean_review": ("docs/fund/stage3-final-proxy-reassessment-acceptance-independent-review-2026-08-06.json", "8d1e83324c911a12e807933d7e0ed6c1141b7a2315bfa697ca352e71c7fb808b", "normative_review_evidence"),
     "walk_forward_design": ("docs/fund/stage3-pit-walk-forward-oos-design-2026-08-06.json", "9b9bd02235e8b3b8a520da466a485bf45cb7942d967edb32fd74b735ec643af4", "normative_design_with_explicit_v3_clarifications"),
     "outcome_methodology": ("docs/fund/stage3-outcome-reconciliation-methodology-2026-08-06.json", "d359d731b2feef0c5e227fde55da291eab6b47c6f0f945aaf7c8d918f5bae0ea", "normative_outcome_contract"),
     "outcome_methodology_clean_review": ("docs/fund/stage3-outcome-source-and-methodology-independent-review-2026-08-06.json", "4065e7f2a6b83d7e5616118084ee0e919c50881a06e6669dc226f4043fd6d610", "normative_review_evidence"),
-    "scenario_registry": ("services/api/config/fund_scenarios/pilot_project_owner_personal_fund.json", "543a0e72a0744c1e73ea2827b3d7c5ecc4c2db05a13bfb435499ae787951b378", "normative_12_month_label_registry"),
+    "scenario_registry": ("services/api/config/fund_scenarios/demo_fund.json", "543a0e72a0744c1e73ea2827b3d7c5ecc4c2db05a13bfb435499ae787951b378", "normative_12_month_label_registry"),
     "factor_operator_code": ("services/api/app/fund_policy/pit_calibration_methodology.py", "d435fc5ae5f4eec01b1259578bd6dce34c0cd4417d2e12e9d0ebaff5c16cd2be", "legacy_nonconforming_reference_only"),
     "joint_calibration_code": ("services/api/app/fund_policy/historical_scenario_calibration.py", "217f61fc6ad4a891556da3c9a3da53e8a0b799e9733fcca0638cbffa3a205607", "legacy_nonconforming_reference_only"),
     "scenario_mapping_code": ("services/api/app/fund_policy/named_scenario_mapping.py", "fce82928097bd9fd4677ebf439d4067eb5efc7df8e7fcc5743540ab09535769a", "legacy_nonconforming_reference_only"),
@@ -77,7 +77,7 @@ def validate_pit_preregistration_v3(payload: Mapping[str, Any], *, repo_root: Pa
         "artifact": "stage3_pit_calibration_methodology_prereg_v3",
         "methodology_version": "stage3-pit-preregistration:v3",
         "as_of_date": "2026-08-06",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": "results_blind_specification_candidate_withheld_pending_conforming_implementation_ex_ante_classifier_FX_and_threshold_protocol",
         "purpose": "freeze_a_results_blind_specification_for_the_reduced_successor_PIT_walk_forward_research_test_without_authorizing_execution",
         "supersedes_without_mutating": "docs/fund/stage3-pit-calibration-methodology-prereg-v2-2026-08-06.json",

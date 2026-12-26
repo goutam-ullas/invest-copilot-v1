@@ -22,7 +22,7 @@ DEFAULT_RESULTS_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_layer1_mechanism_tests"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 RESULT_STATUS = "first_current_vintage_mechanism_tests_no_candidate_admission"
 
 AUTHORITY = {

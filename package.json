@@ -1,8 +1,17 @@
 {
   "name": "dawo-monorepo",
-  "private": true,
+  "private": false,
   "version": "0.0.0",
-  "description": "Dawo monorepo root. apps/web (Next.js) is built standalone by Vercel and is intentionally NOT a workspace member; apps/mobile (Expo) + packages/* form the cross-platform workspace.",
+  "description": "Open source portfolio research and intelligence workspace. apps/web (Next.js) is built standalone by Vercel; apps/mobile (Expo) + packages/* form the cross-platform workspace.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/project_owner-ullas/dawo.git"
+  },
+  "homepage": "https://github.com/project_owner-ullas/dawo#readme",
+  "bugs": {
+    "url": "https://github.com/project_owner-ullas/dawo/issues"
+  },
   "workspaces": [
     "apps/mobile",
     "apps/desktop",

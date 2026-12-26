@@ -29,7 +29,7 @@ EXPECTED_FEATURES = [
 ]
 EXPECTED_BINDINGS = {
     "pit_v4_independent_review": ("docs/fund/stage3-pit-v4-continuous-forecast-independent-review-2026-08-07.json", "01076044090f0d921c607c24fe390ab0f4878f7bc083f62a1ed79f9d75a8ca86", "rejection_and_required_forecast_origin_remediation"),
-    "successor_factor_binding_v3": ("services/api/config/fund_factor_bindings/pilot_project_owner_personal_fund-successor-v3.json", "ab1c46afea5ed2be5b4aa3db8e30e7264fe7509d07a2bc734c8e60d1f03db640", "source_identity_and_time_t_transformation_predecessor_not_horizon_operator_authority"),
+    "successor_factor_binding_v3": ("services/api/config/fund_factor_bindings/demo_fund-successor-v3.json", "ab1c46afea5ed2be5b4aa3db8e30e7264fe7509d07a2bc734c8e60d1f03db640", "source_identity_and_time_t_transformation_predecessor_not_horizon_operator_authority"),
     "vintage_foundation_status": ("docs/fund/stage3-pit-vintage-foundation-status-2026-08-06.json", "207b0fbd84a9190fa9cfbac717a18aa2dd7daedd496d5ee20ae5c10832dea34c", "sealed_manifest_and_authority_status"),
     "vintage_foundation_independent_review": ("docs/fund/stage3-pit-vintage-foundation-independent-review-2026-08-06.json", "7265f88029aa16122c7cee594eb8d2f3b54694989f7c1dd4b08e4e3fc11f3a8f", "reviewed_vintage_lineage_boundary"),
     "fred_alfred_ingestion_manifest": ("docs/fund/fred-alfred-vintage-ingestion-2026-08-04.json", "23a3b558004f8bcbe1ee56ad75f4636fd96b695514d1d2aae1be119166455cdd", "metadata_only_series_coverage_not_value_authority"),
@@ -173,7 +173,7 @@ def validate_pit_v5_feature_contract(payload: Mapping[str, Any], *, repo_root: P
     if canonical_hash(payload) != CANONICAL_SHA256:
         raise ValueError("PIT v5 canonical content differs")
     identity = {key: payload[key] for key in ("schema_version", "artifact", "contract_version", "as_of_date", "owner_profile_id", "status")}
-    expected_identity = {"schema_version": "1.0", "artifact": "stage3_pit_v5_forecast_origin_feature_contract", "contract_version": "stage3-pit-forecast-origin-features:v5-candidate", "as_of_date": "2026-08-07", "owner_profile_id": "pilot_project_owner_personal_fund", "status": "results_blind_feature_contract_candidate_withheld_pending_independent_review_and_full_preregistration"}
+    expected_identity = {"schema_version": "1.0", "artifact": "stage3_pit_v5_forecast_origin_feature_contract", "contract_version": "stage3-pit-forecast-origin-features:v5-candidate", "as_of_date": "2026-08-07", "owner_profile_id": "demo_fund", "status": "results_blind_feature_contract_candidate_withheld_pending_independent_review_and_full_preregistration"}
     if not _strict_equal(identity, expected_identity):
         raise ValueError("PIT v5 identity differs")
     if payload["purpose"] != "replace_the_rejected_v4_ambiguous_predictor_names_with_exact_forecast_origin_features_that_use_only_information_known_at_the_origin_cutoff":

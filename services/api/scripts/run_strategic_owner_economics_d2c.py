@@ -19,9 +19,9 @@ from scripts import run_pmo1_science_v1 as helpers  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[3]
-LEDGER = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/canonical-strategic-static-optimizer-primary-ledger-v2.jsonl"
+LEDGER = ROOT / "services/api/.fund-account-truth/demo_fund/canonical-strategic-static-optimizer-primary-ledger-v2.jsonl"
 LEDGER_SHA256 = "43c340273778796e5c46add34bf86a93899972bf4d8356745b6898db87c7e4b3"
-CASH_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/cash-benchmark"
+CASH_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund/cash-benchmark"
 EONIA, EONIA_SHA256 = CASH_ROOT / "ecb-eonia-raw.csv", "7db144f104dcae42a072d79adb69407637bdd5c91a4afd1b77d27e36ede22458"
 ESTR, ESTR_SHA256 = CASH_ROOT / "ecb-estr-raw.csv", "c60b74e9013aa2d409d75360cfb2668b4a5d8508e42763b61999f074d7fcafde"
 TAX, TAX_SHA256 = ROOT / "docs/fund/nl-box3-tax-reserve-2026-08-04.json", "7212e6f5a71980da2f767699e0d5d096ca50de46b57f0ffab85e22042a9eb542"
@@ -36,7 +36,7 @@ RUNNER_TEST = ROOT / "services/api/tests/test_run_strategic_owner_economics_d2c.
 REVIEW_RECEIPT = ROOT / "docs/fund/strategic-owner-economics-d2c-independent-review.json"
 PUBLIC_ATTEMPT = ROOT / "docs/fund/strategic-owner-economics-d2c-attempt-2026-08-14.json"
 PUBLIC_RECEIPT = ROOT / "docs/fund/strategic-owner-economics-d2c-result-2026-08-14.json"
-OUTPUT_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/strategic-owner-economics-d2c"
+OUTPUT_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund/strategic-owner-economics-d2c"
 DEPENDENCIES = tuple(ROOT / path for path in (
     "services/api/app/__init__.py", "services/api/app/fund_policy/__init__.py",
     "services/api/app/fund_policy/canonical_strategic_runtime_v5.py",

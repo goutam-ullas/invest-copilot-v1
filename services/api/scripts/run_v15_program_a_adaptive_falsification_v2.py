@@ -27,7 +27,7 @@ from app.fund_policy.v15_era_outcome_panel_v2 import (  # noqa: E402
 )
 
 
-OWNER = API / ".fund-account-truth/pilot_project_owner_personal_fund"
+OWNER = API / ".fund-account-truth/demo_fund"
 PANEL = OWNER / "v15-program-a-era-outcomes-v2/era-outcome-panels.csv"
 PANEL_LINEAGE = OWNER / "v15-program-a-era-outcomes-v2/lineage.json"
 PAYOUT = OWNER / "v15-program-a-equity-payout-v2/equity-price-and-total-return.csv"

@@ -800,7 +800,7 @@ def construct_predecessor_bundle(
     bundle = {
         "schema_version": "2.0",
         "artifact": "stage4_alfred_v4_predecessor_provenance_bundle",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "governance": {
             "v1_design_sha256": "e113ada580c101dc5fb1ac3494f53ac00e275553c9bb013e728832447e42b67c",
             "v1_review_sha256": "b25cedf8d318775245a4826809ee56b338f9010232367e74bfe6f35b999df81d",
@@ -1034,7 +1034,7 @@ def validate_constructed_predecessor_bundle(
         supplied["schema_version"] != "2.0"
         or supplied["artifact"]
         != "stage4_alfred_v4_predecessor_provenance_bundle"
-        or supplied["owner_profile_id"] != "pilot_project_owner_personal_fund"
+        or supplied["owner_profile_id"] != "demo_fund"
         or supplied["governance"] != expected_governance
         or supplied["sealed_evidence"] != expected_evidence
         or supplied["approved_series"] != list(APPROVED_SERIES)

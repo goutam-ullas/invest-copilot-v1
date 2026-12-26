@@ -19,7 +19,7 @@ from app.fund_policy.forward_regime_foundation_v1 import CORE_STATES
 from app.fund_policy.regime_probability_v1 import walk_forward_null_forecasts
 
 
-PRIVATE_PANEL = API / ".fund-account-truth" / "pilot_project_owner_personal_fund" / "f8-regime-v1" / "core-feature-label-panel-v1.json"
+PRIVATE_PANEL = API / ".fund-account-truth" / "demo_fund" / "f8-regime-v1" / "core-feature-label-panel-v1.json"
 PUBLIC_JSON = ROOT / "docs" / "fund" / "f8-regime-null-benchmarks-v1-2026-08-20.json"
 PUBLIC_MD = ROOT / "docs" / "fund" / "f8-regime-null-benchmarks-v1-2026-08-20.md"
 MINIMUM_TRAINING_TRANSITIONS = 60

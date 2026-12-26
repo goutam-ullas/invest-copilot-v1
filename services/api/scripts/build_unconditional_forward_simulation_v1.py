@@ -20,7 +20,7 @@ from app.fund_policy.forward_regime_foundation_v1 import FRONTIER_POINTS, SLEEVE
 from app.fund_policy.forward_simulation_v1 import annual_to_monthly_log, path_statistics, portfolio_return
 
 
-RETURNS = API / ".fund-account-truth" / "pilot_project_owner_personal_fund" / "strategic-outcomes" / "exact-core-monthly-eur-v2.csv"
+RETURNS = API / ".fund-account-truth" / "demo_fund" / "strategic-outcomes" / "exact-core-monthly-eur-v2.csv"
 STRUCTURAL = ROOT / "docs" / "fund" / "f8-structural-prior-preview-v2-2026-08-20.json"
 FRONTIER = ROOT / "docs" / "fund" / "v9-frontier-convergence-kit-v1-2026-08-15.json"
 PUBLIC_JSON = ROOT / "docs" / "fund" / "f8-unconditional-forward-simulation-v1-2026-08-20.json"

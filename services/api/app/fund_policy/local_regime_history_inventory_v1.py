@@ -157,7 +157,7 @@ def build_inventory(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "schema_version": "1.0",
         "artifact": "stage4_local_regime_history_inventory_v1",
         "as_of_date": AS_OF_DATE.isoformat(),
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": "existing_entitlement_metadata_reconciled_values_unread",
         "method": {
             "economic_values_accessed": False,

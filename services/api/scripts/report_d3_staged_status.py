@@ -16,8 +16,8 @@ from app.fund_policy.execution_evidence_schedule import load_execution_evidence_
 from app.fund_policy.strategic_d3_staged_evidence import staged_status  # noqa: E402
 
 
-CONFIG = ROOT / "services/api/config/fund_execution_evidence/pilot_project_owner_personal_fund_d3.json"
-OWNER = "pilot_project_owner_personal_fund"
+CONFIG = ROOT / "services/api/config/fund_execution_evidence/demo_fund_d3.json"
+OWNER = "demo_fund"
 
 
 def main() -> None:

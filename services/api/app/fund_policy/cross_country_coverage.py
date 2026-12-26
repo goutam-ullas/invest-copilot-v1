@@ -143,7 +143,7 @@ def validate_cross_country_coverage(payload: Mapping[str, Any]) -> dict[str, Any
             "schema_version": "1.0",
             "artifact": "stage3_cross_country_history_coverage_matrix",
             "as_of_date": "2026-08-07",
-            "owner_profile_id": "pilot_project_owner_personal_fund",
+            "owner_profile_id": "demo_fund",
             "status": "metadata_only_coverage_candidate_no_value_access",
             "purpose": "rank_metadata_validation_and_vendor_coverage_work_for_a_future_results_blind_cross_country_and_long_history_design",
         },

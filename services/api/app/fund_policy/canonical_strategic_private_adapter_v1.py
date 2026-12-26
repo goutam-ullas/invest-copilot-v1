@@ -28,7 +28,7 @@ CONTRACT_REVIEW = (
 )
 PANEL_SHA256 = runtime.PRIVATE_PANEL_SHA256
 LINEAGE_SHA256 = runtime.PRIVATE_LINEAGE_SHA256
-OWNER = "pilot_project_owner_personal_fund"
+OWNER = "demo_fund"
 CONSTRUCTION_CONTRACT_SHA256 = "7a1ac9b915807f4af49f48cbd6e725709ad29caf6d32ac3537fbef828e871cee"
 
 PHYSICAL_SLEEVES = (
@@ -64,12 +64,12 @@ EXPECTED_BINDINGS = {
     "macro_extract_sha256": "bbc9e14e24edc03a9b686b8415ee52ea10776ef5f277c101daf3706e0ee52e1b",
     "market_extract_sha256": "d83d8648400d12b98bbc75eedc69ff35db28e71c12caf68eb070d8e68bf6ae91",
     "issuer_histories": {
-        "broad_commodities": {"path": "services/api/.fund-account-truth/pilot_project_owner_personal_fund/issuer-market-data/commodities-ishares-diversified-swap-de-history.csv", "sha256": "46d9bc27e30b3669a20b3b8143a3e6a4c5800a05350eb312659567c7df4b245d", "source_currency": "EUR"},
-        "cash": {"path": "services/api/.fund-account-truth/pilot_project_owner_personal_fund/issuer-market-data/cash-xtrackers-eur-overnight-1c-history.csv", "sha256": "ad43e63a9fca1876026c0f589c9f248b96eb8cfbbe0f8f021899c4c905bbad2e", "source_currency": "EUR"},
-        "global_equity": {"path": "services/api/.fund-account-truth/pilot_project_owner_personal_fund/issuer-market-data/global-equity-spdr-acwi-imi-acc-history.csv", "sha256": "d2613992ae84ba58f586c1aa7182697cc4f290dc1136556b7c514e8439fe0f5b", "source_currency": "USD"},
-        "gold": {"path": "services/api/.fund-account-truth/pilot_project_owner_personal_fund/issuer-market-data/gold-ishares-physical-gold-etc-history.csv", "sha256": "af8d7ec8a2cac3e8cf19d00cddede5dde59cb8c7b7d6b67362d659d95622c7d5", "source_currency": "USD"},
-        "inflation_linked_bonds": {"path": "services/api/.fund-account-truth/pilot_project_owner_personal_fund/issuer-market-data/inflation-bonds-ishares-eur-linked-history.csv", "sha256": "57826ad350eab0e7bf3c73e5c8a77586665e279881667935aa23eed52f1f20b3", "source_currency": "EUR"},
-        "nominal_government_bonds": {"path": "services/api/.fund-account-truth/pilot_project_owner_personal_fund/issuer-market-data/nominal-government-bonds-ishares-core-eur-history.csv", "sha256": "df48adfd392e8036565220766b62a8336ee97454afb815a1c8120dfe5a825eed", "source_currency": "EUR"},
+        "broad_commodities": {"path": "services/api/.fund-account-truth/demo_fund/issuer-market-data/commodities-ishares-diversified-swap-de-history.csv", "sha256": "46d9bc27e30b3669a20b3b8143a3e6a4c5800a05350eb312659567c7df4b245d", "source_currency": "EUR"},
+        "cash": {"path": "services/api/.fund-account-truth/demo_fund/issuer-market-data/cash-xtrackers-eur-overnight-1c-history.csv", "sha256": "ad43e63a9fca1876026c0f589c9f248b96eb8cfbbe0f8f021899c4c905bbad2e", "source_currency": "EUR"},
+        "global_equity": {"path": "services/api/.fund-account-truth/demo_fund/issuer-market-data/global-equity-spdr-acwi-imi-acc-history.csv", "sha256": "d2613992ae84ba58f586c1aa7182697cc4f290dc1136556b7c514e8439fe0f5b", "source_currency": "USD"},
+        "gold": {"path": "services/api/.fund-account-truth/demo_fund/issuer-market-data/gold-ishares-physical-gold-etc-history.csv", "sha256": "af8d7ec8a2cac3e8cf19d00cddede5dde59cb8c7b7d6b67362d659d95622c7d5", "source_currency": "USD"},
+        "inflation_linked_bonds": {"path": "services/api/.fund-account-truth/demo_fund/issuer-market-data/inflation-bonds-ishares-eur-linked-history.csv", "sha256": "57826ad350eab0e7bf3c73e5c8a77586665e279881667935aa23eed52f1f20b3", "source_currency": "EUR"},
+        "nominal_government_bonds": {"path": "services/api/.fund-account-truth/demo_fund/issuer-market-data/nominal-government-bonds-ishares-core-eur-history.csv", "sha256": "df48adfd392e8036565220766b62a8336ee97454afb815a1c8120dfe5a825eed", "source_currency": "EUR"},
     },
 }
 _EQUITY_WEIGHTS = {

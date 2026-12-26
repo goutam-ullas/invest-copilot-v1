@@ -37,7 +37,7 @@ REPOSITORY_BINDINGS = {
         "file_sha256": "ef7e293ba876a3ba3d6e4e268e17d57553990d1d336fd71ed05e2086ef9eacec",
     },
     "factor_binding_v2": {
-        "path": "services/api/config/fund_factor_bindings/pilot_project_owner_personal_fund-v2.json",
+        "path": "services/api/config/fund_factor_bindings/demo_fund-v2.json",
         "file_sha256": "bddc5e3e63bf33196364ea83c26430917a0d73d8c7ce50d9fc004c7ef3b559bc",
     },
     "pit_walk_forward_design": {

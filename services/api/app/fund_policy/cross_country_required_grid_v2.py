@@ -16,7 +16,7 @@ IDENTITY = {
     "schema_version": "2.0",
     "artifact": "stage3_cross_country_required_coverage_grid_v2",
     "as_of_date": "2026-08-07",
-    "owner_profile_id": "pilot_project_owner_personal_fund",
+    "owner_profile_id": "demo_fund",
     "status": "results_blind_unpopulated_atomic_metadata_template_all_authorities_closed",
     "purpose": "replace_rejected_v1_with_an_atomic_requirements_template_before_any_metadata_population_provider_contact_or_value_access",
 }
@@ -226,7 +226,7 @@ def validate_cross_country_required_grid_v2(payload: Mapping[str, Any], *, repo_
     _strict_equal(license_contract["required_activities"], ACTIVITIES, "license activities")
     _strict_equal(license_contract["template_permissions"], {name: "unknown" for name in ACTIVITIES}, "license permission defaults")
     _strict_equal(license_contract["required_scope_clearance_fields"], SCOPE_FIELDS, "license scope fields")
-    expected_scope = {"owner_profile_id": "pilot_project_owner_personal_fund", "mandate_type": "personal_individual_brokerage_mandate", "jurisdiction": "Netherlands_with_IBKR_Ireland_brokerage", "authorized_user_count": "UNRESOLVED", "commercial_or_personal_scope": "UNRESOLVED", "legal_or_contract_evidence_reference": "UNRESOLVED"}
+    expected_scope = {"owner_profile_id": "demo_fund", "mandate_type": "personal_individual_brokerage_mandate", "jurisdiction": "Netherlands_with_IBKR_Ireland_brokerage", "authorized_user_count": "UNRESOLVED", "commercial_or_personal_scope": "UNRESOLVED", "legal_or_contract_evidence_reference": "UNRESOLVED"}
     _strict_equal(license_contract["template_scope_clearance"], expected_scope, "license scope defaults")
     if license_contract["single_exclusive_license_state_sufficient"] is not False or license_contract["public_availability_implies_permission"] is not False or license_contract["all_required_activities_must_be_scoped_and_permitted_before_use"] is not True or license_contract["any_nonpermitted_or_unresolved_required_activity_action"] != "exclude_cell_and_abstain":
         raise ValueError("grid v2 license gate weakened")

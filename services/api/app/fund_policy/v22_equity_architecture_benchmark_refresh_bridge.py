@@ -16,7 +16,7 @@ DEFAULT_RECEIPT_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_equity_architecture_benchmark_refresh_bridge_status"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 STATUS = "blocked_pending_v22_benchmark_refresh_authorization_registry"
 
 AUTHORITY = {

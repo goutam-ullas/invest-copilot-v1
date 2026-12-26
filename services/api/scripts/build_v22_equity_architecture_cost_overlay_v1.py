@@ -26,10 +26,10 @@ OUTPUT_JSON = policy.DEFAULT_RECEIPT_PATH
 OUTPUT_MD = DOCS_ROOT / "v22-equity-architecture-cost-tax-withholding-spread-overlay-v1-2026-08-20.md"
 OVERLAP_PATH = DOCS_ROOT / "v22-equity-architecture-exact-overlap-portfolio-utility-v2-2026-08-20.json"
 CONTRACT_BINDING_PATH = DOCS_ROOT / "v22-equity-architecture-ibkr-contract-response-and-history-binding-v1-2026-08-20.json"
-COST_CONFIG_PATH = REPO_ROOT / "services/api/config/fund_costs/pilot_project_owner_personal_fund.json"
+COST_CONFIG_PATH = REPO_ROOT / "services/api/config/fund_costs/demo_fund.json"
 TAX_STATUS_PATH = DOCS_ROOT / "stage2-dutch-tax-measurement-status-2026-08-06.json"
 MARKET_LIQUIDITY_METHOD_PATH = DOCS_ROOT / "stage3-market-liquidity-method-proposal-2026-08-06.json"
-MARKET_ROOT = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/market-data"
+MARKET_ROOT = REPO_ROOT / "services/api/.fund-account-truth/demo_fund/market-data"
 BENCHMARK_LINEAGE_PATH = MARKET_ROOT / "v22-spyi-benchmark-refresh-v1-2026-08-20-lineage.json"
 
 WEIGHTS = {

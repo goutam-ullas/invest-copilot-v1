@@ -15,7 +15,7 @@ from scripts import run_pmo1_science_v1 as v1_runner  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
 SOURCE_ROOT = v1_runner.SOURCE_ROOT
-OUTPUT_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-science-evaluation-v2"
+OUTPUT_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund/pmo1-science-evaluation-v2"
 PUBLIC_RECEIPT = ROOT / "docs/fund/pmo1-science-evaluation-v2-result-2026-08-14.json"
 REVIEW_RECEIPT = ROOT / "docs/fund/pmo1-science-evaluation-v2-independent-review.json"
 V1_PREREGISTRATION = v1_runner.PREREGISTRATION

@@ -124,17 +124,17 @@ PRODUCTION_CONFIG = DiagnosticConfig(
     contract_review_sha256=CONTRACT_REVIEW_SHA256,
     implementation_paths=IMPLEMENTATION_PATHS,
     implementation_review_path="docs/fund/canonical-strategic-static-optimizer-failure-diagnostic-v1-implementation-independent-review-2026-08-11.json",
-    lineage_path="services/api/.fund-account-truth/pilot_project_owner_personal_fund/strategic-outcomes/extended-panels-v1/lineage.json",
+    lineage_path="services/api/.fund-account-truth/demo_fund/strategic-outcomes/extended-panels-v1/lineage.json",
     lineage_sha256="48ba25321f3867940dee0e14aa80c3d3e9db57842d04d2410494dae5a8cafc5e",
     lineage_bytes=35618,
-    panel_path="services/api/.fund-account-truth/pilot_project_owner_personal_fund/strategic-outcomes/extended-panels-v1/extended-panels.csv",
+    panel_path="services/api/.fund-account-truth/demo_fund/strategic-outcomes/extended-panels-v1/extended-panels.csv",
     panel_sha256="ddf3f06fd1f23f86062887966963aca27e8d0d3caa1fe98c03cf58f52f29343e",
     panel_bytes=8561659,
     result_final="docs/fund/canonical-strategic-static-optimizer-failure-diagnostic-v1-public-result-2026-08-11.json",
     result_pending="docs/fund/canonical-strategic-static-optimizer-failure-diagnostic-v1-public-result-2026-08-11.json.pending",
-    state_final="services/api/.fund-account-truth/pilot_project_owner_personal_fund/canonical-strategic-static-optimizer-failure-diagnostic-v1.run-state.json",
-    state_initial_pending="services/api/.fund-account-truth/pilot_project_owner_personal_fund/canonical-strategic-static-optimizer-failure-diagnostic-v1.run-state.json.pending",
-    state_next="services/api/.fund-account-truth/pilot_project_owner_personal_fund/canonical-strategic-static-optimizer-failure-diagnostic-v1.run-state.json.next",
+    state_final="services/api/.fund-account-truth/demo_fund/canonical-strategic-static-optimizer-failure-diagnostic-v1.run-state.json",
+    state_initial_pending="services/api/.fund-account-truth/demo_fund/canonical-strategic-static-optimizer-failure-diagnostic-v1.run-state.json.pending",
+    state_next="services/api/.fund-account-truth/demo_fund/canonical-strategic-static-optimizer-failure-diagnostic-v1.run-state.json.next",
 )
 
 _RESULT_KEYS = {

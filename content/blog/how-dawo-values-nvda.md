@@ -1,7 +1,7 @@
 ---
 title: "Nvidia at $4.9 Trillion: A Valuation Decomposition"
 date: 2026-06-15
-author: project_owner Mahapatra
+author: Project Owner Mahapatra
 description: "A reverse-DCF and scenario-weighted look at Nvidia at $208, where consensus is right, where it's understating the tails, and what would change the view."
 ---
 
@@ -130,4 +130,4 @@ I'd rather be transparent about that than offer a clean number.
 
 *This is research, not personalized investment advice. I hold a position in NVDA. Past performance does not guarantee future results.*
 
-*project_owner Mahapatra is the founder of [Dawo](https://dawo.ai), an AI research engine that runs this kind of analysis automatically across the stocks you own. He was previously Head of Marketplace at Uber Eats EMEA. Reach him at contact@example.com.*
+*Project Owner Mahapatra is the founder of [Dawo](https://dawo.ai), an AI research engine that runs this kind of analysis automatically across the stocks you own. He was previously Head of Marketplace at Uber Eats EMEA. Reach him at contact@example.com.*

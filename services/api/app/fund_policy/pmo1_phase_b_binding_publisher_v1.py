@@ -84,7 +84,7 @@ STATE_NAMES = {
     "040": "PUBLIC_COMPLETE",
     "900": "PUBLIC_FAILED",
 }
-STATE_IDENTIFIER_ROOT = "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+STATE_IDENTIFIER_ROOT = "services/api/.fund-account-truth/demo_fund"
 STATE_IDENTIFIERS = {
     ordinal: f"{STATE_IDENTIFIER_ROOT}/pmo1-phase-b-binding-v1.state-{ordinal}.json"
     for ordinal in STATE_NAMES
@@ -368,13 +368,13 @@ class PublicationLayout:
 
 
 PRODUCTION_LAYOUT = PublicationLayout(
-    state_root=Path("${PROJECT_ROOT}"),
-    binding_pending=Path("${PROJECT_ROOT}"),
-    binding_final=Path("${PROJECT_ROOT}"),
-    receipt_pending=Path("${PROJECT_ROOT}"),
-    receipt_final=Path("${PROJECT_ROOT}"),
-    failure_pending=Path("${PROJECT_ROOT}"),
-    failure_final=Path("${PROJECT_ROOT}"),
+    state_root=Path("${PROJECT_ROOT}/services/api/.fund-account-truth/demo_fund"),
+    binding_pending=Path("${PROJECT_ROOT}/services/api/.fund-account-truth/demo_fund/.pmo1-phase-b-prefix-execution-binding-v1.json.pending"),
+    binding_final=Path("${PROJECT_ROOT}/services/api/.fund-account-truth/demo_fund/pmo1-phase-b-prefix-execution-binding-v1.json"),
+    receipt_pending=Path("${PROJECT_ROOT}/docs/fund/.PMO1-phase-B-binding-v1-publication-public-receipt-2026-08-13.json.pending"),
+    receipt_final=Path("${PROJECT_ROOT}/docs/fund/PMO1-phase-B-binding-v1-publication-public-receipt-2026-08-13.json"),
+    failure_pending=Path("${PROJECT_ROOT}/docs/fund/.PMO1-phase-B-binding-v1-publication-failure-receipt-2026-08-13.json.pending"),
+    failure_final=Path("${PROJECT_ROOT}/docs/fund/PMO1-phase-B-binding-v1-publication-failure-receipt-2026-08-13.json"),
 )
 
 

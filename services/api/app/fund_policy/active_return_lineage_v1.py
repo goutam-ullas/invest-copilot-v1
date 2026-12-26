@@ -438,7 +438,7 @@ def validate_protocol(payload: Mapping[str, Any], *, repo_root: Path = REPO_ROOT
     }
     _require(set(payload) == expected, "lineage protocol schema differs")
     _require((payload["schema_version"], payload["artifact"], payload["as_of_date"]) == ("1.0", "stage4_active_return_lineage_prereg_v1", "2026-08-08"), "lineage protocol identity differs")
-    _require(payload["owner_profile_id"] == "pilot_project_owner_personal_fund", "owner identity differs")
+    _require(payload["owner_profile_id"] == "demo_fund", "owner identity differs")
     _require(payload["authority"] == AUTHORITY, "authority differs")
     boundary = payload["synthetic_boundary"]
     _require(boundary["executor_source_identity"] == executor.SOURCE_IDENTITY.__dict__, "executor source identity differs")

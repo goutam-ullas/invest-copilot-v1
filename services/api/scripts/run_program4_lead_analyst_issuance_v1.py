@@ -23,7 +23,7 @@ from app.fund_policy.program4_lead_analyst_issuance import event_candidates, iss
 from app.integrations.llm_usage import ensure_tracking_for_standalone_run  # noqa: E402
 
 CONFIG = ROOT / "services/api/config/program4_lead_analyst_issuance_v1.json"
-PRIVATE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/program4-lead-analyst-issuance-v1"
+PRIVATE = ROOT / "services/api/.fund-account-truth/demo_fund/program4-lead-analyst-issuance-v1"
 
 
 def _load_env() -> None:

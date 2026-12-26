@@ -21,7 +21,7 @@ DEFAULT_SLATE_PATH = REPO_ROOT / "docs/fund/v22-candidate-origination-slate-v1-2
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_candidate_origination_slate"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 SLATE_ID = "v22-slate-2026-08-19-layer1-first"
 SLATE_STATUS = "first_v22_process_generated_research_slate_installed"
 CURRENT_DECISION = "RESEARCH_QUEUE_ONLY_NO_CANDIDATE_ADMISSION"

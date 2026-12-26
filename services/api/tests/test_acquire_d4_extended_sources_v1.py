@@ -230,7 +230,7 @@ def acceptance_body() -> dict:
         "schema_version": "1.0",
         "artifact": "d4_combined_source_acquisition_owner_acceptance",
         "as_of_date": "2026-08-14",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "owner_identity": "contact@example.com",
         "accepted_request": {"path": d4.REQUEST_PATH, "sha256": d4.REQUEST_SHA256},
         "owner_statement": "Approved",

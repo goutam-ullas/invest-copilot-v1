@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[3]
-DATA = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-source-data/JSTdatasetR6.dta"
+DATA = ROOT / "services/api/.fund-account-truth/demo_fund/d4-source-data/JSTdatasetR6.dta"
 PREREG = ROOT / "docs/fund/f12-global-equity-anchor-preregistration-v1-2026-08-21.md"
 OUT = ROOT / "docs/fund/f12-global-equity-anchor-result-v1-2026-08-21.json"
 OUT_MD = ROOT / "docs/fund/f12-global-equity-anchor-result-v1-2026-08-21.md"

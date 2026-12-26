@@ -21,8 +21,8 @@ SOURCES = {
     "modern_review": ROOT / "docs/fund/v14-l1-terminal-disposition-v1-2026-08-21.md",
     "stress": ROOT / "docs/fund/v14-l3-deep-tail-transport-result-v1-2026-08-21.json",
     "adaptive": ROOT / "docs/fund/v14-l4-terminal-disposition-v1-2026-08-21.md",
-    "d3_provisional": API / ".fund-account-truth/pilot_project_owner_personal_fund/execution-evidence/d3-provisional-status-latest.json",
-    "d3_full": API / ".fund-account-truth/pilot_project_owner_personal_fund/execution-evidence/d3-full-status-latest.json",
+    "d3_provisional": API / ".fund-account-truth/demo_fund/execution-evidence/d3-provisional-status-latest.json",
+    "d3_full": API / ".fund-account-truth/demo_fund/execution-evidence/d3-full-status-latest.json",
     "d7_preview": ROOT / "docs/fund/strategic-d7-directional-preview-v1-2026-08-20.json",
 }
 JSON_OUT = ROOT / "docs/fund/v14-robust-frontier-kit-v1-2026-08-21.json"

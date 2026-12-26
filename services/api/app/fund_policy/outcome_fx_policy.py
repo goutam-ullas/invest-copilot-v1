@@ -38,7 +38,7 @@ EXPECTED_BINDINGS = {
         "2ec905ea6a4b83363eed83560fd75dfff0166d036cc5eb8b06a75ba53de5b5df",
     ),
     "measurement_policy": (
-        "services/api/config/fund_measurement/pilot_project_owner_personal_fund.json",
+        "services/api/config/fund_measurement/demo_fund.json",
         "192b79a6764de90a68d0875b8556fce8bc52cf5462ca827b4d81731a07059109",
     ),
 }
@@ -123,7 +123,7 @@ def validate_outcome_fx_policy(
         "artifact": "stage3_outcome_fx_policy_proposal",
         "policy_version": POLICY_VERSION,
         "as_of_date": "2026-08-06",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": "results_blind_proposal_pending_independent_review_and_owner_decision",
         "purpose": "resolve_the_USD_issuer_outcome_translation_convention_before_any_outcome_value_access_or_calibration",
     }

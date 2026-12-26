@@ -17,7 +17,7 @@ from sqlalchemy import text
 
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-DEFAULT_PRIVATE_ROOT = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+DEFAULT_PRIVATE_ROOT = REPO_ROOT / "services/api/.fund-account-truth/demo_fund"
 DEFAULT_EXPORT_PATH = DEFAULT_PRIVATE_ROOT / "market-data/dexuseu-observation-dates.csv"
 MANIFEST_HASH = "a8bdcb6ad17735fce5242f3f69d77656782ead3a8c378e5750bdbcdeab8c0a96"
 SERIES_ID = "DEXUSEU"

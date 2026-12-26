@@ -18,7 +18,7 @@ from app.fund_policy import d4g_global_composite as d4g  # noqa: E402
 from app.fund_policy.d4g_global_feasibility import REQUIRED_FIELDS  # noqa: E402
 
 
-SOURCE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-source-data/JSTdatasetR6.dta"
+SOURCE = ROOT / "services/api/.fund-account-truth/demo_fund/d4-source-data/JSTdatasetR6.dta"
 SOURCE_SHA = "b0ebb74a8d1b5b1bc9033fc46a6dcc578736afff8ce1e1086b7840f2649e79b3"
 STAGE0 = ROOT / "docs/fund/d4g-stage0-global-composite-feasibility-result-2026-08-15.json"
 STAGE0_SHA = "55a0958509139f1380a41b04eeadce5fe76c0941d85cc49024fc9f232ad53b71"

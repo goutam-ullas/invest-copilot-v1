@@ -26,8 +26,8 @@ from app.fund_policy.conditional_distribution_v1 import (
 from app.fund_policy.forward_regime_foundation_v1 import FRONTIER_POINTS, SLEEVES
 
 
-PRIVATE_LABELS = API / ".fund-account-truth" / "pilot_project_owner_personal_fund" / "f8-regime-v1" / "core-feature-label-panel-v1.json"
-PRIVATE_RETURNS = API / ".fund-account-truth" / "pilot_project_owner_personal_fund" / "strategic-outcomes" / "exact-core-monthly-eur-v2.csv"
+PRIVATE_LABELS = API / ".fund-account-truth" / "demo_fund" / "f8-regime-v1" / "core-feature-label-panel-v1.json"
+PRIVATE_RETURNS = API / ".fund-account-truth" / "demo_fund" / "strategic-outcomes" / "exact-core-monthly-eur-v2.csv"
 FRONTIER = ROOT / "docs" / "fund" / "v9-frontier-convergence-kit-v1-2026-08-15.json"
 PUBLIC_JSON = ROOT / "docs" / "fund" / "f8-frontier-conditional-distribution-result-v1-2026-08-20.json"
 PUBLIC_MD = ROOT / "docs" / "fund" / "f8-frontier-conditional-distribution-result-v1-2026-08-20.md"

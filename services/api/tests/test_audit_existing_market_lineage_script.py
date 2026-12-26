@@ -10,7 +10,7 @@ from scripts.audit_existing_market_lineage import _factor_symbols
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = REPO_ROOT / "services/api/scripts/audit_existing_market_lineage.py"
-BINDING = REPO_ROOT / "services/api/config/fund_factor_bindings/pilot_project_owner_personal_fund-v2.json"
+BINDING = REPO_ROOT / "services/api/config/fund_factor_bindings/demo_fund-v2.json"
 
 
 def test_bound_market_symbols_are_discovered_without_substitution():

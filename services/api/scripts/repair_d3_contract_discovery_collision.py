@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[3]
-PRIVATE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/execution-data"
+PRIVATE = ROOT / "services/api/.fund-account-truth/demo_fund/execution-data"
 SOURCE = PRIVATE / "d3-contract-discovery-recovery-v1.json"
 SOURCE_SUMMARY = PRIVATE / "d3-contract-discovery-recovery-summary-v1.json"
 OLD_SUMMARY = PRIVATE / "ibkr-contract-discovery-summary.json"
@@ -17,7 +17,7 @@ OWNER_ATTESTATION = ROOT / "docs/fund/stage2-ibkr-gateway-read-only-owner-attest
 REPLACEMENT = PRIVATE / "d3-contract-discovery-compatibility-v1.json"
 MANIFEST = PRIVATE / "ibkr-contract-discovery.semantic-recovery.json"
 EXPECTED_REFERENCE = (
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/"
+    "services/api/.fund-account-truth/demo_fund/"
     "execution-data/ibkr-contract-discovery.json"
 )
 EXPECTED_SHA256 = "481b0ef1ff69ac7a9256020fc1756349136cf1069e07e48e899a519b0fd32143"

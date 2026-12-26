@@ -33,7 +33,7 @@ def _entry(name: str, payload: bytes, *, url: str, retrieved_at: str):
         content_type="application/json",
         logical_payload_name=name,
         retrieval_batch_id="test-successor-v4",
-        research_profile_id="pilot_project_owner_personal_fund",
+        research_profile_id="demo_fund",
     )
 
 

@@ -213,13 +213,13 @@ def test_production_config_is_exact_v10_namespace_gate_and_predecessor_binding()
         config.state_initial_pending,
         config.state_next,
     ) == (
-        "services/api/.fund-account-truth/pilot_project_owner_personal_fund/canonical-strategic-static-optimizer-primary-ledger-v2.jsonl",
-        "services/api/.fund-account-truth/pilot_project_owner_personal_fund/canonical-strategic-static-optimizer-primary-ledger-v2.jsonl.pending",
+        "services/api/.fund-account-truth/demo_fund/canonical-strategic-static-optimizer-primary-ledger-v2.jsonl",
+        "services/api/.fund-account-truth/demo_fund/canonical-strategic-static-optimizer-primary-ledger-v2.jsonl.pending",
         "docs/fund/canonical-strategic-static-optimizer-v2-public-receipt-2026-08-11.json",
         "docs/fund/canonical-strategic-static-optimizer-v2-public-receipt-2026-08-11.json.pending",
-        "services/api/.fund-account-truth/pilot_project_owner_personal_fund/canonical-strategic-static-optimizer-v2.run-state.json",
-        "services/api/.fund-account-truth/pilot_project_owner_personal_fund/canonical-strategic-static-optimizer-v2.run-state.json.pending",
-        "services/api/.fund-account-truth/pilot_project_owner_personal_fund/canonical-strategic-static-optimizer-v2.run-state.json.next",
+        "services/api/.fund-account-truth/demo_fund/canonical-strategic-static-optimizer-v2.run-state.json",
+        "services/api/.fund-account-truth/demo_fund/canonical-strategic-static-optimizer-v2.run-state.json.pending",
+        "services/api/.fund-account-truth/demo_fund/canonical-strategic-static-optimizer-v2.run-state.json.next",
     )
     required = {
         "docs/fund/canonical-strategic-static-optimizer-v1-public-receipt-2026-08-11.json",

@@ -108,7 +108,7 @@ def _validate_v9(v9: Mapping[str, Any]) -> None:
 def _validate_source_receipt(receipt: Mapping[str, Any]) -> None:
     _require(receipt.get("artifact") == "d7_benchmark_source_package_public_receipt", "D7 source receipt identity differs")
     _require(receipt.get("status") == "SOURCE_PACKAGE_CONSTRUCTED_NOT_METRIC_ADMISSION", "D7 source receipt status differs")
-    _require(receipt.get("owner_profile_id") == "pilot_project_owner_personal_fund", "D7 source owner differs")
+    _require(receipt.get("owner_profile_id") == "demo_fund", "D7 source owner differs")
     _require_exact_false_authority(receipt.get("authority"), D7_RECEIPT_AUTHORITY_KEYS, "D7 source")
     sources = receipt.get("sources")
     _require(isinstance(sources, list) and len(sources) == 5, "D7 source inventory differs")
@@ -118,7 +118,7 @@ def _validate_source_receipt(receipt: Mapping[str, Any]) -> None:
 def _validate_gross_receipt(receipt: Mapping[str, Any]) -> None:
     _require(receipt.get("artifact") == "d7_gross_benchmark_panel_public_receipt", "D7 gross receipt identity differs")
     _require(receipt.get("status") == "GROSS_PANEL_CONSTRUCTED_AFTER_COST_ADMISSION_BLOCKED_ON_D3", "D7 gross receipt status differs")
-    _require(receipt.get("owner_profile_id") == "pilot_project_owner_personal_fund", "D7 gross owner differs")
+    _require(receipt.get("owner_profile_id") == "demo_fund", "D7 gross owner differs")
     _require_exact_false_authority(receipt.get("authority"), D7_RECEIPT_AUTHORITY_KEYS, "D7 gross")
     _require(set(receipt.get("series", {})) == {
         "EUR_synthetic_cash_gross",
@@ -184,7 +184,7 @@ def compose(
         "schema_version": "1.0",
         "artifact": "d7_base_owner_package_prefill",
         "as_of_date": "2026-08-18",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": "PUBLIC_EVIDENCE_PREFILLED_PENDING_D3_POLICY_SELECTION_AND_FINAL_D7",
         "authority": dict(AUTHORITY),
         "base_frontier": {

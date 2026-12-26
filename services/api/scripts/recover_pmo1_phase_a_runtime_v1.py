@@ -460,7 +460,7 @@ def authenticate_production_configuration(root_fd: int, argv: Sequence[str]) -> 
             "v3_sha256": PRODUCTION_BINDINGS["v3"][1], "v4_sha256": COMPOSITE_V4_SHA256},
         "accepted_review_sha256": COMPOSITE_REVIEW_SHA256,
         "artifact": "PMO1_phase_A_runtime_recovery_and_identity_successor_v4_owner_acceptance",
-        "owner_profile_id": "pilot_project_owner_personal_fund", "schema_version": "1.0",
+        "owner_profile_id": "demo_fund", "schema_version": "1.0",
         "status": "accepted_for_implementation_synthetic_testing_and_independent_review_only"},
         "owner acceptance semantics differ")
     review = json.loads(evidence["composite_review"].decode("ascii"))

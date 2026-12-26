@@ -32,7 +32,7 @@ def test_source_retrieval_is_private_hash_bound():
     assert source["content_length_bytes"] == archive["bytes"]
     assert archive["mode"] == "0600"
     assert archive["path"].startswith(
-        "services/api/.fund-account-truth/pilot_project_owner_personal_fund/nav-snapshots/"
+        "services/api/.fund-account-truth/demo_fund/nav-snapshots/"
     )
     assert payload["quality_controls"]["raw_html_published"] is False
 

@@ -43,10 +43,10 @@ CONTRACT_REVIEW = (
     "docs/fund/macro-pit-feature-admission-contract-v6-independent-review-2026-08-11.json",
     "f640ff2fb57f97081eb2d40ccce90e12ac755458a47293f97a8b47953261500f",
 )
-PRIVATE_BUNDLE_PATH = "services/api/.fund-account-truth/pilot_project_owner_personal_fund/alfred-v4-failure-diagnostic/stage4-alfred-v4-predecessor-provenance-bundle.json"
+PRIVATE_BUNDLE_PATH = "services/api/.fund-account-truth/demo_fund/alfred-v4-failure-diagnostic/stage4-alfred-v4-predecessor-provenance-bundle.json"
 PRIVATE_BUNDLE_SHA256 = "7b4042a0cd2949a78ad4a41a3aaadb72d3d8aa1a8151369ca49131a62a23c2aa"
 PRIVATE_BUNDLE_INTERNAL_SHA256 = "eb78fd198507eaf8ce91875a9874b7f0cfd1a94003c9fb92d5a3c14dd2ccf2cc"
-SOURCE_ROOT = "services/api/.fund-account-truth/pilot_project_owner_personal_fund/macro-pit-source-v1"
+SOURCE_ROOT = "services/api/.fund-account-truth/demo_fund/macro-pit-source-v1"
 
 SOURCE_CONTRACT = {
     "BAMLH0A0HYM2": {"frequency": "Daily", "units": "Percent", "seasonal_adjustment": "Not Seasonally Adjusted"},
@@ -267,7 +267,7 @@ def _validate_bound_bundle_object(bundle: Mapping[str, Any]) -> None:
     if (
         bundle.get("schema_version") != "2.0"
         or bundle.get("artifact") != "stage4_alfred_v4_predecessor_provenance_bundle"
-        or bundle.get("owner_profile_id") != "pilot_project_owner_personal_fund"
+        or bundle.get("owner_profile_id") != "demo_fund"
         or bundle.get("approved_series") != list(APPROVED_BUNDLE_SERIES)
         or bundle.get("complete_v3_archive_verified") is not True
         or bundle.get("consumer_authority") is not False

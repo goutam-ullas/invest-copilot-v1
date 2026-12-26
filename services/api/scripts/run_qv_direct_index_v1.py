@@ -15,7 +15,7 @@ from statistics import mean, stdev
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "services/api"))
-OWNER = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+OWNER = ROOT / "services/api/.fund-account-truth/demo_fund"
 PUBLIC = ROOT / "docs/fund/qv-direct-index-compression-result-v1-2026-08-22.json"
 PRIVATE = OWNER / "qv-direct-index-v1/private-paths-v1.json"
 TARGETS = (100, 150, 200, 250)

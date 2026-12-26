@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[3]
-DATA = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-source-data/JSTdatasetR6.dta"
+DATA = ROOT / "services/api/.fund-account-truth/demo_fund/d4-source-data/JSTdatasetR6.dta"
 WEIGHTS = ROOT / "docs/fund/f8-structural-prior-preview-v2-2026-08-20.json"
 PREREG = ROOT / "docs/fund/f10-component-attribution-preregistration-v1-2026-08-21.md"
 OUT = ROOT / "docs/fund/f10-component-attribution-result-v1-2026-08-21.json"

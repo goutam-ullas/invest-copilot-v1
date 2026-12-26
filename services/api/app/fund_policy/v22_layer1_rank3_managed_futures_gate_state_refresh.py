@@ -15,7 +15,7 @@ DEFAULT_RECEIPT_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_layer1_rank3_managed_futures_gate_state_refresh"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 STATUS = "managed_futures_rank3_gate_state_refreshed_no_selection"
 
 AUTHORITY = {

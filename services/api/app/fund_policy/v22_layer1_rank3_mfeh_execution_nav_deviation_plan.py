@@ -21,7 +21,7 @@ DEFAULT_RECEIPT_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_layer1_rank3_mfeh_execution_nav_deviation_plan"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 STATUS = "mfeh_execution_nav_deviation_plan_ready_not_scheduled_no_selection"
 
 AUTHORITY = {

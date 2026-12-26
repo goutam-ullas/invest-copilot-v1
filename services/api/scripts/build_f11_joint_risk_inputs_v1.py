@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[3]
-PRIVATE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+PRIVATE = ROOT / "services/api/.fund-account-truth/demo_fund"
 RETURNS = PRIVATE / "strategic-outcomes/exact-core-monthly-eur-v2.csv"
 HICP = PRIVATE / "inflation-vintages/stage4-netherlands-hicp-panel-export-v1.json"
 JST = PRIVATE / "d4-source-data/JSTdatasetR6.dta"

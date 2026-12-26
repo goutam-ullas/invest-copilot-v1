@@ -17,7 +17,7 @@ from app.fund_policy.d5_qv_etf_outcomes import (  # noqa: E402
 )
 
 
-PRIVATE_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+PRIVATE_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund"
 ISSUER = PRIVATE_ROOT / "issuer-market-data"
 FX = PRIVATE_ROOT / "stage4-canonical-evidence-v1/DEXUSEU-standard-history-snapshot.csv"
 PRIVATE = PRIVATE_ROOT / "d5-qv-etf-outcomes-v1/private-result.json"

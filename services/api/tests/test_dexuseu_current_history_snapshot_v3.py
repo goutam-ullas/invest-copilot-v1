@@ -334,6 +334,6 @@ def test_stable_archive_excludes_attempt_receipts_and_remains_zero_authority(tmp
 def test_no_live_provider_output_was_created_in_pilot_truth():
     path = (
         policy.REPO_ROOT
-        / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/market-data/dexuseu-current-history-v3"
+        / "services/api/.fund-account-truth/demo_fund/market-data/dexuseu-current-history-v3"
     )
     assert not path.exists()

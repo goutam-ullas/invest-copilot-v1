@@ -34,7 +34,7 @@ def load_and_validate(path: Path = DEFAULT_PATH, *, repo_root: Path = REPO_ROOT)
     payload = json.loads(raw.decode("ascii"))
     if (
         payload.get("schema_version"), payload.get("artifact"), payload.get("owner_profile_id")
-    ) != ("2.0", "stage4_lower_data_hybrid_inference_prereg_v2", "pilot_project_owner_personal_fund"):
+    ) != ("2.0", "stage4_lower_data_hybrid_inference_prereg_v2", "demo_fund"):
         raise ValueError("v2 preregistration identity differs")
     for binding in payload["bindings"].values():
         if hashlib.sha256((repo_root / binding["path"]).read_bytes()).hexdigest() != binding["sha256"]:

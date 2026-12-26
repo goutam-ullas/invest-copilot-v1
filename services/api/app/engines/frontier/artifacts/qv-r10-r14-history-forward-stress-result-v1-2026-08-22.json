@@ -4573,13 +4573,13 @@
   "source_bindings": {
     "docs/fund/f8-forward-frontier-decision-preview-v1-2026-08-20.json": "d77ecec9951cc74728bf82b442992d21925f2c91829e95a4bbce33196e340be7",
     "docs/fund/qv-direct-index-current-candidate-receipt-v1-2026-08-22.json": "5732f2e4bce4010185cad305c0a09ff0a2cb59a8795e71373d8ac47d0d5f036d",
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-extended-sources-v1/aqr_commodities/commodities-long-run-monthly.xlsx": "eeb89c65fa7dca2bfbbebb7af2cbecade7b470d6a4da52883e9413a162b5fe75",
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-extended-sources-v1/world_bank_gold/CMO-Historical-Data-Monthly.xlsx": "bd89b83eeceadaecb803018c104f76b316d2df3fae28ef7afde48021100c7e11",
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-source-data/jst-d4-normalized.csv": "8de594b800238c293d3fb3b0d60f70d811e1181e68d1bd2f00ceb1fb842c79fc",
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/qv-direct-index-v2/private-paths-v2.json": "bf9749f5ce1183db01a7614a736d1826f3ba2ed778f0537b408442684e6726e9",
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/qv-r10-r14-history-v1/sources/F-F_Research_Data_5_Factors_2x3_CSV.zip": "cbc3724812132654fbbe8daae3c46e0f90e70008434f94a7986fe49f1db6ad3b",
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/strategic-outcomes/exact-core-monthly-eur-v2.csv": "31d6261b5e949fa2fe198773a7cef4dda5f28ab23be4a4fb1914433e0fecf770",
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/strategic-outcomes/extended-panels-v1/extended-panels.csv": "ddf3f06fd1f23f86062887966963aca27e8d0d3caa1fe98c03cf58f52f29343e"
+    "services/api/.fund-account-truth/demo_fund/d4-extended-sources-v1/aqr_commodities/commodities-long-run-monthly.xlsx": "eeb89c65fa7dca2bfbbebb7af2cbecade7b470d6a4da52883e9413a162b5fe75",
+    "services/api/.fund-account-truth/demo_fund/d4-extended-sources-v1/world_bank_gold/CMO-Historical-Data-Monthly.xlsx": "bd89b83eeceadaecb803018c104f76b316d2df3fae28ef7afde48021100c7e11",
+    "services/api/.fund-account-truth/demo_fund/d4-source-data/jst-d4-normalized.csv": "8de594b800238c293d3fb3b0d60f70d811e1181e68d1bd2f00ceb1fb842c79fc",
+    "services/api/.fund-account-truth/demo_fund/qv-direct-index-v2/private-paths-v2.json": "bf9749f5ce1183db01a7614a736d1826f3ba2ed778f0537b408442684e6726e9",
+    "services/api/.fund-account-truth/demo_fund/qv-r10-r14-history-v1/sources/F-F_Research_Data_5_Factors_2x3_CSV.zip": "cbc3724812132654fbbe8daae3c46e0f90e70008434f94a7986fe49f1db6ad3b",
+    "services/api/.fund-account-truth/demo_fund/strategic-outcomes/exact-core-monthly-eur-v2.csv": "31d6261b5e949fa2fe198773a7cef4dda5f28ab23be4a4fb1914433e0fecf770",
+    "services/api/.fund-account-truth/demo_fund/strategic-outcomes/extended-panels-v1/extended-panels.csv": "ddf3f06fd1f23f86062887966963aca27e8d0d3caa1fe98c03cf58f52f29343e"
   },
   "status": "COMPLETE_RESEARCH_ONLY_NOT_ADMISSION_GRADE"
 }

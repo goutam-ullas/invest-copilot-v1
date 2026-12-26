@@ -17,12 +17,12 @@ from app.fund_policy import pmo1_stage0_source_v2 as source
 
 
 ROOT = Path(__file__).resolve().parents[3]
-SOURCE_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-alfred-successor-replay-v2"
+SOURCE_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund/pmo1-alfred-successor-replay-v2"
 SOURCE_MANIFEST = SOURCE_ROOT / "materialization-manifest.json"
 SOURCE_REVIEW = ROOT / "docs/fund/PMO1-ALFRED-successor-replay-v2-terminal-independent-review-2026-08-11.json"
-PRIVATE_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-stage0-v2"
-TEMP_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/.pmo1-stage0-v2.tmp"
-STATE_PATH = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-stage0-v2.run-state.json"
+PRIVATE_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund/pmo1-stage0-v2"
+TEMP_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund/.pmo1-stage0-v2.tmp"
+STATE_PATH = ROOT / "services/api/.fund-account-truth/demo_fund/pmo1-stage0-v2.run-state.json"
 PUBLIC_RECEIPT = ROOT / "docs/fund/PMO1-stage0-v2-public-receipt-2026-08-11.json"
 PUBLIC_TEMP = ROOT / "docs/fund/.PMO1-stage0-v2-public-receipt-2026-08-11.json.tmp"
 REVIEW_PATH = ROOT / "docs/fund/PMO1-stage0-v2-implementation-independent-review-2026-08-11.json"

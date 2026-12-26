@@ -173,7 +173,7 @@ export default function HimsRegulatoryBetPost() {
             </Link>
             <h1>Hims & Hers at $34: A Regulatory Bet Disguised as a Growth Story</h1>
             <div className="blogMeta">
-              <span>project_owner Mahapatra</span>
+              <span>Project Owner Mahapatra</span>
               <span>·</span>
               <time dateTime="2026-06-29">June 29, 2026</time>
               <span>·</span>
@@ -362,7 +362,7 @@ export default function HimsRegulatoryBetPost() {
 
           <p className="blogBio">
             <em>
-              project_owner Mahapatra is the founder of <a href="https://dawo.ai">Dawo</a>, a second-opinion research engine that runs this kind of grounded, scenario-weighted analysis across the stocks you actually own — then tells you when the facts change. He was previously Head of Marketplace at Uber Eats EMEA. Reach him at contact@example.com.
+              Project Owner Mahapatra is the founder of <a href="https://dawo.ai">Dawo</a>, a second-opinion research engine that runs this kind of grounded, scenario-weighted analysis across the stocks you actually own — then tells you when the facts change. He was previously Head of Marketplace at Uber Eats EMEA. Reach him at contact@example.com.
             </em>
           </p>
 

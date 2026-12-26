@@ -19,7 +19,7 @@ from app.fund_policy.v15_conditional_diversifier_feasibility_v3 import (  # noqa
 )
 
 
-OWNER_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+OWNER_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund"
 SOURCE_ROOT = OWNER_ROOT / "v15-program-a-v3-official-sources-v1"
 PANEL = OWNER_ROOT / "v15-program-a-era-outcomes-v2/era-outcome-panels.csv"
 MONTHLY_LINKER = SOURCE_ROOT / "bundesbank-linker-benchmark-monthly.csv"

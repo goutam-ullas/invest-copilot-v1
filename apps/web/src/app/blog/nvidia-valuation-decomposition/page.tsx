@@ -30,7 +30,7 @@ export default function NvdaValuationPost() {
           </Link>
           <h1>Nvidia at $5 Trillion: A Valuation Decomposition</h1>
           <div className="blogMeta">
-            <span>project_owner Mahapatra</span>
+            <span>Project Owner Mahapatra</span>
             <span>·</span>
             <time dateTime="2026-06-15">June 15, 2026</time>
             <span>·</span>
@@ -282,7 +282,7 @@ export default function NvdaValuationPost() {
 
         <p className="blogBio">
           <em>
-            project_owner Mahapatra is the founder of <a href="https://dawo.ai">Dawo</a>, an AI research engine that runs this kind of analysis automatically across the stocks you own. He was previously Head of Marketplace at Uber Eats EMEA. Reach him at contact@example.com.
+            Project Owner Mahapatra is the founder of <a href="https://dawo.ai">Dawo</a>, an AI research engine that runs this kind of analysis automatically across the stocks you own. He was previously Head of Marketplace at Uber Eats EMEA. Reach him at contact@example.com.
           </em>
         </p>
 
@@ -327,7 +327,7 @@ export default function NvdaValuationPost() {
             image: "https://www.dawo.ai/blog/nvda/scenario-distribution.png",
             datePublished: "2026-06-15T00:00:00Z",
             dateModified: "2026-06-21T00:00:00Z",
-            author: { "@type": "Person", name: "project_owner Mahapatra", url: "https://www.dawo.ai" },
+            author: { "@type": "Person", name: "Project Owner Mahapatra", url: "https://www.dawo.ai" },
             publisher: { "@type": "Organization", name: "Dawo", url: "https://www.dawo.ai", logo: { "@type": "ImageObject", url: "https://www.dawo.ai/favicon.ico" } },
             mainEntityOfPage: { "@type": "WebPage", "@id": "https://www.dawo.ai/blog/nvidia-valuation-decomposition" },
           }),

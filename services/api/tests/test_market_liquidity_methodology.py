@@ -49,7 +49,7 @@ def test_repository_artifact_matches_exact_no_results_contract(proposal):
     assert result == {
         "valid": True,
         "methodology_version": "stage3-market-liquidity-methodology:v1",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "content_hash": EXPECTED_CANONICAL_HASH,
         "status": EXPECTED_STATUS,
         "admission_authorized": False,
@@ -81,7 +81,7 @@ def test_quote_panel_is_exact_fixed_six_anchor_measurement_panel(proposal):
     configured = json.loads(
         (
             REPO_ROOT
-            / "services/api/config/fund_market_data/pilot_project_owner_personal_fund.json"
+            / "services/api/config/fund_market_data/demo_fund.json"
         ).read_text()
     )
     configured_roster = [

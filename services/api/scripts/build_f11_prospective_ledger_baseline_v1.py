@@ -16,7 +16,7 @@ SOURCES = {
     "f8_forward_distribution": ROOT / "docs/fund/f8-unconditional-forward-simulation-v1-2026-08-20.json",
     "f10_attribution": ROOT / "docs/fund/f10-component-attribution-result-v1-2026-08-21.json",
     "policy_band_kernel": ROOT / "services/api/app/fund_policy/policy_band_simulation_v1.py",
-    "exact_six_sleeve_returns": ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/strategic-outcomes/exact-core-monthly-eur-v2.csv",
+    "exact_six_sleeve_returns": ROOT / "services/api/.fund-account-truth/demo_fund/strategic-outcomes/exact-core-monthly-eur-v2.csv",
 }
 
 

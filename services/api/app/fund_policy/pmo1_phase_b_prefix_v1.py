@@ -25,7 +25,7 @@ class PrefixConstructionError(ValueError):
 V4_REQUEST_SHA256 = "744104d9c02aeb96f26ca435f6e85a45e77f13635f3016b3b7ed245a0a2bb727"
 SOURCE_PANEL_SHA256 = "ddf3f06fd1f23f86062887966963aca27e8d0d3caa1fe98c03cf58f52f29343e"
 LINEAGE_SHA256 = "48ba25321f3867940dee0e14aa80c3d3e9db57842d04d2410494dae5a8cafc5e"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 PREFIX_FIRST_MONTH = "2007-09"
 PREFIX_LAST_MONTH = "2023-09"
 SOURCE_LAST_MONTH = "2026-07"
@@ -43,18 +43,18 @@ STATE_990_CREATED_AT_UTC = "1970-01-01T00:00:00.000000Z"
 
 ROOT = pathlib.Path("${PROJECT_ROOT}")
 PRODUCTION_SOURCE_PANEL = ROOT / (
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/"
+    "services/api/.fund-account-truth/demo_fund/"
     "strategic-outcomes/extended-panels-v1/extended-panels.csv"
 )
 PRODUCTION_SOURCE_LINEAGE = ROOT / (
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/"
+    "services/api/.fund-account-truth/demo_fund/"
     "strategic-outcomes/extended-panels-v1/lineage.json"
 )
 PRODUCTION_PRIVATE_ROOT = ROOT / (
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/"
+    "services/api/.fund-account-truth/demo_fund/"
     "pmo1-phase-b-prefix-v1"
 )
-PRODUCTION_STATE_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+PRODUCTION_STATE_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund"
 PRODUCTION_PUBLIC_ROOT = ROOT / "docs/fund"
 EXECUTION_BINDING_PATH = PRODUCTION_STATE_ROOT / "pmo1-phase-b-prefix-execution-binding-v1.json"
 EXECUTION_BINDING_PENDING_PATH = (

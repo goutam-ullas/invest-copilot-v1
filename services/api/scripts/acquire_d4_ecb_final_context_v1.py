@@ -17,9 +17,9 @@ from scripts import acquire_d4_source_continuation_v1 as prior
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-RETAINED_INDEX = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-source-continuation-v1/ecb_cash/estr-index.csv"
+RETAINED_INDEX = REPO_ROOT / "services/api/.fund-account-truth/demo_fund/d4-source-continuation-v1/ecb_cash/estr-index.csv"
 RETAINED_INDEX_SHA256 = "9e7684cc3cc7b314fc1eadea8e469e3db1bc9038604afb822876cf86c4cce512"
-OUTPUT_ROOT = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-ecb-final-context-v1"
+OUTPUT_ROOT = REPO_ROOT / "services/api/.fund-account-truth/demo_fund/d4-ecb-final-context-v1"
 PUBLIC_RECEIPT = REPO_ROOT / "docs/fund/d4-ecb-final-context-public-receipt-2026-08-15.json"
 REQUEST_PATH = "docs/fund/d4-ecb-final-context-owner-decision-request-2026-08-14.md"
 REQUEST_SHA256 = "c6e8ec6029c31155edc3f4ecd7aa28c3d32957ea65096f1a0c2b897505a3542f"
@@ -48,7 +48,7 @@ def validate_acceptance() -> None:
         raise ValueError("final ECB request hash differs")
     body = base._load_json(REPO_ROOT / ACCEPTANCE_PATH)
     expected_keys = {"schema_version", "artifact", "as_of_date", "owner_profile_id", "owner_identity", "accepted_request", "owner_statement", "authorization"}
-    if set(body) != expected_keys or body.get("schema_version") != "1.0" or body.get("artifact") != "d4_ecb_final_context_owner_acceptance" or body.get("as_of_date") != "2026-08-15" or body.get("owner_profile_id") != "pilot_project_owner_personal_fund" or body.get("owner_identity") != "contact@example.com" or body.get("owner_statement") != "accepted":
+    if set(body) != expected_keys or body.get("schema_version") != "1.0" or body.get("artifact") != "d4_ecb_final_context_owner_acceptance" or body.get("as_of_date") != "2026-08-15" or body.get("owner_profile_id") != "demo_fund" or body.get("owner_identity") != "contact@example.com" or body.get("owner_statement") != "accepted":
         raise ValueError("final ECB acceptance identity differs")
     if body.get("accepted_request") != {"path": REQUEST_PATH, "sha256": REQUEST_SHA256}:
         raise ValueError("final ECB request binding differs")

@@ -23,7 +23,7 @@ from app.fund_policy.program4_lead_analyst_reconciled import (  # noqa: E402
 )
 
 DECLARATION = ROOT / "docs/fund/program4-lead-analyst-reconciled-declaration-v1-2026-08-19.json"
-PRIVATE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/program4-lead-analyst-reconciled-v1"
+PRIVATE = ROOT / "services/api/.fund-account-truth/demo_fund/program4-lead-analyst-reconciled-v1"
 PUBLIC = ROOT / "docs/fund/program4-lead-analyst-reconciled-status-v1-2026-08-19.json"
 
 

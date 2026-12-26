@@ -14,7 +14,7 @@ from app.fund_policy import (
 def test_pilot_profile_records_confirmed_owner_answers_without_closing_open_facts():
     profile = load_owner_profile()
 
-    assert profile.profile_id == "pilot_project_owner_personal_fund"
+    assert profile.profile_id == "demo_fund"
     assert profile.capital_scope_mode == "starting_portfolios_only"
     assert profile.exact_deployable_capital is None
     assert profile.planning_range_upper_reference == 1_000_000

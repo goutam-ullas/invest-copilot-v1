@@ -25,7 +25,7 @@ from app.fund_policy import v22_layer1_integrated_quality_regime_map as policy  
 
 
 AS_OF_DATE = "2026-08-19"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 OWNER_TRUTH_ROOT = SERVICE_ROOT / ".fund-account-truth" / OWNER_PROFILE_ID
 DOCS_ROOT = REPO_ROOT / "docs/fund"
 ATLAS_ROOT = DOCS_ROOT / "mechanism-atlas"

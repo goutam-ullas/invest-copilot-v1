@@ -27,14 +27,14 @@ REQUEST = REPO_ROOT / "docs/fund/d4-outcome-contract-process-defect-owner-decisi
 REQUEST_SHA = "c93b4d4f1c1abe277de19531211afe418e0d9eb17ef01fe67ed098c26c20d2dd"
 ACCEPTANCE = REPO_ROOT / "docs/fund/d4-outcome-contract-process-defect-owner-acceptance-2026-08-15.json"
 ACCEPTANCE_SHA = "5bbbbe5a57eda77c774c9ecd8daf4b1236b4451320978094e72f49ace2080b41"
-PRIVATE_ROOT = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-deep-history-outcome-v1"
+PRIVATE_ROOT = REPO_ROOT / "services/api/.fund-account-truth/demo_fund/d4-deep-history-outcome-v1"
 MARKER = PRIVATE_ROOT / "attempt-consumed.json"
 PRIVATE_RESULT = PRIVATE_ROOT / "result.json"
 PRIVATE_RECEIPT = PRIVATE_ROOT / "terminal-receipt.json"
 PUBLIC_RECEIPT = REPO_ROOT / "docs/fund/d4-deep-history-outcome-public-receipt-2026-08-15.json"
 PUBLIC_MEMO = REPO_ROOT / "docs/fund/d4-deep-history-outcome-result-2026-08-15.md"
 
-SOURCE_ROOT = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+SOURCE_ROOT = REPO_ROOT / "services/api/.fund-account-truth/demo_fund"
 SOURCES = {
     "jst": (SOURCE_ROOT / "d4-source-data/jst-d4-normalized.csv", "8de594b800238c293d3fb3b0d60f70d811e1181e68d1bd2f00ceb1fb842c79fc"),
     "ken_french": (SOURCE_ROOT / "d4-source-data/ken-french-d4-normalized.csv", "08804b144f9dc8a063534dfb5f46f1de284a524b91e1bc2451bc3b23fffbb544"),

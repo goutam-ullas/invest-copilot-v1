@@ -133,7 +133,7 @@ def validate_protocol(payload: Mapping[str, Any], *, repo_root: Path = REPO_ROOT
     _require(set(payload) == expected, "joint v3 protocol schema differs")
     _require(
         (payload["schema_version"], payload["artifact"], payload["as_of_date"], payload["owner_profile_id"])
-        == ("3.0", "stage4_active_joint_inference_prereg_v3", "2026-08-08", "pilot_project_owner_personal_fund"),
+        == ("3.0", "stage4_active_joint_inference_prereg_v3", "2026-08-08", "demo_fund"),
         "joint v3 protocol identity differs",
     )
     current = payload["admissible_current_input"]

@@ -25,7 +25,7 @@ PUBLIC_RECEIPT_SCHEMA_SHA256 = "b77d2d85e3e00b1503451d8f24c855c77e995e4accdd2bb2
 PRIVATE_INPUT_SHA256 = "55b23421e81940bf6966fcc59cb9df0c36f6617c3a0e296f5d929372587fec0f"
 READER_PATH = REPO_ROOT / "services/api/app/fund_policy/private_evidence_reader_kernel_v3.py"
 KERNEL_PATH = REPO_ROOT / "services/api/app/fund_policy/lower_data_ten_candidate_kernel_v3.py"
-PRIVATE_RESULT_PATH = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/stage4-ten-candidate-results-v1/result.json"
+PRIVATE_RESULT_PATH = REPO_ROOT / "services/api/.fund-account-truth/demo_fund/stage4-ten-candidate-results-v1/result.json"
 PUBLIC_RECEIPT_PATH = REPO_ROOT / "docs/fund/stage4-ten-candidate-execution-receipt-v1-2026-08-08.json"
 
 

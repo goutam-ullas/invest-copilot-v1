@@ -171,7 +171,7 @@ def test_publication_only_recovery_uses_pending_receipt(tmp_path, monkeypatch):
     }
     private = {
         "schema_version": "1.0", "artifact": "transition_aware_t2_probability_falsification_v1",
-        "owner_profile_id": "pilot_project_owner_personal_fund", "input_hashes": {},
+        "owner_profile_id": "demo_fund", "input_hashes": {},
         "result": result, "authority": authority,
     }
     private["result_sha256"] = script.canonical_hash(private)
@@ -200,7 +200,7 @@ def test_publication_recovery_rejects_pending_mutations(tmp_path, monkeypatch, f
     }
     private = {
         "schema_version": "1.0", "artifact": "transition_aware_t2_probability_falsification_v1",
-        "owner_profile_id": "pilot_project_owner_personal_fund", "input_hashes": {},
+        "owner_profile_id": "demo_fund", "input_hashes": {},
         "result": {
             "summaries": {}, "abstentions": {}, "portfolio_family": {"status": "ABSTAIN"},
             "external_validity_diagnostics": {}, "historical_disposition": "X", "score_rows": {},
@@ -233,7 +233,7 @@ def test_authority_requires_exact_reviewed_implementation_set(tmp_path, monkeypa
         implementation_hashes[relative] = script.file_hash(path)
     authority = {
         "schema_version": "1.0", "artifact": "transition_aware_t2_execution_authority_v1",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "decision": "APPROVED_ONE_PROBABILITY_ONLY_HISTORICAL_RUN",
         "implementation_hashes": implementation_hashes,
         "independent_review": {

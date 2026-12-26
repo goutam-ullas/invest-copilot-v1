@@ -28,7 +28,7 @@ EXPECTED_IDENTITY = {
     "artifact": "stage3_pit_v12_external_trust_protocol_contract",
     "contract_version": "stage3-pit-external-trust-protocol:v12-architecture-candidate",
     "as_of_date": "2026-08-08",
-    "owner_profile_id": "pilot_project_owner_personal_fund",
+    "owner_profile_id": "demo_fund",
     "research_profile_id": "account_independent_v1",
     "status": "results_blind_architecture_only_successor_withheld_pending_independent_review_implementation_deployment_attestation_and_owner_acceptance",
     "purpose": "close_all_exact_v11_review_findings_without_creating_a_service_or_opening_data_model_or_investment_authority",

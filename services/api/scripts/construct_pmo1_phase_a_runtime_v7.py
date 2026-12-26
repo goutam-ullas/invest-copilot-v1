@@ -706,7 +706,7 @@ def _validate_acceptance(value: Dict[str, Any], request: Dict[str, Any], request
                        "owner_profile_id", "schema_version", "status"], "owner acceptance")
     require(value["artifact"] == "PMO1_phase_A_runtime_construction_v7_owner_acceptance",
             "owner-acceptance artifact differs")
-    require(value["schema_version"] == "1.0" and value["owner_profile_id"] == "pilot_project_owner_personal_fund",
+    require(value["schema_version"] == "1.0" and value["owner_profile_id"] == "demo_fund",
             "owner-acceptance identity differs")
     require(value["accepted_request_sha256"] == request_hash and value["accepted_review_sha256"] == review_hash,
             "owner-acceptance governing hashes differ")

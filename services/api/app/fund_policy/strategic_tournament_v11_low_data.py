@@ -206,7 +206,7 @@ def validate_preregistration_semantics(document: Mapping[str, Any]) -> None:
         "artifact": "stage4_strategic_allocation_tournament_preregistration_v11_low_data",
         "tournament_version": "v11-low-data",
         "as_of_date": "2026-08-08",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": "lower-data_research_only_pending_independent_review_fresh_synthetic_power_and_stability_gates",
         "purpose": "separately_preregister_an_N148_three_fold_research_design_without_replacing_or_claiming_equivalence_to_accepted_five_fold_v10",
     }

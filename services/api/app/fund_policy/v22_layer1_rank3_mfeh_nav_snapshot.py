@@ -20,7 +20,7 @@ DEFAULT_RECEIPT_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_layer1_rank3_mfeh_nav_snapshot"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 STATUS = "mfeh_official_nav_snapshot_bound_from_existing_archive_no_selection"
 SOURCE_URL = "https://www.imgp.com/fund/LU3359622902/"
 SOURCE_DOCUMENT_ID = "mfeh_product_page_issuer_html"

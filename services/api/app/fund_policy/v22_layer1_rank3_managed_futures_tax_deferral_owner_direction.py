@@ -21,7 +21,7 @@ DEFAULT_RECEIPT_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_layer1_rank3_managed_futures_tax_deferral_owner_direction"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 STATUS = "tax_specialist_review_deferred_pre_tax_research_only_no_selection"
 
 AUTHORITY = {

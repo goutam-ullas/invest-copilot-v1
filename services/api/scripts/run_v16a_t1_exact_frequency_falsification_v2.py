@@ -13,7 +13,7 @@ from app.fund_policy import v16a_daily_tactical_overlay as kernel
 
 
 ROOT = Path(__file__).resolve().parents[3]
-PRIVATE_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/issuer-measurement"
+PRIVATE_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund/issuer-measurement"
 EUNH = PRIVATE_ROOT / "nominal-government-bonds-ishares-core-eur-policy-eur.csv"
 XEON = PRIVATE_ROOT / "cash-xtrackers-eur-overnight-1c-policy-eur.csv"
 ADMISSION = ROOT / "docs/fund/v16a-exact-source-admission-v2-2026-08-22.json"

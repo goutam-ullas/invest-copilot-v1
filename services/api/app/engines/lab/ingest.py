@@ -40,7 +40,7 @@ log = logging.getLogger(__name__)
 ENGINE_VERSION = "lab_ingest:v1"
 
 DEFAULT_DIR = (
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/market-data"
+    "services/api/.fund-account-truth/demo_fund/market-data"
 )
 
 # Below this a month's return is computed from too few observations to trust.

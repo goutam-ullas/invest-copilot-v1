@@ -80,7 +80,7 @@ def _seed_state(
     pressure,
     governance_status="accepted",
     *,
-    owner_profile_id="pilot_project_owner_personal_fund",
+    owner_profile_id="demo_fund",
     generated_at=None,
     accepted_at=None,
     acceptance_created_at=None,

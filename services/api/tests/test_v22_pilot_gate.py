@@ -17,7 +17,7 @@ def _valid_guardrail_manifest():
         "schema_version": "1.0",
         "artifact": "v22_guardrail_manifest",
         "idea_id": "v22-example-learning-pilot",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "authority": copy.deepcopy(pilot_gate.GUARDRAIL_AUTHORITY),
         "limits": {
             "max_position_weight": 0.01,
@@ -44,7 +44,7 @@ def _valid_pilot_authorization():
         "schema_version": "1.0",
         "artifact": "v22_learning_pilot_authorization",
         "idea_id": "v22-example-learning-pilot",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": "owner_decision_required",
         "authority": copy.deepcopy(pilot_gate.PILOT_AUTHORITY),
         "required_evidence": {

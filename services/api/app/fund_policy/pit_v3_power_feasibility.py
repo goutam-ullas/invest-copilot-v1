@@ -49,7 +49,7 @@ def validate_power_feasibility(payload: Mapping[str, Any], *, repo_root: Path = 
         raise ValueError("power feasibility precheck differs from frozen content")
     expected_identity = {
         "schema_version": "1.0", "artifact": "stage3_pit_v3_power_feasibility_precheck",
-        "as_of_date": "2026-08-06", "owner_profile_id": "pilot_project_owner_personal_fund",
+        "as_of_date": "2026-08-06", "owner_profile_id": "demo_fund",
         "status": "results_blind_structural_infeasibility_found_independent_review_pending",
         "purpose": "determine_whether_the_numeric_power_candidate_can_ever_pass_with_the_sealed_common_history_before_owner_acceptance_or_outcome_access",
     }

@@ -25,7 +25,7 @@ SOURCES = {
     "holdings": "docs/fund/d5-factor-satellite-f1-holdings-receipt-v4-2026-08-16.json",
     "us_qv": "docs/fund/d5-factor-satellite-f2a-us-pit-result-v4-2026-08-16.json",
     "f3_mark": (
-        "services/api/.fund-account-truth/pilot_project_owner_personal_fund/"
+        "services/api/.fund-account-truth/demo_fund/"
         "d5-factor-satellite-f3-ledger-v3/marks/2026-08-18.json"
     ),
 }

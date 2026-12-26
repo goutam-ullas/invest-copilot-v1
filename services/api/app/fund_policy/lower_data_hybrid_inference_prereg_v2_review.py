@@ -99,7 +99,7 @@ def load_and_validate(
     ) != (
         "1.0",
         "stage4_lower_data_hybrid_inference_prereg_v2_independent_review",
-        "pilot_project_owner_personal_fund",
+        "demo_fund",
     ):
         raise ValueError("V2 review identity differs")
 

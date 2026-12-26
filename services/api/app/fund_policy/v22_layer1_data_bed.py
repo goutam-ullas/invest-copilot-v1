@@ -23,7 +23,7 @@ DEFAULT_MANIFEST_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_layer1_global_data_bed_manifest"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 MANIFEST_STATUS = "layer_1_data_bed_seed_manifest_installed"
 
 DATA_BED_AUTHORITY = {

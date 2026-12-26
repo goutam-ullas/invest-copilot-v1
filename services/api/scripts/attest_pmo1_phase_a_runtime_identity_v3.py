@@ -283,7 +283,7 @@ def validate_gates(tree: DescriptorTree) -> Tuple[Dict[str, str], Dict[str, str]
         "accepted_composite": {key + "_sha256": DESIGN_HASHES[key] for key in sorted(DESIGN_HASHES)},
         "accepted_review_sha256": REQUEST_REVIEW_SHA256,
         "artifact": "PMO1_phase_A_runtime_recovery_and_identity_successor_v4_owner_acceptance",
-        "owner_profile_id": "pilot_project_owner_personal_fund", "schema_version": "1.0",
+        "owner_profile_id": "demo_fund", "schema_version": "1.0",
         "status": "accepted_for_implementation_synthetic_testing_and_independent_review_only",
     }
     require(acceptance == expected_acceptance and acceptance_hash == ACCEPTANCE_SHA256, "owner acceptance differs")
@@ -348,7 +348,7 @@ def validate_gates(tree: DescriptorTree) -> Tuple[Dict[str, str], Dict[str, str]
                      "recovery_terminal_review_sha256": recovery_review_hash,
                      "script_sha256": implementation_hashes[SCRIPT_REL],
                      "tests_sha256": implementation_hashes[TEST_REL]},
-        "owner_profile_id": "pilot_project_owner_personal_fund", "run_id": RUN_ID,
+        "owner_profile_id": "demo_fund", "run_id": RUN_ID,
         "schema_version": "1.0", "status": "accepted_for_exactly_one_identity_v3_attempt_only",
     }, "execution acceptance differs")
 

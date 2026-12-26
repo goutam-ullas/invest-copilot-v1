@@ -29,7 +29,7 @@ BEHAVIOR_PATHS = (
     RUNNER_PATH,
 )
 IMPLEMENTATION_REVIEW_PATH = ROOT / "docs/fund/macro-pit-feature-admission-v3-implementation-independent-review-2026-08-11.json"
-ACCOUNT_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+ACCOUNT_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund"
 LOCK_PATH = ACCOUNT_ROOT / "macro-pit-admission-v3.run-state.json"
 TEMP_DIRECTORY = ACCOUNT_ROOT / ".macro-pit-admission-v3.tmp"
 FINAL_DIRECTORY = ACCOUNT_ROOT / "macro-pit-admission-v3"

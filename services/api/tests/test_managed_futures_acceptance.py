@@ -15,7 +15,7 @@ from app.fund_policy.market_data_rebind import (
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-OWNER_ID = "pilot_project_owner_personal_fund"
+OWNER_ID = "demo_fund"
 ACCEPTANCE = REPO_ROOT / (
     "docs/fund/"
     "stage2-managed-futures-paper-only-evidence-refresh-owner-acceptance-2026-08-05.json"

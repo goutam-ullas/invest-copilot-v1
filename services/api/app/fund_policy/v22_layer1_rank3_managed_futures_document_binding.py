@@ -21,7 +21,7 @@ DEFAULT_RECEIPT_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_layer1_rank3_managed_futures_official_document_binding"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 STATUS = "official_document_binding_installed_with_mfeh_english_kid_blocker_no_product_selection"
 
 AUTHORITY = {

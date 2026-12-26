@@ -23,12 +23,12 @@ OUT_JSON = ROOT / "docs/fund/v15-program-a-vintage-gate-terminal-resolution-v1-2
 OUT_MD = ROOT / "docs/fund/v15-program-a-vintage-gate-terminal-resolution-v1-2026-08-21.md"
 
 LINEAGES = {
-    "global_equity": ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/issuer-market-data/global-equity-spdr-acwi-imi-acc-lineage.json",
-    "nominal_bonds": ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/issuer-market-data/nominal-government-bonds-ishares-core-eur-lineage.json",
-    "inflation_linked_bonds": ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/issuer-market-data/inflation-bonds-ishares-eur-linked-lineage.json",
-    "gold": ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/issuer-market-data/gold-ishares-physical-gold-etc-lineage.json",
-    "broad_commodities": ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/issuer-market-data/commodities-ishares-diversified-swap-de-lineage.json",
-    "cash": ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/issuer-market-data/cash-xtrackers-eur-overnight-1c-lineage.json",
+    "global_equity": ROOT / "services/api/.fund-account-truth/demo_fund/issuer-market-data/global-equity-spdr-acwi-imi-acc-lineage.json",
+    "nominal_bonds": ROOT / "services/api/.fund-account-truth/demo_fund/issuer-market-data/nominal-government-bonds-ishares-core-eur-lineage.json",
+    "inflation_linked_bonds": ROOT / "services/api/.fund-account-truth/demo_fund/issuer-market-data/inflation-bonds-ishares-eur-linked-lineage.json",
+    "gold": ROOT / "services/api/.fund-account-truth/demo_fund/issuer-market-data/gold-ishares-physical-gold-etc-lineage.json",
+    "broad_commodities": ROOT / "services/api/.fund-account-truth/demo_fund/issuer-market-data/commodities-ishares-diversified-swap-de-lineage.json",
+    "cash": ROOT / "services/api/.fund-account-truth/demo_fund/issuer-market-data/cash-xtrackers-eur-overnight-1c-lineage.json",
 }
 
 ORIGINS = (2002, 2007, 2012, 2017, 2022)

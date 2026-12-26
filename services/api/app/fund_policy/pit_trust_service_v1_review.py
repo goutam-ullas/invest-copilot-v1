@@ -19,7 +19,7 @@ EXPECTED_IDENTITY = {
     "artifact": "stage3_pit_trust_service_prototype_v1_independent_review",
     "review_version": "stage3-pit-trust-service-prototype-v1-review:v1",
     "as_of_date": "2026-08-08",
-    "owner_profile_id": "pilot_project_owner_personal_fund",
+    "owner_profile_id": "demo_fund",
     "reviewer": "independent_codex_adversarial_reviewer",
     "status": "independent_review_complete_prototype_v1_rejected_as_reference_prototype",
     "purpose": "record_an_additive_exact_package_results_blind_executable_adversarial_review_without_modifying_deploying_or_accessing_data_through_the_prototype",

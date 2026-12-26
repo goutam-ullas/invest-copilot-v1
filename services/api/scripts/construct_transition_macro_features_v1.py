@@ -20,7 +20,7 @@ from app.fund_policy.transition_aware_allocation_t1_macro import (
 
 ROOT = Path(__file__).resolve().parents[3]
 API = API_DIR
-PRIVATE = API / ".fund-account-truth/pilot_project_owner_personal_fund"
+PRIVATE = API / ".fund-account-truth/demo_fund"
 SOURCE = PRIVATE / "pmo1-alfred-successor-replay-v2"
 MARKET = PRIVATE / "transition-aware-t1/market-feature-panel-v1.json"
 OUTPUT = PRIVATE / "transition-aware-t1/label-free-feature-panel-v2.json"
@@ -140,7 +140,7 @@ def main() -> None:
     payload = {
         "schema_version": "1.0",
         "artifact": "transition_aware_t1_label_free_feature_panel_v2",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "feature_freeze_sha256": file_hash(FREEZE),
         "market_panel_sha256": expected,
         "source_hashes": {series: file_hash(SOURCE / f"{series}.jsonl") for series in SERIES},

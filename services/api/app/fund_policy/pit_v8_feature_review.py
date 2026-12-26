@@ -17,7 +17,7 @@ EXPECTED_IDENTITY = {
     "artifact": "stage3_pit_v8_process_trust_feature_foundation_independent_review",
     "review_version": "stage3-pit-v8-process-trust-feature-review:v1",
     "as_of_date": "2026-08-07",
-    "owner_profile_id": "pilot_project_owner_personal_fund",
+    "owner_profile_id": "demo_fund",
     "reviewer": "independent_codex_adversarial_reviewer",
     "status": "independent_review_complete_v8_rejected_as_accepted_process_trust_feature_foundation",
     "purpose": "record_an_additive_exact_bundle_results_blind_adversarial_review_of_PIT_v8_without_mutating_v8_or_opening_any_data_model_or_investment_authority",

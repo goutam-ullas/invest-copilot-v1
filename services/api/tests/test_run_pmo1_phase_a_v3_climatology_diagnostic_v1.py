@@ -16,7 +16,7 @@ def test_script_is_thin_fixed_entrypoint(monkeypatch):
 
 def test_script_uses_exact_isolated_runtime_import_root():
     assert pathlib.Path(script.__file__).resolve() == diagnostic.ROOT / "services/api/scripts/run_pmo1_phase_a_v3_climatology_diagnostic_v1.py"
-    assert "${PROJECT_ROOT}" in script.sys.path
+    assert "${PROJECT_ROOT}/services/api" in script.sys.path
 
 
 def test_implementation_has_no_network_database_feature_or_portfolio_capability():

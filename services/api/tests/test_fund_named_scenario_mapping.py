@@ -9,7 +9,7 @@ import pytest
 from app.fund_policy.named_scenario_mapping import build_named_scenario_mapping
 
 
-CONFIG_PATH = Path(__file__).resolve().parents[1] / "config/fund_scenarios/pilot_project_owner_personal_fund.json"
+CONFIG_PATH = Path(__file__).resolve().parents[1] / "config/fund_scenarios/demo_fund.json"
 
 
 def _config():

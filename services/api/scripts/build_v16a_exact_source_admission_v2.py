@@ -12,7 +12,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[3]
-BASE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/issuer-measurement"
+BASE = ROOT / "services/api/.fund-account-truth/demo_fund/issuer-measurement"
 OUT = ROOT / "docs/fund/v16a-exact-source-admission-v2-2026-08-22.json"
 SOURCES = {
     "GLOBAL_EQUITY_SPYI_EXACT": {

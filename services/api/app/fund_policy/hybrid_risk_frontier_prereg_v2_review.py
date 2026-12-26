@@ -135,7 +135,7 @@ def validate_review_payload(payload: Mapping[str, Any]) -> Mapping[str, Any]:
     )
     _require(identity == (
         "1.0", "stage4_hybrid_risk_frontier_prereg_v2_independent_review", "2026-08-08",
-        "pilot_project_owner_personal_fund", "independent_review_complete_v2_rejected_pending_remediation",
+        "demo_fund", "independent_review_complete_v2_rejected_pending_remediation",
     ), "review identity differs")
     expected_package = {
         key: {"path": path, "sha256": digest}

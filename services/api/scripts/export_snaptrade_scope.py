@@ -14,7 +14,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 DEFAULT_OWNER_PROFILE_PATH = (
     pathlib.Path(__file__).resolve().parents[1]
-    / "config/fund_owners/pilot_project_owner_personal_fund.json"
+    / "config/fund_owners/demo_fund.json"
 )
 
 

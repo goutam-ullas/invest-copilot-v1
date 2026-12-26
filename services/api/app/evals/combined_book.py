@@ -1368,7 +1368,7 @@ def _mo_overlay_state(conn, anchor: str, owner_profile_id: str | None = None) ->
     )
 
     owner_profile_id = owner_profile_id or _os.getenv(
-        "FUND_OWNER_PROFILE_ID", "pilot_project_owner_personal_fund"
+        "FUND_OWNER_PROFILE_ID", "demo_fund"
     )
     out = {
         "crisis": False,

@@ -7,7 +7,7 @@ const POSTS = [
     description:
       "Wall Street price targets on Hims & Hers run from $12.50 to $60 — a five-fold spread that makes the consensus mean meaningless. Why the regulatory risk and the growth story are the same story.",
     date: "2026-06-29T00:00:00Z",
-    author: "project_owner Mahapatra",
+    author: "Project Owner Mahapatra",
   },
   {
     slug: "nvidia-valuation-decomposition",
@@ -15,7 +15,7 @@ const POSTS = [
     description:
       "A reverse-DCF and scenario-weighted look at Nvidia at $208, where consensus is right, where it's understating the tails, and what would change the view.",
     date: "2026-06-15T00:00:00Z",
-    author: "project_owner Mahapatra",
+    author: "Project Owner Mahapatra",
   },
 ];
 

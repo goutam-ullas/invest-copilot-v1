@@ -21,7 +21,7 @@ def declaration(prereg_sha256: str) -> dict[str, Any]:
     return {
         "schema_version": "1.0",
         "artifact": "program4_lead_analyst_reconciled_declaration",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "activation": ACTIVATION.isoformat(),
         "source_model_version": MODEL_VERSION,
         "source_architecture_id": ARCHITECTURE_ID,

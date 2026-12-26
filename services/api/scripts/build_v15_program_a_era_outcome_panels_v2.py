@@ -27,7 +27,7 @@ from app.fund_policy.v15_era_outcome_panel_v2 import (  # noqa: E402
 )
 
 
-OWNER = API / ".fund-account-truth/pilot_project_owner_personal_fund"
+OWNER = API / ".fund-account-truth/demo_fund"
 SOURCE = OWNER / "v15-program-a-era-sources-v2"
 SOURCE_RECEIPT = ROOT / "docs/fund/v15-program-a-era-source-acquisition-receipt-v2-2026-08-21.json"
 OUTPUT = OWNER / "v15-program-a-era-outcomes-v2"

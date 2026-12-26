@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import sys
 
-sys.path.insert(0, "${PROJECT_ROOT}")
+sys.path.insert(0, "${PROJECT_ROOT}/services/api")
 
 from app.fund_policy import pmo1_phase_a_runner_v4 as runner
 

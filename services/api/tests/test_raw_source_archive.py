@@ -43,7 +43,7 @@ def _entry(
     payload: bytes = b'{"value":1}\n',
     *,
     batch: str = "batch-20260806-1",
-    profile: str = "pilot_project_owner_personal_fund",
+    profile: str = "demo_fund",
     source: str = "fred_alfred",
     url: str = "https://api.stlouisfed.org/fred/series/observations",
     retrieved_at: datetime = RETRIEVED_AT,

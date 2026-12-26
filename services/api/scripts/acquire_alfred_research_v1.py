@@ -111,7 +111,7 @@ def main() -> None:
         "schema_version": "1.0",
         "artifact": "stage4_alfred_research_acquisition_v1_public_receipt",
         "retrieval_batch_id": args.retrieval_batch_id,
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "accepted_proposal_sha256": EXPECTED_PROPOSAL_SHA256,
         "owner_acceptance_sha256": EXPECTED_ACCEPTANCE_SHA256,
         "implementation_binding": {

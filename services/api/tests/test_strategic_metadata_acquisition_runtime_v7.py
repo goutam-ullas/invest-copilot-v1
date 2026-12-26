@@ -13,6 +13,6 @@ def test_mixed_case_aria_hidden_cannot_promote():assert _run(_body("",aria="TrUe
 def test_visible_provider_still_promotes():assert len(_run(_body(""))["fields"])==1
 def test_boolean_generation_rejected(tmp_path:Path):
  store=ExactOneRunStateStore(tmp_path)
- with store.acquire():store._atomic_state_write({"owner_profile_id":"pilot_project_owner_personal_fund","run_id":"SP2a_metadata_acquisition_2026_08_09_run_1","state":"RUNNING","generation":True})
+ with store.acquire():store._atomic_state_write({"owner_profile_id":"demo_fund","run_id":"SP2a_metadata_acquisition_2026_08_09_run_1","state":"RUNNING","generation":True})
  with store.acquire():
   with pytest.raises(ValueError):store.read()

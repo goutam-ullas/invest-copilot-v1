@@ -126,7 +126,7 @@ def validate_contract(payload: Mapping[str, Any]) -> dict[str, Any]:
         payload["policy_currency"], payload["status"], payload["frequency"],
     )
     _require(identity == (
-        "1.0", "transition_aware_allocation_v1", "pilot_project_owner_personal_fund", "EUR",
+        "1.0", "transition_aware_allocation_v1", "demo_fund", "EUR",
         "T0_FROZEN_PENDING_INDEPENDENT_SUBSTANTIVE_REVIEW", "monthly",
     ), "T0 identity differs")
     _require(payload["authority"] == AUTHORITY, "T0 authority differs")

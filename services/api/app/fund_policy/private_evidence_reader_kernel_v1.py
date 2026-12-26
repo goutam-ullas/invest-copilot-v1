@@ -21,7 +21,7 @@ from app.fund_policy.lower_data_ten_candidate_kernel_v1 import (
 
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-PRIVATE_PATH = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/stage4-canonical-evidence-v1/joint-monthly-EUR-returns.csv"
+PRIVATE_PATH = REPO_ROOT / "services/api/.fund-account-truth/demo_fund/stage4-canonical-evidence-v1/joint-monthly-EUR-returns.csv"
 PRIVATE_SHA256 = "55b23421e81940bf6966fcc59cb9df0c36f6617c3a0e296f5d929372587fec0f"
 PRIVATE_BYTES = 63_884
 PRIVATE_ROWS = 182

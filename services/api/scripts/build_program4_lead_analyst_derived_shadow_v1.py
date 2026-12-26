@@ -17,8 +17,8 @@ sys.path.insert(0, str(ROOT / "services/api"))
 from app.fund_policy.program4_lead_analyst_derived_view import AUTHORITY, derive_shadow_view  # noqa: E402
 from app.fund_policy.program4_lead_analyst_forward_v2 import canonical_bytes, exclusive_write, sha256_bytes  # noqa: E402
 
-CALIBRATION = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/program4-lead-analyst-calibration-v2/records"
-PRIVATE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/program4-lead-analyst-derived-shadow-v1"
+CALIBRATION = ROOT / "services/api/.fund-account-truth/demo_fund/program4-lead-analyst-calibration-v2/records"
+PRIVATE = ROOT / "services/api/.fund-account-truth/demo_fund/program4-lead-analyst-derived-shadow-v1"
 PUBLIC = ROOT / "docs/fund/program4-lead-analyst-derived-shadow-result-v1-2026-08-19.json"
 
 

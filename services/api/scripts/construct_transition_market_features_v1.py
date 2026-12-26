@@ -27,7 +27,7 @@ from app.fund_policy.transition_aware_allocation_t1_market import (  # noqa: E40
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-PRIVATE = ROOT / ".fund-account-truth/pilot_project_owner_personal_fund"
+PRIVATE = ROOT / ".fund-account-truth/demo_fund"
 ACQUISITION = PRIVATE / "transition-aware-t1/market-lineage-acquisition-v1"
 OFFICIAL = PRIVATE / "transition-aware-t1/official-issuer-fallback-v1"
 OFFICIAL_MANIFEST = ROOT.parents[1] / "docs/fund/transition-aware-allocation-t1-official-source-manifest-v1-2026-08-16.json"

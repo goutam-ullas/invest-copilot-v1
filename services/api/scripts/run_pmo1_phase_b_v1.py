@@ -5,7 +5,7 @@ import sys
 from dataclasses import asdict, dataclass
 from typing import Mapping
 
-sys.path.insert(0, "${PROJECT_ROOT}")
+sys.path.insert(0, "${PROJECT_ROOT}/services/api")
 
 from app.fund_policy import pmo1_phase_b_runner_v1 as runner
 

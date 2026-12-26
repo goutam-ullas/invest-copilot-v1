@@ -165,7 +165,7 @@ def validate_preregistration_semantics(document: Mapping[str, Any]) -> None:
         "artifact": "stage4_strategic_allocation_tournament_preregistration_v3",
         "tournament_version": "v3",
         "as_of_date": "2026-08-07",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": "results_blind_family_level_preregistration_candidate_pending_independent_review_owner_acceptance_power_and_date_eligibility",
         "purpose": "preregister_a_pre_tax_strategic_allocation_research_screen_without_accessing_outcomes_or_authorizing_selection_or_deployment",
     }

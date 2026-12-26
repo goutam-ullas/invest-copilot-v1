@@ -15,7 +15,7 @@ DEFAULT_MEASUREMENT_PROFILE_PATH = (
     Path(__file__).resolve().parents[2]
     / "config"
     / "fund_measurement"
-    / "pilot_project_owner_personal_fund.json"
+    / "demo_fund.json"
 )
 REQUIRED_SLEEVES = {
     "global_equity",

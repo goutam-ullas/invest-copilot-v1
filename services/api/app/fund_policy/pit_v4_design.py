@@ -36,7 +36,7 @@ def validate_pit_v4_design(payload: Mapping[str, Any], *, repo_root: Path = REPO
     if canonical_hash(payload) != CANONICAL_SHA256:
         raise ValueError("PIT v4 design differs from frozen candidate content")
     identity = {key: payload[key] for key in ("schema_version", "artifact", "methodology_version", "as_of_date", "owner_profile_id", "status")}
-    expected_identity = {"schema_version": "1.0", "artifact": "stage3_pit_v4_continuous_forecast_design", "methodology_version": "stage3-pit-continuous-forecast:v4-design", "as_of_date": "2026-08-07", "owner_profile_id": "pilot_project_owner_personal_fund", "status": "results_blind_design_candidate_withheld_pending_power_simulation_economic_effect_binding_independent_review_and_owner_acceptance"}
+    expected_identity = {"schema_version": "1.0", "artifact": "stage3_pit_v4_continuous_forecast_design", "methodology_version": "stage3-pit-continuous-forecast:v4-design", "as_of_date": "2026-08-07", "owner_profile_id": "demo_fund", "status": "results_blind_design_candidate_withheld_pending_power_simulation_economic_effect_binding_independent_review_and_owner_acceptance"}
     if not _strict_equal(identity, expected_identity):
         raise ValueError("PIT v4 identity differs")
     for binding in payload["bindings"].values():

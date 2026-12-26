@@ -24,8 +24,8 @@ from app.fund_policy.private_execution_gate_v2 import (
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 PRIVATE_INPUT_PATH = reader.PRIVATE_PATH
-PRIVATE_BUNDLE_PATH = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/stage4-ten-candidate-results-v2/staged-bundle.json"
-PRIVATE_RESULT_PATH = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/stage4-ten-candidate-results-v2/result.json"
+PRIVATE_BUNDLE_PATH = REPO_ROOT / "services/api/.fund-account-truth/demo_fund/stage4-ten-candidate-results-v2/staged-bundle.json"
+PRIVATE_RESULT_PATH = REPO_ROOT / "services/api/.fund-account-truth/demo_fund/stage4-ten-candidate-results-v2/result.json"
 PUBLIC_RECEIPT_PATH = REPO_ROOT / "docs/fund/stage4-ten-candidate-execution-receipt-v2-2026-08-08.json"
 EXPECTED_BYTES = 63_884
 PRIVATE_RESULT_SCHEMA_PATH = REPO_ROOT / "docs/fund/schemas/stage4-ten-candidate-private-result-v2.schema.json"

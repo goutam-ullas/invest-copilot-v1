@@ -17,9 +17,9 @@ sys.path.insert(0, str(ROOT / "services/api"))
 from app.fund_policy import d4g_global_feasibility as d4g  # noqa: E402
 
 
-SOURCE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-source-data/JSTdatasetR6.dta"
+SOURCE = ROOT / "services/api/.fund-account-truth/demo_fund/d4-source-data/JSTdatasetR6.dta"
 SOURCE_SHA = "b0ebb74a8d1b5b1bc9033fc46a6dcc578736afff8ce1e1086b7840f2649e79b3"
-DOCUMENTATION = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-source-data/RORE_documentation.pdf"
+DOCUMENTATION = ROOT / "services/api/.fund-account-truth/demo_fund/d4-source-data/RORE_documentation.pdf"
 DOCUMENTATION_SHA = "4305c9f4b7d35c1477ab2ece483654043fb29189233b3e8581842af5c6e19ac8"
 PREREGISTRATION = ROOT / "docs/fund/d4g-stage0-global-composite-feasibility-preregistration-2026-08-15.md"
 PREREGISTRATION_SHA = "5f48e163e5c767439e32a321483a59dfbd5b407f752354ea417efd5362ae7ab5"

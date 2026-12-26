@@ -25,7 +25,7 @@ from app.fund_policy import v22_layer1_rank3_managed_futures_document_binding as
 DOCS_ROOT = REPO_ROOT / "docs/fund"
 PRIVATE_ROOT = (
     REPO_ROOT
-    / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/official-documents/"
+    / "services/api/.fund-account-truth/demo_fund/official-documents/"
     / "v22-rank3-managed-futures-v1-2026-08-20"
 )
 OUTPUT_JSON = policy.DEFAULT_RECEIPT_PATH

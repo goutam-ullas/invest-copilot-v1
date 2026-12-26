@@ -270,7 +270,7 @@ def validate_gates(tree: DescriptorTree) -> Tuple[Dict[str, str], Dict[str, str]
         "accepted_v4_sha256": DESIGN_HASHES["v4"], "accepted_v5_sha256": DESIGN_HASHES["v5"],
         "accepted_v6_sha256": DESIGN_HASHES["v6"],
         "artifact": "PMO1_phase_A_runtime_identity_v5_composite_owner_acceptance",
-        "owner_profile_id": "pilot_project_owner_personal_fund", "schema_version": "1.0",
+        "owner_profile_id": "demo_fund", "schema_version": "1.0",
         "status": "accepted_for_implementation_review_and_one_conditional_identity_attempt_only",
     }
     require(acceptance == expected_acceptance and acceptance_hash == ACCEPTANCE_SHA256, "owner acceptance differs")

@@ -10,7 +10,7 @@ import pytest
 from app.fund_policy.strategic_d3_account_truth import load_d3c_account_truth_context
 
 
-OWNER = "pilot_project_owner_personal_fund"
+OWNER = "demo_fund"
 
 
 def _root() -> Path:
@@ -18,7 +18,7 @@ def _root() -> Path:
 
 
 def _config() -> Path:
-    return _root() / "services/api/config/fund_transition/pilot_project_owner_personal_fund_d3c_context.json"
+    return _root() / "services/api/config/fund_transition/demo_fund_d3c_context.json"
 
 
 def test_owner_rollforward_authenticates_signed_research_basis_without_current_nav_claim():

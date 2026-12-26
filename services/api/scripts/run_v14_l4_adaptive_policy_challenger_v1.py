@@ -30,7 +30,7 @@ from app.fund_policy.adaptive_policy_challenger_v1 import (  # noqa: E402
 )
 
 
-DATA = API / ".fund-account-truth/pilot_project_owner_personal_fund/d4-source-data/JSTdatasetR6.dta"
+DATA = API / ".fund-account-truth/demo_fund/d4-source-data/JSTdatasetR6.dta"
 WEIGHTS = ROOT / "docs/fund/f8-structural-prior-preview-v2-2026-08-20.json"
 PREREG = ROOT / "docs/fund/v14-l4-adaptive-policy-challenger-preregistration-v1-2026-08-21.md"
 JSON_OUT = ROOT / "docs/fund/v14-l4-adaptive-policy-challenger-result-v1-2026-08-21.json"

@@ -145,7 +145,7 @@ def validate_preregistration_semantics(document: Mapping[str, Any]) -> None:
         "schema_version": "7.0",
         "artifact": "stage4_strategic_allocation_tournament_preregistration_v7",
         "tournament_version": "v7", "as_of_date": "2026-08-08",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": "results_blind_synthetic_successor_candidate_pending_independent_review_calendar_feasibility_power_calibration_and_owner_acceptance",
         "purpose": "remediate_the_exact_rejected_v6_projection_runtime_binding_ledger_batch_and_calibration_architecture_without_outcome_inference_or_operational_authority",
     }

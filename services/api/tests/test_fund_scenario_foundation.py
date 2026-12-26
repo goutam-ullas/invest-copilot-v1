@@ -79,7 +79,7 @@ def _complete_account_evidence():
     measures["days_to_liquidate_95_pct"] = 1.0
     measures["sleeve_loss_contributions_pct"] = {"global_equity": 0.01}
     return {
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "account_scope_hash": "a" * 64,
         "as_of_date": "2026-08-03",
         "nav": 100000.0,

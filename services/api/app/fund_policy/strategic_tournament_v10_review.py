@@ -105,7 +105,7 @@ def validate_strategic_tournament_v10_review(
         "artifact": "stage4_strategic_allocation_tournament_prereg_v10_independent_review",
         "review_version": "strategic-allocation-tournament-v10-review:v1",
         "as_of_date": "2026-08-08",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": "independent_review_complete_v10_exact_package_accepted_as_synthetic_executor_foundation_only",
         "additive_review_only": True,
     }

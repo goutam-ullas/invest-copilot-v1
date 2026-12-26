@@ -29,9 +29,9 @@ FILES = {
     "simulation": ROOT / "docs" / "fund" / "f8-unconditional-forward-simulation-v1-2026-08-20.json",
     "scenarios_d6": ROOT / "docs" / "fund" / "d6-base-scenario-robustness-result-v1-2026-08-15.json",
     "d7_preview": ROOT / "docs" / "fund" / "strategic-d7-directional-preview-v1-2026-08-20.json",
-    "d3_status": API / ".fund-account-truth" / "pilot_project_owner_personal_fund" / "execution-evidence" / "d3-provisional-status-latest.json",
+    "d3_status": API / ".fund-account-truth" / "demo_fund" / "execution-evidence" / "d3-provisional-status-latest.json",
     "tax_status": ROOT / "docs" / "fund" / "stage2-dutch-tax-measurement-status-2026-08-06.json",
-    "regime_labels": API / ".fund-account-truth" / "pilot_project_owner_personal_fund" / "f8-regime-v1" / "core-feature-label-panel-v1.json",
+    "regime_labels": API / ".fund-account-truth" / "demo_fund" / "f8-regime-v1" / "core-feature-label-panel-v1.json",
 }
 PUBLIC_JSON = ROOT / "docs" / "fund" / "f8-forward-frontier-decision-preview-v1-2026-08-20.json"
 PUBLIC_MD = ROOT / "docs" / "fund" / "f8-forward-frontier-decision-preview-v1-2026-08-20.md"

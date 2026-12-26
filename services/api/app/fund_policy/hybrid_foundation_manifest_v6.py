@@ -175,7 +175,7 @@ def validate_raw(raw: bytes, *, repo_root: Path = REPO_ROOT) -> Mapping[str, Any
     )
     _require(
         (payload["schema_version"], payload["artifact"], payload["owner_profile_id"])
-        == ("6.0", "stage4_hybrid_foundation_manifest_v6", "pilot_project_owner_personal_fund"),
+        == ("6.0", "stage4_hybrid_foundation_manifest_v6", "demo_fund"),
         "v6 manifest identity differs",
     )
     packages = payload["packages"]

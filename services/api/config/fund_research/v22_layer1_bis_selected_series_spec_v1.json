@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "artifact": "v22_layer1_bis_selected_series_spec",
   "as_of_date": "2026-08-19",
-  "owner_profile_id": "pilot_project_owner_personal_fund",
+  "owner_profile_id": "demo_fund",
   "source_id": "bis_data_portal",
   "provider": "Bank for International Settlements",
   "source_api_base": "https://stats.bis.org/api/v1/",

@@ -57,7 +57,7 @@ def test_repository_spf_archive_produces_pre_2002_expectation():
     from app.fund_policy.v15_era_outcome_panel_v2 import spf_long_term_inflation
 
     root = Path(__file__).resolve().parents[3]
-    archive = root / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/v15-program-a-era-sources-v2/ecb-spf.zip"
+    archive = root / "services/api/.fund-account-truth/demo_fund/v15-program-a-era-sources-v2/ecb-spf.zip"
     values = spf_long_term_inflation(str(archive))
     assert "2001-11" in values
     assert "2025-11" in values

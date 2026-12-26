@@ -630,7 +630,7 @@ def make_gate_workspace(tmp_path, monkeypatch):
                      "recovery_success_sha256": recovery_hash,
                      "recovery_terminal_review_sha256": recovery_review_hash,
                      "script_sha256": reviewed[script_rel], "tests_sha256": reviewed[test_rel]},
-        "owner_profile_id": "pilot_project_owner_personal_fund", "run_id": identity.RUN_ID,
+        "owner_profile_id": "demo_fund", "run_id": identity.RUN_ID,
         "schema_version": "1.0", "status": "accepted_for_exactly_one_identity_v3_attempt_only",
     }
     write(tmp_path / identity.EXECUTION_ACCEPTANCE_REL, canonical(execution))

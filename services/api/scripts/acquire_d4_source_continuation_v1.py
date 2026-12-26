@@ -20,8 +20,8 @@ from scripts import acquire_d4_extended_sources_v1 as predecessor
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-PREDECESSOR_ROOT = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-extended-sources-v1"
-OUTPUT_ROOT = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-source-continuation-v1"
+PREDECESSOR_ROOT = REPO_ROOT / "services/api/.fund-account-truth/demo_fund/d4-extended-sources-v1"
+OUTPUT_ROOT = REPO_ROOT / "services/api/.fund-account-truth/demo_fund/d4-source-continuation-v1"
 PUBLIC_RECEIPT = REPO_ROOT / "docs/fund/d4-source-continuation-public-receipt-2026-08-14.json"
 REQUEST_PATH = "docs/fund/d4-source-continuation-and-offline-validation-owner-decision-request-2026-08-14.md"
 REQUEST_SHA256 = "9dcb4e44d0287356debeb0fb3bc792c5ac4edcbbdfd2ceb55091553b73fee2e8"
@@ -63,8 +63,8 @@ CONTACTED_PREDECESSOR_URLS = {
 }
 ALL_CONTINUATION_URLS = {url for config in CONTINUATION.values() for _, url, _ in config["artifacts"]}
 COMPARATORS = {
-    "eonia": (REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/cash-benchmark/ecb-eonia-raw.csv", "7db144f104dcae42a072d79adb69407637bdd5c91a4afd1b77d27e36ede22458"),
-    "estr": (REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/cash-benchmark/ecb-estr-raw.csv", "c60b74e9013aa2d409d75360cfb2668b4a5d8508e42763b61999f074d7fcafde"),
+    "eonia": (REPO_ROOT / "services/api/.fund-account-truth/demo_fund/cash-benchmark/ecb-eonia-raw.csv", "7db144f104dcae42a072d79adb69407637bdd5c91a4afd1b77d27e36ede22458"),
+    "estr": (REPO_ROOT / "services/api/.fund-account-truth/demo_fund/cash-benchmark/ecb-estr-raw.csv", "c60b74e9013aa2d409d75360cfb2668b4a5d8508e42763b61999f074d7fcafde"),
 }
 
 ACCEPTANCE_KEYS = {"schema_version", "artifact", "as_of_date", "owner_profile_id", "owner_identity", "accepted_request", "owner_statement", "authorization"}
@@ -182,7 +182,7 @@ def validate_acceptance() -> None:
     body = predecessor._load_json(REPO_ROOT / ACCEPTANCE_PATH)
     if set(body) != ACCEPTANCE_KEYS or body.get("schema_version") != "1.0" or body.get("artifact") != "d4_source_continuation_owner_acceptance":
         raise ValueError("continuation acceptance schema differs")
-    if body.get("as_of_date") != "2026-08-14" or body.get("owner_profile_id") != "pilot_project_owner_personal_fund" or body.get("owner_identity") != "contact@example.com" or body.get("owner_statement") != "Approved":
+    if body.get("as_of_date") != "2026-08-14" or body.get("owner_profile_id") != "demo_fund" or body.get("owner_identity") != "contact@example.com" or body.get("owner_statement") != "Approved":
         raise ValueError("continuation owner facts differ")
     if body.get("accepted_request") != {"path": REQUEST_PATH, "sha256": REQUEST_SHA256}:
         raise ValueError("continuation request binding differs")

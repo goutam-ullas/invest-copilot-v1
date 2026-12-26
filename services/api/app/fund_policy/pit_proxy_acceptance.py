@@ -11,7 +11,7 @@ from typing import Any, Mapping
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_ACCEPTANCE_PATH = REPO_ROOT / "docs/fund/stage3-proxy-provisional-owner-acceptance-2026-08-06.json"
 DEFAULT_STATUS_PATH = REPO_ROOT / "docs/fund/stage3-proxy-provisional-acceptance-status-2026-08-06.json"
-BINDING_PATH = "services/api/config/fund_factor_bindings/pilot_project_owner_personal_fund-v2.json"
+BINDING_PATH = "services/api/config/fund_factor_bindings/demo_fund-v2.json"
 BINDING_FILE_SHA256 = "bddc5e3e63bf33196364ea83c26430917a0d73d8c7ce50d9fc004c7ef3b559bc"
 BINDING_CANONICAL_SHA256 = "a5884b6b16f121ccf2a05eefab34126c3ae9bb72cd9e1a5682bd0440254d53af"
 ACCEPTANCE_FILE_SHA256 = "09963196d6f5f2cbfe532c73f862d52ec1e398b52127fb40a3a954453c4f8c3d"
@@ -70,7 +70,7 @@ def validate_proxy_acceptance(
     expected_identity = {
         "schema_version": "1.0",
         "artifact": "stage3_proxy_provisional_owner_acceptance",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "decision": "accepted_for_provisional_research_only",
         "accepted_at": "2026-08-06T18:08:03+02:00",
         "accepted_timezone": "Europe/Amsterdam",
@@ -193,7 +193,7 @@ def validate_proxy_acceptance_status(
         "schema_version": "1.0",
         "artifact": "stage3_proxy_provisional_acceptance_status",
         "as_of_date": "2026-08-06",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": "owner_accepted_provisional_research_proxy_governance",
     }
     for field, expected in identity.items():

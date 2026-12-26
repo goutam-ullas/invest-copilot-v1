@@ -25,7 +25,7 @@ from app.fund_policy.regime_probability_v1 import (
 )
 
 
-PRIVATE_PANEL = API / ".fund-account-truth" / "pilot_project_owner_personal_fund" / "f8-regime-v1" / "core-feature-label-panel-v1.json"
+PRIVATE_PANEL = API / ".fund-account-truth" / "demo_fund" / "f8-regime-v1" / "core-feature-label-panel-v1.json"
 PUBLIC_JSON = ROOT / "docs" / "fund" / "f8-core-regime-candidate-result-v1-2026-08-20.json"
 PUBLIC_MD = ROOT / "docs" / "fund" / "f8-core-regime-candidate-result-v1-2026-08-20.md"
 MINIMUM_TRAINING_TRANSITIONS = 60

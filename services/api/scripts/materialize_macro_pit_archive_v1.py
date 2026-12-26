@@ -16,12 +16,12 @@ from app.fund_policy.macro_pit_archive_materializer_v1 import (
 )
 
 ROOT = Path(__file__).resolve().parents[3]
-PACKAGE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/alfred-research/stage4-alfred-research-v3-package.json"
-BUNDLE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/alfred-v4-failure-diagnostic/stage4-alfred-v4-predecessor-provenance-bundle.json"
-PRIVATE_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/macro-pit-source-v1"
+PACKAGE = ROOT / "services/api/.fund-account-truth/demo_fund/alfred-research/stage4-alfred-research-v3-package.json"
+BUNDLE = ROOT / "services/api/.fund-account-truth/demo_fund/alfred-v4-failure-diagnostic/stage4-alfred-v4-predecessor-provenance-bundle.json"
+PRIVATE_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund/macro-pit-source-v1"
 PUBLIC_RECEIPT = ROOT / "docs/fund/macro-pit-archive-materializer-v1-public-receipt-2026-08-11.json"
 IMPLEMENTATION_REVIEW = ROOT / "docs/fund/macro-pit-archive-materializer-v1-implementation-independent-review-2026-08-11.json"
-RUN_STATE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/macro-pit-archive-materializer-v1-run-state.json"
+RUN_STATE = ROOT / "services/api/.fund-account-truth/demo_fund/macro-pit-archive-materializer-v1-run-state.json"
 BUNDLE_SHA256 = "7b4042a0cd2949a78ad4a41a3aaadb72d3d8aa1a8151369ca49131a62a23c2aa"
 CONTRACT = PackageContract(
     "ae9b909b9b686c6698286db73043515f4f16e299fcd09e4afdd28c5e2973e401",

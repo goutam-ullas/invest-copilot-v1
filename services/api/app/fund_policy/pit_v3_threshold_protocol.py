@@ -261,7 +261,7 @@ def validate_pit_v3_threshold_protocol(
             "artifact": "stage3_pit_v3_threshold_loss_budget_proposal",
             "protocol_version": "stage3-pit-v3-threshold-loss-budget:v1",
             "as_of_date": "2026-08-06",
-            "owner_profile_id": "pilot_project_owner_personal_fund",
+            "owner_profile_id": "demo_fund",
             "status": "results_blind_numeric_protocol_candidate_pending_independent_review_and_owner_acceptance",
             "purpose": "freeze_numeric_power_multiple_testing_and_six_sleeve_economic_loss_gates_before_any_outcome_value_access",
             "additive_to_without_mutating": "docs/fund/stage3-pit-calibration-methodology-prereg-v3-2026-08-06.json",

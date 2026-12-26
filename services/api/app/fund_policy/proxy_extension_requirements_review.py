@@ -20,7 +20,7 @@ EXPECTED_IDENTITY = {
     "schema_version": "1.0",
     "artifact": "stage3_stage4_proxy_extension_requirements_independent_review",
     "as_of_date": "2026-08-07",
-    "owner_profile_id": "pilot_project_owner_personal_fund",
+    "owner_profile_id": "demo_fund",
     "reviewer": "independent_codex_proxy_extension_requirements_reviewer",
     "status": "independent_review_complete_proxy_requirements_rejected_as_accepted_metadata_RFI_foundation",
     "purpose": "Record an additive results-blind adversarial review of the proxy-extension requirements package and correct its strategic history interpretation without authorizing data access or procurement.",

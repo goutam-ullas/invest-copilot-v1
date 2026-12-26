@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "services/api"))
 from app.fund_policy.g4_simple_volatility_control import TARGETS, run  # noqa: E402
 
 
-PRIVATE_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+PRIVATE_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund"
 LEDGER = PRIVATE_ROOT / "v6-modern-seven-point-v2/ledger.jsonl"
 CASH = PRIVATE_ROOT / "cash-benchmark/ecb-eonia-estr-85-cash-benchmark.csv"
 PRIVATE = PRIVATE_ROOT / "g4-simple-volatility-control-v1/private-result.json"

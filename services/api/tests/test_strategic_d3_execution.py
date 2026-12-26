@@ -23,7 +23,7 @@ from app.fund_policy.strategic_d3_execution import (
 )
 
 
-OWNER = "pilot_project_owner_personal_fund"
+OWNER = "demo_fund"
 
 
 def _repo_root() -> Path:
@@ -33,7 +33,7 @@ def _repo_root() -> Path:
 def _config(tmp_path: Path):
     root = _repo_root()
     config = load_execution_evidence_schedule(
-        root / "services/api/config/fund_execution_evidence/pilot_project_owner_personal_fund_d3.json",
+        root / "services/api/config/fund_execution_evidence/demo_fund_d3.json",
         owner_profile_id=OWNER,
         repo_root=root,
     )
@@ -193,7 +193,7 @@ def test_capacity_rejects_manifest_or_observation_tampering(tmp_path):
 def test_only_primary_direct_fixed_scenario_is_capacity_cost_eligible():
     root = _repo_root()
     payload = json.loads((
-        root / "services/api/config/fund_transition/pilot_project_owner_personal_fund_d3.json"
+        root / "services/api/config/fund_transition/demo_fund_d3.json"
     ).read_text(encoding="utf-8"))
     eligible = [
         (scenario_id, scenario)

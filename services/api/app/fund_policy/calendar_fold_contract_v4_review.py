@@ -46,7 +46,7 @@ EXPECTED_IDENTITY = {
     "schema_version": "1.0",
     "artifact": "stage3_stage4_calendar_fold_contract_v4_independent_review",
     "as_of_date": "2026-08-07",
-    "owner_profile_id": "pilot_project_owner_personal_fund",
+    "owner_profile_id": "demo_fund",
     "reviewer": "independent_codex_calendar_fold_v4_reviewer",
     "status": "independent_review_complete_v4_accepted_as_authoritative_date_only_fold_foundation",
     "purpose": "record_additive_results_blind_acceptance_of_calendar_fold_v4_only_as_the_authoritative_date_only_fold_foundation",

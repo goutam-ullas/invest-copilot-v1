@@ -20,7 +20,7 @@ EXPECTED_IDENTITY = {
     "artifact": "stage4_strategic_allocation_tournament_prereg_v2_independent_review",
     "review_version": "strategic-allocation-tournament-v2-review:v1",
     "as_of_date": "2026-08-07",
-    "owner_profile_id": "pilot_project_owner_personal_fund",
+    "owner_profile_id": "demo_fund",
     "status": "independent_review_complete_v2_rejected_for_owner_acceptance_and_outcome_access_v3_required",
     "purpose": "record_an_additive_results_blind_adversarial_review_of_strategic_tournament_v2_and_require_a_feasible_family_level_v3_before_outcome_access",
     "additive_review_only": True,
@@ -58,7 +58,7 @@ EXPECTED_BINDINGS = {
         "role": "reviewed_pending_fixed_reference_FX_policy",
     },
     "owner_measurement_policy": {
-        "path": "services/api/config/fund_measurement/pilot_project_owner_personal_fund.json",
+        "path": "services/api/config/fund_measurement/demo_fund.json",
         "sha256": "192b79a6764de90a68d0875b8556fce8bc52cf5462ca827b4d81731a07059109",
         "role": "reviewed_owner_objective_cost_tax_and_currency_metadata",
     },

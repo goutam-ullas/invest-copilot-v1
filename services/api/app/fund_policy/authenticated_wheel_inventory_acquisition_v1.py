@@ -31,7 +31,7 @@ from packaging.utils import InvalidWheelFilename, canonicalize_name, parse_wheel
 from packaging.version import InvalidVersion, Version
 
 
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 AS_OF_DATE = "2026-08-10"
 DESIGN_SHA256 = "d50d06268224f47f5cd083f8a179fa79fc827450de810b22ac21339884f73d79"
 DESIGN_REVIEW_SHA256 = "fae04a38795e81083197195c52b2598b47d58122bb0bc7d528e9407a1b48e22f"

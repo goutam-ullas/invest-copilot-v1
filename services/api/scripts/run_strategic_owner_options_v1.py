@@ -18,9 +18,9 @@ from scripts import run_pmo1_science_v1 as helpers  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[3]
-LEDGER = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/canonical-strategic-static-optimizer-primary-ledger-v2.jsonl"
+LEDGER = ROOT / "services/api/.fund-account-truth/demo_fund/canonical-strategic-static-optimizer-primary-ledger-v2.jsonl"
 LEDGER_SHA256 = "43c340273778796e5c46add34bf86a93899972bf4d8356745b6898db87c7e4b3"
-OUTPUT_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/strategic-owner-options-v1"
+OUTPUT_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund/strategic-owner-options-v1"
 PUBLIC_RECEIPT = ROOT / "docs/fund/strategic-owner-options-v1-result-2026-08-14.json"
 PUBLIC_ATTEMPT = ROOT / "docs/fund/strategic-owner-options-v1-attempt-2026-08-14.json"
 REVIEW_RECEIPT = ROOT / "docs/fund/strategic-owner-options-v1-independent-review.json"

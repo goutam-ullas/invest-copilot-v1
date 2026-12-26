@@ -25,7 +25,7 @@ from app.fund_policy.v15_uk_raw_source import numeric_sanity, parse_ons_month  #
 
 CHAW_URL = "https://www.ons.gov.uk/generator?format=csv&uri=/economy/inflationandpriceindices/timeseries/chaw/mm23"
 WORKBOOK_URL = "https://www.ons.gov.uk/file?uri=/economy/inflationandpriceindices/datasets/consumerpriceinflation/current/consumerpriceinflationdetailedreferencetables.xlsx"
-OUTPUT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/v15-program-a-uk-rpi-v2"
+OUTPUT = ROOT / "services/api/.fund-account-truth/demo_fund/v15-program-a-uk-rpi-v2"
 RECEIPT = ROOT / "docs/fund/v15-program-a-uk-rpi-acquisition-receipt-v2-2026-08-22.json"
 
 

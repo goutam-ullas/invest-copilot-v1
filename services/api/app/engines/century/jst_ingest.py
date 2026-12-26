@@ -51,7 +51,7 @@ SOURCE_VINTAGE = "R6"
 # Where the normalized extract lives. Kept out of the repo: it is licensed
 # source data, not code.
 DEFAULT_CSV = (
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+    "services/api/.fund-account-truth/demo_fund"
     "/d4-source-data/jst-d4-normalized.csv"
 )
 

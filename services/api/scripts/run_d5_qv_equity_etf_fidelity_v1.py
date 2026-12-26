@@ -25,7 +25,7 @@ from app.fund_policy.d5_qv_equity_etf_fidelity import (  # noqa: E402
     score_qv_universe, sha256_bytes,
 )
 
-PRIVATE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d5-qv-equity-etf-fidelity-v1"
+PRIVATE = ROOT / "services/api/.fund-account-truth/demo_fund/d5-qv-equity-etf-fidelity-v1"
 OUTPUT = ROOT / "docs/fund/d5-qv-equity-etf-fidelity-result-v1-2026-08-18.json"
 AS_OF = date(2026, 8, 17)
 SCREENER = "https://www.ishares.com/varnish-api/blk-product-screener-server/api/v1/product-screener/product-data"

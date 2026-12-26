@@ -21,7 +21,7 @@ EXPECTED_IDENTITY = {
     "artifact": "stage4_strategic_allocation_tournament_prereg_v3_independent_review",
     "review_version": "strategic-allocation-tournament-v3-review:v1",
     "as_of_date": "2026-08-07",
-    "owner_profile_id": "pilot_project_owner_personal_fund",
+    "owner_profile_id": "demo_fund",
     "reviewer": "independent_codex_strategic_tournament_v3_reviewer",
     "status": "independent_review_complete_v3_rejected_as_preregistration_candidate_for_power_work_and_outcome_access_v4_required",
     "purpose": "record_an_additive_results_blind_adversarial_review_of_strategic_tournament_v3_while_preserving_accepted_fold_v4_date_only_feasibility",

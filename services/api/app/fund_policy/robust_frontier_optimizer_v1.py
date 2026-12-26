@@ -115,7 +115,7 @@ def validate_preregistration_semantics(document: Mapping[str, Any], *, repo_root
     )
     _require(identity == (
         "1.0", "stage4_robust_frontier_optimizer_prereg_v1", "2026-08-08",
-        "pilot_project_owner_personal_fund",
+        "demo_fund",
         "results_blind_optimizer_methodology_frozen_pending_independent_review_and_owner_acceptance",
     ), "optimizer preregistration identity differs")
 

@@ -30,7 +30,7 @@ def _fixture(monkeypatch, tmp_path: Path, nonce: bytes = b"n" * 32, executable_o
     owner_key = owner_key or Ed25519PrivateKey.generate()
     reviewer_key = reviewer_key or Ed25519PrivateKey.generate()
     trust = {
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "owner": {"identity": "contact@example.com", "key_id": "owner-key", "ed25519_public_key_b64": base64.b64encode(owner_key.public_key().public_bytes_raw()).decode("ascii")},
         "reviewer": {"identity": "reviewer", "key_id": "reviewer-key", "ed25519_public_key_b64": base64.b64encode(reviewer_key.public_key().public_bytes_raw()).decode("ascii")},
     }

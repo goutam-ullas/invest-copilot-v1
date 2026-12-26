@@ -1300,7 +1300,7 @@ def scan_successor_package(path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     report = {
         "schema_version": "1.0",
         "artifact": "stage4_alfred_v4_value_blind_failure_diagnostic_private_report",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "input": {
             "package_file_sha256": PACKAGE_FILE_SHA256,
             "package_file_bytes": PACKAGE_FILE_BYTES,

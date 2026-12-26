@@ -29,11 +29,11 @@ from app.fund_policy.regime_probability_v1 import classify_core_state  # noqa: E
 
 
 PRIVATE_ROOT = (
-    ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/"
+    ROOT / "services/api/.fund-account-truth/demo_fund/"
     "f8-regime-v1"
 )
 SOURCE_ROOT = (
-    ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/"
+    ROOT / "services/api/.fund-account-truth/demo_fund/"
     "pmo1-alfred-successor-replay-v2"
 )
 INDPRO = SOURCE_ROOT / "INDPRO.jsonl"

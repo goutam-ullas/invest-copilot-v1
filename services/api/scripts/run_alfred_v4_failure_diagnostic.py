@@ -46,7 +46,7 @@ from scripts.audit_starting_portfolio import _ensure_env  # noqa: E402
 ROOT = Path(__file__).resolve().parents[3]
 RUN_STATE_PATH = (
     ROOT
-    / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/alfred-v4-failure-diagnostic/run-state.json"
+    / "services/api/.fund-account-truth/demo_fund/alfred-v4-failure-diagnostic/run-state.json"
 )
 IMPLEMENTATION_REVIEW_ARTIFACT = (
     "stage4_alfred_v4_failure_diagnostic_and_provenance_implementation_independent_review"
@@ -73,7 +73,7 @@ ORIGINAL_IDENTITY = {
     "implementation": DIAGNOSTIC_EXECUTION_BINDING,
     "implementation_review_sha256": DIAGNOSTIC_EXECUTION_REVIEW_SHA256,
     "owner_acceptance_sha256": OWNER_ACCEPTANCE_SHA256,
-    "owner_profile_id": "pilot_project_owner_personal_fund",
+    "owner_profile_id": "demo_fund",
     "package_sha256": PACKAGE_FILE_SHA256,
 }
 PARTIAL_REPORT_SHA256 = "0ef20fd22c95a8bc449e7aaaacf28ec57e1647c51059930585a36b179f2ea2a2"
@@ -195,7 +195,7 @@ def claim_or_resume_run(
         "design_review_sha256": DESIGN_REVIEW_SHA256,
         "owner_acceptance_sha256": OWNER_ACCEPTANCE_SHA256,
         "package_sha256": PACKAGE_FILE_SHA256,
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "implementation": binding,
         "implementation_review_sha256": implementation_review_sha256,
     }
@@ -748,7 +748,7 @@ def _run(args: argparse.Namespace) -> None:
     receipt = {
         "schema_version": "1.0",
         "artifact": "stage4_alfred_v4_value_blind_failure_diagnostic_public_receipt",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "governance": {
             "design_sha256": DESIGN_SHA256,
             "design_review_sha256": DESIGN_REVIEW_SHA256,

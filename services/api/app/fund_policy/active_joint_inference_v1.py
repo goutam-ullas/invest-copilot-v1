@@ -109,7 +109,7 @@ def validate_protocol(payload: Mapping[str, Any]) -> Mapping[str, Any]:
     _require(set(payload) == expected_top, "protocol schema differs")
     _require(
         (payload["schema_version"], payload["artifact"], payload["as_of_date"], payload["owner_profile_id"])
-        == ("1.0", "stage4_active_joint_inference_prereg_v1", "2026-08-08", "pilot_project_owner_personal_fund"),
+        == ("1.0", "stage4_active_joint_inference_prereg_v1", "2026-08-08", "demo_fund"),
         "protocol identity differs",
     )
     _require(payload["authority"] == AUTHORITY, "authority differs")

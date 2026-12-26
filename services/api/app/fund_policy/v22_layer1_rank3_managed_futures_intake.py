@@ -21,7 +21,7 @@ DEFAULT_RECEIPT_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_layer1_rank3_managed_futures_intake_and_data_fitness"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 STATUS = "rank3_managed_futures_due_diligence_intake_installed_no_product_selection"
 
 AUTHORITY = {

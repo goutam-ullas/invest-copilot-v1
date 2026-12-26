@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
-PRIVATE_ROOT = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d5-factor-satellite-f2a-us-pit-v4"
+PRIVATE_ROOT = REPO_ROOT / "services/api/.fund-account-truth/demo_fund/d5-factor-satellite-f2a-us-pit-v4"
 CLAIM = PRIVATE_ROOT / ".execution-claimed"
 PRIVATE_RESULT = PRIVATE_ROOT / "private-result.json"
 PRIVATE_SEAL = PRIVATE_ROOT / "private-result.seal.json"

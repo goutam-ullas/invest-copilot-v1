@@ -27,7 +27,7 @@ INHERITED_PATHS = (
     ROOT / "services/api/scripts/run_macro_pit_admission_v1.py",
 )
 IMPLEMENTATION_REVIEW_PATH = ROOT / "docs/fund/macro-pit-feature-admission-v2-implementation-independent-review-2026-08-11.json"
-ACCOUNT_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+ACCOUNT_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund"
 LOCK_PATH = ACCOUNT_ROOT / "macro-pit-admission-v2.run-state.json"
 TEMP_DIRECTORY = ACCOUNT_ROOT / ".macro-pit-admission-v2.tmp"
 FINAL_DIRECTORY = ACCOUNT_ROOT / "macro-pit-admission-v2"

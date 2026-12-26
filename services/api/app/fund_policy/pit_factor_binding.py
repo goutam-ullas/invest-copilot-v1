@@ -10,10 +10,10 @@ from typing import Any, Mapping
 
 
 CONTRACT_VERSION = "stage3-pit-factor-binding:v1"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 RESEARCH_PROFILE_ID = "account_independent_v1"
 CONTRACT_REPOSITORY_PATH = (
-    "services/api/config/fund_factor_bindings/pilot_project_owner_personal_fund.json"
+    "services/api/config/fund_factor_bindings/demo_fund.json"
 )
 EXPECTED_BINDING_CANONICAL_SHA256 = (
     "2cc7534d0ec46712a9c2f30fb1291fbf3d2883d82ae0c2fcf76e736718cb1b6a"
@@ -21,7 +21,7 @@ EXPECTED_BINDING_CANONICAL_SHA256 = (
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_BINDING_PATH = (
     REPO_ROOT
-    / "services/api/config/fund_factor_bindings/pilot_project_owner_personal_fund.json"
+    / "services/api/config/fund_factor_bindings/demo_fund.json"
 )
 DEFAULT_STATUS_PATH = (
     REPO_ROOT / "docs/fund/stage3-pit-factor-binding-status-2026-08-06.json"

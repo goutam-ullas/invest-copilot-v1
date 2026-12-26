@@ -23,7 +23,7 @@ DEFAULT_RECEIPT_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_avwc_direct_factor_field_source_census"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 STATUS = "source_census_complete_direct_factor_fields_unresolved_no_capital_authority"
 
 AUTHORITY = {

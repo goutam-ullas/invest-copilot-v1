@@ -31,14 +31,14 @@ CANDIDATE_PATHS = (
     "/usr/local/bin/python3",
     "/usr/bin/python3",
     "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13",
-    "${PROJECT_ROOT}",
+    "${PROJECT_ROOT}/services/api/.venv/bin/python",
 )
 ALLOWED_ROOTS = (
     "/opt/homebrew",
     "/usr/local",
     "/usr/bin",
     "/Library/Frameworks/Python.framework",
-    "${PROJECT_ROOT}",
+    "${PROJECT_ROOT}/services/api/.venv",
 )
 
 REQUEST_PATH = "docs/fund/fund-authenticated-python-runtime-candidate-inventory-v7-owner-decision-request-2026-08-10.json"

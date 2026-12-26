@@ -51,7 +51,7 @@ def load_validate_and_recompute(
     ) != (
         "1.0",
         "stage4_canonical_real_evidence_execution_manifest_v1",
-        "pilot_project_owner_personal_fund",
+        "demo_fund",
     ):
         raise ValueError("execution manifest identity differs")
     if manifest["contract"]["sha256"] != evidence.CONTRACT_SHA256:

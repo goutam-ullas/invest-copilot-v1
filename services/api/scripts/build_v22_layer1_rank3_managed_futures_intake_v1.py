@@ -22,15 +22,15 @@ from app.fund_policy import v22_layer1_rank3_managed_futures_intake as policy  #
 
 GENERATED_AT = "2026-08-20T13:08:00+02:00"
 DOCS_ROOT = REPO_ROOT / "docs/fund"
-MARKET_ROOT = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/market-data"
+MARKET_ROOT = REPO_ROOT / "services/api/.fund-account-truth/demo_fund/market-data"
 OUTPUT_JSON = policy.DEFAULT_RECEIPT_PATH
 OUTPUT_MD = DOCS_ROOT / "v22-layer1-rank3-managed-futures-intake-and-data-fitness-v1-2026-08-20.md"
 
 DECLARATION_PATH = DOCS_ROOT / "d5-successor-candidate-funded-managed-futures-v1-2026-08-14.json"
 DISPOSITION_PATH = DOCS_ROOT / "d5-successor-product-feasibility-disposition-v1-2026-08-15.md"
 APPROVALS_PATH = DOCS_ROOT / "stage2-execution-candidate-approvals-2026-08-04.json"
-MARKET_REGISTRY_PATH = REPO_ROOT / "services/api/config/fund_market_data/pilot_project_owner_personal_fund.json"
-COST_CONFIG_PATH = REPO_ROOT / "services/api/config/fund_costs/pilot_project_owner_personal_fund.json"
+MARKET_REGISTRY_PATH = REPO_ROOT / "services/api/config/fund_market_data/demo_fund.json"
+COST_CONFIG_PATH = REPO_ROOT / "services/api/config/fund_costs/demo_fund.json"
 RANK2_REFERENCE_PATH = DOCS_ROOT / "v22-equity-architecture-cost-tax-withholding-spread-overlay-v1-2026-08-20.json"
 DBMFE_LINEAGE_PATH = MARKET_ROOT / "managed-futures-imgp-r-eur-lineage.json"
 MFEH_LINEAGE_PATH = MARKET_ROOT / "managed-futures-imgp-mfeh-lineage.json"

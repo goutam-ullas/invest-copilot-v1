@@ -16,7 +16,7 @@ from app.fund_policy.calendar_fold_contract_v4 import pit_fold_count, strategic_
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_PATH = REPO_ROOT / "docs/fund/stage3-stage4-exact-date-eligibility-preflight-2026-08-08.json"
-DEFAULT_PRIVATE_ROOT = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+DEFAULT_PRIVATE_ROOT = REPO_ROOT / "services/api/.fund-account-truth/demo_fund"
 DEFAULT_OUTCOME_MANIFEST = REPO_ROOT / "docs/fund/stage3-existing-outcome-source-manifest-2026-08-06.json"
 OUTCOME_MANIFEST_SHA256 = "18ea77633ddff8d2a6f8e0ea42ed0b4401900e8632b18b26c916ca6a141e55e9"
 CANONICAL_SHA256 = "92620547f8eceec1ad81b6ec1a9497e45dd08571cf7c733d8a247298b6161ba4"
@@ -326,7 +326,7 @@ def validate_preflight(payload: Mapping[str, Any], *, repo_root: Path = REPO_ROO
         "schema_version": "1.0",
         "artifact": "stage3_stage4_exact_date_eligibility_preflight",
         "as_of_date": "2026-08-08",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": "issuer_date_scan_complete_joint_exact_preflight_blocked_missing_sealed_file_FX_dates",
         "purpose": "establish_exact_common_monthly_date_eligibility_and_fold_v4_counts_without_deserializing_prices_NAVs_returns_or_values",
     }

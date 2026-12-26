@@ -22,7 +22,7 @@ from app.fund_policy.d5_qv_custom_us_shadow_data import build_anchor  # noqa: E4
 from app.fund_policy.d5_qv_equity_etf_fidelity import score_qv_universe  # noqa: E402
 
 
-PRIVATE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d5-qv-custom-us-shadow-v1"
+PRIVATE = ROOT / "services/api/.fund-account-truth/demo_fund/d5-qv-custom-us-shadow-v1"
 CLAIM = PRIVATE / ".claimed"
 PRIVATE_RESULT = PRIVATE / "private-result.json"
 PUBLIC = ROOT / "docs/fund/d5-qv-custom-us-shadow-result-v1-2026-08-18.json"

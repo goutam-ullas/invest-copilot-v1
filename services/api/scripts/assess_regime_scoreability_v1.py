@@ -22,7 +22,7 @@ from app.fund_policy.regime_probability_v1 import classify_core_state  # noqa: E
 
 
 PANEL = (
-    ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/"
+    ROOT / "services/api/.fund-account-truth/demo_fund/"
     "transition-aware-t1/label-free-feature-panel-v2.json"
 )
 PREREG = ROOT / "docs/fund/f8-regime-label-and-scoreability-preregistration-v1-2026-08-20.md"

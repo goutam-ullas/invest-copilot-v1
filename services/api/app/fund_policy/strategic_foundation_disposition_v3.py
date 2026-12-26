@@ -77,7 +77,7 @@ def validate_raw(raw: bytes, *, repo_root: Path = REPO_ROOT) -> Mapping[str, Any
     if set(payload) != {"schema_version", "artifact", "as_of_date", "owner_profile_id", "status", "package_bindings", "bindings", "disposition", "baseline_program", "authority"}:
         raise ValueError("disposition v3 schema differs")
     identity = (payload["schema_version"], payload["artifact"], payload["as_of_date"], payload["owner_profile_id"], payload["status"])
-    if identity != ("3.0", "stage4_strategic_foundation_disposition_v3", "2026-08-08", "pilot_project_owner_personal_fund", "descriptor_closed_power_program_closed_baseline_preregistration_development_only"):
+    if identity != ("3.0", "stage4_strategic_foundation_disposition_v3", "2026-08-08", "demo_fund", "descriptor_closed_power_program_closed_baseline_preregistration_development_only"):
         raise ValueError("disposition v3 identity differs")
     if set(payload["package_bindings"]) != set(PACKAGE_PATHS):
         raise ValueError("disposition v3 package bindings differ")

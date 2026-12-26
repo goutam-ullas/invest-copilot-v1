@@ -340,7 +340,7 @@ def validate_review_payload(
             "1.0",
             "stage4_canonical_real_evidence_v1_independent_review",
             "2026-08-08",
-            "pilot_project_owner_personal_fund",
+            "demo_fund",
             "independent_review_complete_accepted_for_later_code_controlled_lower_data_research_inference_successor",
         ),
         "review identity differs",

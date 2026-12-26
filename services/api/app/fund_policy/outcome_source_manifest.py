@@ -14,7 +14,7 @@ DEFAULT_MANIFEST_PATH = REPO_ROOT / "docs/fund/stage3-existing-outcome-source-ma
 DEFAULT_METHODOLOGY_PATH = REPO_ROOT / "docs/fund/stage3-outcome-reconciliation-methodology-2026-08-06.json"
 DEFAULT_PRIVATE_ROOT = (
     REPO_ROOT
-    / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/issuer-market-data"
+    / "services/api/.fund-account-truth/demo_fund/issuer-market-data"
 )
 MANIFEST_CANONICAL_SHA256 = "74372156fc8a7e90c87af1bda64b25ce4bbf54c17d2fca64a4f7974c65f36663"
 MANIFEST_FILE_SHA256 = "18ea77633ddff8d2a6f8e0ea42ed0b4401900e8632b18b26c916ca6a141e55e9"

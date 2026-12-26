@@ -20,8 +20,8 @@ from app.fund_policy.d5_qv_us_pair_execution import (  # noqa: E402
 )
 
 
-CONFIG = ROOT / "services/api/config/fund_execution_evidence/pilot_project_owner_personal_fund_qv_us_pair.json"
-PRIVATE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d5-qv-us-pair-execution-v1"
+CONFIG = ROOT / "services/api/config/fund_execution_evidence/demo_fund_qv_us_pair.json"
+PRIVATE = ROOT / "services/api/.fund-account-truth/demo_fund/d5-qv-us-pair-execution-v1"
 
 
 def _canonical(payload) -> bytes:

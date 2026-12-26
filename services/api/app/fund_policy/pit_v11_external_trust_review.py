@@ -20,7 +20,7 @@ EXPECTED_IDENTITY = {
     "artifact": "stage3_pit_v11_external_trust_protocol_independent_review",
     "review_version": "stage3-pit-v11-external-trust-protocol-review:v1",
     "as_of_date": "2026-08-08",
-    "owner_profile_id": "pilot_project_owner_personal_fund",
+    "owner_profile_id": "demo_fund",
     "reviewer": "independent_codex_adversarial_reviewer",
     "status": "independent_review_complete_v11_rejected_as_implementable_external_trust_protocol_architecture_contract",
     "purpose": "record_an_additive_exact_package_results_blind_adversarial_review_of_PIT_v11_without_mutating_v11_creating_a_service_or_opening_any_data_model_or_investment_authority",

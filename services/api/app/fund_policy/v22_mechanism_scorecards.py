@@ -24,7 +24,7 @@ DEFAULT_SCORECARD_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_layer1_mechanism_scorecards"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 SCORECARD_STATUS = "coverage_readiness_scorecards_no_mechanism_effect_claim"
 
 SCORECARD_AUTHORITY = {

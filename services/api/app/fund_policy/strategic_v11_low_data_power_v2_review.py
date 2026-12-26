@@ -64,7 +64,7 @@ def validate_strategic_v11_low_data_power_v2_review(
         "artifact": "stage4_strategic_v11_low_data_power_protocol_v2_independent_review",
         "review_version": "strategic-v11-low-data-power-v2-review:v1",
         "as_of_date": "2026-08-08",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": "independent_review_complete_exact_v2_rejected_capacity_and_full_execution_closed",
         "additive_review_only": True,
     }

@@ -21,11 +21,11 @@ from app.fund_policy.d5_factor_satellite_f3 import (  # noqa: E402
 
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
-OWNER = "pilot_project_owner_personal_fund"
+OWNER = "demo_fund"
 CLIENT_ID = 71
 LEDGER_ROOT = REPO_ROOT / f"services/api/.fund-account-truth/{OWNER}/d5-factor-satellite-f3-ledger-v3"
 DECLARATION = REPO_ROOT / "docs/fund" / DECLARATION_NAME
-REGISTRY = REPO_ROOT / "services/api/config/fund_market_data/pilot_project_owner_personal_fund.json"
+REGISTRY = REPO_ROOT / "services/api/config/fund_market_data/demo_fund.json"
 LOCAL_TIMEZONE = ZoneInfo("Europe/Amsterdam")
 
 

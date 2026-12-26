@@ -17,8 +17,8 @@ from app.fund_policy import pmo1_science_v1 as science  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[3]
-SOURCE_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-alfred-successor-replay-v2"
-OUTPUT_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-science-evaluation-v1"
+SOURCE_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund/pmo1-alfred-successor-replay-v2"
+OUTPUT_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund/pmo1-science-evaluation-v1"
 PUBLIC_RECEIPT = ROOT / "docs/fund/pmo1-science-evaluation-v1-result-2026-08-14.json"
 PREREGISTRATION = ROOT / "docs/fund/pmo1-science-preregistration-v1-2026-08-14.md"
 IMPLEMENTATION = ROOT / "services/api/app/fund_policy/pmo1_science_v1.py"

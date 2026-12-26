@@ -9,7 +9,7 @@ from typing import Any, Mapping
 
 
 METHODOLOGY_VERSION = "stage3-fiscal-stress-methodology:v1"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 REPO_ROOT = Path(__file__).resolve().parents[4]
 PROPOSAL_PATH = "docs/fund/stage3-fiscal-stress-method-proposal-2026-08-06.json"
 
@@ -27,7 +27,7 @@ REPOSITORY_BINDINGS = {
         "file_sha256": "b0beed008e32b84f70a53bf751bb42c8ef8a6dfb27da77bded51de6af847db89",
     },
     "factor_binding_v2": {
-        "path": "services/api/config/fund_factor_bindings/pilot_project_owner_personal_fund-v2.json",
+        "path": "services/api/config/fund_factor_bindings/demo_fund-v2.json",
         "file_sha256": "bddc5e3e63bf33196364ea83c26430917a0d73d8c7ce50d9fc004c7ef3b559bc",
     },
 }

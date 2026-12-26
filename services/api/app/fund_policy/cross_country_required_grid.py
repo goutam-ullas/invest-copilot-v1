@@ -16,7 +16,7 @@ EXPECTED_IDENTITY = {
     "schema_version": "1.0",
     "artifact": "stage3_cross_country_required_coverage_grid",
     "as_of_date": "2026-08-07",
-    "owner_profile_id": "pilot_project_owner_personal_fund",
+    "owner_profile_id": "demo_fund",
     "status": "results_blind_requirements_grid_only_all_coverage_and_authority_claims_closed",
     "purpose": "freeze_the_country_concept_sleeve_period_metadata_requirements_and_gap_ledger_before_existing_entitlement_reconciliation_vendor_contact_or_series_value_access",
 }

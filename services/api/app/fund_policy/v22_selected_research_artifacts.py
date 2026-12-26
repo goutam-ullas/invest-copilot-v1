@@ -16,7 +16,7 @@ DEFAULT_RECEIPT_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_first_slate_selected_research_artifacts"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 STATUS = "selected_research_artifacts_2_to_4_installed_no_capital_authority"
 
 AUTHORITY = {

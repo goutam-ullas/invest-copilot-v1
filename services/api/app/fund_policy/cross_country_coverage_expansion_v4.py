@@ -372,7 +372,7 @@ def validate_cross_country_coverage_expansion_v4(payload: Mapping[str, Any], *, 
         raise ValueError("v4 country or succession semantics differ")
     if scope.get("regions") != [{"scope_id":"region:EA","region_id":"EA","succession_id":"EA_VINTAGE_MEMBERSHIP","succession_rule":"Use membership and aggregation weights known at each observation vintage; never backfill current membership.","membership_rule":"vintage_specific_euro_area_membership_and_weights"}]:
         raise ValueError("v4 euro-area membership differs")
-    if scope.get("globals") != [{"scope_id":"global:WORLD","global_id":"WORLD","succession_id":"WORLD_SINGLE_SHARED_PROCESS","succession_rule":"One shared global time process; never duplicate by country or currency."}] or scope.get("owner_bridges") != [{"scope_id":"owner:PILOT_EUR","owner_profile_id":"pilot_project_owner_personal_fund","succession_id":"OWNER_MANDATE_CONTINUOUS","succession_rule":"Exact EUR owner mandate bridge; proxy and owner vehicle remain distinct."}]:
+    if scope.get("globals") != [{"scope_id":"global:WORLD","global_id":"WORLD","succession_id":"WORLD_SINGLE_SHARED_PROCESS","succession_rule":"One shared global time process; never duplicate by country or currency."}] or scope.get("owner_bridges") != [{"scope_id":"owner:PILOT_EUR","owner_profile_id":"demo_fund","succession_id":"OWNER_MANDATE_CONTINUOUS","succession_rule":"Exact EUR owner mandate bridge; proxy and owner vehicle remain distinct."}]:
         raise ValueError("v4 global or owner scope differs")
     if payload.get("periods") != [
         {"period_id":"pit_modern_1990_2026m07","start_inclusive":"1990-01-01","end_exclusive":"2026-08-01","role":"strict_point_in_time_predictor_metadata"},

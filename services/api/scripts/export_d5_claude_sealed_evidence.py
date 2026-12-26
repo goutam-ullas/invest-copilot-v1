@@ -43,7 +43,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 ENV_FILE = REPO_ROOT / "services/.env"
 PRIVATE_ROOT = (
     REPO_ROOT
-    / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d5-claude-sealed-evidence-v1"
+    / "services/api/.fund-account-truth/demo_fund/d5-claude-sealed-evidence-v1"
 )
 PUBLIC_RECEIPT = (
     REPO_ROOT / "docs/fund/d5-claude-sealed-evidence-v1-public-receipt-2026-08-14.json"

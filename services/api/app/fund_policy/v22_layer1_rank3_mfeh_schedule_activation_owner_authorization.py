@@ -22,7 +22,7 @@ DEFAULT_RECEIPT_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_layer1_rank3_mfeh_schedule_activation_owner_authorization"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 STATUS = "mfeh_schedule_activation_approved_preflight_passed_no_selection"
 
 AUTHORITY = {

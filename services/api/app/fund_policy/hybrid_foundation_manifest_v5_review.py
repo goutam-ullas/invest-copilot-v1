@@ -207,7 +207,7 @@ def validate_review_semantics(
             "1.0",
             "stage4_hybrid_foundation_manifest_v5_independent_review",
             "2026-08-08",
-            "pilot_project_owner_personal_fund",
+            "demo_fund",
             "independent_review_complete_v5_rejected_pending_transitive_runtime_binding_remediation",
         ),
         "v5 review identity differs",

@@ -133,7 +133,7 @@ def validate_signed_execution_permit(nonce: bytes) -> dict[str, Any]:
     review, _review_raw, review_sha = _read_json(REVIEW_PATH)
     acceptance, _acceptance_raw, acceptance_sha = _read_json(ACCEPTANCE_PATH)
 
-    _require(trust_sha == EXPECTED_TRUST_SHA256 and trust.get("owner_profile_id") == "pilot_project_owner_personal_fund", "pinned signing trust differs")
+    _require(trust_sha == EXPECTED_TRUST_SHA256 and trust.get("owner_profile_id") == "demo_fund", "pinned signing trust differs")
     _require(gate.get("artifact") == "stage4_private_access_gate_v3", "gate identity differs")
     _require(review.get("artifact") == "stage4_private_access_gate_v3_independent_review", "review identity differs")
     _require(acceptance.get("artifact") == "stage4_private_access_owner_acceptance_v3", "acceptance identity differs")

@@ -16,8 +16,8 @@ from app.fund_policy.private_execution_permit_v5 import REPO_ROOT, validate_sign
 
 
 RUNTIME_PACKAGE_PATH = REPO_ROOT / "services/api/private-runtime/stage4-private-executor-v5.pyz"
-PRIVATE_INPUT_PATH = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/stage4-canonical-evidence-v1/joint-monthly-EUR-returns.csv"
-HANDOFF_PATH = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/stage4-ten-candidate-results-v5/launcher-handoff.bin"
+PRIVATE_INPUT_PATH = REPO_ROOT / "services/api/.fund-account-truth/demo_fund/stage4-canonical-evidence-v1/joint-monthly-EUR-returns.csv"
+HANDOFF_PATH = REPO_ROOT / "services/api/.fund-account-truth/demo_fund/stage4-ten-candidate-results-v5/launcher-handoff.bin"
 EXPECTED_INPUT_SHA256 = "55b23421e81940bf6966fcc59cb9df0c36f6617c3a0e296f5d929372587fec0f"
 EXPECTED_INPUT_BYTES = 63_884
 CLAIM_PATH = REPO_ROOT / "docs/fund/stage4-private-access-execution-claim-v5.json"

@@ -34,10 +34,10 @@ MFEH_EXECUTION_PLAN_PATH = (
     DOCS_ROOT / "v22-layer1-rank3-mfeh-execution-nav-deviation-plan-v1-2026-08-20.json"
 )
 SCHEDULE_CONFIG_PATH = (
-    REPO_ROOT / "services/api/config/fund_execution_evidence/pilot_project_owner_personal_fund.json"
+    REPO_ROOT / "services/api/config/fund_execution_evidence/demo_fund.json"
 )
 MARKET_REGISTRY_PATH = (
-    REPO_ROOT / "services/api/config/fund_market_data/pilot_project_owner_personal_fund.json"
+    REPO_ROOT / "services/api/config/fund_market_data/demo_fund.json"
 )
 MARKET_DATA_REBIND_AUTHORIZATION_PATH = DOCS_ROOT / (
     "v22-layer1-rank3-market-data-recovery-rebind-owner-authorization-v1-2026-08-20.json"

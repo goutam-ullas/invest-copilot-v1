@@ -21,7 +21,7 @@ from app.fund_policy.exact_outcome_panel import (
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 PRIVATE_ROOT = REPO_ROOT / "services/api/.fund-account-truth" / OWNER_PROFILE_ID
 ISSUER_ROOT = PRIVATE_ROOT / "issuer-market-data"
 FX_PATH = PRIVATE_ROOT / "stage4-canonical-evidence-v1/DEXUSEU-standard-history-snapshot.csv"

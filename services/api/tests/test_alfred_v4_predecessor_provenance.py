@@ -66,7 +66,7 @@ def _archive_entry(name: str, payload: bytes, *, canonical_url: str | None = Non
         content_type="application/json",
         logical_payload_name=name,
         retrieval_batch_id="test-v3",
-        research_profile_id="pilot_project_owner_personal_fund",
+        research_profile_id="demo_fund",
     )
 
 

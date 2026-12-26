@@ -33,7 +33,7 @@ from app.fund_policy.v15_official_linker_reconstruction import (  # noqa: E402
 )
 
 
-OWNER_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+OWNER_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund"
 OUTPUT = OWNER_ROOT / "v15-program-a-v3-official-sources-v1"
 RECEIPT = ROOT / "docs/fund/v15-program-a-v3-official-source-acquisition-receipt-v1-2026-08-21.json"
 BUNDESBANK_SEARCH = "https://www.bundesbank.de/action/en/810710/bbksearch?pageNumString={page}&query=%2A"

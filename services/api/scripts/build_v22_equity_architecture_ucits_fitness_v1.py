@@ -37,7 +37,7 @@ RANK2_STATUS_PATH = (
 )
 PRIVATE_DISCOVERY_PATH = (
     REPO_ROOT
-    / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/execution-data/ibkr-contract-discovery.json"
+    / "services/api/.fund-account-truth/demo_fund/execution-data/ibkr-contract-discovery.json"
 )
 
 WEIGHTS = {

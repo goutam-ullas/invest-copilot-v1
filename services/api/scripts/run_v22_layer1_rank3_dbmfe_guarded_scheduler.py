@@ -16,14 +16,14 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 SERVICE_ENV = REPO_ROOT / "services/.env"
 PYTHON = REPO_ROOT / "services/api/.venv/bin/python"
 SCHEDULER = REPO_ROOT / "services/api/scripts/run_scheduled_ibkr_execution_evidence.py"
-CONFIG = REPO_ROOT / "services/api/config/fund_execution_evidence/pilot_project_owner_personal_fund.json"
+CONFIG = REPO_ROOT / "services/api/config/fund_execution_evidence/demo_fund.json"
 RECEIPT_JSON = REPO_ROOT / (
     "docs/fund/v22-layer1-rank3-dbmfe-scheduler-run-receipt-2026-08-20.json"
 )
 RECEIPT_MD = REPO_ROOT / (
     "docs/fund/v22-layer1-rank3-dbmfe-scheduler-run-receipt-2026-08-20.md"
 )
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 
 
 def _enabled(value: str | None) -> bool:

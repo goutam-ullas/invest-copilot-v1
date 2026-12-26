@@ -16,7 +16,7 @@ from app.fund_policy import v22_layer1_rank3_managed_futures_tax_evidence_reques
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 DOCS_ROOT = REPO_ROOT / "docs/fund"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 
 TAX_EVIDENCE_STATUS_PATH = DOCS_ROOT / "stage2-dutch-tax-evidence-status-2026-08-04.json"
 TAX_MEASUREMENT_STATUS_PATH = DOCS_ROOT / "stage2-dutch-tax-measurement-status-2026-08-06.json"

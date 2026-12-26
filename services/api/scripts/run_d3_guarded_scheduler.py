@@ -17,7 +17,7 @@ PYTHON = REPO_ROOT / "services/api/.venv/bin/python"
 SCHEDULER = REPO_ROOT / "services/api/scripts/run_scheduled_ibkr_execution_evidence.py"
 STATUS_REPORTER = REPO_ROOT / "services/api/scripts/report_d3_staged_status.py"
 CONFIG = REPO_ROOT / (
-    "services/api/config/fund_execution_evidence/pilot_project_owner_personal_fund_d3.json"
+    "services/api/config/fund_execution_evidence/demo_fund_d3.json"
 )
 
 

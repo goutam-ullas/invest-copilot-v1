@@ -20,7 +20,7 @@ from app.fund_policy.transition_aware_allocation_t1_macro import canonical_hash,
 
 
 ROOT = Path(__file__).resolve().parents[3]
-PRIVATE = API / ".fund-account-truth/pilot_project_owner_personal_fund"
+PRIVATE = API / ".fund-account-truth/demo_fund"
 SOURCE = PRIVATE / "pmo1-alfred-successor-replay-v2"
 PANEL = PRIVATE / "transition-aware-t1/label-free-feature-panel-v2.json"
 OUTPUT = PRIVATE / "transition-aware-t1/label-census-v1.json"
@@ -100,7 +100,7 @@ def main() -> None:
     transition_unresolved = dict(__import__("collections").Counter(row["reason"] for row in origin_rows if not row["resolved"]))
     payload = {
         "schema_version": "1.0", "artifact": "transition_aware_t1_label_census_v1",
-        "owner_profile_id": "pilot_project_owner_personal_fund", "snapshot_date": SNAPSHOT_DATE,
+        "owner_profile_id": "demo_fund", "snapshot_date": SNAPSHOT_DATE,
         "source_hashes": {"INDPRO": EXPECTED["INDPRO"], "CPIAUCSL": EXPECTED["CPIAUCSL"]},
         "panel_sha256": EXPECTED["panel_digest"], "aggregates": aggregates,
         "state_label_counts": {state: sum(row.get("state") == state for row in label_rows) for state in STATE_ORDER},
@@ -117,7 +117,7 @@ def main() -> None:
     payload["census_sha256"] = canonical_hash(payload)
     receipt = {
         "schema_version": "1.0", "artifact": "transition_aware_t1_label_census_public_receipt_v1",
-        "owner_profile_id": "pilot_project_owner_personal_fund", "snapshot_date": SNAPSHOT_DATE,
+        "owner_profile_id": "demo_fund", "snapshot_date": SNAPSHOT_DATE,
         "aggregates": aggregates, "state_label_counts": payload["state_label_counts"],
         "unresolved_label_reasons": label_unresolved,
         "unresolved_transition_origin_reasons": transition_unresolved,

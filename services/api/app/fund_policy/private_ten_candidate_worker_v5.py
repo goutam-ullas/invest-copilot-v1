@@ -150,7 +150,7 @@ def main() -> int:
     repo_fd = os.open(REPO_ROOT, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0))
     docs_fd = descend(repo_fd, ("docs", "fund"))
     schemas_fd = descend(docs_fd, ("schemas",))
-    private_profile_fd = descend(repo_fd, ("services", "api", ".fund-account-truth", "pilot_project_owner_personal_fund"))
+    private_profile_fd = descend(repo_fd, ("services", "api", ".fund-account-truth", "demo_fund"))
     result_fd = descend(private_profile_fd, ("stage4-ten-candidate-results-v5",), create_last=True)
     try:
         claim = {

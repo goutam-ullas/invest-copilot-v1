@@ -1,7 +1,7 @@
 ---
 title: "ASML at €685: when a monopoly meets a cycle"
 date: 2026-06-29
-author: project_owner Mahapatra
+author: Project Owner Mahapatra
 description: "ASML has no competitor in EUV. It also sells into the most cyclical capital equipment market in technology. The valuation question is which of those facts dominates over the next three years."
 ---
 
@@ -108,4 +108,4 @@ I hold the position because the 5-year picture looks favorable in most paths and
 
 *This is research, not personalized investment advice. I hold a position in ASML. Past performance does not guarantee future results.*
 
-*project_owner Mahapatra is the founder of [Dawo](https://dawo.ai), an AI research engine that runs this kind of analysis automatically across the stocks you own. He was previously Head of Marketplace at Uber Eats EMEA. Reach him at contact@example.com.*
+*Project Owner Mahapatra is the founder of [Dawo](https://dawo.ai), an AI research engine that runs this kind of analysis automatically across the stocks you own. He was previously Head of Marketplace at Uber Eats EMEA. Reach him at contact@example.com.*

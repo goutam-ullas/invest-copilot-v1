@@ -22,7 +22,7 @@ def _validate_payload(payload: Mapping[str, Any], *, repo_root: Path) -> Mapping
     if set(payload) != required:
         raise ValueError("hybrid prereg schema differs")
     identity = (payload["schema_version"], payload["artifact"], payload["as_of_date"], payload["owner_profile_id"], payload["status"])
-    if identity != ("2.0", "stage4_hybrid_risk_frontier_prereg_v2", "2026-08-08", "pilot_project_owner_personal_fund", "results_blind_hybrid_successor_pending_independent_review_and_owner_acceptance"):
+    if identity != ("2.0", "stage4_hybrid_risk_frontier_prereg_v2", "2026-08-08", "demo_fund", "results_blind_hybrid_successor_pending_independent_review_and_owner_acceptance"):
         raise ValueError("hybrid prereg identity differs")
     if payload["authority"] != AUTHORITY:
         raise ValueError("hybrid prereg authority differs")

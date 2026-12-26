@@ -49,7 +49,7 @@ EXPECTED_IDENTITY = {
     "schema_version": "1.0",
     "artifact": "stage3_pit_v3_power_feasibility_independent_review",
     "as_of_date": "2026-08-07",
-    "owner_profile_id": "pilot_project_owner_personal_fund",
+    "owner_profile_id": "demo_fund",
     "status": "independent_review_complete_v3_operational_acceptance_rejected_v4_required",
     "purpose": "correct_the_results_blind_interpretation_of_the_v3_power_feasibility_precheck_and_threshold_protocol_without_accessing_outcomes_or_granting_investment_authority",
     "additive_review_only": True,

@@ -19,7 +19,7 @@ from scripts import run_pmo1_science_v1 as helpers  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[3]
-LEDGER = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/canonical-strategic-static-optimizer-primary-ledger-v2.jsonl"
+LEDGER = ROOT / "services/api/.fund-account-truth/demo_fund/canonical-strategic-static-optimizer-primary-ledger-v2.jsonl"
 LEDGER_SHA256 = d1b.LEDGER_SHA256
 EXPECTED_RUNTIME = {"implementation": "cpython", "python_version": "3.12.13", "numpy_version": "2.1.3"}
 PREREGISTRATION = ROOT / "docs/fund/strategic-risk-completion-d1b-preregistration-2026-08-14.md"
@@ -30,7 +30,7 @@ RUNNER_TEST = ROOT / "services/api/tests/test_run_strategic_risk_completion_d1b.
 REVIEW_RECEIPT = ROOT / "docs/fund/strategic-risk-completion-d1b-independent-review.json"
 PUBLIC_ATTEMPT = ROOT / "docs/fund/strategic-risk-completion-d1b-attempt-2026-08-14.json"
 PUBLIC_RECEIPT = ROOT / "docs/fund/strategic-risk-completion-d1b-result-2026-08-14.json"
-OUTPUT_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/strategic-risk-completion-d1b"
+OUTPUT_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund/strategic-risk-completion-d1b"
 DEPENDENCIES = (
     ROOT / "services/api/app/__init__.py",
     ROOT / "services/api/app/fund_policy/__init__.py",

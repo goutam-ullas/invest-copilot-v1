@@ -21,8 +21,8 @@ from app.fund_policy.g1_bnp_liquidity import (  # noqa: E402
 )
 
 
-CONFIG = ROOT / "services/api/config/fund_execution_evidence/pilot_project_owner_personal_fund_bnp_managed_futures.json"
-PRIVATE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/g1-bnp-liquidity-v1"
+CONFIG = ROOT / "services/api/config/fund_execution_evidence/demo_fund_bnp_managed_futures.json"
+PRIVATE = ROOT / "services/api/.fund-account-truth/demo_fund/g1-bnp-liquidity-v1"
 
 
 def _canonical(payload: object) -> bytes:

@@ -30,7 +30,7 @@ from app.fund_policy.deep_tail_transport_v1 import (  # noqa: E402
 from scripts.run_d4_deep_history_outcomes_v4 import load_aqr, load_world_bank_gold  # noqa: E402
 
 
-OWNER = "pilot_project_owner_personal_fund"
+OWNER = "demo_fund"
 PRIVATE = API / ".fund-account-truth" / OWNER
 JST = PRIVATE / "d4-source-data/JSTdatasetR6.dta"
 AQR = PRIVATE / "d4-extended-sources-v1/aqr_commodities/commodities-long-run-monthly.xlsx"

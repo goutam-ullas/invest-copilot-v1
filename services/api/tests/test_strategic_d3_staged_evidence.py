@@ -136,7 +136,7 @@ def test_package_binds_frozen_cohort_and_reports_costs_without_authority(monkeyp
         exchange="TESTEX",
     )
     config = SimpleNamespace(
-        owner_profile_id="pilot_project_owner_personal_fund",
+        owner_profile_id="demo_fund",
         roster=(entry,),
         registry={"instruments": [{"instrument_id": "instrument", "sleeve": "global_equity"}]},
     )

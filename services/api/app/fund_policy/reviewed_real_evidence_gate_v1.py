@@ -59,7 +59,7 @@ def load_and_validate(
         payload.get("schema_version"),
         payload.get("artifact"),
         payload.get("owner_profile_id"),
-    ) != ("1.0", "stage4_reviewed_real_evidence_gate_v1", "pilot_project_owner_personal_fund"):
+    ) != ("1.0", "stage4_reviewed_real_evidence_gate_v1", "demo_fund"):
         raise ValueError("reviewed evidence gate identity differs")
     for binding in payload["bindings"].values():
         bound = repo_root / binding["path"]

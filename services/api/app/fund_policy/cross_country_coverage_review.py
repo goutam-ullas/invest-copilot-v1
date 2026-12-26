@@ -16,7 +16,7 @@ EXPECTED_IDENTITY = {
     "schema_version": "1.0",
     "artifact": "stage3_cross_country_history_coverage_independent_review",
     "as_of_date": "2026-08-07",
-    "owner_profile_id": "pilot_project_owner_personal_fund",
+    "owner_profile_id": "demo_fund",
     "status": "independent_review_complete_provider_shortlist_only_feasibility_not_established",
     "purpose": "preserve_the_cross_country_source_shortlist_while_correcting_its_completion_claim_and_requiring_results_blind_series_level_data_governance_before_any_value_or_vendor_access",
     "additive_review_only": True,

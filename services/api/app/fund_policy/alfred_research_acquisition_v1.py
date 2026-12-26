@@ -24,7 +24,7 @@ from app.fund_policy.raw_source_archive import (
 
 
 FRED_BASE_URL = "https://api.stlouisfed.org/fred"
-RESEARCH_PROFILE_ID = "pilot_project_owner_personal_fund"
+RESEARCH_PROFILE_ID = "demo_fund"
 APPROVED_SERIES = (
     "BAA10Y",
     "BAMLH0A0HYM2",

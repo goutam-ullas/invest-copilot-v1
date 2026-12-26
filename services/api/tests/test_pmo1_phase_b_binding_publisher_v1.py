@@ -362,12 +362,12 @@ def test_alternate_state_spelling_is_not_part_of_layout(tmp_path: Path) -> None:
 def test_production_paths_are_exact_literals() -> None:
     layout_value = publisher.PRODUCTION_LAYOUT
     assert layout_value.state_identifier("000") == (
-        "services/api/.fund-account-truth/pilot_project_owner_personal_fund/"
+        "services/api/.fund-account-truth/demo_fund/"
         "pmo1-phase-b-binding-v1.state-000.json"
     )
     assert str(layout_value.state_final("000")) == (
-        "${PROJECT_ROOT}"
-        "pilot_project_owner_personal_fund/pmo1-phase-b-binding-v1.state-000.json"
+        "${PROJECT_ROOT}/services/api/.fund-account-truth/"
+        "demo_fund/pmo1-phase-b-binding-v1.state-000.json"
     )
 
 
@@ -417,11 +417,11 @@ def test_every_failure_edge_serializes_exact_v17_relative_predecessor(tmp_path: 
 @pytest.mark.parametrize(
     "alternate",
     [
-        "${PROJECT_ROOT}",
-        "./services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-v1.state-000.json",
-        "services/api/../api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-v1.state-000.json",
-        "services/api/.fund-account-truth/pilot_project_owner_personal_fund//pmo1-phase-b-binding-v1.state-000.json",
-        "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-v1.state-0.json",
+        "${PROJECT_ROOT}/services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-v1.state-000.json",
+        "./services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-v1.state-000.json",
+        "services/api/../api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-v1.state-000.json",
+        "services/api/.fund-account-truth/demo_fund//pmo1-phase-b-binding-v1.state-000.json",
+        "services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-v1.state-0.json",
     ],
 )
 def test_predecessor_rejects_absolute_dot_and_alternate_spellings(tmp_path: Path, alternate: str) -> None:

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 METHODOLOGY_VERSION = "stage3-market-liquidity-methodology:v1"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 REPO_ROOT = Path(__file__).resolve().parents[4]
 PROPOSAL_PATH = "docs/fund/stage3-market-liquidity-method-proposal-2026-08-06.json"
 EXPECTED_CANONICAL_HASH = (
@@ -34,11 +34,11 @@ REPOSITORY_BINDINGS = {
         "file_sha256": "607091239c7f0892cba1a3c2f4a6144dbbd235dad6a4b1e39098a1fd748c7f08",
     },
     "owner_market_data_roster": {
-        "path": "services/api/config/fund_market_data/pilot_project_owner_personal_fund.json",
+        "path": "services/api/config/fund_market_data/demo_fund.json",
         "file_sha256": "0ea2dd6dea34ad234b8d6cc1d6adc1ee1fb9f80b8c7ba8c5cd57f72f34fbcf49",
     },
     "factor_binding_v2": {
-        "path": "services/api/config/fund_factor_bindings/pilot_project_owner_personal_fund-v2.json",
+        "path": "services/api/config/fund_factor_bindings/demo_fund-v2.json",
         "file_sha256": "bddc5e3e63bf33196364ea83c26430917a0d73d8c7ce50d9fc004c7ef3b559bc",
     },
 }

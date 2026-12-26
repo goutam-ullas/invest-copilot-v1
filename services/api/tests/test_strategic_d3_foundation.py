@@ -9,7 +9,7 @@ import pytest
 from app.fund_policy.execution_evidence_schedule import load_execution_evidence_schedule
 
 
-OWNER = "pilot_project_owner_personal_fund"
+OWNER = "demo_fund"
 EXPECTED = {
     "global-equity-spdr-acwi-imi-acc": ("IE00B3YLTY66", 89384965, "SPYI", "IBIS2"),
     "cash-xtrackers-eur-overnight-1c": ("LU0290358497", 46041702, "XEON", "IBIS2"),
@@ -25,7 +25,7 @@ def _root() -> Path:
 
 
 def _path() -> Path:
-    return _root() / "services/api/config/fund_execution_evidence/pilot_project_owner_personal_fund_d3.json"
+    return _root() / "services/api/config/fund_execution_evidence/demo_fund_d3.json"
 
 
 def test_d3_roster_freezes_six_exact_eur_primary_listings():

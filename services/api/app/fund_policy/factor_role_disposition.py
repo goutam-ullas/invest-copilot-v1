@@ -11,7 +11,7 @@ from typing import Any, Mapping
 
 PROPOSAL_VERSION = "stage3-factor-role-disposition:v1"
 PROPOSAL_STATUS = "owner_decision_pending_no_results_zero_authority"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 PROPOSAL_PATH = "docs/fund/stage3-factor-role-disposition-proposal-2026-08-06.json"
 PROPOSAL_FILE_SHA256 = "a889468ccffbf0e429efb8f3643ddad5d9ab29377e2dea5c7377a671644ff5fb"
 PROPOSAL_CONTENT_HASH = "940669a05e992e7566fba46edb44b414800712487d45eeec8a11e626e84c738d"

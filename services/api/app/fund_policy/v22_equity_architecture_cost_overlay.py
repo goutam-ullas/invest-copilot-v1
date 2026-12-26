@@ -22,7 +22,7 @@ DEFAULT_RECEIPT_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_equity_architecture_cost_tax_withholding_spread_overlay"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 STATUS = "cost_tax_withholding_spread_overlay_installed_research_sensitivity_only"
 
 AUTHORITY = {

@@ -71,7 +71,7 @@ def build_declaration(repo_root: Path) -> dict[str, Any]:
     return {
         "schema_version": "3.0",
         "artifact": "d5_factor_satellite_f3_ledger_declaration",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "first_eligible_session": FIRST_ELIGIBLE_SESSION.isoformat(),
         "candidate_classes": ["qv_long_only", "global_momentum"],
         "point_ids": ["R04", "R06", "R08", "R10", "R12", "R14", "R16"],

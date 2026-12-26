@@ -70,7 +70,7 @@ def load_and_validate_contract(
     ) != (
         "1.0",
         "stage4_canonical_real_evidence_contract_v1",
-        "pilot_project_owner_personal_fund",
+        "demo_fund",
     ):
         raise ValueError("canonical evidence contract identity differs")
     if tuple(payload["joint_panel_rules"]["sleeve_order"]) != SLEEVE_ORDER:

@@ -26,7 +26,7 @@ OUTPUT_JSON = policy.DEFAULT_RECEIPT_PATH
 OUTPUT_MD = DOCS_ROOT / "v22-equity-architecture-exact-overlap-portfolio-utility-v2-2026-08-20.md"
 FITNESS_PATH = DOCS_ROOT / "v22-equity-architecture-ucits-return-liquidity-fitness-v1-2026-08-20.json"
 CONTRACT_BINDING_PATH = DOCS_ROOT / "v22-equity-architecture-ibkr-contract-response-and-history-binding-v1-2026-08-20.json"
-MARKET_ROOT = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/market-data"
+MARKET_ROOT = REPO_ROOT / "services/api/.fund-account-truth/demo_fund/market-data"
 BENCHMARK_LINEAGE_PATH = MARKET_ROOT / "v22-spyi-benchmark-refresh-v1-2026-08-20-lineage.json"
 
 WEIGHTS = {

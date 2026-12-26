@@ -25,28 +25,28 @@ from app.fund_policy.execution_evidence_schedule import load_execution_evidence_
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 DOCS_ROOT = REPO_ROOT / "docs/fund"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 
 MARKET_REGISTRY_PATH = (
-    REPO_ROOT / "services/api/config/fund_market_data/pilot_project_owner_personal_fund.json"
+    REPO_ROOT / "services/api/config/fund_market_data/demo_fund.json"
 )
 EXECUTION_SCHEDULE_PATH = (
-    REPO_ROOT / "services/api/config/fund_execution_evidence/pilot_project_owner_personal_fund.json"
+    REPO_ROOT / "services/api/config/fund_execution_evidence/demo_fund.json"
 )
 LEGACY_MANAGED_FUTURES_PROPOSAL_PATH = (
     DOCS_ROOT / "stage2-managed-futures-paper-only-evidence-refresh-proposal-2026-08-05.json"
 )
 RECOVERY_PRIVATE_PATH = (
     REPO_ROOT
-    / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/execution-data/d3-contract-discovery-compatibility-v1.json"
+    / "services/api/.fund-account-truth/demo_fund/execution-data/d3-contract-discovery-compatibility-v1.json"
 )
 RECOVERY_SUMMARY_PATH = (
     REPO_ROOT
-    / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/execution-data/d3-contract-discovery-compatibility-summary-v1.json"
+    / "services/api/.fund-account-truth/demo_fund/execution-data/d3-contract-discovery-compatibility-summary-v1.json"
 )
 SUMMARY_TEMPLATE_PATH = (
     REPO_ROOT
-    / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/execution-data/ibkr-contract-discovery-summary.json"
+    / "services/api/.fund-account-truth/demo_fund/execution-data/ibkr-contract-discovery-summary.json"
 )
 
 PROPOSAL_PATH = (

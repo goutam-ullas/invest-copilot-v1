@@ -43,13 +43,13 @@ def _v16_handoff(launcher_bytes=b"synthetic-launcher"):
         return {"mode": mode, "path": path, "sha256": digit * 64}
     paths = launcher.V9_IMPLEMENTATION_PATHS
     document = {
-        "acquisition_acceptance": ref("0600", "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-publication-v28-manifest-acquisition-v16-owner-acceptance.json", "1"),
+        "acquisition_acceptance": ref("0600", "services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-publication-v28-manifest-acquisition-v16-owner-acceptance.json", "1"),
         "acquisition_request": ref("0644", "docs/fund/PMO1-phase-B-binding-publication-v28-manifest-acquisition-v16-owner-decision-request.json", "2"),
         "acquisition_review": ref("0644", "docs/fund/PMO1-phase-B-binding-publication-v28-manifest-acquisition-v16-owner-decision-request-independent-review.json", "3"),
         "artifact": "PMO1_PHASE_B_BINDING_PUBLICATION_V28_CHILD_ACTIVATION_HANDOFF_V16",
         "authority": {key: False for key in ("allocation", "deployment", "handoff_creation", "manifest_acquisition_one_attempt", "marker_creation", "network", "orders", "phase_c", "private_data_access", "runtime_execution", "trades")},
-        "creation_authority": ref("0600", "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-publication-v28-child-activation-handoff-creation-v16-owner-acceptance.json", "4"),
-        "execution_activation": ref("0600", "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-publication-v28-execution-activation-v16.json", "5"),
+        "creation_authority": ref("0600", "services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-publication-v28-child-activation-handoff-creation-v16-owner-acceptance.json", "4"),
+        "execution_activation": ref("0600", "services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-publication-v28-execution-activation-v16.json", "5"),
         "implementation_hashes": {path: hashlib.sha256(launcher_bytes).hexdigest() if index == 0 else str(index + 5) * 64 for index, path in enumerate(paths)},
         "lineage": dict(launcher.V16_LINEAGE),
         "run_id": "a" * 64,
@@ -1156,14 +1156,14 @@ def _v9_handoff(*, launcher_sha="1" * 64):
     hashes[launcher.V9_IMPLEMENTATION_PATHS[0]] = launcher_sha
     document = {
         "acquisition": {
-            "owner_acceptance": _v9_ref("services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-publication-v28-manifest-acquisition-v9-owner-acceptance.json", "0600"),
+            "owner_acceptance": _v9_ref("services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-publication-v28-manifest-acquisition-v9-owner-acceptance.json", "0600"),
             "request": _v9_ref("docs/fund/PMO1-phase-B-binding-publication-v28-manifest-acquisition-v9-owner-decision-request.json", "0644"),
             "request_review": _v9_ref("docs/fund/PMO1-phase-B-binding-publication-v28-manifest-acquisition-v9-owner-decision-request-independent-review.json", "0644"),
         },
         "artifact": "PMO1_PHASE_B_BINDING_PUBLICATION_V28_CHILD_ACTIVATION_HANDOFF_V9",
         "authority": {key: False for key in ("allocation", "deployment", "handoff_creation", "manifest_acquisition_one_attempt", "marker_creation", "network", "orders", "phase_c", "private_data_access", "runtime_execution", "trades")},
-        "creation_authority": _v9_ref("services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-publication-v28-child-activation-handoff-creation-v9-owner-acceptance.json", "0600"),
-        "execution_activation": _v9_ref("services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-publication-v28-execution-activation-v9.json", "0600"),
+        "creation_authority": _v9_ref("services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-publication-v28-child-activation-handoff-creation-v9-owner-acceptance.json", "0600"),
+        "execution_activation": _v9_ref("services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-publication-v28-execution-activation-v9.json", "0600"),
         "implementation": {
             "clean_review": _v9_ref("docs/fund/PMO1-phase-B-binding-publication-v28-child-activation-handoff-v9-implementation-independent-review.json", "0644"),
             "current_predecessor_hashes": dict(launcher.V9_PREDECESSOR_HASHES),
@@ -1274,13 +1274,13 @@ def _v14_ref(path, mode):
 
 def _v14_handoff(launcher_sha="1" * 64):
     document = {
-        "acquisition_acceptance": _v14_ref("services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-publication-v28-manifest-acquisition-v14-owner-acceptance.json", "0600"),
+        "acquisition_acceptance": _v14_ref("services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-publication-v28-manifest-acquisition-v14-owner-acceptance.json", "0600"),
         "acquisition_request": _v14_ref("docs/fund/PMO1-phase-B-binding-publication-v28-manifest-acquisition-v14-owner-decision-request.json", "0644"),
         "acquisition_review": _v14_ref("docs/fund/PMO1-phase-B-binding-publication-v28-manifest-acquisition-v14-owner-decision-request-independent-review.json", "0644"),
         "artifact": "PMO1_PHASE_B_BINDING_PUBLICATION_V28_CHILD_ACTIVATION_HANDOFF_V14",
         "authority": {key: False for key in ("allocation", "deployment", "handoff_creation", "manifest_acquisition_one_attempt", "marker_creation", "network", "orders", "phase_c", "private_data_access", "runtime_execution", "trades")},
-        "creation_authority": _v14_ref("services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-publication-v28-child-activation-handoff-creation-v14-owner-acceptance.json", "0600"),
-        "execution_activation": _v14_ref("services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-publication-v28-execution-activation-v14.json", "0600"),
+        "creation_authority": _v14_ref("services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-publication-v28-child-activation-handoff-creation-v14-owner-acceptance.json", "0600"),
+        "execution_activation": _v14_ref("services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-publication-v28-execution-activation-v14.json", "0600"),
         "implementation_hashes": {
             "services/api/scripts/run_pmo1_phase_b_stdlib_manifest_acquisition_v1.py": launcher_sha,
             "services/api/scripts/supervise_pmo1_phase_b_stdlib_manifest_acquisition_v1.py": "2" * 64,

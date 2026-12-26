@@ -18,10 +18,10 @@ from app.fund_policy import pmo1_stage0_execution_v1 as execution
 
 
 ROOT = Path(__file__).resolve().parents[3]
-SOURCE_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/macro-pit-source-v1"
-PRIVATE_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-stage0-v1"
-TEMP_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/.pmo1-stage0-v1.tmp"
-STATE_PATH = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-stage0-v1.run-state.json"
+SOURCE_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund/macro-pit-source-v1"
+PRIVATE_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund/pmo1-stage0-v1"
+TEMP_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund/.pmo1-stage0-v1.tmp"
+STATE_PATH = ROOT / "services/api/.fund-account-truth/demo_fund/pmo1-stage0-v1.run-state.json"
 PUBLIC_RECEIPT = ROOT / "docs/fund/PMO1-stage0-v1-public-receipt-2026-08-11.json"
 REVIEW_PATH = ROOT / "docs/fund/PMO1-stage0-v1-implementation-independent-review-2026-08-11.json"
 SOURCE_MANIFEST_SHA256 = "f52a8cd1037cf9b74e5a6125cd2c4e0cf6b965ee0e6eccbbcf6d97a9b10e4968"
@@ -48,8 +48,8 @@ BOUND_FILES = {
     "docs/fund/macro-pit-feature-admission-v3-implementation-independent-review-2026-08-11.json": "ee2d283a1d1f58543ce0589021efdb6a0a9ebc9e7382b3d59ac24ef8969e36c0",
     "docs/fund/macro-pit-feature-admission-v3-public-terminal-receipt-2026-08-11.json": "aacf45ff3d0de54ad62cdb005cccfab00201874897c053869f4d52f52af46611",
     "docs/fund/macro-pit-feature-admission-v3-terminal-independent-review-2026-08-11.json": "d65aec2ed7fcd452f513336569ed28db4336e7901630003c89ec393394d7dd11",
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/alfred-v4-failure-diagnostic/stage4-alfred-v4-predecessor-provenance-bundle.json": "7b4042a0cd2949a78ad4a41a3aaadb72d3d8aa1a8151369ca49131a62a23c2aa",
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/macro-pit-source-v1/materialization-manifest.json": SOURCE_MANIFEST_SHA256,
+    "services/api/.fund-account-truth/demo_fund/alfred-v4-failure-diagnostic/stage4-alfred-v4-predecessor-provenance-bundle.json": "7b4042a0cd2949a78ad4a41a3aaadb72d3d8aa1a8151369ca49131a62a23c2aa",
+    "services/api/.fund-account-truth/demo_fund/macro-pit-source-v1/materialization-manifest.json": SOURCE_MANIFEST_SHA256,
     "services/api/app/fund_policy/macro_pit_admission_v2.py": "313b13517940230c34b6a6eb8ab1a49aab08b6ebecf0c3cff0761fec133a73ae",
     "services/api/app/fund_policy/macro_pit_admission_v1.py": "a4ad597b1824516f8ef36f66fde454159be02c164d5fc5b1f74969507ada8139",
     "services/api/app/fund_policy/pmo1_feature_stage0_v1.py": "395da3c79ec21cdd90b1d53646b40b2bd00e9c1f198396ebe0e9c53b31be6bdd",

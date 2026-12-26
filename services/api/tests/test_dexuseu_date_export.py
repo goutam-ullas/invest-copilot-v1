@@ -46,14 +46,14 @@ def test_manifest_validation_rejects_wrong_hash():
 def test_attestation_validator_fails_when_binding_changes(tmp_path):
     bound = tmp_path / "bound.txt"
     bound.write_text("a")
-    private_root = tmp_path / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+    private_root = tmp_path / "services/api/.fund-account-truth/demo_fund"
     private_path = private_root / "market-data/dates.csv"
     private_path.parent.mkdir(parents=True)
     private_path.write_bytes(b"observation_date\r\n2026-01-30\r\n")
     private_path.chmod(0o600)
     payload = {
         "schema_version": "1.0", "artifact": "stage3_dexuseu_date_export_attestation",
-        "as_of_date": "2026-08-08", "owner_profile_id": "pilot_project_owner_personal_fund",
+        "as_of_date": "2026-08-08", "owner_profile_id": "demo_fund",
         "status": "complete", "purpose": "test",
         "bindings": {"x": {"path": "bound.txt", "sha256": hashlib.sha256(b"a").hexdigest()}},
         "database_identity": {},

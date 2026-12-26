@@ -19,8 +19,8 @@ from app.fund_policy.g1_bnp_liquidity import load_registry  # noqa: E402
 
 AS_OF_DATE = "2026-08-19"
 DOCS_ROOT = REPO_ROOT / "docs/fund"
-CONFIG = REPO_ROOT / "services/api/config/fund_execution_evidence/pilot_project_owner_personal_fund_bnp_managed_futures.json"
-PRIVATE_LIQUIDITY_ROOT = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/g1-bnp-liquidity-v1"
+CONFIG = REPO_ROOT / "services/api/config/fund_execution_evidence/demo_fund_bnp_managed_futures.json"
+PRIVATE_LIQUIDITY_ROOT = REPO_ROOT / "services/api/.fund-account-truth/demo_fund/g1-bnp-liquidity-v1"
 OUTPUT_JSON = DOCS_ROOT / "v22-bnp-managed-futures-next-gate-status-v1-2026-08-19.json"
 OUTPUT_MD = DOCS_ROOT / "v22-bnp-managed-futures-next-gate-status-v1-2026-08-19.md"
 

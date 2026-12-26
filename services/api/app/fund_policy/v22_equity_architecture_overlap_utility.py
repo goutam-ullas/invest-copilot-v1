@@ -21,7 +21,7 @@ DEFAULT_RECEIPT_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_equity_architecture_exact_overlap_portfolio_utility"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 STATUS = "exact_overlap_gross_utility_computed_no_candidate_admission"
 
 AUTHORITY = {

@@ -18,17 +18,17 @@ from app.fund_policy.v15_conditional_diversifier_feasibility_v3 import (  # noqa
 )
 
 
-PANEL = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/v15-program-a-era-outcomes-v2/era-outcome-panels.csv"
+PANEL = ROOT / "services/api/.fund-account-truth/demo_fund/v15-program-a-era-outcomes-v2/era-outcome-panels.csv"
 OUT = ROOT / "docs/fund/v15-program-a-v3-stage0-feasibility-result-v2-2026-08-21.json"
 
 SOURCES = {
-    "ecb_spf": ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/v15-program-a-era-sources-v2/ecb-spf.zip",
-    "euro_nominal_10y": ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/v15-program-a-era-sources-v2/euro-nominal-10y.csv",
-    "eonia_estr": ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/cash-benchmark/ecb-eonia-estr-85-cash-benchmark.csv",
-    "dexuseu": ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/stage4-canonical-evidence-v1/DEXUSEU-standard-history-snapshot.csv",
-    "alfred_manifest": ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-alfred-successor-replay-v2/materialization-manifest.json",
-    "alfred_breakeven": ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-alfred-successor-replay-v2/T10YIE.jsonl",
-    "alfred_credit": ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-alfred-successor-replay-v2/BAMLH0A0HYM2.jsonl",
+    "ecb_spf": ROOT / "services/api/.fund-account-truth/demo_fund/v15-program-a-era-sources-v2/ecb-spf.zip",
+    "euro_nominal_10y": ROOT / "services/api/.fund-account-truth/demo_fund/v15-program-a-era-sources-v2/euro-nominal-10y.csv",
+    "eonia_estr": ROOT / "services/api/.fund-account-truth/demo_fund/cash-benchmark/ecb-eonia-estr-85-cash-benchmark.csv",
+    "dexuseu": ROOT / "services/api/.fund-account-truth/demo_fund/stage4-canonical-evidence-v1/DEXUSEU-standard-history-snapshot.csv",
+    "alfred_manifest": ROOT / "services/api/.fund-account-truth/demo_fund/pmo1-alfred-successor-replay-v2/materialization-manifest.json",
+    "alfred_breakeven": ROOT / "services/api/.fund-account-truth/demo_fund/pmo1-alfred-successor-replay-v2/T10YIE.jsonl",
+    "alfred_credit": ROOT / "services/api/.fund-account-truth/demo_fund/pmo1-alfred-successor-replay-v2/BAMLH0A0HYM2.jsonl",
     "source_readiness": ROOT / "docs/fund/v15-program-a-era-source-readiness-v2-2026-08-21.md",
 }
 

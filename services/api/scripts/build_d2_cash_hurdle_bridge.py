@@ -16,7 +16,7 @@ from app.fund_policy import d2_cash_hurdle_bridge as bridge  # noqa: E402
 from app.fund_policy import v6_modern_seven_point as ledger_api  # noqa: E402
 
 
-PRIVATE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+PRIVATE = ROOT / "services/api/.fund-account-truth/demo_fund"
 LEDGER = PRIVATE / "v6-modern-seven-point-v2/ledger.jsonl"
 EONIA = PRIVATE / "cash-benchmark/ecb-eonia-raw.csv"
 ESTR = PRIVATE / "cash-benchmark/ecb-estr-raw.csv"

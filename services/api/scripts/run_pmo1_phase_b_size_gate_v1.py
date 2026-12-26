@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import sys
 
-sys.path.insert(0, "${PROJECT_ROOT}")
+sys.path.insert(0, "${PROJECT_ROOT}/services/api")
 
 from app.fund_policy.pmo1_phase_b_size_gate_v1 import evaluate_size_gate
 from app.fund_policy.pmo1_phase_b_runtime_v1 import authenticate_runtime

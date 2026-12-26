@@ -224,7 +224,7 @@ def build_inventory(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "schema_version": "2.0",
         "artifact": "stage4_local_regime_history_inventory_v2",
         "as_of_cutoff_exclusive": AS_OF_CUTOFF.isoformat(),
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": "value_blind_metadata_coverage_only_no_verified_historical_pit_authority",
         "snapshot": {
             "metadata_row_count": len(normalised),

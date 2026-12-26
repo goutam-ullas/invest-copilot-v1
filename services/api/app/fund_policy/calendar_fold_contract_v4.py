@@ -73,7 +73,7 @@ EXPECTED_IDENTITY = {
     "schema_version": "4.0",
     "artifact": "stage3_stage4_calendar_fold_contract_v4",
     "as_of_date": "2026-08-07",
-    "owner_profile_id": "pilot_project_owner_personal_fund",
+    "owner_profile_id": "demo_fund",
     "status": "results_blind_return_cell_reuse_safe_successor_candidate_not_an_empirical_preregistration",
     "purpose": "replace_rejected_v3_with_return_cell_disjoint_reuse_and_exact_governance_identity",
 }

@@ -277,7 +277,7 @@ def validate_review_semantics(
             "1.0",
             "stage4_hybrid_foundation_manifest_v6_independent_review",
             "2026-08-08",
-            "pilot_project_owner_personal_fund",
+            "demo_fund",
             "independent_review_complete_v6_accepted_for_owner_consideration_only",
         ),
         "v6 review identity differs",

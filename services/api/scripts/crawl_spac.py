@@ -10,7 +10,7 @@ def _env():
     if os.getenv("NEON_CONN_STR"): return
     try: from dotenv import load_dotenv
     except Exception: return
-    for p in ("${PROJECT_ROOT}",):
+    for p in ("${PROJECT_ROOT}/services/.env",):
         if os.path.exists(p): load_dotenv(p)
 
 def main() -> int:

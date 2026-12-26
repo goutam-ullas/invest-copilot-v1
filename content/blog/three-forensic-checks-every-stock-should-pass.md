@@ -1,7 +1,7 @@
 ---
 title: "Three forensic accounting checks every stock you own should pass"
 date: 2026-07-13
-author: project_owner Mahapatra
+author: Project Owner Mahapatra
 description: "Beneish, Piotroski, and Altman are three academic forensic scores that retail investors almost never run. Each takes 10 minutes to understand, each has caught real frauds before they were obvious, and each tells you something the consensus headline number cannot."
 ---
 
@@ -141,4 +141,4 @@ The expected value is positive, even though the per-stock hit rate is low.
 
 *This post is educational. None of the calculations or interpretations here constitute investment advice. Past performance does not guarantee future results.*
 
-*project_owner Mahapatra is the founder of [Dawo](https://dawo.ai), an AI research engine that runs forensic checks like these automatically on every stock you own or are researching. He was previously Head of Marketplace at Uber Eats EMEA. Reach him at contact@example.com.*
+*Project Owner Mahapatra is the founder of [Dawo](https://dawo.ai), an AI research engine that runs forensic checks like these automatically on every stock you own or are researching. He was previously Head of Marketplace at Uber Eats EMEA. Reach him at contact@example.com.*

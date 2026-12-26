@@ -19,7 +19,7 @@ from scripts.run_pmo1_alfred_snapshot_v1 import write_once  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[3]
-OWNER_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+OWNER_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund"
 STAGING_ROOT = OWNER_ROOT / "alfred-successor-v4/staging"
 SNAPSHOT_PATH = OWNER_ROOT / "pmo1-alfred-successor-output1-snapshot-v1.json"
 TERMINAL_REVIEW_PATH = ROOT / "docs/fund/PMO1-ALFRED-successor-output1-snapshot-v1-terminal-independent-review-2026-08-11.json"

@@ -22,7 +22,7 @@ DEFAULT_MANIFEST_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_mechanism_atlas_manifest"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 MANIFEST_STATUS = "layer_1_seed_atlas_installed"
 
 ATLAS_AUTHORITY = {

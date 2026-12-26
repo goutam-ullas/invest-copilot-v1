@@ -18,7 +18,7 @@ from app.fund_policy.v15_program_a_asof_features import (  # noqa: E402
 )
 
 
-OWNER_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+OWNER_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund"
 SOURCE_ROOT = OWNER_ROOT / "v15-program-a-v3-official-sources-v1"
 SOURCE = SOURCE_ROOT / "bundesbank-linker-benchmark-monthly.csv"
 OUTPUT_ROOT = OWNER_ROOT / "v15-program-a-v3-asof-features-v1"

@@ -11,9 +11,9 @@ denominator gives a wrong number; an inert guard gives FALSE ASSURANCE.
     python scripts/measure_ftd_extreme_threshold.py
 """
 import sys, pathlib, statistics as st
-sys.path.insert(0, "${PROJECT_ROOT}")
+sys.path.insert(0, "${PROJECT_ROOT}/services/api")
 from dotenv import load_dotenv
-load_dotenv("${PROJECT_ROOT}")
+load_dotenv("${PROJECT_ROOT}/services/.env")
 from app.evals import ftd_pod as fp
 from app.db import get_engine
 with get_engine().connect() as conn:

@@ -11,7 +11,7 @@ def _register(tmp_path, exceptions):
     payload = {
         "schema_version": "1.1",
         "artifact": "stage_1_account_truth_exception_register",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": "open" if exceptions else "closed",
         "blocking_exception_count": sum(
             item["status"] == "open" and item["severity"] == "blocking"
@@ -50,7 +50,7 @@ def _all_open():
 def test_open_register_is_valid_but_incomplete(tmp_path):
     path, _ = _register(tmp_path, _all_open())
 
-    result = validate_exception_register(path, expected_profile_id="pilot_project_owner_personal_fund")
+    result = validate_exception_register(path, expected_profile_id="demo_fund")
 
     assert result.status == "open"
     assert result.complete is False
@@ -64,7 +64,7 @@ def test_closed_exception_requires_evidence_disposition_and_acceptance(tmp_path)
     path, payload = _register(tmp_path, exceptions)
     path.write_text(json.dumps(payload), encoding="utf-8")
 
-    result = validate_exception_register(path, expected_profile_id="pilot_project_owner_personal_fund")
+    result = validate_exception_register(path, expected_profile_id="demo_fund")
 
     assert "S1-E01_closure_disposition_required" in result.blockers
     assert "S1-E01_closure_evidence_required" in result.blockers
@@ -80,7 +80,7 @@ def test_register_rejects_owner_count_and_duplicate_ids(tmp_path):
     payload["blocking_exception_count"] = 1
     path.write_text(json.dumps(payload), encoding="utf-8")
 
-    result = validate_exception_register(path, expected_profile_id="pilot_project_owner_personal_fund")
+    result = validate_exception_register(path, expected_profile_id="demo_fund")
 
     assert "exception_register_owner_profile_mismatch" in result.blockers
     assert "blocking_exception_count_mismatch" in result.blockers
@@ -90,7 +90,7 @@ def test_register_rejects_owner_count_and_duplicate_ids(tmp_path):
 def test_register_rejects_deleted_mandatory_inventory(tmp_path):
     path, _ = _register(tmp_path, [])
 
-    result = validate_exception_register(path, expected_profile_id="pilot_project_owner_personal_fund")
+    result = validate_exception_register(path, expected_profile_id="demo_fund")
 
     assert result.complete is False
     assert "missing_mandatory_exception:S1-E01" in result.blockers
@@ -105,7 +105,7 @@ def test_closed_exception_binds_real_evidence_and_acceptance(tmp_path):
         "schema_version": "1.0",
         "artifact": "stage_1_exception_owner_acceptance",
         "exception_id": "S1-E01",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "decision": "accepted",
         "accepted_at": "2026-08-03T12:00:00+00:00",
     }), encoding="utf-8")
@@ -120,7 +120,7 @@ def test_closed_exception_binds_real_evidence_and_acceptance(tmp_path):
         "owner_acceptance": {
             "accepted": True,
             "accepted_at": "2026-08-03T12:00:00+00:00",
-            "accepted_by_profile_id": "pilot_project_owner_personal_fund",
+            "accepted_by_profile_id": "demo_fund",
             "closure_evidence_sha256": digest,
             "evidence_path": acceptance_evidence.name,
             "evidence_sha256": acceptance_digest,
@@ -128,7 +128,7 @@ def test_closed_exception_binds_real_evidence_and_acceptance(tmp_path):
     })
     path, _ = _register(tmp_path, exceptions)
 
-    result = validate_exception_register(path, expected_profile_id="pilot_project_owner_personal_fund")
+    result = validate_exception_register(path, expected_profile_id="demo_fund")
 
     assert result.blockers == ()
     assert result.summary["closed_count"] == 1
@@ -149,7 +149,7 @@ def test_owner_acceptance_evidence_must_be_distinct_from_closure(tmp_path):
         "owner_acceptance": {
             "accepted": True,
             "accepted_at": "2026-08-03T12:00:00+00:00",
-            "accepted_by_profile_id": "pilot_project_owner_personal_fund",
+            "accepted_by_profile_id": "demo_fund",
             "closure_evidence_sha256": digest,
             "evidence_path": evidence.name,
             "evidence_sha256": digest,
@@ -157,6 +157,6 @@ def test_owner_acceptance_evidence_must_be_distinct_from_closure(tmp_path):
     })
     path, _ = _register(tmp_path, exceptions)
 
-    result = validate_exception_register(path, expected_profile_id="pilot_project_owner_personal_fund")
+    result = validate_exception_register(path, expected_profile_id="demo_fund")
 
     assert "S1-E01_owner_acceptance_evidence_not_distinct" in result.blockers

@@ -38,7 +38,7 @@ _AUG_CACHE = "/tmp/book_bt_aug.json"
 # candidate .env locations for the fresh-worktree case (NEON not already in the environment). On any deployed
 # env / normal checkout NEON_CONN_STR is set and this is a no-op. Must run BEFORE any import of app.core.config
 # (settings caches NEON_CONN_STR at class-definition time).
-_ENV_CANDIDATES = ("${PROJECT_ROOT}",
+_ENV_CANDIDATES = ("${PROJECT_ROOT}/services/.env",
                    os.path.expanduser("~/Developer/invest-copilot-v1/services/.env"))
 COST_BPS = (0.0, 10.0, 20.0)
 AUMS = (5e7, 2.5e8, 1e9, 5e9, 2.5e10)

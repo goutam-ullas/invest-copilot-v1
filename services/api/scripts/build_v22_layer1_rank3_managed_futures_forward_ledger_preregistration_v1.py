@@ -43,10 +43,10 @@ TAX_EVIDENCE_REQUEST_PATH = DOCS_ROOT / (
     "v22-layer1-rank3-managed-futures-tax-evidence-request-v1-2026-08-20.json"
 )
 EXECUTION_EVIDENCE_SCHEDULE_PATH = REPO_ROOT / (
-    "services/api/config/fund_execution_evidence/pilot_project_owner_personal_fund.json"
+    "services/api/config/fund_execution_evidence/demo_fund.json"
 )
 MARKET_REGISTRY_PATH = REPO_ROOT / (
-    "services/api/config/fund_market_data/pilot_project_owner_personal_fund.json"
+    "services/api/config/fund_market_data/demo_fund.json"
 )
 
 

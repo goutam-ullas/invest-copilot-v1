@@ -15,7 +15,7 @@ from app.fund_policy import pmo1_phase_a_feature_lexical_diagnostic_v2 as diagno
 
 
 ROOT = Path(__file__).resolve().parents[3]
-OWNER_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+OWNER_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund"
 PRIVATE_ROOT = OWNER_ROOT / "pmo1-phase-a-v2-feature-lexical-diagnostic-v2"
 FEATURE_PANEL = OWNER_ROOT / "pmo1-stage0-v2/feature-panel.json"
 STATE = OWNER_ROOT / "pmo1-phase-a-v2.run-state.json"
@@ -163,7 +163,7 @@ def _publish_public(report_raw: bytes) -> None:
 
 
 def _report(aggregate: dict[str, object], marker_sha: str, state_pre: str, state_post: str | None, snapshot_pre: str, snapshot_post: str | None, status: str) -> dict[str, object]:
-    return {"aggregate_diagnostic": aggregate, "artifact": "PMO1_phase_A_v2_feature_lexical_diagnostic_v2_terminal_report", "authority": AUTHORITY, "authority_marker_sha256": marker_sha, "feature_panel_sha256": FEATURE_SHA, "owner_profile_id": "pilot_project_owner_personal_fund", "run_id": RUN_ID, "sealed_snapshot_post_sha256": snapshot_post, "sealed_snapshot_pre_sha256": snapshot_pre, "status": status, "terminal_state_post_sha256": state_post, "terminal_state_pre_sha256": state_pre}
+    return {"aggregate_diagnostic": aggregate, "artifact": "PMO1_phase_A_v2_feature_lexical_diagnostic_v2_terminal_report", "authority": AUTHORITY, "authority_marker_sha256": marker_sha, "feature_panel_sha256": FEATURE_SHA, "owner_profile_id": "demo_fund", "run_id": RUN_ID, "sealed_snapshot_post_sha256": snapshot_post, "sealed_snapshot_pre_sha256": snapshot_pre, "status": status, "terminal_state_post_sha256": state_post, "terminal_state_pre_sha256": state_pre}
 
 
 def _snapshot_identity() -> tuple[int, int, int, int, int, int, int]:
@@ -201,7 +201,7 @@ def _run_once() -> dict[str, object]:
         state_pre = diagnostic.sha256(diagnostic.read_bound(STATE, mode=0o600, maximum=33_554_432, expected_sha256=STATE_SHA))
         snapshot_identity_pre = _snapshot_identity()
         snapshot_pre = SNAPSHOT_SHA
-        marker = {"artifact": "PMO1_phase_A_v2_feature_lexical_diagnostic_v2_authority_marker", "implementation_review_sha256": implementation_review_sha, "owner_acceptance_sha256": ACCEPTANCE_SHA, "owner_profile_id": "pilot_project_owner_personal_fund", "request_review_sha256": REQUEST_REVIEW_SHA, "request_sha256": REQUEST_SHA, "run_id": RUN_ID, "status": "CONSUMED_NO_RETRY"}
+        marker = {"artifact": "PMO1_phase_A_v2_feature_lexical_diagnostic_v2_authority_marker", "implementation_review_sha256": implementation_review_sha, "owner_acceptance_sha256": ACCEPTANCE_SHA, "owner_profile_id": "demo_fund", "request_review_sha256": REQUEST_REVIEW_SHA, "request_sha256": REQUEST_SHA, "run_id": RUN_ID, "status": "CONSUMED_NO_RETRY"}
         marker_raw = diagnostic.canonical_bytes(marker)
         try:
             _exclusive_at(root_descriptor, MARKER.name, marker_raw)

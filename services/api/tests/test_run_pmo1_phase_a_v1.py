@@ -230,14 +230,14 @@ def test_receiver_origin_rule_covers_dominance_reassignment_and_callsites():
 def test_script_uses_only_exact_static_bootstrap_exception():
     source = runner.IMPLEMENTATION_PATHS[2].read_text()
     assert "Path(" not in source and ".resolve(" not in source
-    assert 'sys.path.insert(0, "${PROJECT_ROOT}")' in source
+    assert 'sys.path.insert(0, "${PROJECT_ROOT}/services/api")' in source
     tree = ast.parse(source)
     calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)]
     assert {node.func.attr for node in calls} == {"insert", "main"}
 
 
 def test_production_sources_do_not_reference_portfolio_or_trade_paths():
-    allowed_account_truth = "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+    allowed_account_truth = "services/api/.fund-account-truth/demo_fund"
     for path in runner.IMPLEMENTATION_PATHS[1:3]:
         tree = ast.parse(path.read_text())
         for node in ast.walk(tree):
@@ -256,7 +256,7 @@ def test_runner_main_is_not_called_by_import(monkeypatch):
     assert callable(script.main)
 
 
-@pytest.mark.parametrize("bad", ["relative/python", "/tmp/python", "${PROJECT_ROOT}"])
+@pytest.mark.parametrize("bad", ["relative/python", "/tmp/python", "${PROJECT_ROOT}/../python"])
 def test_runtime_near_miss_paths_fail(monkeypatch, bad):
     monkeypatch.setattr(runner.sys, "executable", bad)
     with pytest.raises(runner.PMO1PhaseARunnerError):

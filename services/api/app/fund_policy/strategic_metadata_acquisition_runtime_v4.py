@@ -131,7 +131,7 @@ def build_synthetic_terminal_package(*,design_sha256:str,implementation_sha256:s
             if field not in promoted: gaps.append({"target_id":target_id,"field_name":field,"predecessor_state":"unchanged","result_state":"unchanged","failure_class":result["failure_class"] or "not_promoted"})
         attempts.append({"target_id":target_id,"attempted_once":True,"started_at":result["started_at"],"completed_at":result["completed_at"],"HTTP_status_class":"2xx" if raw is not None else "none","wire_bytes":len(raw) if raw is not None else 0,"decoded_bytes":len(raw) if raw is not None else 0,"raw_sha256":raw_hash,"terminal_status":result["status"],"failure_class":result["failure_class"]})
         statuses.append({"target_id":target_id,"status":result["status"]})
-    base={"schema_version":"1.0","owner_profile_id":"pilot_project_owner_personal_fund","run_id":RUN_ID,"design_sha256":design_sha256}
+    base={"schema_version":"1.0","owner_profile_id":"demo_fund","run_id":RUN_ID,"design_sha256":design_sha256}
     files["candidate-registry.json"]=_canonical_bytes({**base,"targets":registry_targets})
     files["residual-gap-matrix.json"]=_canonical_bytes({**base,"gaps":gaps})
     files["attempt-ledger.json"]=_canonical_bytes({**base,"attempts":attempts})

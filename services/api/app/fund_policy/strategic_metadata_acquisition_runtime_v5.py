@@ -143,9 +143,9 @@ class OneRunStateStore:
         if self._lock_fd is None:raise RuntimeError("metadata run lock is not held")
     def read(self)->dict[str,Any]:
         self._require_lock()
-        if not self.state_path.exists():return {"owner_profile_id":"pilot_project_owner_personal_fund","run_id":RUN_ID,"state":"AUTHORIZED_NOT_STARTED","generation":0}
+        if not self.state_path.exists():return {"owner_profile_id":"demo_fund","run_id":RUN_ID,"state":"AUTHORIZED_NOT_STARTED","generation":0}
         payload=json.loads(self.state_path.read_text())
-        if set(payload)!={"owner_profile_id","run_id","state","generation"} or payload["owner_profile_id"]!="pilot_project_owner_personal_fund" or payload["run_id"]!=RUN_ID or payload["state"] not in STATES or not isinstance(payload["generation"],int):raise ValueError("run state file differs")
+        if set(payload)!={"owner_profile_id","run_id","state","generation"} or payload["owner_profile_id"]!="demo_fund" or payload["run_id"]!=RUN_ID or payload["state"] not in STATES or not isinstance(payload["generation"],int):raise ValueError("run state file differs")
         return payload
     def cas(self,expected:str,new:str)->dict[str,Any]:
         self._require_lock();current=self.read();allowed={"AUTHORIZED_NOT_STARTED":{"RUNNING"},"RUNNING":{"COMMITTED","FAILED_TERMINAL"},"COMMITTED":set(),"FAILED_TERMINAL":set()}

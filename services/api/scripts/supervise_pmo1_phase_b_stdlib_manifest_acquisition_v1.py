@@ -24,7 +24,7 @@ PROTOCOL_VERSION = "28.9"
 RESULT_ARTIFACT = "PMO1_phase_B_binding_publication_v27_manifest_acquisition_result"
 SCHEMA_VERSION = "1.0"
 REPO_ROOT = "${PROJECT_ROOT}"
-PRIVATE_ROOT = REPO_ROOT + "/services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+PRIVATE_ROOT = REPO_ROOT + "/services/api/.fund-account-truth/demo_fund"
 MARKER_PATH = PRIVATE_ROOT + "/pmo1-phase-b-binding-publication-v27-stdlib-manifest-acquisition-consumed.json"
 PENDING_PATH = PRIVATE_ROOT + "/.pmo1-phase-b-binding-publication-v27-stdlib-dependency-manifest.json.pending"
 FINAL_PATH = PRIVATE_ROOT + "/pmo1-phase-b-binding-publication-v27-stdlib-dependency-manifest.json"
@@ -1152,7 +1152,7 @@ def activation_preflight(artifacts: Mapping[str, BoundArtifact]) -> Activation:
     if set(request)!=request_keys or request["artifact"]!="PMO1_phase_B_binding_publication_v27_stdlib_manifest_acquisition_owner_decision_request" or request["schema_version"]!="1.0" or request["status"]!="owner_decision_required":raise ProtocolError("acquisition request schema mismatch")
     if request["authority_requested"]!={"artifact_creation":True,"binding_publication":False,"implementation":False,"manifest_creation":True,"one_isolated_runtime_discovery_run":True,"private_data_access":False,"recovery_verification_continuation":True,"runtime_execution":True,"trades":False}:raise ProtocolError("request authority mismatch")
     if request["direct_allowlist"]!=list(DIRECT_ALLOWLIST) or request["fixed_runtime"]!={"executable_path":RUNTIME_PATH,"executable_sha256":PYTHON_EXECUTABLE_SHA256,"executable_size":52448,"python_version":PYTHON_VERSION}:raise ProtocolError("request runtime mismatch")
-    if request["consumed_marker_path"]!="services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-publication-v27-stdlib-manifest-acquisition-consumed.json" or request["manifest_path"]!="services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-publication-v27-stdlib-dependency-manifest.json" or request["result_output_contract"]!="owner supplies authenticated write-only anonymous pipe descriptor; supervisor normalizes it to parent-only slot40":raise ProtocolError("request governed path mismatch")
+    if request["consumed_marker_path"]!="services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-publication-v27-stdlib-manifest-acquisition-consumed.json" or request["manifest_path"]!="services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-publication-v27-stdlib-dependency-manifest.json" or request["result_output_contract"]!="owner supplies authenticated write-only anonymous pipe descriptor; supervisor normalizes it to parent-only slot40":raise ProtocolError("request governed path mismatch")
     for key,value in governance.items():
         if request.get(key)!=value:raise ProtocolError("request governance mismatch")
     hashes=request["bootstrap_implementation_hashes"];review_hash=request["bootstrap_implementation_review_sha256"];run_id=request["run_id"]

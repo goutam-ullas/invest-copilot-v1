@@ -163,7 +163,7 @@ def test_actual_isolated_package_recovers_authenticated_bundle_in_fake_repo(monk
     owner_key = Ed25519PrivateKey.generate()
     reviewer_key = Ed25519PrivateKey.generate()
     test_trust = {
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "owner": {"identity": "contact@example.com", "key_id": "owner-key", "ed25519_public_key_b64": base64.b64encode(owner_key.public_key().public_bytes_raw()).decode("ascii")},
         "reviewer": {"identity": "reviewer", "key_id": "reviewer-key", "ed25519_public_key_b64": base64.b64encode(reviewer_key.public_key().public_bytes_raw()).decode("ascii")},
     }
@@ -215,7 +215,7 @@ def test_actual_isolated_package_recovers_authenticated_bundle_in_fake_repo(monk
     bundle = {"payload": payload, "nonce_HMAC_SHA256": hmac.new(nonce, canonical(payload), hashlib.sha256).hexdigest()}
     claim = {"artifact": "stage4_private_access_execution_claim_v3", "gate_SHA256": gate_sha, "review_SHA256": review_sha, "acceptance_SHA256": acceptance_sha, "execution_nonce_SHA256": hashlib.sha256(nonce).hexdigest(), "runtime_package_SHA256": files["runtime_package"]["sha256"]}
     (docs / "stage4-private-access-execution-claim-v3.json").write_bytes(canonical(claim))
-    result_dir = tmp_path / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/stage4-ten-candidate-results-v3"
+    result_dir = tmp_path / "services/api/.fund-account-truth/demo_fund/stage4-ten-candidate-results-v3"
     result_dir.mkdir(parents=True)
     (result_dir / "staged-bundle.json").write_bytes(canonical(bundle))
     def run_package():

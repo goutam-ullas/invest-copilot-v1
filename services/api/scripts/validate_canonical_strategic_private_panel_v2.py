@@ -14,7 +14,7 @@ from scripts import validate_canonical_strategic_private_panel_v1 as runner  # n
 
 
 ROOT = Path(__file__).resolve().parents[3]
-OWNER_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+OWNER_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund"
 
 
 _SETTING_NAMES = (

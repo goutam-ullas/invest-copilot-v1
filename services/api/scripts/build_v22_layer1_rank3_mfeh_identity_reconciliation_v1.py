@@ -28,9 +28,9 @@ RANK3_INTAKE_PATH = DOCS_ROOT / "v22-layer1-rank3-managed-futures-intake-and-dat
 DOCUMENT_BINDING_PATH = DOCS_ROOT / "v22-layer1-rank3-managed-futures-official-document-binding-v1-2026-08-20.json"
 SEMANTIC_REVIEW_PATH = DOCS_ROOT / "v22-layer1-rank3-managed-futures-semantic-review-v1-2026-08-20.json"
 CONTROLLED_TRANSLATION_REVIEW_PATH = DOCS_ROOT / "v22-layer1-rank3-mfeh-controlled-translation-review-v1-2026-08-20.json"
-MFEH_LINEAGE_PATH = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/market-data/managed-futures-imgp-mfeh-lineage.json"
-MARKET_REGISTRY_PATH = REPO_ROOT / "services/api/config/fund_market_data/pilot_project_owner_personal_fund.json"
-EXECUTION_REGISTRY_PATH = REPO_ROOT / "services/api/config/fund_execution/pilot_project_owner_personal_fund.json"
+MFEH_LINEAGE_PATH = REPO_ROOT / "services/api/.fund-account-truth/demo_fund/market-data/managed-futures-imgp-mfeh-lineage.json"
+MARKET_REGISTRY_PATH = REPO_ROOT / "services/api/config/fund_market_data/demo_fund.json"
+EXECUTION_REGISTRY_PATH = REPO_ROOT / "services/api/config/fund_execution/demo_fund.json"
 
 
 def _sha256_path(path: Path) -> str:

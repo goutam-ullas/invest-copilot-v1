@@ -23,7 +23,7 @@ DEFAULT_RECEIPT_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_equity_architecture_ucits_return_liquidity_fitness"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 STATUS = "exact_private_histories_fit_for_short_overlap_research_long_horizon_blocked_by_exus"
 
 EXPECTED_INSTRUMENT_IDS = {

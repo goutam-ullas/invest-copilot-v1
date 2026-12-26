@@ -237,7 +237,7 @@ def validate_protocol(payload: Mapping[str, Any], *, repo_root: Path = REPO_ROOT
     _require(set(payload) == expected, "active evidence consumption schema differs")
     _require(
         (payload["schema_version"], payload["artifact"], payload["as_of_date"], payload["owner_profile_id"])
-        == ("2.0", "stage4_active_evidence_consumption_prereg_v2", "2026-08-08", "pilot_project_owner_personal_fund"),
+        == ("2.0", "stage4_active_evidence_consumption_prereg_v2", "2026-08-08", "demo_fund"),
         "active evidence consumption identity differs",
     )
     boundary = payload["current_synthetic_boundary"]

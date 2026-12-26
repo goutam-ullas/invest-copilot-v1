@@ -21,7 +21,7 @@ DEFAULT_RECEIPT_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_layer1_rank3_managed_futures_tax_evidence_request"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 STATUS = "managed_futures_vehicle_tax_evidence_request_ready_no_tax_advice_no_selection"
 
 AUTHORITY = {

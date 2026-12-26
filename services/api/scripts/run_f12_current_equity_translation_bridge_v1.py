@@ -24,7 +24,7 @@ sys.path.insert(0, str(API))
 
 from app.db import get_engine  # noqa: E402
 
-OWNER_ROOT = API / ".fund-account-truth/pilot_project_owner_personal_fund"
+OWNER_ROOT = API / ".fund-account-truth/demo_fund"
 FX_PATH = OWNER_ROOT / "stage4-canonical-evidence-v1/DEXUSEU-standard-history-snapshot.csv"
 SPYI_PATH = OWNER_ROOT / "issuer-market-data/global-equity-spdr-acwi-imi-acc-history.csv"
 JST_PATH = OWNER_ROOT / "d4-source-data/JSTdatasetR6.dta"

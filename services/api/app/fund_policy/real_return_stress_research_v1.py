@@ -300,7 +300,7 @@ def build_research(
         "schema_version": "1.0",
         "artifact": "stage4_real_return_stress_research_v1",
         "as_of_date": "2026-08-08",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": "exploratory_real_return_stress_and_uncertainty_research_not_selection",
         "bindings": {
             "verified_result_sha256": EXPECTED_RESULT_SHA256,

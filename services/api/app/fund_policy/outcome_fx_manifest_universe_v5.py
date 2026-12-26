@@ -29,7 +29,7 @@ def _load_exact_run_activation()->dict[str,Any]:
     raw=RUN_ACTIVATION_PATH.read_bytes()
     if _bh(raw)!=RUN_ACTIVATION_SHA256:raise ValueError("FX run activation bytes differ")
     payload=json.loads(raw);expected={"schema_version","artifact","owner_profile_id","run_id","endpoint_dates","bindings","authority"}
-    if set(payload)!=expected or payload["artifact"]!="stage3_outcome_FX_policy_v3_run_activation" or payload["owner_profile_id"]!="pilot_project_owner_personal_fund" or payload["run_id"]!="stage3_outcome_FX_policy_v3_run_1":raise ValueError("FX run activation identity differs")
+    if set(payload)!=expected or payload["artifact"]!="stage3_outcome_FX_policy_v3_run_activation" or payload["owner_profile_id"]!="demo_fund" or payload["run_id"]!="stage3_outcome_FX_policy_v3_run_1":raise ValueError("FX run activation identity differs")
     required_bindings={"design","design_review","owner_design_acceptance","implementation","tests","runtime_dependencies","implementation_review"}
     if set(payload["bindings"])!=required_bindings or not all(_HASH.fullmatch(str(value)) for value in payload["bindings"].values()):raise ValueError("FX run activation bindings differ")
     authority=payload["authority"]

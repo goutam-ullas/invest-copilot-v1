@@ -24,7 +24,7 @@ DEFAULT_REGISTER_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_layer1_l1d7_source_expansion_register"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 STATUS = "installed_source_expansion_register_no_capital_authority"
 
 AUTHORITY = {

@@ -24,7 +24,7 @@ from typing import Any, Callable, Iterable, Mapping
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_PATH = REPO_ROOT / "docs/fund/stage3-pit-v8-process-trust-feature-foundation-2026-08-07.json"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 RESEARCH_PROFILE_ID = "account_independent_v1"
 CANONICAL_SHA256 = "4003eeab8397a5b3dc7845e91c56c9068ab14528cda18abd71b19ce6dfd38622"
 HASH_RE = re.compile(r"[0-9a-f]{64}")

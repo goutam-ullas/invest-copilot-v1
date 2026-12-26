@@ -16,7 +16,7 @@ from scripts import run_pmo1_science_v1 as helpers  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[3]
-LEDGER = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/canonical-strategic-static-optimizer-primary-ledger-v2.jsonl"
+LEDGER = ROOT / "services/api/.fund-account-truth/demo_fund/canonical-strategic-static-optimizer-primary-ledger-v2.jsonl"
 LEDGER_SHA256 = "43c340273778796e5c46add34bf86a93899972bf4d8356745b6898db87c7e4b3"
 STRESS_SOURCE = ROOT / "docs/fund/stage4-governance-baseline-policy-prereg-v1-2026-08-08.json"
 STRESS_SOURCE_SHA256 = "f2f6bbcbd35efd9b8a8656c69ae4668321f9e239a09f116cdc5aabdadae8dd19"
@@ -28,7 +28,7 @@ RUNNER_TEST = ROOT / "services/api/tests/test_run_strategic_risk_completion_d1a.
 REVIEW_RECEIPT = ROOT / "docs/fund/strategic-risk-completion-d1a-independent-review.json"
 PUBLIC_ATTEMPT = ROOT / "docs/fund/strategic-risk-completion-d1a-attempt-2026-08-14.json"
 PUBLIC_RECEIPT = ROOT / "docs/fund/strategic-risk-completion-d1a-result-2026-08-14.json"
-OUTPUT_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/strategic-risk-completion-d1a"
+OUTPUT_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund/strategic-risk-completion-d1a"
 DEPENDENCIES = (
     ROOT / "services/api/app/__init__.py",
     ROOT / "services/api/app/fund_policy/__init__.py",

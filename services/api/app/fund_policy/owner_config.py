@@ -20,7 +20,7 @@ DEFAULT_OWNER_PROFILE_PATH = (
     Path(__file__).resolve().parents[2]
     / "config"
     / "fund_owners"
-    / "pilot_project_owner_personal_fund.json"
+    / "demo_fund.json"
 )
 _PROHIBITED_KEY_PARTS = ("password", "secret", "token", "api_key", "private_key")
 INSTRUMENT_CATEGORIES = (

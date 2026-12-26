@@ -25,7 +25,7 @@ EXPECTED_BINDINGS = {
         "role": "normative_clean_independent_review",
     },
     "successor_factor_binding_v3": {
-        "path": "services/api/config/fund_factor_bindings/pilot_project_owner_personal_fund-successor-v3.json",
+        "path": "services/api/config/fund_factor_bindings/demo_fund-successor-v3.json",
         "sha256": "ab1c46afea5ed2be5b4aa3db8e30e7264fe7509d07a2bc734c8e60d1f03db640",
         "role": "normative_predictor_source_transformation_and_known_by_contract",
     },
@@ -135,7 +135,7 @@ def validate_pit_v3_ex_ante_classifier(
         "artifact": "stage3_pit_v3_ex_ante_classifier_proposal",
         "proposal_version": "stage3-pit-v3-ex-ante-classifier:v1",
         "as_of_date": "2026-08-06",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": "results_blind_proposal_pending_independent_review_and_owner_acceptance",
         "purpose": "specify_an_episode_start_information_classifier_for_successor_preregistration_development_without_accessing_results_or_granting_prediction_admission_or_allocation_authority",
     }, "identity")

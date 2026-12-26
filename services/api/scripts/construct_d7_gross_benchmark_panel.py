@@ -20,7 +20,7 @@ from app.fund_policy.strategic_measurement_d7_benchmarks import (  # noqa: E402
 )
 
 
-OWNER = "pilot_project_owner_personal_fund"
+OWNER = "demo_fund"
 PRIVATE_ROOT = ROOT / "services/api/.fund-account-truth" / OWNER / "d7-measurement"
 PUBLIC_RECEIPT = ROOT / "docs/fund/strategic-measurement-d7-gross-benchmark-panel-receipt-v3-2026-08-15.json"
 PANEL_AUTHORITY = {

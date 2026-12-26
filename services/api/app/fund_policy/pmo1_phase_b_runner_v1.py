@@ -33,14 +33,14 @@ class PMO1PhaseBRunnerError(ValueError):
     pass
 
 
-OWNER = "pilot_project_owner_personal_fund"
+OWNER = "demo_fund"
 PROJECT_ROOT = Path("${PROJECT_ROOT}")
-PREFIX_PANEL_PATH = PROJECT_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-prefix-v1/prefix-panel.csv"
-PREFIX_MANIFEST_PATH = PROJECT_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-prefix-v1/prefix-manifest.json"
-FORECAST_PANEL_PATH = PROJECT_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-a-v4/selected-forecast-panel.json"
-LINEAGE_DOCUMENT_PATH = PROJECT_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/strategic-outcomes/extended-panels-v1/lineage.json"
-RUNNER_PRIVATE_ROOT = PROJECT_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-v1"
-RUNNER_STATE_ROOT = PROJECT_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+PREFIX_PANEL_PATH = PROJECT_ROOT / "services/api/.fund-account-truth/demo_fund/pmo1-phase-b-prefix-v1/prefix-panel.csv"
+PREFIX_MANIFEST_PATH = PROJECT_ROOT / "services/api/.fund-account-truth/demo_fund/pmo1-phase-b-prefix-v1/prefix-manifest.json"
+FORECAST_PANEL_PATH = PROJECT_ROOT / "services/api/.fund-account-truth/demo_fund/pmo1-phase-a-v4/selected-forecast-panel.json"
+LINEAGE_DOCUMENT_PATH = PROJECT_ROOT / "services/api/.fund-account-truth/demo_fund/strategic-outcomes/extended-panels-v1/lineage.json"
+RUNNER_PRIVATE_ROOT = PROJECT_ROOT / "services/api/.fund-account-truth/demo_fund/pmo1-phase-b-v1"
+RUNNER_STATE_ROOT = PROJECT_ROOT / "services/api/.fund-account-truth/demo_fund"
 RUNNER_PUBLIC_ROOT = PROJECT_ROOT / "docs/fund"
 BASE_VARIANT = "eq_55_35_10__gold_base__bond_D7_DE_NL_IT_equal"
 FORECAST_SHA256 = "092f80591d5de505e4a999ee9658f994cad48cad5d75110aa46f131e6b6fa3f7"

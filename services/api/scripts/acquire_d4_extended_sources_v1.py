@@ -21,7 +21,7 @@ import requests
 
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-OUTPUT_ROOT = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-extended-sources-v1"
+OUTPUT_ROOT = REPO_ROOT / "services/api/.fund-account-truth/demo_fund/d4-extended-sources-v1"
 PUBLIC_RECEIPT = REPO_ROOT / "docs/fund/d4-extended-source-acquisition-public-receipt-2026-08-14.json"
 REQUEST_PATH = "docs/fund/d4-combined-source-acquisition-owner-decision-request-2026-08-14.md"
 REQUEST_SHA256 = "26bc5371dfea38c99736bac850f1848ddcf6df5d8a5f4286b137e747c3ce14ea"
@@ -349,7 +349,7 @@ def _validate_ecb(body: bytes, kind: str, repo_root: Path) -> dict[str, Any]:
     result, observations = _parse_ecb(body, kind)
     retained_name = ECB_CONTRACTS[kind][4]
     if retained_name:
-        retained_path = repo_root / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/cash-benchmark" / retained_name
+        retained_path = repo_root / "services/api/.fund-account-truth/demo_fund/cash-benchmark" / retained_name
         _, retained = _parse_ecb(retained_path.read_bytes(), kind, enforce_endpoints=False, enforce_calendar=False)
         overlap = set(observations).intersection(retained)
         if not overlap or any(observations[key] != retained[key] for key in overlap):
@@ -400,7 +400,7 @@ def validate_acceptance(repo_root: Path, acceptance_path: Path) -> None:
     body = _load_json(acceptance_path)
     if set(body) != ACCEPTANCE_KEYS or body.get("schema_version") != "1.0" or body.get("artifact") != "d4_combined_source_acquisition_owner_acceptance":
         raise ValueError("D4 acceptance schema or identity differs")
-    if body.get("as_of_date") != "2026-08-14" or body.get("owner_profile_id") != "pilot_project_owner_personal_fund" or body.get("owner_identity") != "contact@example.com" or body.get("owner_statement") != "Approved":
+    if body.get("as_of_date") != "2026-08-14" or body.get("owner_profile_id") != "demo_fund" or body.get("owner_identity") != "contact@example.com" or body.get("owner_statement") != "Approved":
         raise ValueError("D4 acceptance owner facts differ")
     if body.get("accepted_request") != {"path": REQUEST_PATH, "sha256": REQUEST_SHA256}:
         raise ValueError("D4 acceptance does not bind the exact request")

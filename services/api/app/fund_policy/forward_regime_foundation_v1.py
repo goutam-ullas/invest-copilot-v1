@@ -76,7 +76,7 @@ def build_foundation_contract(source_bindings: Mapping[str, str]) -> dict[str, A
     return {
         "schema_version": "1.0",
         "artifact": "f8_forward_expectations_regime_paths_foundation",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": "RESEARCH_FOUNDATION_NO_ECONOMIC_VALUE_ACCESS",
         "source_bindings": dict(sorted(source_bindings.items())),
         "horizon": {

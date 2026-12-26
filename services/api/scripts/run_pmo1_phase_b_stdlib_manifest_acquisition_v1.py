@@ -1317,9 +1317,9 @@ def validate_v9_child_handoff(raw: bytes, *, launcher_sha256: str) -> dict[str, 
         raise ManifestKernelError("v9 acquisition references mismatch")
     _require_ref(acquisition["request"], mode="0644", path="docs/fund/PMO1-phase-B-binding-publication-v28-manifest-acquisition-v9-owner-decision-request.json")
     _require_ref(acquisition["request_review"], mode="0644", path="docs/fund/PMO1-phase-B-binding-publication-v28-manifest-acquisition-v9-owner-decision-request-independent-review.json")
-    _require_ref(acquisition["owner_acceptance"], mode="0600", path="services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-publication-v28-manifest-acquisition-v9-owner-acceptance.json")
-    _require_ref(document["creation_authority"], mode="0600", path="services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-publication-v28-child-activation-handoff-creation-v9-owner-acceptance.json")
-    _require_ref(document["execution_activation"], mode="0600", path="services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-publication-v28-execution-activation-v9.json")
+    _require_ref(acquisition["owner_acceptance"], mode="0600", path="services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-publication-v28-manifest-acquisition-v9-owner-acceptance.json")
+    _require_ref(document["creation_authority"], mode="0600", path="services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-publication-v28-child-activation-handoff-creation-v9-owner-acceptance.json")
+    _require_ref(document["execution_activation"], mode="0600", path="services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-publication-v28-execution-activation-v9.json")
     implementation = document["implementation"]
     if type(implementation) is not dict or set(implementation) != {"clean_review", "current_predecessor_hashes", "v9_hashes"} or implementation["current_predecessor_hashes"] != V9_PREDECESSOR_HASHES:
         raise ManifestKernelError("v9 handoff implementation schema mismatch")
@@ -1417,9 +1417,9 @@ def validate_v14_child_handoff(raw: bytes, *, launcher_sha256: str) -> dict[str,
     refs = {
         "acquisition_request": ("0644", "docs/fund/PMO1-phase-B-binding-publication-v28-manifest-acquisition-v14-owner-decision-request.json"),
         "acquisition_review": ("0644", "docs/fund/PMO1-phase-B-binding-publication-v28-manifest-acquisition-v14-owner-decision-request-independent-review.json"),
-        "acquisition_acceptance": ("0600", "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-publication-v28-manifest-acquisition-v14-owner-acceptance.json"),
-        "creation_authority": ("0600", "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-publication-v28-child-activation-handoff-creation-v14-owner-acceptance.json"),
-        "execution_activation": ("0600", "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-publication-v28-execution-activation-v14.json"),
+        "acquisition_acceptance": ("0600", "services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-publication-v28-manifest-acquisition-v14-owner-acceptance.json"),
+        "creation_authority": ("0600", "services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-publication-v28-child-activation-handoff-creation-v14-owner-acceptance.json"),
+        "execution_activation": ("0600", "services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-publication-v28-execution-activation-v14.json"),
     }
     for key, (mode, path) in refs.items():
         _require_ref(document[key], mode=mode, path=path)
@@ -1521,9 +1521,9 @@ def validate_v16_child_handoff(
     refs = {
         "acquisition_request": ("0644", "docs/fund/PMO1-phase-B-binding-publication-v28-manifest-acquisition-v16-owner-decision-request.json"),
         "acquisition_review": ("0644", "docs/fund/PMO1-phase-B-binding-publication-v28-manifest-acquisition-v16-owner-decision-request-independent-review.json"),
-        "acquisition_acceptance": ("0600", "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-publication-v28-manifest-acquisition-v16-owner-acceptance.json"),
-        "creation_authority": ("0600", "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-publication-v28-child-activation-handoff-creation-v16-owner-acceptance.json"),
-        "execution_activation": ("0600", "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-b-binding-publication-v28-execution-activation-v16.json"),
+        "acquisition_acceptance": ("0600", "services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-publication-v28-manifest-acquisition-v16-owner-acceptance.json"),
+        "creation_authority": ("0600", "services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-publication-v28-child-activation-handoff-creation-v16-owner-acceptance.json"),
+        "execution_activation": ("0600", "services/api/.fund-account-truth/demo_fund/pmo1-phase-b-binding-publication-v28-execution-activation-v16.json"),
     }
     for key, (mode, path) in refs.items():
         _require_ref(document[key], mode=mode, path=path)

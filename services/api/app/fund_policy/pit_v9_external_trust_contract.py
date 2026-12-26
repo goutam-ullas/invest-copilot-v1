@@ -45,7 +45,7 @@ EXPECTED_IDENTITY = {
     "artifact": "stage3_pit_v9_external_trust_service_contract",
     "contract_version": "stage3-pit-external-trust-service:v9-architecture-candidate",
     "as_of_date": "2026-08-07",
-    "owner_profile_id": "pilot_project_owner_personal_fund",
+    "owner_profile_id": "demo_fund",
     "research_profile_id": "account_independent_v1",
     "status": "results_blind_architecture_contract_withheld_pending_deployment_attestation_penetration_review_and_independent_acceptance",
     "purpose": "specify_but_not_implement_an_external_OS_isolated_PIT_trust_service_that_remediates_the_rejected_v8_same_process_boundary_without_opening_any_data_model_or_investment_authority",

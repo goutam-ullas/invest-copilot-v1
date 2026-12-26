@@ -21,7 +21,7 @@ sys.path.insert(0, str(API))
 from app.fund_policy.external_cma_ensemble_v1 import summarize_reference_set, validate_source_content  # noqa: E402
 
 
-OWNER = "pilot_project_owner_personal_fund"
+OWNER = "demo_fund"
 PRIVATE = API / ".fund-account-truth" / OWNER / "forward-ranges-v14/external-cma-v1"
 MANIFEST = ROOT / "docs/fund/v14-external-cma-source-observation-manifest-v2-2026-08-21.json"
 REVIEW = ROOT / "docs/fund/v14-l2-independent-adversarial-review-v1-2026-08-21.md"

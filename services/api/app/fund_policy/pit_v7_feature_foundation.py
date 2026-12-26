@@ -23,7 +23,7 @@ from typing import Any, Iterable, Mapping, Protocol, runtime_checkable
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_PATH = REPO_ROOT / "docs/fund/stage3-pit-v7-trusted-manifest-feature-foundation-2026-08-07.json"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 RESEARCH_PROFILE_ID = "account_independent_v1"
 CANONICAL_SHA256 = "59a22c00aa37035adfe4c600027750ed0e1cabd6f9bea4b4cecdce4160f12582"
 HASH_RE = re.compile(r"[0-9a-f]{64}")
@@ -63,7 +63,7 @@ EXPECTED_BINDINGS = {
     "pit_v6_adapter": ("services/api/app/fund_policy/pit_v6_feature_adapter.py", "38100fe110e9e86abde3c959df34326411c233d0ea4cc3426412d9668168f1db", "rejected_predecessor_code_semantics"),
     "pit_v6_tests": ("services/api/tests/test_pit_v6_feature_adapter.py", "fc32631d9fb803eab38e9f12337cbd093a8d1dd2131d714c6ef8051f3865c61a", "predecessor_attack_baseline"),
     "pit_v6_independent_review": ("docs/fund/stage3-pit-v6-sealed-feature-adapter-independent-review-2026-08-07.json", "f677d6ef1aeabf52b9060b0ef51dcb2ea6b83abfb33f38cc8a7e4fc84b33d471", "binding_rejection_and_v7_threat_model"),
-    "successor_factor_binding_v3": ("services/api/config/fund_factor_bindings/pilot_project_owner_personal_fund-successor-v3.json", "ab1c46afea5ed2be5b4aa3db8e30e7264fe7509d07a2bc734c8e60d1f03db640", "series_identity_predecessor_without_admission_authority"),
+    "successor_factor_binding_v3": ("services/api/config/fund_factor_bindings/demo_fund-successor-v3.json", "ab1c46afea5ed2be5b4aa3db8e30e7264fe7509d07a2bc734c8e60d1f03db640", "series_identity_predecessor_without_admission_authority"),
     "vintage_foundation_status": ("docs/fund/stage3-pit-vintage-foundation-status-2026-08-06.json", "207b0fbd84a9190fa9cfbac717a18aa2dd7daedd496d5ee20ae5c10832dea34c", "current_manifest_inventory_and_closed_authority"),
     "macro_vintage_manifest": ("services/api/app/fund_policy/macro_vintage_manifest.py", "c0fc4f737e2660b9b097db0f5e249b3f3a52c2e4e1995111abb11c2c3d28bb5f", "upstream_manifest_semantics_requiring_trusted_resolution_bridge"),
     "fred_vintage_ingestion": ("services/api/app/fund_policy/fred_vintages.py", "3c9231d26a0687e336faf745cd6c642713aa5740cd7cf9e8accebe2dbed4eebc", "upstream_date_and_revision_limitations"),

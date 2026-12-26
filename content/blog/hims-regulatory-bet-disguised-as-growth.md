@@ -1,7 +1,7 @@
 ---
 title: "Hims & Hers at $34: A Regulatory Bet Disguised as a Growth Story"
 date: 2026-06-29
-author: project_owner Mahapatra
+author: Project Owner Mahapatra
 description: "Wall Street price targets on Hims & Hers range from $12.50 to $60 — a five-fold spread that makes the consensus mean meaningless. A reverse-DCF and probability-weighted decomposition of where the price actually lands, and why the regulatory risk and the growth story are the same story."
 ---
 
@@ -246,4 +246,4 @@ That's the read. I'd rather be transparent about where I could be wrong than off
 
 *This is research, not personalized investment advice. I do not hold a position in HIMS at the time of writing. Past performance does not guarantee future results. Price and analysis as of June 29, 2026; HIMS at $33.94.*
 
-*project_owner Mahapatra is the founder of [Dawo](https://dawo.ai), an AI research engine that runs this kind of analysis automatically across the stocks you own. He was previously Head of Marketplace at Uber Eats EMEA. Reach him at contact@example.com.*
+*Project Owner Mahapatra is the founder of [Dawo](https://dawo.ai), an AI research engine that runs this kind of analysis automatically across the stocks you own. He was previously Head of Marketplace at Uber Eats EMEA. Reach him at contact@example.com.*

@@ -160,7 +160,7 @@ def validate_review_semantics(payload: Mapping[str, Any], *, repo_root: Path = R
     )
     _require(identity == (
         "1.0", "stage4_hybrid_foundation_manifest_v4_independent_review", "2026-08-08",
-        "pilot_project_owner_personal_fund", "independent_review_complete_v4_rejected_pending_remediation",
+        "demo_fund", "independent_review_complete_v4_rejected_pending_remediation",
     ), "v4 review identity differs")
 
     findings = payload["findings"]

@@ -93,7 +93,7 @@ RECOVERY_RECEIPT_PATH = PRIVATE_ROOT / "recovery-failure-receipt.json"
 RECOVERY_RECEIPTS_PATH = PRIVATE_ROOT / "recovery-receipts"
 FAILED_TERMINAL_COMMITMENT_PATH = PRIVATE_ROOT / "failed-terminal-commitment.json"
 
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 OWNER_IDENTITY = "contact@example.com"
 RUN_ID = "SP2a_metadata_acquisition_2026_08_09_run_1"
 REGISTRY_SHA256 = "8c785839deb57efdafdf585df6ca19465abf1e53240b4f12d089f854aab06fd5"

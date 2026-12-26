@@ -29,16 +29,16 @@ V2_REMEDIATION_REVIEW = REPO_ROOT / "docs/fund/d4-v6-seven-point-v2-content-sani
 V2_REMEDIATION_REVIEW_SHA = "b60900737f0a3e53d2f3de8c0a2f3c3db2d26e2668d466ed61cf26257d0b844c"
 V1_BINDINGS = (
     (REPO_ROOT / "docs/fund/d4-v6-seven-point-deep-history-public-receipt-2026-08-15.json", "832e78e5089fd12a028ff521845d32606576d94a36a5f12546060b84375e7750"),
-    (REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-v6-seven-point-v1/attempt-consumed.json", "49d93d5bea19e5c16744f22ce76d8132652288447d8ed336bc432f8bcb78b09a"),
-    (REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-v6-seven-point-v1/terminal-receipt.json", "76d0c4dcd89633b020ed8d1f2593426e33034663f2b1906a0dba42bdb7733d93"),
+    (REPO_ROOT / "services/api/.fund-account-truth/demo_fund/d4-v6-seven-point-v1/attempt-consumed.json", "49d93d5bea19e5c16744f22ce76d8132652288447d8ed336bc432f8bcb78b09a"),
+    (REPO_ROOT / "services/api/.fund-account-truth/demo_fund/d4-v6-seven-point-v1/terminal-receipt.json", "76d0c4dcd89633b020ed8d1f2593426e33034663f2b1906a0dba42bdb7733d93"),
 )
 V2_BINDINGS = (
     (REPO_ROOT / "docs/fund/d4-v6-seven-point-deep-history-v2-public-receipt-2026-08-15.json", "dca658eadbe857d4bc7f7e98bdfaa1c482b5480dad8e991ad6e924b458bff6a7"),
     (REPO_ROOT / "docs/fund/d4-v6-seven-point-deep-history-v2-public-aggregate-2026-08-15.json", "ef111d121835bb70129a485e8991b737fd632f25826719130306d8f8b2f6fe12"),
     (REPO_ROOT / "docs/fund/d4-v6-seven-point-deep-history-v2-result-2026-08-15.md", "d08bb7dca0ff450ce2b1f8070c2c9ca15f442adcda29781abd071b68d577fbc9"),
-    (REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-v6-seven-point-v2/attempt-consumed.json", "8b6afea1567ff97db8e4761ee152bb4f018e26d5f85f876b2b6f02b324157383"),
-    (REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-v6-seven-point-v2/result.json", "323f5bfc0b80a24a5222d5b28f5d5b5dcbed26a83d184e19b243fe673f17a3ee"),
-    (REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-v6-seven-point-v2/terminal-receipt.json", "23610cd75e56b23ad0b1cf327b7911007eeaf367206fe33769664776a39996f5"),
+    (REPO_ROOT / "services/api/.fund-account-truth/demo_fund/d4-v6-seven-point-v2/attempt-consumed.json", "8b6afea1567ff97db8e4761ee152bb4f018e26d5f85f876b2b6f02b324157383"),
+    (REPO_ROOT / "services/api/.fund-account-truth/demo_fund/d4-v6-seven-point-v2/result.json", "323f5bfc0b80a24a5222d5b28f5d5b5dcbed26a83d184e19b243fe673f17a3ee"),
+    (REPO_ROOT / "services/api/.fund-account-truth/demo_fund/d4-v6-seven-point-v2/terminal-receipt.json", "23610cd75e56b23ad0b1cf327b7911007eeaf367206fe33769664776a39996f5"),
     (REPO_ROOT / "docs/fund/d4-v6-seven-point-v2-terminal-independent-review-2026-08-15.md", "75e063918b367e1d3e43ad657458ea41b0e7e6e715adc3aef366aba7ee017547"),
 )
 V3_REMEDIATION = REPO_ROOT / "docs/fund/d4-v6-seven-point-v3-empty-history-remediation-2026-08-15.md"
@@ -53,10 +53,10 @@ PUBLIC_BINDINGS = (
     (REPO_ROOT / "docs/fund/d4-return-convention-reconciliation-gate-2026-08-15.md", "9900bba934ae4355afcc5120605adf1c0495618e6528c7eca9ae2c2f952bd0dd"),
     (REPO_ROOT / "docs/fund/d4-source-content-sanity-v1-2026-08-15.md", "e5a98ed0d19e036cd5f1dba75c748d2932fe552acf3b5758aef68cb7677ccc7e"),
 )
-SOURCE = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-source-data/jst-d4-normalized.csv"
+SOURCE = REPO_ROOT / "services/api/.fund-account-truth/demo_fund/d4-source-data/jst-d4-normalized.csv"
 SOURCE_SHA = "8de594b800238c293d3fb3b0d60f70d811e1181e68d1bd2f00ceb1fb842c79fc"
 
-PRIVATE_ROOT = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-v6-seven-point-v3"
+PRIVATE_ROOT = REPO_ROOT / "services/api/.fund-account-truth/demo_fund/d4-v6-seven-point-v3"
 MARKER = PRIVATE_ROOT / "attempt-consumed.json"
 PRIVATE_RESULT = PRIVATE_ROOT / "result.json"
 PRIVATE_TERMINAL = PRIVATE_ROOT / "terminal-receipt.json"

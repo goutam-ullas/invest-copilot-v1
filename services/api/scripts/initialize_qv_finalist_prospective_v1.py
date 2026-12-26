@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "services/api"))
-OWNER = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+OWNER = ROOT / "services/api/.fund-account-truth/demo_fund"
 PUBLIC = ROOT / "docs/fund/qv-finalist-implementation-prospective-initialization-v1-2026-08-22.json"
 PRIVATE_ROOT = OWNER / "qv-finalist-prospective-v1"
 DECLARATION = PRIVATE_ROOT / "declaration.json"
@@ -54,7 +54,7 @@ def main() -> int:
         "artifact": "qv_finalist_prospective_declaration_v1",
         "frozen_at": "2026-08-22",
         "first_eligible_session": "2026-08-24",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "configurations": matrix,
         "prospective_clock": {
             "target_commitment": "before_the_first_eligible_US_session_and_before_each_quarterly_successor_period",

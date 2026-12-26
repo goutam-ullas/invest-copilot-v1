@@ -19,9 +19,9 @@ from scripts import run_pmo1_science_v1 as helpers  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[3]
-LEDGER = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/canonical-strategic-static-optimizer-primary-ledger-v2.jsonl"
+LEDGER = ROOT / "services/api/.fund-account-truth/demo_fund/canonical-strategic-static-optimizer-primary-ledger-v2.jsonl"
 LEDGER_SHA256 = "43c340273778796e5c46add34bf86a93899972bf4d8356745b6898db87c7e4b3"
-HICP_PANEL = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/inflation-vintages/stage4-netherlands-hicp-panel-export-v1.json"
+HICP_PANEL = ROOT / "services/api/.fund-account-truth/demo_fund/inflation-vintages/stage4-netherlands-hicp-panel-export-v1.json"
 HICP_PANEL_SHA256 = "49019be6dc32dfc69110982cd8016fcbdc194177fda7c6800ce0868a4a6ffb3e"
 PREREGISTRATION = ROOT / "docs/fund/strategic-owner-economics-d2a-preregistration-2026-08-14.md"
 MODULE = ROOT / "services/api/app/fund_policy/strategic_owner_economics_d2a.py"
@@ -31,7 +31,7 @@ RUNNER_TEST = ROOT / "services/api/tests/test_run_strategic_owner_economics_d2a.
 REVIEW_RECEIPT = ROOT / "docs/fund/strategic-owner-economics-d2a-independent-review.json"
 PUBLIC_ATTEMPT = ROOT / "docs/fund/strategic-owner-economics-d2a-attempt-2026-08-14.json"
 PUBLIC_RECEIPT = ROOT / "docs/fund/strategic-owner-economics-d2a-result-2026-08-14.json"
-OUTPUT_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/strategic-owner-economics-d2a"
+OUTPUT_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund/strategic-owner-economics-d2a"
 EXPECTED_PYTHON_IMPLEMENTATION = "CPython"
 EXPECTED_PYTHON_VERSION = "3.12.13"
 EXPECTED_NUMPY_VERSION = "2.1.3"

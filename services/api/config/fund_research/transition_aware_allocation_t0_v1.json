@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "program_id": "transition_aware_allocation_v1",
-  "owner_profile_id": "pilot_project_owner_personal_fund",
+  "owner_profile_id": "demo_fund",
   "policy_currency": "EUR",
   "status": "T0_FROZEN_PENDING_INDEPENDENT_SUBSTANTIVE_REVIEW",
   "frequency": "monthly",

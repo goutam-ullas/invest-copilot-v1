@@ -229,10 +229,10 @@ def main() -> int:
     parser.add_argument(
         "--config", type=pathlib.Path,
         default=pathlib.Path(
-            "services/api/config/fund_execution_evidence/pilot_project_owner_personal_fund.json"
+            "services/api/config/fund_execution_evidence/demo_fund.json"
         ),
     )
-    parser.add_argument("--owner-profile-id", default="pilot_project_owner_personal_fund")
+    parser.add_argument("--owner-profile-id", default="demo_fund")
     parser.add_argument("--dry-run", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument(
         "--session-metadata-json",

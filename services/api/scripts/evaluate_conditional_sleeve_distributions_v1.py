@@ -26,8 +26,8 @@ from app.fund_policy.conditional_distribution_v1 import (
 from app.fund_policy.forward_regime_foundation_v1 import CORE_STATES, SLEEVES
 
 
-PRIVATE_LABELS = API / ".fund-account-truth" / "pilot_project_owner_personal_fund" / "f8-regime-v1" / "core-feature-label-panel-v1.json"
-PRIVATE_RETURNS = API / ".fund-account-truth" / "pilot_project_owner_personal_fund" / "strategic-outcomes" / "exact-core-monthly-eur-v2.csv"
+PRIVATE_LABELS = API / ".fund-account-truth" / "demo_fund" / "f8-regime-v1" / "core-feature-label-panel-v1.json"
+PRIVATE_RETURNS = API / ".fund-account-truth" / "demo_fund" / "strategic-outcomes" / "exact-core-monthly-eur-v2.csv"
 PUBLIC_JSON = ROOT / "docs" / "fund" / "f8-conditional-sleeve-distribution-result-v1-2026-08-20.json"
 PUBLIC_MD = ROOT / "docs" / "fund" / "f8-conditional-sleeve-distribution-result-v1-2026-08-20.md"
 MINIMUM_TRAINING_OUTCOMES = 24

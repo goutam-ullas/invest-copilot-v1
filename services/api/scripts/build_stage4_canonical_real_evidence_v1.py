@@ -25,7 +25,7 @@ from app.fund_policy import canonical_real_evidence_v1 as evidence  # noqa: E402
 
 PRIVATE_ROOT = (
     API_ROOT
-    / ".fund-account-truth/pilot_project_owner_personal_fund/stage4-canonical-evidence-v1"
+    / ".fund-account-truth/demo_fund/stage4-canonical-evidence-v1"
 )
 PUBLIC_MANIFEST = (
     REPO_ROOT / "docs/fund/stage4-canonical-real-evidence-execution-manifest-v1-2026-08-08.json"
@@ -188,7 +188,7 @@ def main() -> int:
         "schema_version": "1.0",
         "artifact": "stage4_canonical_real_evidence_execution_manifest_v1",
         "as_of_date": "2026-08-08",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "status": "canonical_private_evidence_constructed_pending_independent_review",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "contract": {

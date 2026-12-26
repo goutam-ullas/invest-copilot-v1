@@ -42,7 +42,7 @@ def declaration(prereg_sha256: str) -> dict[str, Any]:
     return {
         "schema_version": "1.0",
         "artifact": "program4_lead_analyst_forward_declaration",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "activation": ACTIVATION.isoformat(),
         "model_version": MODEL_VERSION,
         "minimum_conviction": MIN_CONVICTION,

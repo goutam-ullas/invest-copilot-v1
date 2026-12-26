@@ -9,7 +9,7 @@ from app.fund_policy.g1_bnp_liquidity import classify_observation, load_registry
 
 
 ROOT = Path(__file__).resolve().parents[3]
-REGISTRY = ROOT / "services/api/config/fund_execution_evidence/pilot_project_owner_personal_fund_bnp_managed_futures.json"
+REGISTRY = ROOT / "services/api/config/fund_execution_evidence/demo_fund_bnp_managed_futures.json"
 
 
 def _observation():

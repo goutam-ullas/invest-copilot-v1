@@ -32,7 +32,7 @@ F8 = DOCS / "f8-forward-frontier-decision-preview-v1-2026-08-20.json"
 F9 = DOCS / "f9-historical-future-blind-result-v1-2026-08-21.json"
 F10 = DOCS / "f10-component-attribution-result-v1-2026-08-21.json"
 V14 = DOCS / "v14-robust-frontier-kit-v1-2026-08-21.json"
-REGIME = API / ".fund-account-truth/pilot_project_owner_personal_fund/f8-regime-v1/core-feature-label-panel-v1.json"
+REGIME = API / ".fund-account-truth/demo_fund/f8-regime-v1/core-feature-label-panel-v1.json"
 PUBLIC_JSON = DOCS / "v16-forecast-regime-adaptive-dense-frontier-result-v1-2026-08-22.json"
 PUBLIC_MD = DOCS / "v16-forecast-regime-adaptive-dense-frontier-result-v1-2026-08-22.md"
 

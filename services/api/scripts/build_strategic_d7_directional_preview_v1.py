@@ -24,10 +24,10 @@ from app.fund_policy.strategic_d7_directional_preview import (  # noqa: E402
 from app.fund_policy.strategic_d3_staged_evidence import staged_status  # noqa: E402
 
 
-OWNER = "pilot_project_owner_personal_fund"
+OWNER = "demo_fund"
 AS_OF = "2026-08-20"
-SCHEDULE = ROOT / "services/api/config/fund_execution_evidence/pilot_project_owner_personal_fund_d3.json"
-TRANSITION = ROOT / "services/api/config/fund_transition/pilot_project_owner_personal_fund_d3.json"
+SCHEDULE = ROOT / "services/api/config/fund_execution_evidence/demo_fund_d3.json"
+TRANSITION = ROOT / "services/api/config/fund_transition/demo_fund_d3.json"
 GROSS_PANEL = ROOT / f"services/api/.fund-account-truth/{OWNER}/d7-measurement/gross-benchmark-panel-v3.json"
 FRONTIER = ROOT / "docs/fund/v9-frontier-convergence-kit-v1-2026-08-15.json"
 PRIVATE_OUTPUT = ROOT / f"services/api/.fund-account-truth/{OWNER}/d7-measurement/directional-preview-v1.json"

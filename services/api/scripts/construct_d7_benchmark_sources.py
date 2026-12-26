@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "services/api"))
 from app.fund_policy.strategic_measurement_d7_benchmarks import source_manifest  # noqa: E402
 
 
-OWNER = "pilot_project_owner_personal_fund"
+OWNER = "demo_fund"
 PRIVATE_ROOT = ROOT / "services/api/.fund-account-truth" / OWNER / "d7-measurement"
 PUBLIC_RECEIPT = ROOT / "docs/fund/strategic-measurement-d7-source-package-receipt-v2-2026-08-15.json"
 
@@ -99,7 +99,7 @@ def main() -> None:
             "USD accumulating-share-class NAV level",
             "issuer_nav_total_return_before_owner_implementation_costs",
             "owner_private_official_issuer_research",
-            [_binding("services/api/.fund-account-truth/pilot_project_owner_personal_fund/issuer-market-data/global-equity-spdr-acwi-imi-acc-lineage.json", "064d54ca219550289478ff25f34e537a2460460cdd8aaf1a866687d1ad85823a")],
+            [_binding("services/api/.fund-account-truth/demo_fund/issuer-market-data/global-equity-spdr-acwi-imi-acc-lineage.json", "064d54ca219550289478ff25f34e537a2460460cdd8aaf1a866687d1ad85823a")],
         ),
         (
             "eunh_official_growth_10000_eur",
@@ -107,7 +107,7 @@ def main() -> None:
             "EUR distribution-inclusive growth-of-10000 level",
             "issuer_total_return_before_owner_implementation_costs",
             "owner_private_official_issuer_research",
-            [_binding("services/api/.fund-account-truth/pilot_project_owner_personal_fund/issuer-market-data/nominal-government-bonds-ishares-core-eur-lineage.json", "dc24ad9c26a1123bce45298a92d7dabd97a7cd421ea015e5efa64feced1da83d")],
+            [_binding("services/api/.fund-account-truth/demo_fund/issuer-market-data/nominal-government-bonds-ishares-core-eur-lineage.json", "dc24ad9c26a1123bce45298a92d7dabd97a7cd421ea015e5efa64feced1da83d")],
         ),
         (
             "fred_dexuseu_usd_per_eur",
@@ -123,7 +123,7 @@ def main() -> None:
             "EUR synthetic gross cash accumulation index level",
             "eonia_then_estr_plus_8_5bp_act_360_not_investable_instrument",
             "owner_private_official_public_source_research",
-            [_binding("services/api/.fund-account-truth/pilot_project_owner_personal_fund/cash-benchmark/ecb-eonia-estr-85-cash-benchmark-lineage.json", "8a1d64a305fea2b4a9b4a7373e3133b7e108d88733b9dae508a4d085e8dca63c")],
+            [_binding("services/api/.fund-account-truth/demo_fund/cash-benchmark/ecb-eonia-estr-85-cash-benchmark-lineage.json", "8a1d64a305fea2b4a9b4a7373e3133b7e108d88733b9dae508a4d085e8dca63c")],
         ),
         (
             "spy_neon_investable_sp500_proxy_usd",

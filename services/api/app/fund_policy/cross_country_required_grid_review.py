@@ -16,7 +16,7 @@ EXPECTED_IDENTITY = {
     "schema_version": "1.0",
     "artifact": "stage3_cross_country_required_coverage_grid_independent_review",
     "as_of_date": "2026-08-07",
-    "owner_profile_id": "pilot_project_owner_personal_fund",
+    "owner_profile_id": "demo_fund",
     "status": "independent_review_complete_candidate_rejected_as_frozen_foundation_v2_required",
     "purpose": "preserve_the_fail_closed_candidate_while_rejecting_it_as_a_frozen_requirements_foundation_and_requiring_an_atomic_semantically_enforced_v2_before_reconciliation_or_access",
     "additive_review_only": True,

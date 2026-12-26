@@ -46,7 +46,7 @@ def validate_factor_role_acceptance(
     expected = {
         "schema_version": "1.0",
         "artifact": "stage3_factor_role_disposition_owner_acceptance",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "decision": "accept_role_reclassification_for_successor_binding_and_no_results_prereg_v3",
         "accepted_at": "2026-08-06T20:25:06+02:00",
         "accepted_timezone": "Europe/Amsterdam",

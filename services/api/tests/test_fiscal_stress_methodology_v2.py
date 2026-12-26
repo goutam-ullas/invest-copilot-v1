@@ -71,7 +71,7 @@ def test_exact_artifact_hash_and_validator_contract() -> None:
     assert result == {
         "valid": True,
         "methodology_version": "stage3-fiscal-stress-methodology:v2",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "content_hash": PROPOSAL_CONTENT_HASH,
         "status": STATUS,
         "historical_pit_authorized": False,

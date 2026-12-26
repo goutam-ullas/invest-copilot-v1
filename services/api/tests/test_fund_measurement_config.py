@@ -23,7 +23,7 @@ pytestmark = pytest.mark.unit
 
 def _owner():
     return SimpleNamespace(
-        profile_id="pilot_project_owner_personal_fund",
+        profile_id="demo_fund",
         objective_currency="EUR",
         tax_residence_country_code="NL",
     )

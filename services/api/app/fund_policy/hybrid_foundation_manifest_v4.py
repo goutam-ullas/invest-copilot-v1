@@ -69,7 +69,7 @@ def validate_raw(raw: bytes, *, repo_root: Path = REPO_ROOT) -> Mapping[str, Any
     payload = _strict_json(raw)
     if set(payload) != {"schema_version", "artifact", "as_of_date", "owner_profile_id", "status", "packages", "v3_P1_remediation", "authority_vocabulary", "pre_outcome_gate", "post_acceptance_sequence"}:
         raise ValueError("v4 manifest schema differs")
-    if (payload["schema_version"], payload["artifact"], payload["owner_profile_id"]) != ("4.0", "stage4_hybrid_foundation_manifest_v4", "pilot_project_owner_personal_fund"):
+    if (payload["schema_version"], payload["artifact"], payload["owner_profile_id"]) != ("4.0", "stage4_hybrid_foundation_manifest_v4", "demo_fund"):
         raise ValueError("v4 manifest identity differs")
     if len(payload["packages"]) != 25 or set(payload["authority_vocabulary"]["allowed_true_nested_keys"]) != ALLOWED_TRUE:
         raise ValueError("v4 manifest package or authority vocabulary differs")

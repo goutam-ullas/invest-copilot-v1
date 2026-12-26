@@ -26,8 +26,8 @@ class PMO1PhaseARunnerError(RuntimeError):
 
 
 ROOT = pathlib.Path("${PROJECT_ROOT}")
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
-OWNER_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
+OWNER_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund"
 V1_TERMINAL_STATE = OWNER_ROOT / "pmo1-phase-a-v1.run-state.json"
 PRIVATE_ROOT = OWNER_ROOT / "pmo1-phase-a-v3"
 STATE_PATH = OWNER_ROOT / "pmo1-phase-a-v3.run-state.json"
@@ -138,12 +138,12 @@ PENDING_PATHS = tuple(PRIVATE_ROOT / f".{name}.pending" for name in FINAL_NAMES)
 FINAL_PATH_BY_NAME = {name: path for name, path in zip(FINAL_NAMES, FINAL_PATHS)}
 PENDING_PATH_BY_NAME = {name: path for name, path in zip(FINAL_NAMES, PENDING_PATHS)}
 BOUND_PRIVATE_PATHS = {
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-a-v3/sealed-outcome-snapshot.json": FINAL_PATHS[0],
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-a-v3/candidate-status-panel.json": FINAL_PATHS[1],
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-a-v3/fitted-components.json": FINAL_PATHS[2],
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-a-v3/bootstrap-cell-results.json": FINAL_PATHS[3],
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-a-v3/selected-forecast-panel.json": FINAL_PATHS[4],
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-a-v3/private-manifest.json": FINAL_PATHS[5],
+    "services/api/.fund-account-truth/demo_fund/pmo1-phase-a-v3/sealed-outcome-snapshot.json": FINAL_PATHS[0],
+    "services/api/.fund-account-truth/demo_fund/pmo1-phase-a-v3/candidate-status-panel.json": FINAL_PATHS[1],
+    "services/api/.fund-account-truth/demo_fund/pmo1-phase-a-v3/fitted-components.json": FINAL_PATHS[2],
+    "services/api/.fund-account-truth/demo_fund/pmo1-phase-a-v3/bootstrap-cell-results.json": FINAL_PATHS[3],
+    "services/api/.fund-account-truth/demo_fund/pmo1-phase-a-v3/selected-forecast-panel.json": FINAL_PATHS[4],
+    "services/api/.fund-account-truth/demo_fund/pmo1-phase-a-v3/private-manifest.json": FINAL_PATHS[5],
 }
 ALL_OUTPUT_PATHS = (*FINAL_PATHS, *PENDING_PATHS, STATE_PATH, STATE_NEXT, PUBLIC_RECEIPT, PUBLIC_PENDING)
 

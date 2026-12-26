@@ -164,7 +164,7 @@ def test_actual_descriptor_package_executes_fresh_then_recovers_in_fake_repo(mon
     owner_key = Ed25519PrivateKey.generate()
     reviewer_key = Ed25519PrivateKey.generate()
     test_trust = {
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "owner": {"identity": "contact@example.com", "key_id": "owner-key", "ed25519_public_key_b64": base64.b64encode(owner_key.public_key().public_bytes_raw()).decode("ascii")},
         "reviewer": {"identity": "reviewer", "key_id": "reviewer-key", "ed25519_public_key_b64": base64.b64encode(reviewer_key.public_key().public_bytes_raw()).decode("ascii")},
     }
@@ -204,11 +204,11 @@ def test_actual_descriptor_package_executes_fresh_then_recovers_in_fake_repo(mon
         target = tmp_path / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes((root / relative).read_bytes())
-    input_path = tmp_path / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/stage4-canonical-evidence-v1/joint-monthly-EUR-returns.csv"
+    input_path = tmp_path / "services/api/.fund-account-truth/demo_fund/stage4-canonical-evidence-v1/joint-monthly-EUR-returns.csv"
     input_path.parent.mkdir(parents=True)
     input_path.write_bytes(fake_input)
     package_path = tmp_path / files["runtime_package"]["path"]
-    result_dir = tmp_path / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/stage4-ten-candidate-results-v5"
+    result_dir = tmp_path / "services/api/.fund-account-truth/demo_fund/stage4-ten-candidate-results-v5"
 
     def run_package_directly():
         read_fd, write_fd = os.pipe()

@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "services/api"))
-OWNER = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+OWNER = ROOT / "services/api/.fund-account-truth/demo_fund"
 PUBLIC = ROOT / "docs/fund/qv-frontier-shift-result-v1-2026-08-22.json"
 PRIVATE = OWNER / "qv-frontier-shift-v1/private-paths-v1.json"
 SOURCE_RESULT = ROOT / "docs/fund/v20-qv-confidence-result-v3-2026-08-19.json"

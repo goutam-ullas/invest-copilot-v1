@@ -13,7 +13,7 @@ from typing import Any, Mapping, Sequence
 
 METHODOLOGY_VERSION = "stage3-fiscal-stress-methodology:v2"
 STATUS = "candidate_methodology_specification_frozen_implementation_and_pit_archives_pending"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 PROPOSAL_PATH = "docs/fund/stage3-fiscal-stress-method-proposal-v2-2026-08-06.json"
 PROPOSAL_FILE_SHA256 = "ca01fc7302eaaa3154d815970ae4cd34bca3432f3ef35dce6376f7718a2500c2"
 PROPOSAL_CONTENT_HASH = "58dce432f582b540423a3805264e7a59bae8187183b870266074665dec17ccd3"

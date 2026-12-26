@@ -213,7 +213,7 @@ def build_research(result_raw: bytes, *, validate_governance: bool = True) -> di
         "schema_version": "1.0",
         "artifact": "stage4_verified_result_exploratory_tradeoff_research_v1",
         "as_of_date": "2026-08-08",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "source_result_sha256": EXPECTED_RESULT_SHA256,
         "source_dataset_id": result.get("dataset_id"),
         "authority": AUTHORITY,

@@ -30,7 +30,7 @@ def _expected_lineage(payload):
 
 def _build(**overrides):
     values = {
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "instrument": {
             "instrument_id": "managed-futures-imgp-r-eur",
             "isin": "LU2951555403",
@@ -74,7 +74,7 @@ def _build(**overrides):
             "execution_evidence_builder_sha256": "b" * 64,
             "collector_sha256": "f" * 64,
             "gateway_attestation": {
-                "owner_profile_id": "pilot_project_owner_personal_fund",
+                "owner_profile_id": "demo_fund",
                 "read_only_enabled": True,
             },
             "adapter_controls": {
@@ -278,7 +278,7 @@ def test_private_writer_creates_a_valid_hash_bound_sidecar(tmp_path):
     assert digest == hashlib.sha256(path.read_bytes()).hexdigest()
     validated = validate_private_observation(
         path,
-        expected_owner_profile_id="pilot_project_owner_personal_fund",
+        expected_owner_profile_id="demo_fund",
         expected_lineage=_expected_lineage(payload),
     )
     assert validated["methodology_state"]["admission_gate_eligible"] is False
@@ -296,7 +296,7 @@ def test_private_validator_rejects_coordinated_sidecar_tampering(tmp_path):
     with pytest.raises(ValueError, match="do not reproduce"):
         validate_private_observation(
             path,
-            expected_owner_profile_id="pilot_project_owner_personal_fund",
+            expected_owner_profile_id="demo_fund",
             expected_lineage=_expected_lineage(_build()),
         )
 
@@ -309,6 +309,6 @@ def test_private_validator_rejects_self_declared_lineage(tmp_path):
     with pytest.raises(ValueError, match="external lineage mismatch"):
         validate_private_observation(
             path,
-            expected_owner_profile_id="pilot_project_owner_personal_fund",
+            expected_owner_profile_id="demo_fund",
             expected_lineage=expected,
         )

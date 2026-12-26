@@ -21,7 +21,7 @@ from openpyxl import load_workbook
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "services/api"))
-OWNER = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+OWNER = ROOT / "services/api/.fund-account-truth/demo_fund"
 OUTPUT_ROOT = OWNER / "qv-r10-r14-history-v1"
 PUBLIC = ROOT / "docs/fund/qv-r10-r14-history-forward-stress-result-v1-2026-08-22.json"
 PRIVATE = OUTPUT_ROOT / "private-quarterly-paths-v1.json"

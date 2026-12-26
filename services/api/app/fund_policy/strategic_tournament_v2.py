@@ -61,7 +61,7 @@ EXPECTED_BINDINGS = {
         "monthly_EUR_total_return_measurement_contract",
     ),
     "measurement_policy": (
-        "services/api/config/fund_measurement/pilot_project_owner_personal_fund.json",
+        "services/api/config/fund_measurement/demo_fund.json",
         "192b79a6764de90a68d0875b8556fce8bc52cf5462ca827b4d81731a07059109",
         "owner_measurement_cost_tax_hurdle_and_policy_currency_contract",
     ),
@@ -217,7 +217,7 @@ def validate_preregistration_semantics(document: Mapping[str, Any]) -> None:
     )
     _require(document.get("tournament_version") == PREREGISTRATION_VERSION, "version changed")
     _require(document.get("as_of_date") == "2026-08-07", "as-of date changed")
-    _require(document.get("owner_profile_id") == "pilot_project_owner_personal_fund", "owner changed")
+    _require(document.get("owner_profile_id") == "demo_fund", "owner changed")
     _require(
         document.get("status")
         == "results_blind_preregistration_pending_independent_review_and_owner_acceptance",

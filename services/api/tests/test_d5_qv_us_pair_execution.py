@@ -11,7 +11,7 @@ from app.fund_policy.d5_qv_us_pair_execution import (
 
 
 ROOT = Path(__file__).resolve().parents[3]
-REGISTRY = ROOT / "services/api/config/fund_execution_evidence/pilot_project_owner_personal_fund_qv_us_pair.json"
+REGISTRY = ROOT / "services/api/config/fund_execution_evidence/demo_fund_qv_us_pair.json"
 
 
 def _marks(registry):

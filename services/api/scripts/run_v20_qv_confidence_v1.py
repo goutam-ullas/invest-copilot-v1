@@ -14,7 +14,7 @@ from sqlalchemy import text
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "services/api"))
-OWNER = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+OWNER = ROOT / "services/api/.fund-account-truth/demo_fund"
 OUTPUT = ROOT / "docs/fund/v20-qv-confidence-result-v1-2026-08-19.json"
 
 

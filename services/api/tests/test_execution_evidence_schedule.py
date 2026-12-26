@@ -33,7 +33,7 @@ from app.fund_policy.execution_evidence_schedule import (
 )
 
 
-OWNER = "pilot_project_owner_personal_fund"
+OWNER = "demo_fund"
 SLOT = "managed-futures-imgp-r-eur|PRIMARY"
 MFEH_SLOT = "managed-futures-imgp-mfeh|PRIMARY"
 
@@ -43,7 +43,7 @@ def _repo_root() -> Path:
 
 
 def _config_path() -> Path:
-    return _repo_root() / "services/api/config/fund_execution_evidence/pilot_project_owner_personal_fund.json"
+    return _repo_root() / "services/api/config/fund_execution_evidence/demo_fund.json"
 
 
 def _registry_private_payload_blocker() -> str | None:

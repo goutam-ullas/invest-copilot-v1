@@ -22,11 +22,11 @@ from app.fund_policy.d4_v6_deep_history import POINTS  # noqa: E402
 from app.fund_policy.d4g_global_feasibility import REQUIRED_FIELDS  # noqa: E402
 
 
-SOURCE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-source-data/JSTdatasetR6.dta"
+SOURCE = ROOT / "services/api/.fund-account-truth/demo_fund/d4-source-data/JSTdatasetR6.dta"
 SOURCE_SHA256 = "b0ebb74a8d1b5b1bc9033fc46a6dcc578736afff8ce1e1086b7840f2649e79b3"
 PREREG = ROOT / "docs/fund/optimizer-century-falsification-preregistration-v1-2026-08-15.md"
 OUTPUT = ROOT / "docs/fund/optimizer-century-falsification-result-v1-2026-08-15.json"
-STATE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/optimizer-century-falsification-v1-attempt.json"
+STATE = ROOT / "services/api/.fund-account-truth/demo_fund/optimizer-century-falsification-v1-attempt.json"
 BOUND_FILES = (
     "docs/fund/optimizer-century-falsification-preregistration-v1-2026-08-15.md",
     "services/api/app/fund_policy/optimizer_century_falsification.py",

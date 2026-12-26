@@ -53,7 +53,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--owner-config",
         type=pathlib.Path,
-        default=API_ROOT / "config/fund_owners/pilot_project_owner_personal_fund.json",
+        default=API_ROOT / "config/fund_owners/demo_fund.json",
     )
     parser.add_argument("--account-inception", type=date.fromisoformat, required=True)
     parser.add_argument("--start", type=date.fromisoformat, required=True)

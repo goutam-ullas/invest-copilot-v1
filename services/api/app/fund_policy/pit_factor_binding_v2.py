@@ -10,13 +10,13 @@ from typing import Any, Callable, Mapping
 
 
 CONTRACT_VERSION = "stage3-pit-factor-binding:v2"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 RESEARCH_PROFILE_ID = "account_independent_v1"
 CONTRACT_REPOSITORY_PATH = (
-    "services/api/config/fund_factor_bindings/pilot_project_owner_personal_fund-v2.json"
+    "services/api/config/fund_factor_bindings/demo_fund-v2.json"
 )
 PREDECESSOR_CONTRACT_REPOSITORY_PATH = (
-    "services/api/config/fund_factor_bindings/pilot_project_owner_personal_fund.json"
+    "services/api/config/fund_factor_bindings/demo_fund.json"
 )
 PREDECESSOR_FILE_SHA256 = (
     "2f8a5a3dcec8f43d60ec7d0d00fdb786ad2e44e010c0f2dd0e54e46238dc59fb"

@@ -55,7 +55,7 @@ def validate_raw(raw: bytes, *, repo_root: Path = REPO_ROOT) -> Mapping[str, Any
     required = {"schema_version", "artifact", "as_of_date", "owner_profile_id", "status", "packages", "v2_review_remediation", "named_separate_future_gates", "pre_outcome_gate", "post_acceptance_sequence", "authority"}
     if not isinstance(payload, dict) or set(payload) != required:
         raise ValueError("hybrid manifest schema differs")
-    if (payload["schema_version"], payload["artifact"], payload["owner_profile_id"]) != ("3.0", "stage4_hybrid_foundation_manifest_v3", "pilot_project_owner_personal_fund"):
+    if (payload["schema_version"], payload["artifact"], payload["owner_profile_id"]) != ("3.0", "stage4_hybrid_foundation_manifest_v3", "demo_fund"):
         raise ValueError("hybrid manifest identity differs")
     if payload["authority"] != AUTHORITY or len(payload["packages"]) != 18:
         raise ValueError("hybrid manifest boundary differs")

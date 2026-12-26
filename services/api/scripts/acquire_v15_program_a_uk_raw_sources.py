@@ -31,7 +31,7 @@ from app.fund_policy.v15_uk_raw_source import (  # noqa: E402
 
 BGS_URL = "https://www.macs.hw.ac.uk/~andrewc/gilts/BGSExcel.zip"
 DMO_PAGE = "https://www.dmo.gov.uk/data/gilt-market/historical-prices-and-yields/"
-OWNER_ROOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+OWNER_ROOT = ROOT / "services/api/.fund-account-truth/demo_fund"
 OUTPUT = OWNER_ROOT / "v15-program-a-uk-raw-sources-v1"
 RECEIPT = ROOT / "docs/fund/v15-program-a-uk-raw-source-acquisition-receipt-v1-2026-08-22.json"
 EXPECTED_BGS_PREFIXES = ("BGSPrices", "BGSDetails", "BGSAmounts", "BGSIndices")

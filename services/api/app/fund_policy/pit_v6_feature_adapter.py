@@ -16,7 +16,7 @@ from typing import Any, Iterable, Mapping
 REPO_ROOT = Path(__file__).resolve().parents[4]
 DEFAULT_PATH = REPO_ROOT / "docs/fund/stage3-pit-v6-sealed-feature-adapter-2026-08-07.json"
 CANONICAL_SHA256 = "c9d287e90581e112cb913da129061b102722f4d4b50d69fc907b1c64dcee6d15"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 RESEARCH_PROFILE_ID = "account_independent_v1"
 SUPPORTED_SERIES = ("BAMLH0A0HYM2", "CPIAUCSL", "DGS10", "INDPRO", "T10YIE")
 FEATURE_SERIES = {
@@ -60,7 +60,7 @@ MAX_FEATURE = Decimal("1000000")
 EXPECTED_BINDINGS = {
     "pit_v5_independent_review": ("docs/fund/stage3-pit-v5-feature-contract-independent-review-2026-08-07.json", "1659abf2821ef9e1f0208d10b6db03d2bc80578857bdebfa568754f9aaddde8a", "rejection_and_complete_required_remediation"),
     "pit_v5_contract": ("docs/fund/stage3-pit-v5-forecast-origin-feature-contract-2026-08-07.json", "94a97f15c009ff46cab19fbe421836d6dd38ae76e33d4d07a839e96f87adb81a", "rejected_predecessor_feature_formulas_only"),
-    "successor_factor_binding_v3": ("services/api/config/fund_factor_bindings/pilot_project_owner_personal_fund-successor-v3.json", "ab1c46afea5ed2be5b4aa3db8e30e7264fe7509d07a2bc734c8e60d1f03db640", "series_identity_predecessor_without_admission_authority"),
+    "successor_factor_binding_v3": ("services/api/config/fund_factor_bindings/demo_fund-successor-v3.json", "ab1c46afea5ed2be5b4aa3db8e30e7264fe7509d07a2bc734c8e60d1f03db640", "series_identity_predecessor_without_admission_authority"),
     "vintage_foundation_status": ("docs/fund/stage3-pit-vintage-foundation-status-2026-08-06.json", "207b0fbd84a9190fa9cfbac717a18aa2dd7daedd496d5ee20ae5c10832dea34c", "current_sealed_manifest_inventory_and_closed_authority"),
     "vintage_foundation_prior_review": ("docs/fund/stage3-pit-vintage-foundation-independent-review-2026-08-06.json", "7265f88029aa16122c7cee594eb8d2f3b54694989f7c1dd4b08e4e3fc11f3a8f", "stale_prior_review_disclosed_not_current_bundle_approval"),
     "fred_alfred_ingestion_inventory": ("docs/fund/fred-alfred-vintage-ingestion-2026-08-04.json", "23a3b558004f8bcbe1ee56ad75f4636fd96b695514d1d2aae1be119166455cdd", "metadata_only_series_revision_coverage_evidence"),

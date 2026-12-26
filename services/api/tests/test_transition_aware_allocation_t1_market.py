@@ -25,7 +25,7 @@ from scripts.construct_transition_market_features_v1 import (
 
 
 ROOT = Path(__file__).parents[1]
-OFFICIAL = ROOT / ".fund-account-truth/pilot_project_owner_personal_fund/transition-aware-t1/official-issuer-fallback-v1"
+OFFICIAL = ROOT / ".fund-account-truth/demo_fund/transition-aware-t1/official-issuer-fallback-v1"
 
 
 def test_raw_close_distribution_and_split_reconstruction():

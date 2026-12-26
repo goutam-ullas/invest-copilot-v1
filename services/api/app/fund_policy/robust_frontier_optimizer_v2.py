@@ -126,7 +126,7 @@ def validate_preregistration_semantics(document: Mapping[str, Any]) -> None:
     _require(isinstance(document, Mapping) and set(document) == expected_fields, "v2 schema differs")
     _require(
         (document["schema_version"], document["artifact"], document["owner_profile_id"])
-        == ("2.0", "stage4_robust_frontier_optimizer_prereg_v2", "pilot_project_owner_personal_fund"),
+        == ("2.0", "stage4_robust_frontier_optimizer_prereg_v2", "demo_fund"),
         "v2 identity differs",
     )
     remediation = document["remediates"]

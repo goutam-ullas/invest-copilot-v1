@@ -24,7 +24,7 @@ from typing import Any
 from app.fund_policy import authenticated_wheel_inventory_acquisition_v1 as wheel_v7
 
 
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 OWNER_IDENTITY = "contact@example.com"
 RUN_ID = "stage3_outcome_FX_policy_v3_reconciliation_run_1"
 DESIGN_SHA256 = "7690f9acbcf073d0f0ca2aa2078fb7418cbe0863dfed47c0d49672d07f3727e9"

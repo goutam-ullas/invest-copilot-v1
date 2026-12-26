@@ -17,7 +17,7 @@ DEFAULT_RECEIPT_PATH = (
 
 SCHEMA_VERSION = "1.0"
 ARTIFACT = "v22_avwc_spyi_fidelity_refresh"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 STATUS = "holdings_refresh_complete_fidelity_still_not_pilot_ready"
 
 AUTHORITY = {

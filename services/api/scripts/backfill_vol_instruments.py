@@ -30,7 +30,7 @@ def _ensure_env() -> None:
         from dotenv import load_dotenv
     except Exception:
         return
-    for p in ("${PROJECT_ROOT}",
+    for p in ("${PROJECT_ROOT}/services/.env",
               os.path.expanduser("~/Developer/invest-copilot-v1/services/.env")):
         if os.path.exists(p):
             load_dotenv(p)

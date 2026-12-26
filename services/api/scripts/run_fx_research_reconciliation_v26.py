@@ -230,7 +230,7 @@ def build_public_receipt(
         "commit_status": "PENDING_TERMINAL_STATE",
         "as_of_date": "2026-08-10",
         "run_id": RUN_ID,
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "research_profile_id": PROFILE_ID,
         "runtime_evidence_sha256": sha256_bytes(canonical_bytes(runtime)),
         "bound_sources_sha256": private_result["bound_sources_sha256"],
@@ -307,7 +307,7 @@ def reconcile(database_url: str) -> tuple[dict[str, Any], dict[str, Any]]:
     private = {
         "schema_version": "1.0",
         "artifact": "stage3_outcome_FX_policy_v3_research_reconciliation_v26_private_result",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "research_profile_id": PROFILE_ID,
         "run_id": RUN_ID,
         "endpoint_dates": list(dates),

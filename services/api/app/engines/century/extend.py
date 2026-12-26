@@ -56,7 +56,7 @@ GLOBAL_COUNTRY = "WLD"
 AQR_SOURCE = "aqr-commodities-for-the-long-run"
 AQR_VINTAGE = "FAJ2018"
 AQR_FILE = (
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+    "services/api/.fund-account-truth/demo_fund"
     "/d4-extended-sources-v1/aqr_commodities/commodities-long-run-monthly.xlsx"
 )
 AQR_SHEET = "Commodities for the Long Run"
@@ -66,7 +66,7 @@ AQR_EXCESS_COL = 1  # "Excess return of equal-weight commodities portfolio"
 GOLD_SOURCE = "world-bank-commodity-markets"
 GOLD_VINTAGE = "CMO-monthly"
 GOLD_FILE = (
-    "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+    "services/api/.fund-account-truth/demo_fund"
     "/d4-extended-sources-v1/world_bank_gold/CMO-Historical-Data-Monthly.xlsx"
 )
 GOLD_SHEET = "Monthly Prices"

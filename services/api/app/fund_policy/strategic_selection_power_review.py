@@ -20,7 +20,7 @@ EXPECTED_IDENTITY = {
     "artifact": "stage4_strategic_selection_power_framework_independent_review",
     "review_version": "strategic-selection-power-framework-review:v1",
     "as_of_date": "2026-08-08",
-    "owner_profile_id": "pilot_project_owner_personal_fund",
+    "owner_profile_id": "demo_fund",
     "reviewer": "independent_codex_strategic_selection_power_reviewer",
     "status": "independent_review_complete_framework_rejected_for_calibration_and_power_conclusions_narrow_utilities_only_accepted",
     "purpose": "record_additive_results_blind_adversarial_review_of_the_selection_power_framework_against_exact_tournament_v4",

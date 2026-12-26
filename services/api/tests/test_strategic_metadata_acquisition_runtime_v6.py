@@ -24,7 +24,7 @@ def test_trailing_gzip_and_encoded_or_opaque_PDF_actions_fail():
   with pytest.raises(ValueError):stream_and_process_v6(target_id="cash_EUR_overnight",requested_URL=p["URL"],final_URL=p["URL"],status=200,content_type="application/pdf",content_encoding="identity",chunks=[body])
 def test_impossible_state_generation_rejected(tmp_path:Path):
  store=StrictOneRunStateStore(tmp_path)
- with store.acquire():store._atomic_state_write({"owner_profile_id":"pilot_project_owner_personal_fund","run_id":"SP2a_metadata_acquisition_2026_08_09_run_1","state":"COMMITTED","generation":1})
+ with store.acquire():store._atomic_state_write({"owner_profile_id":"demo_fund","run_id":"SP2a_metadata_acquisition_2026_08_09_run_1","state":"COMMITTED","generation":1})
  with store.acquire():
   with pytest.raises(ValueError,match="impossible"):store.read()
 def _hold(root,ready,release):

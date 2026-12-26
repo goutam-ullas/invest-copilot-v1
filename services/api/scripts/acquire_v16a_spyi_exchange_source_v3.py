@@ -12,13 +12,13 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[3]
-PRIVATE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/v16a-t1-v3"
+PRIVATE = ROOT / "services/api/.fund-account-truth/demo_fund/v16a-t1-v3"
 RAW = PRIVATE / "spyi-de-adjusted-history.csv"
 LINEAGE = PRIVATE / "spyi-de-adjusted-history-lineage.json"
 OUT = ROOT / "docs/fund/v16a-spyi-exchange-source-admission-v3-2026-08-22.json"
 AMENDMENT = ROOT / "docs/fund/v16a-spyi-daily-source-amendment-v3-2026-08-22.md"
-ISSUER_EUR = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/issuer-measurement/global-equity-spdr-acwi-imi-acc-policy-eur.csv"
-SPLIT_NOTICE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/issuer-market-data/global-equity-spdr-acwi-imi-acc-split-2026-02-23.pdf"
+ISSUER_EUR = ROOT / "services/api/.fund-account-truth/demo_fund/issuer-measurement/global-equity-spdr-acwi-imi-acc-policy-eur.csv"
+SPLIT_NOTICE = ROOT / "services/api/.fund-account-truth/demo_fund/issuer-market-data/global-equity-spdr-acwi-imi-acc-split-2026-02-23.pdf"
 
 
 def _sha(path: Path) -> str:

@@ -49,14 +49,14 @@ CONVENTION_GATE = REPO_ROOT / "docs/fund/d4-return-convention-reconciliation-gat
 CONVENTION_GATE_SHA = "9900bba934ae4355afcc5120605adf1c0495618e6528c7eca9ae2c2f952bd0dd"
 CONVENTION_GATE_REVIEW = REPO_ROOT / "docs/fund/d4-return-convention-reconciliation-gate-independent-review-2026-08-15.md"
 CONVENTION_GATE_REVIEW_SHA = "d1e36f22baff923a1e2cc7e632ab495ea5996a41a9054536feef50a648ec5c9b"
-PRIVATE_ROOT = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/d4-deep-history-outcome-v4"
+PRIVATE_ROOT = REPO_ROOT / "services/api/.fund-account-truth/demo_fund/d4-deep-history-outcome-v4"
 MARKER = PRIVATE_ROOT / "attempt-consumed.json"
 PRIVATE_RESULT = PRIVATE_ROOT / "result.json"
 PRIVATE_RECEIPT = PRIVATE_ROOT / "terminal-receipt.json"
 PUBLIC_RECEIPT = REPO_ROOT / "docs/fund/d4-deep-history-outcome-v4-public-receipt-2026-08-15.json"
 PUBLIC_MEMO = REPO_ROOT / "docs/fund/d4-deep-history-outcome-v4-result-2026-08-15.md"
 
-SOURCE_ROOT = REPO_ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund"
+SOURCE_ROOT = REPO_ROOT / "services/api/.fund-account-truth/demo_fund"
 SOURCES = {
     "jst": (SOURCE_ROOT / "d4-source-data/jst-d4-normalized.csv", "8de594b800238c293d3fb3b0d60f70d811e1181e68d1bd2f00ceb1fb842c79fc"),
     "ken_french": (SOURCE_ROOT / "d4-source-data/ken-french-d4-normalized.csv", "08804b144f9dc8a063534dfb5f46f1de284a524b91e1bc2451bc3b23fffbb544"),

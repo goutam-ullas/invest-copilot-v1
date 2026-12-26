@@ -11,8 +11,8 @@ from datetime import date, datetime
 from typing import Any, Mapping, Sequence
 
 
-PROFILE_ID = "pilot_project_owner_personal_fund_measurement"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+PROFILE_ID = "demo_fund_measurement"
+OWNER_PROFILE_ID = "demo_fund"
 GEOGRAPHY_CODE = "NL"
 SERIES_ID = "prc_hicp_midx:NL:CP00"
 FIRST_MONTH = "2015-11"

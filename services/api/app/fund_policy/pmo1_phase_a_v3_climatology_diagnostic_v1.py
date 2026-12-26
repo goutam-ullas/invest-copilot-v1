@@ -11,9 +11,9 @@ from app.fund_policy import pmo1_phase_a_runner_v3 as runner
 
 
 ROOT = pathlib.Path("${PROJECT_ROOT}")
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 SOURCE_ATTEMPT_ID = "619f2e2e671d52f17c0c56f6639bcea83328337f22f170a5ccb19e8fde2c26d5"
-SNAPSHOT = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-a-v3/sealed-outcome-snapshot.json"
+SNAPSHOT = ROOT / "services/api/.fund-account-truth/demo_fund/pmo1-phase-a-v3/sealed-outcome-snapshot.json"
 SNAPSHOT_SHA256 = "d5b6736f2871b83576d98cc38d2e8575ddadc6603d5ad9689861382294ec1952"
 SNAPSHOT_BYTES = 156136
 REQUEST = ROOT / "docs/fund/PMO1-phase-A-v3-climatology-coverage-diagnostic-owner-decision-request-2026-08-12.json"
@@ -29,7 +29,7 @@ TERMINAL_REVIEW = ROOT / "docs/fund/PMO1-phase-A-v3-terminal-failure-independent
 TERMINAL_REVIEW_SHA256 = "979a89eac1db162d553c8cf05c23b25e7494afd1549f45402dbca2390a2091a3"
 OUTPUT = ROOT / "docs/fund/PMO1-phase-A-v3-climatology-coverage-diagnostic-public-receipt-2026-08-12.json"
 PENDING = ROOT / "docs/fund/.PMO1-phase-A-v3-climatology-coverage-diagnostic-public-receipt-2026-08-12.json.pending"
-ATTEMPT_MARKER = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/pmo1-phase-a-v3-climatology-diagnostic-v1.run-marker.json"
+ATTEMPT_MARKER = ROOT / "services/api/.fund-account-truth/demo_fund/pmo1-phase-a-v3-climatology-diagnostic-v1.run-marker.json"
 IMPLEMENTATION_PATHS = (
     ROOT / "services/api/app/fund_policy/pmo1_phase_a_v3_climatology_diagnostic_v1.py",
     ROOT / "services/api/scripts/run_pmo1_phase_a_v3_climatology_diagnostic_v1.py",

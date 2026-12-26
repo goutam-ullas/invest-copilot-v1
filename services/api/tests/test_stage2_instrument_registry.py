@@ -19,7 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 def test_registry_is_complete_but_admits_no_instrument_or_allocation():
     payload = json.loads(REGISTRY.read_text(encoding="utf-8"))
 
-    assert payload["owner_profile_id"] == "pilot_project_owner_personal_fund"
+    assert payload["owner_profile_id"] == "demo_fund"
     assert {item["sleeve"] for item in payload["candidates"]} == REQUIRED_SLEEVES
     assert len(payload["candidates"]) == len(REQUIRED_SLEEVES)
     assert payload["instruments"] == []
@@ -50,7 +50,7 @@ def test_registry_and_measurement_contract_bind_exact_owner_acceptance_bytes():
             / "api"
             / "config"
             / "fund_measurement"
-            / "pilot_project_owner_personal_fund.json"
+            / "demo_fund.json"
         ).read_text(encoding="utf-8")
     )
     acceptance = REPO_ROOT / measurement["measurement_architecture"]["owner_acceptance_reference"]

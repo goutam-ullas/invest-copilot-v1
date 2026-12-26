@@ -21,7 +21,7 @@ from app.fund_policy.program4_lead_analyst_forward_v2 import (  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 DECLARATION = ROOT / "docs/fund/program4-lead-analyst-forward-declaration-v2-2026-08-19.json"
-PRIVATE = ROOT / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/program4-lead-analyst-forward-v2"
+PRIVATE = ROOT / "services/api/.fund-account-truth/demo_fund/program4-lead-analyst-forward-v2"
 PUBLIC = ROOT / "docs/fund/program4-lead-analyst-forward-status-v2-2026-08-19.json"
 
 

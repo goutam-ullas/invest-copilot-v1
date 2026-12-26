@@ -171,7 +171,7 @@ def validate_review(
         "schema_version": "1.0",
         "artifact": "stage4_lower_data_hybrid_inference_prereg_v3_independent_review",
         "as_of_date": "2026-08-08",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "reviewer_role": "independent_codex_reviewer",
         "status": "independent_review_complete_v3_rejected_pending_results_blind_v4_remediation",
     }

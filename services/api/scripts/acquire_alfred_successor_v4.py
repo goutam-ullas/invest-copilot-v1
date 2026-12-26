@@ -92,7 +92,7 @@ def main() -> None:
         "schema_version": "1.0",
         "artifact": "stage4_alfred_successor_reconstruction_v4_public_receipt",
         "retrieval_batch_id": args.retrieval_batch_id,
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "accepted_design_sha256": DESIGN_SHA256,
         "accepted_design_review_sha256": DESIGN_REVIEW_SHA256,
         "owner_acceptance_sha256": ACCEPTANCE_SHA256,

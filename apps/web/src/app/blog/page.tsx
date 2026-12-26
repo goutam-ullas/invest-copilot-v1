@@ -7,7 +7,7 @@ const POSTS = [
     slug: "hims-hers-regulatory-bet",
     title: "Hims & Hers at $34: A Regulatory Bet Disguised as a Growth Story",
     date: "2026-06-29",
-    author: "project_owner Mahapatra",
+    author: "Project Owner Mahapatra",
     description:
       "Wall Street price targets on Hims & Hers run from $12.50 to $60 — a five-fold spread that makes the consensus mean meaningless. Why the regulatory risk and the growth story are the same story.",
   },
@@ -15,7 +15,7 @@ const POSTS = [
     slug: "nvidia-valuation-decomposition",
     title: "Nvidia at $5 Trillion: A Valuation Decomposition",
     date: "2026-06-15",
-    author: "project_owner Mahapatra",
+    author: "Project Owner Mahapatra",
     description:
       "A reverse-DCF and scenario-weighted look at Nvidia at $208, where consensus is right, where it's understating the tails, and what would change the view.",
   },

@@ -38,7 +38,7 @@ def test_exact_proposal_file_content_hash_and_validation() -> None:
     assert validate_factor_role_disposition(payload) == {
         "valid": True,
         "proposal_version": "stage3-factor-role-disposition:v1",
-        "owner_profile_id": "pilot_project_owner_personal_fund",
+        "owner_profile_id": "demo_fund",
         "content_hash": PROPOSAL_CONTENT_HASH,
         "status": PROPOSAL_STATUS,
         "owner_decision_pending": True,

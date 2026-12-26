@@ -24,7 +24,7 @@ from app.migrations.versions import (
 )
 
 
-OWNER = "pilot_project_owner_personal_fund"
+OWNER = "demo_fund"
 PAYLOAD_HASH = "a" * 64
 PREFLIGHT_HASH = "b" * 64
 EVIDENCE_DIGEST = "c" * 64

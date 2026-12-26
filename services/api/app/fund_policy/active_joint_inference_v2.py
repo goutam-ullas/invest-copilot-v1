@@ -150,7 +150,7 @@ def validate_protocol(payload: Mapping[str, Any], *, repo_root: Path = REPO_ROOT
     }
     _require(set(payload) == expected, "joint v2 protocol schema differs")
     _require((payload["schema_version"], payload["artifact"], payload["as_of_date"]) == ("2.0", "stage4_active_joint_inference_prereg_v2", "2026-08-08"), "joint v2 protocol identity differs")
-    _require(payload["owner_profile_id"] == "pilot_project_owner_personal_fund", "owner identity differs")
+    _require(payload["owner_profile_id"] == "demo_fund", "owner identity differs")
     _require(payload["authority"] == AUTHORITY, "authority differs")
     admissible = payload["admissible_input"]
     _require(admissible["only_exact_type"] == "active_return_lineage_v1.SealedTrialArtifact", "admissible type differs")

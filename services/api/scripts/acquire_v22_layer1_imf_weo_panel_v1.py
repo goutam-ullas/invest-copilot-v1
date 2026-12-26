@@ -27,7 +27,7 @@ from app.fund_policy import v22_layer1_imf_weo_panel as imf_weo  # noqa: E402
 
 OUTPUT_ROOT = (
     REPO_ROOT
-    / "services/api/.fund-account-truth/pilot_project_owner_personal_fund/v22-layer1-imf-weo-panel-v1"
+    / "services/api/.fund-account-truth/demo_fund/v22-layer1-imf-weo-panel-v1"
 )
 RAW_ROOT = OUTPUT_ROOT / "raw"
 NORMALIZED_ROOT = OUTPUT_ROOT / "normalized"

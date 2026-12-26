@@ -1,5 +1,13 @@
 # Dawo — The intelligent client layer for advised wealth
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+Dawo is open source under the MIT License. See [CONTRIBUTING.md](CONTRIBUTING.md)
+for contribution guidance and [OPEN_SOURCE_READINESS.md](OPEN_SOURCE_READINESS.md)
+for the public release review checklist. The license covers project-authored
+materials; third-party data, services, and assets remain subject to their own
+terms.
+
 Portfolio intelligence for people who invest with a wealth manager but still want to understand the evidence, ask better questions, and preserve what was agreed. Dawo connects the whole portfolio, company research, proposals, decisions, and follow-ups in one client-owned workspace.
 
 ## Vision

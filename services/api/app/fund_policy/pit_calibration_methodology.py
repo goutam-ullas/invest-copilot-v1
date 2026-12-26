@@ -11,7 +11,7 @@ from typing import Any, Mapping, Sequence
 
 
 METHODOLOGY_VERSION = "stage3-pit-calibration-methodology:v2"
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 REQUIRED_HORIZONS_MONTHS = (3, 6, 12)
 TECHNOLOGY_RELATIVE_AGGREGATION_METHOD = "separately_compound_legs_then_subtract"
 MINIMUM_PRIOR_MONTHS = 120
@@ -53,7 +53,7 @@ SCENARIO_MINIMUM_DISTINCT_EPISODES = {
 REPOSITORY_BINDINGS = {
     "v1_audit_artifact": {"path": V1_AUDIT_PATH, "sha256": V1_AUDIT_SHA256},
     "scenario_config": {
-        "path": "services/api/config/fund_scenarios/pilot_project_owner_personal_fund.json",
+        "path": "services/api/config/fund_scenarios/demo_fund.json",
         "file_sha256": "543a0e72a0744c1e73ea2827b3d7c5ecc4c2db05a13bfb435499ae787951b378",
         "canonical_content_sha256": "ddb572aece919394337b588b94df07ca6990bb38bc5180ac797bdbf0c5a08d22",
     },

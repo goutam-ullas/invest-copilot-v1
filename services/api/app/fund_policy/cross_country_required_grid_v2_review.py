@@ -16,7 +16,7 @@ IDENTITY = {
     "schema_version": "1.0",
     "artifact": "stage3_cross_country_required_coverage_grid_v2_independent_review",
     "as_of_date": "2026-08-07",
-    "owner_profile_id": "pilot_project_owner_personal_fund",
+    "owner_profile_id": "demo_fund",
     "status": "independent_review_complete_v2_rejected_as_unpopulated_requirements_foundation",
     "purpose": "preserve_v2_unchanged_while_recording_results_blind_adversarial_rejection_and_successor_requirements",
     "additive_review_only": True,

@@ -90,7 +90,7 @@ RECOVERY_SUCCESSOR_STAGING_PATH = PRIVATE_ROOT / "recovery-receipt-successor.nex
 PRIVATE_EVIDENCE_SUCCESSOR_STAGING_PATH = PRIVATE_ROOT / "private-evidence-successor.next"
 ABSENCE_PROOF_STAGING_PATH = PRIVATE_ROOT / "cleanup-absence-proof.next"
 
-OWNER_PROFILE_ID = "pilot_project_owner_personal_fund"
+OWNER_PROFILE_ID = "demo_fund"
 OWNER_IDENTITY = "contact@example.com"
 RUN_ID = "stage3_outcome_FX_policy_v3_reconciliation_run_1"
 ZERO_HASH = "0" * 64

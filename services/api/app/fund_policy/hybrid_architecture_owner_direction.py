@@ -41,7 +41,7 @@ def validate_raw(raw: bytes, *, repo_root: Path = REPO_ROOT) -> Mapping[str, Any
     payload = json.loads(raw.decode("ascii"))
     if set(payload) != {"schema_version", "artifact", "as_of_date", "owner_profile_id", "decision_source", "decision", "bindings", "authority"}:
         raise ValueError("owner direction schema differs")
-    if (payload["schema_version"], payload["artifact"], payload["owner_profile_id"]) != ("1.0", "stage4_hybrid_architecture_owner_direction", "pilot_project_owner_personal_fund"):
+    if (payload["schema_version"], payload["artifact"], payload["owner_profile_id"]) != ("1.0", "stage4_hybrid_architecture_owner_direction", "demo_fund"):
         raise ValueError("owner direction identity differs")
     if payload["decision"] != DECISION or payload["authority"] != AUTHORITY:
         raise ValueError("owner direction semantics differ")
